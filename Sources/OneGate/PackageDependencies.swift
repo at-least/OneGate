@@ -38,38 +38,56 @@ struct SwiftPackage: Decodable {
   static func described(in folder: String, withEveryTrait: Bool) throws -> SwiftPackage {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    return try inFolder { scratch in
-      let words =
-        ["swift", "package", "--scratch-path", scratch]
-        + (withEveryTrait ? ["--enable-all-traits"] : []) + ["describe", "--type", "json"]
-      return try decoder.decode(SwiftPackage.self, from: Data(try answer(words, in: folder).utf8))
-    }
+    let words = (withEveryTrait ? ["--enable-all-traits"] : []) + ["describe", "--type", "json"]
+    return try decoder.decode(
+      SwiftPackage.self, from: Data(try answerOfSwiftPackage(words, in: folder).utf8))
   }
 }
 
-/// What SwiftPM said of each package it was asked of, with every trait: the standard's look at the dependencies and the look
-/// at what is coming ask of the same ones, one after the other, and SwiftPM takes a second for each. A run makes one, which
-/// one task uses.
-package final class PackagesDescribed {
+/// What SwiftPM said of each package it was asked of, with every trait: the standard's look at the dependencies, of a package
+/// and of those it takes by their folders, and the look at what is coming ask of the same ones, one after the other, and
+/// SwiftPM takes a second for each. All of them ask by it, so that none is asked of twice in a run. One thread uses it: a
+/// group of the standard, which runs beside the others, has one of its own, which begins with the answers of the run's.
+package final class PackagesDescribed: ~Sendable {
+  /// How many packages SwiftPM is asked of at the same time.
+  let most: Int
   /// By the package's folder. A failure is kept too, as SwiftPM would only say it again.
-  private var answers: [String: Result<SwiftPackage, any Error>] = [:]
+  private(set) var answers: [String: Result<SwiftPackage, any Error>]
 
-  package init() {}
+  package convenience init(atMost most: Int = ProcessInfo.processInfo.activeProcessorCount) {
+    self.init(atMost: most, knowing: [:])
+  }
 
-  /// Asks at once of those of `folders` that it was not asked of yet.
-  func ask(of folders: [String]) throws {
-    let left = folders.filter { answers[$0] == nil }
-    let given = try atOnce(left) { folder in
+  init(atMost most: Int, knowing answers: [String: Result<SwiftPackage, any Error>]) {
+    self.most = most
+    self.answers = answers
+  }
+
+  func learn(_ others: [String: Result<SwiftPackage, any Error>]) {
+    answers.merge(others) { known, _ in known }
+  }
+
+  /// Asks of those of `folders` that it was not asked of yet.
+  func ask(of folders: [String]) {
+    var left: Set<String> = []
+    let asked = folders.filter { answers[key(of: $0)] == nil && left.insert(key(of: $0)).inserted }
+    let given = atOnce(asked, atMost: most) { folder in
       Result { try SwiftPackage.described(in: folder, withEveryTrait: true) }
     }
-    for (folder, answer) in zip(left, given) { answers[folder] = answer }
+    for (folder, answer) in zip(asked, given) { answers[key(of: folder)] = answer }
   }
 
   func package(in folder: String) throws -> SwiftPackage {
-    let answer =
-      answers[folder] ?? Result { try SwiftPackage.described(in: folder, withEveryTrait: true) }
-    answers[folder] = answer
+    ask(of: [folder])
+    guard let answer = answers[key(of: folder)] else {
+      fatalError("SwiftPM was asked of \(folder), and no answer was kept")
+    }
     return try answer.get()
+  }
+
+  /// A package takes one in a folder by a way (`app/../words`), which the repository has as `words`.
+  private func key(of folder: String) -> String {
+    URL(fileURLWithPath: folder).standardizedFileURL.path
   }
 }
 
@@ -84,6 +102,9 @@ package final class PackagesDescribed {
 func refuseDependenciesOffTheImports(
   _ manifests: [String], repository: String, describedBy packages: PackagesDescribed
 ) throws {
+  packages.ask(
+    of: manifests.map(folderHolding).map { $0.isEmpty ? repository : "\(repository)/\($0)" })
+  try refuseIfInterrupted()
   var off: [String] = []
   var notJudged: [String] = []
   for manifest in manifests {
@@ -152,7 +173,7 @@ func dependenciesOffTheImports(
     try Manifest(parsing: manifestGiven).targets.map { ($0.name, $0.dependencies) },
     uniquingKeysWith: { first, _ in first })
   let taken = try PackagesKept.packages(
-    takenBy: manifestGiven, in: folder, resolvedAs: why, keptIn: kept)
+    takenBy: manifestGiven, in: folder, resolvedAs: why, keptIn: kept, describedBy: packages)
   return told(
     by: taken.flatMap { package in package.products.map { ProductTaken($0, of: package) } },
     entries: entries)
@@ -300,7 +321,7 @@ extension SwiftPackage {
 }
 
 /// What a manifest says that `swift package describe` leaves out.
-private struct Manifest: Decodable {
+struct Manifest: Decodable {
   struct Target: Decodable {
     let name: String
     let publicHeadersPath: String?
@@ -333,9 +354,7 @@ private struct Manifest: Decodable {
   /// All that the manifest in `folder` gives here, as SwiftPM read it: what it reads of the environment or of another file
   /// is in it.
   static func text(in folder: String) throws -> String {
-    try inFolder { scratch in
-      try answer(["swift", "package", "--scratch-path", scratch, "dump-package"], in: folder)
-    }
+    try answerOfSwiftPackage(["dump-package"], in: folder)
   }
 
   init(parsing text: String) throws {
@@ -383,8 +402,10 @@ private struct ProductDescribed: Codable {
   let isThereToBeImported: Bool
 
   /// The products of the package in `folder`.
-  static func all(ofPackageIn folder: String) throws -> [ProductDescribed] {
-    let package = try SwiftPackage.described(in: folder, withEveryTrait: true)
+  static func all(
+    ofPackageIn folder: String, describedBy packages: PackagesDescribed
+  ) throws -> [ProductDescribed] {
+    let package = try packages.package(in: folder)
     let modules = try package.modulesOfTargets(in: folder)
     let ofAProduct = Set(package.products.flatMap(\.targets))
     return package.products.map { product in
@@ -496,7 +517,8 @@ struct PackagesKept: Codable {
   /// The packages that the package in `folder`, whose manifest gives `manifest`, is resolved with. `why` is what they are
   /// resolved for.
   fileprivate static func packages(
-    takenBy manifest: String, in folder: String, resolvedAs why: String, keptIn kept: String
+    takenBy manifest: String, in folder: String, resolvedAs why: String, keptIn kept: String,
+    describedBy asked: PackagesDescribed
   ) throws -> [PackageTaken] {
     let pins = "\(folder)/Package.resolved"
     let isPinned = FileManager.default.fileExists(atPath: pins)
@@ -512,7 +534,7 @@ struct PackagesKept: Codable {
     if FileManager.default.fileExists(atPath: file), try !isOver(file) {
       let read = try reading(file)
       if try read.packages.allSatisfy({ try $0.hasItsManifest(from: folder) }) {
-        return try describingFolders(read.packages, from: folder)
+        return try describingFolders(read.packages, from: folder, describedBy: asked)
       }
     }
     return try inACopy(ofPackage: folder, resolvedAs: why) { copy in
@@ -523,7 +545,8 @@ struct PackagesKept: Codable {
       // the copy stands at the package's own path under a folder that is gone when a mend is read
       let own = try realPath(folder)
       let copied = resolved.path.hasSuffix(own) ? "\(resolved.path.dropLast(own.count))/" : nil
-      let packages = try atOnce(all) { package, by in
+      asked.ask(of: all.map(\.package).filter { $0.url != $0.path }.map(\.path))
+      let packages = try all.map { package, by in
         // one taken by its folder has that folder for its URL
         guard package.url == package.path else {
           // SwiftPM makes a path in the copy of a URL that is one from the manifest's folder (`../words`)
@@ -532,7 +555,7 @@ struct PackagesKept: Codable {
           return PackageTaken(
             identity: package.identity, place: .url(url), version: package.version,
             takenBy: by, manifest: nil,
-            products: try ProductDescribed.all(ofPackageIn: package.path))
+            products: try ProductDescribed.all(ofPackageIn: package.path, describedBy: asked))
         }
         // both as SwiftPM names them, as macOS's temporary folder has two paths
         let its = way(from: resolved.path, to: package.path)
@@ -546,7 +569,7 @@ struct PackagesKept: Codable {
       // whole or not at all, as another run may read it now
       try JSONEncoder().encode(PackagesKept(packages: packages))
         .write(to: URL(fileURLWithPath: file), options: .atomic)
-      return try describingFolders(packages, from: folder)
+      return try describingFolders(packages, from: folder, describedBy: asked)
     }
   }
 
@@ -581,12 +604,18 @@ struct PackagesKept: Codable {
   }
 
   private static func describingFolders(
-    _ packages: [PackageTaken], from folder: String
+    _ packages: [PackageTaken], from folder: String, describedBy asked: PackagesDescribed
   ) throws -> [PackageTaken] {
-    try atOnce(packages) { package in
+    asked.ask(
+      of: packages.compactMap {
+        guard case .folder(let way) = $0.place else { return nil }
+        return "\(folder)/\(way)"
+      })
+    return try packages.map { package in
       guard case .folder(let way) = package.place else { return package }
       var package = package
-      package.products = try ProductDescribed.all(ofPackageIn: "\(folder)/\(way)")
+      package.products = try ProductDescribed.all(
+        ofPackageIn: "\(folder)/\(way)", describedBy: asked)
       return package
     }
   }

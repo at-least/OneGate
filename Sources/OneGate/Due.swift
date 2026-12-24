@@ -1,8 +1,8 @@
 import Foundation
 
 /// How many runs of a commit may end undecided (`undecidedRef`) before `one-gate due` leaves it: each is told by its exit
-/// status, one run more may give the commit its pass where the cause was the machine's or the network's, and a commit is
-/// not run each night for ever.
+/// status, one run more may give the commit its pass where the cause was another than the commit (`isOfTheCommit`), and a
+/// commit is not run each night for ever.
 let undecidedAtMost = 2
 
 /// The exit status of `one-gate due` where a clone could not be looked at: what it printed holds of the others.

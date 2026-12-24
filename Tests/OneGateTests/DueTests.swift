@@ -747,6 +747,33 @@ func theFirstLineOfEachFailureIsToldBeforeTheEndOfALongOutput(waited: String) {
   }
 }
 
+/// The step's lines, which name the other repository's program and its report, are for the machine they were printed on.
+@Test func aFailureForAnotherRepositorysCrashIsNotedAsUndecidedByOneGatesOwnWords() throws {
+  try withApp([:]) { app in
+    for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
+      try git(["config", key, value], in: app.clone)
+    }
+    let repository = try Repository(holding: app.clone)
+    try write(["log": "p: ui failed: OtherTests (/home/me/xctest.ips)\n"], in: app.folder)
+    let ran =
+      try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) { _, variables in
+        try WhereAGateStopped.parts(["failed at p/ui"], isOfAnothersCrash: true)
+          .write(to: try #require(variables[whereItStoppedVariable]))
+        return GateRun(end: .exited(1), log: "\(app.folder)/log", gaveWay: false)
+      }
+    let run = try #require(ran)
+    #expect(!isOfTheCommit(run.failures))
+    #expect(
+      try noteUndecided(run, of: try app.tip(), in: repository, at: Date()) { _ in } == nil)
+    let note = try gitAnswer(
+      ["notes", "--ref=\(undecidedRef(of: .current))", "show", "main"], in: app.origin)
+    #expect(
+      undecidedEnds(in: note) == [
+        "failed at p/ui, as another repository's test program crashed while its UI tests ran"
+      ])
+  }
+}
+
 /// What a machine's home and what it says as it fails are no words for a note of a public repository.
 @Test func theNoteOfAFailureHoldsItsStepsAndNothingElseItPrinted() throws {
   try withApp([:]) { app in

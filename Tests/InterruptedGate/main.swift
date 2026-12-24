@@ -127,6 +127,34 @@ if place == "waits-for-lock" {
       return 0
     })
 }
+if place == "places-side-by-side" {
+  // where the gate says it is: as two threads each wait, as the one that began first has ended, and once both have
+  let (begun, ended) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+  during("the check") {
+    _ = eachOnAThread([1, 2], atMost: 2) { item in
+      if item == 1 {
+        during("the wait 1") {
+          begun.signal()
+          ended.wait()
+        }
+        print(workNow()?.text ?? "none")
+        ended.signal()
+      } else {
+        begun.wait()
+        during("the wait 2") {
+          print(workNow()?.text ?? "none")
+          ended.signal()
+          // until the first has said where the gate is then
+          usleep(200_000)
+          ended.wait()
+        }
+      }
+    }
+    print(workNow()?.text ?? "none")
+  }
+  print(workNow()?.text ?? "none")
+  exit(0)
+}
 if place == "gives-way" {
   // holds the lock named as the background's run does, says so in the file given, and ends when another run waits
   let words = CommandLine.arguments.dropFirst(2)

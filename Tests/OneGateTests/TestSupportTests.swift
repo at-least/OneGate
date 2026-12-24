@@ -148,11 +148,16 @@ private func namedInTestSupport(_ text: String, by rules: [SwiftRule]) -> [Strin
   ("struct A: Sendable, Flies { func fly() { STOP } }", false),
   ("struct A: Flies { private func fly() { STOP } }", true),
   ("extension A { private var height: Int { STOP } }", true),
-  ("struct A: Flies { private(set) var height: Int { get { STOP } set {} } }", false),
+  ("struct A: Flies { private(set) var height: Int { get { STOP } } }", false),
   ("private struct A: Flies { func fly() { STOP } }", false),
   ("struct A { var height: Int { STOP } }", true),
   ("struct A { var height: Int { get throws { STOP } } }", true),
   ("struct A { var height: Int { get { 1 } set { STOP } } }", false),
+  // Swift takes no setter beside a getter that throws
+  ("struct A { var height: Int { get { STOP } set {} } }", false),
+  ("struct A { var height: Int { get { STOP } nonmutating _modify { yield &kite } } }", false),
+  ("struct A { subscript(n: Int) -> Int { get { STOP } set {} } }", false),
+  ("struct A { subscript(n: Int) -> Int { get { STOP } } }", true),
   ("let kites: Int = { STOP }()", false), ("struct A { let kites: Int = { STOP }() }", false),
   ("func fly() throws { queue.async { STOP } }", false),
   ("func fly() throws { defer { STOP } }", false), ("final class A { deinit { STOP } }", false),
@@ -237,6 +242,107 @@ private let whatEndsThere = [
   }
 }
 
+private let passedOn = "catch let wrong as WrongInATest { throw wrong } "
+
+/// Each a function with a `STOP` in the body of a `do`, and `ON` before the first `catch` of each `do` that takes it there.
+private let stopsInADo = [
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch let error { print(error); return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch is Lost { return 1 } catch { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { do { STOP; return try up(n) } ON catch { return nil } } catch is Lost { return 2 } }",
+  "func f(_ n: Int) throws -> Int? { do { if n < 9 { STOP }; return try up(n) } ON catch _ where n > 3 { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch where n < 3 { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch { if n < 3 { return nil }; throw error } }",
+  "func f(_ n: Int) throws -> Int? { for _ in 0..<1 { do { STOP; print(try up(n)) } ON catch { if n < 3 { continue }; throw error } }; return nil }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch let error where n > 3 { throw error } catch { return nil } }",
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } ON catch let error as NSError { print(error.code); return nil } }",
+  // none takes it there
+  "func f(_ n: Int) throws -> Int? { do { STOP; return try up(n) } catch let wrong as WrongInATest { throw wrong } catch { return nil } }",
+  "func f(_ n: Int) throws -> Int { do { STOP; return try up(n) } catch is Lost { return 1 } }",
+  "func f(_ n: Int) throws -> Int { do { STOP; return try up(n) } catch { print(error); throw error } }",
+  "func f(_ n: Int) throws -> Int { do { return try up(n) } catch { STOP; return 1 } }",
+  "func f(_ n: Int) throws -> Int { do { func g() throws { STOP }; try g(); return 1 } catch { return 1 } }",
+]
+
+/// The test would go on where it stopped before, had the `catch` around the throw taken it.
+@Test func aStopWhoseThrowIsCaughtInItsFunctionIsToldToBeThrownOn() throws {
+  let bodies = try stopsInADo.enumerated().map { at, text in
+    let before = text.replacing("STOP", with: "precondition(n > 0, \"no kite\")")
+      .replacing("ON ", with: "")
+    let found = namedInTestSupport(before, by: [.noCrashInTestSupport])
+    let fix = try #require(found.first)
+    let told = ", and before the first catch of each do around it there \(passedOn.dropLast()), as"
+    #expect(fix.contains(told) == text.contains("ON"), "\(text)")
+    return text.replacing("func f(", with: "func f\(at)(").replacing("ON ", with: passedOn)
+      .replacing("STOP", with: "guard n > 0 else { throw WrongInATest(description: \"no kite\") }")
+  }
+  let program = """
+    import Foundation
+    struct WrongInATest: Error, CustomStringConvertible { let description: String }
+    struct Lost: Error {}
+    func up(_ n: Int) throws -> Int { if n == 7 { throw Lost() }; return n }
+    \(bodies.joined(separator: "\n"))
+    for f in [\((0..<10).map { "f\($0)" }.joined(separator: ", "))] {
+      do { print(try f(0) ?? 0) } catch { print(error) }
+    }
+
+    """
+  try inFolder { folder in
+    try write(["main.swift": program], in: folder)
+    try buildByTheStandard(in: folder)
+    let printed = try answer(["\(folder)/main"], in: folder).split(separator: "\n")
+    #expect(printed == Array(repeating: "no kite", count: 10))
+  }
+}
+
+/// The error of a `catch` has the one type that all in its `do` throw, until another is thrown there.
+@Test func aCatchThatReadsAnErrorOfOneTypeIsToldToNameTheType() throws {
+  let shape =
+    "func f(_ n: Int) throws -> Int { do { STOP; return try up(n) } CATCH { return error.code } }"
+  func written(_ stop: String, _ clause: String) -> String {
+    shape.replacing("STOP", with: stop).replacing("CATCH", with: clause)
+  }
+  let stop = "precondition(n > 0, \"no kite\")"
+  let program = """
+    struct WrongInATest: Error, CustomStringConvertible { let description: String }
+    struct KiteError: Error { let code: Int }
+    func up(_ n: Int) throws(KiteError) -> Int { throw KiteError(code: n + 1) }
+    F
+    do { print(try f(1)); print(try f(0)) } catch { print(error) }
+
+    """
+  let finding = namedInTestSupport(written(stop, "catch"), by: [.noCrashInTestSupport]).first
+  let clause = try #require(
+    finding?.firstMatch(of: /reads the error is written (catch let error as KiteError), as/)?.1)
+  try inFolder { folder in
+    let mended = written(
+      "guard n > 0 else { throw WrongInATest(description: \"no kite\") }", passedOn + clause)
+    for text in [written(stop, "catch"), mended] {
+      try write(["main.swift": program.replacing("F\n", with: text + "\n")], in: folder)
+      try buildByTheStandard(in: folder)
+    }
+    #expect(try answer(["\(folder)/main"], in: folder) == "2\nno kite")
+  }
+  for other in [
+    "catch let error as KiteError", "catch is KiteError", "catch let KiteError.lost(error)",
+  ] {
+    let found = namedInTestSupport(written(stop, other), by: [.noCrashInTestSupport])
+    #expect(found.first?.contains("reads the error") == false, "\(found)")
+  }
+}
+
+/// The compiler warns of a test for what every error is, so no such clause is built here.
+@Test(arguments: [
+  "is Error", "is any Error", "let error as any Swift.Error", "let error as Foundation.NSError",
+  "is Lost, let error",
+])
+func aCatchThatNamesWhatEveryErrorIsTakesTheThrow(what: String) {
+  let found = namedInTestSupport(
+    "func f() throws { do { fatalError(\"no kite\") } catch \(what) { print(1) } }",
+    by: [.noCrashInTestSupport])
+  #expect(found.first?.contains(passedOn.dropLast()) == true, "\(found)")
+}
+
 @Test func aStopOfSeveralLinesInTestSupportIsToldByItsParts() {
   let found = namedInTestSupport(
     "func f(_ n: Int) throws {\n  precondition(\n    n > 0,\n    \"a\"\n      + \"b\")\n}",
@@ -250,7 +356,8 @@ private let whatEndsThere = [
 
 /// The rule in force cannot ask which targets those are, so it says the other mend at each place.
 @Test func theRuleInForceTellsOfTheThrow() {
-  let clause = "; where only tests depend on this target, throw an error that says the same"
+  let clause =
+    "; where only tests depend on this target, throw an error that says the same, past any catch around it"
   for stop in ["fatalError()", "precondition(n > 0, \"a\")", "preconditionFailure(\"a\")"] {
     let text = "func f(_ n: Int) { \(stop) }"
     let found = namedInTestSupport(text, by: SwiftRule.of(.refused))

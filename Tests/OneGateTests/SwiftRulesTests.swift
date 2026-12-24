@@ -114,6 +114,7 @@ func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, r
     ("FileManager.default.currentDirectoryPath", "String"),
     ("Foundation.FileManager().currentDirectoryPath", "String"),
     ("URL.currentDirectory()", "URL"), ("Foundation.URL.currentDirectory()", "URL"),
+    (".currentDirectory()", "URL"),
   ] {
     let found = swiftFindings(
       in: "\(entry)func f(_ a: \(type) = \(read)) {}\n", of: file, builtOnMacOS: true)
@@ -129,6 +130,45 @@ func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, r
       + "file named Environment.swift"
     #expect(found == (refused ? [told] : []), "\(read)")
   }
+}
+
+/// Whose function the short spelling calls is told by what it is written for.
+@Test(arguments: [
+  ("let a = URL(filePath: b, relativeTo: .currentDirectory())", true),
+  ("let a = Foundation.URL(fileURLWithPath: b, relativeTo: .currentDirectory())", true),
+  ("let a = URL.init(filePath: b, relativeTo: .currentDirectory()).path", true),
+  ("let a: URL = .init(filePath: b, relativeTo: .currentDirectory())", true),
+  ("let a: URL = .currentDirectory()", true),
+  ("var a: Foundation.URL? = .currentDirectory()", true),
+  ("struct A { init(_ a: URL? = .currentDirectory()) {} }", true),
+  ("func f(_ b: URL?) { let a: URL = b ?? .currentDirectory() }", true),
+  ("let a: URL = (b ?? c) ?? (.currentDirectory())", true),
+  ("let a: URL = b ? .currentDirectory() : c", true),
+  ("let a: URL = b == 1 ? c : try d ?? .currentDirectory()", true),
+  ("let a: URL = b ? c : d ? .currentDirectory() : e", true),
+  ("let a: URL = .currentDirectory().appending(path: b).standardizedFileURL", true),
+  ("let a = URL(filePath: b, relativeTo: c ?? .currentDirectory().appending(path: d))", true),
+  ("let a: Kite = b ?? .currentDirectory()", false),
+  ("let a: Bool = .currentDirectory() == b", false),
+  ("let a: URL = .currentDirectory() == b ? c : d", false),
+  ("let a: URL = (b ?? .currentDirectory()).folder", false),
+  ("let a: String = .currentDirectory().name", false),
+  ("func f() { a = b ?? .currentDirectory() }", false),
+  ("let a = Kite(at: .currentDirectory())", false), ("let a: Kite = .currentDirectory()", false),
+  ("let a: Kite = .init(at: .currentDirectory())", false),
+  ("let a: Kite = .init(b, relativeTo: .currentDirectory())", false),
+  ("func f(_ a: Kite? = .init(b, relativeTo: .currentDirectory())) {}", false),
+  ("let a = fly(.init(filePath: b, relativeTo: .currentDirectory()))", true),
+  ("func f(_ a: Kite = .currentDirectory()) {}", false),
+  ("let a: Kite = .currentDirectory", false),
+  ("let a = Kite.URL(b, at: .currentDirectory())", false),
+])
+func theFolderInItsShortSpellingIsReadAtTheEntry(text: String, isFound: Bool) {
+  let found = swiftFindings(
+    in: "\(text)\n", of: "Sources/A/A.swift", builtOnMacOS: true, by: [.argumentsAtEntry])
+  #expect(found.count == (isFound ? 1 : 0))
+  let told = "Sources/A/A.swift:1: .currentDirectory() is read outside the program's entry"
+  #expect(found.allSatisfy { $0.hasPrefix(told) }, "\(found)")
 }
 
 /// A type of the program's own may have a property of either name.

@@ -478,15 +478,16 @@ hold where this says nothing.
   standing with no note on B (the last run ended between its two pushes) writes the note from them, the count of their
   points, closed ones too, and reviews nothing. Findings of ranges are shown at a session's start and sent to no
   session.
-- **A failure, a spent quota.** Either is noted on B with its time, `<reviewer> <model> range <A>..<B> failed at
-  <time>: <why>`, a spent quota with `<reviewer>'s quota is spent` as its why and no finding. Either is tried again only
-  with the next range taken, which holds B: a new tip that is due, or the same tip once a day has passed since the time
-  noted. There is no other try in this stage: a turn that a stop or a spent quota ended is not resumed by its id but
-  begun again, and resuming is a stage of its own, after this one. A spent quota ends the run's reviews by that
-  reviewer, as each turn would be spent too, and its range waits the day a failed one does. What is wrong with the
-  machine for every range (no program, no prompt, no sandbox) is refused and noted nowhere; any other error once a range is begun is that range's
-  failure, noted in general words and told in full in its finding, as a range with no note would be the one due longest
-  at each run and hold back every other.
+- **A failure, a spent quota.** A failure is noted on B with its time, `<reviewer> <model> range <A>..<B> failed at
+  <time>: <why>`, and is tried again only with the next range taken, which holds B: a new tip that is due, or the same
+  tip once a day has passed since the time noted. There is no other try of a failure in this stage: a turn that a stop
+  or a spent quota ended is not resumed by its id but begun again, and resuming is a stage of its own, after this one. A
+  spent quota says nothing of the commits, so it is said by the run, noted nowhere and written as no finding, and its
+  range stays due as it was. It ends the run's reviews by that reviewer, as each turn would be spent too, and the next
+  run tries again; a line of one that an earlier version noted on B delays nothing. What is wrong with the machine for
+  every range (no program, no prompt, no sandbox) is refused and noted nowhere; any other error once a range is begun is
+  that range's failure, noted in general words and told in full in its finding, as a range with no note would be the one
+  due longest at each run and hold back every other.
 - **The machine's file.** The key `plans` becomes `reviewer`, as it reviews plans and ranges, and in it the reviewer's
   own name is `name` and the prompt of plans `plan-prompt`, beside which ranges take a `range-prompt` of their own, as
   the machine's words for a plan ask what a plan misses; the version that reads it refuses `plans` and names the change,

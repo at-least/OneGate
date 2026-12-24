@@ -18,7 +18,7 @@ package enum GateSystem: String, Sendable, CaseIterable {
 package struct Part: Sendable {
   package let name: String
   package let system: GateSystem?
-  /// Those of its steps that run on this system, and of what they rest on.
+  /// Those of its checks and steps that run on this system, and of what they rest on.
   package let kinds: Set<KindOfAStep>
   /// The tools OneGate starts for those.
   package let tools: Set<ToolOfAStep>
@@ -78,20 +78,67 @@ package struct PartStopped: Error, CustomStringConvertible {
   package let description: String
   /// The entries it stopped at, none where a signal ended it.
   let at: [String]
+  /// Its lines stand among those of the checks that ran beside, in the order of the file.
+  let isSaid: Bool
 
   fileprivate init(_ description: String, at: String?) {
-    self.init(description, atEach: at.map { [$0] } ?? [])
+    self.description = description
+    self.at = at.map { [$0] } ?? []
+    isSaid = false
   }
 
-  fileprivate init(_ description: String, atEach at: [String]) {
-    self.description = description
-    self.at = at
+  fileprivate init(saidOfEach failed: [PartStopped]) {
+    description = failed.map(\.description).joined(separator: "\n")
+    at = failed.flatMap(\.at)
+    isSaid = true
   }
 }
 
 package enum Line: Equatable, Sendable {
   case passed(String)
   case failed(String)
+}
+
+/// How a check or a step stands in a run by the passes recorded before it.
+private enum Standing {
+  case isSkipped(why: String)
+  /// It never ran for what it reads, by the counts and with the tools of now.
+  case neverRan
+  /// It failed when it last ran, or this run goes by no pass.
+  case runs
+}
+
+/// How a check ended, before it is told: of several at once each is told in the order of the file.
+private struct Tried: Sendable {
+  let result: Result<Void, any Error>
+  /// Which has ended.
+  let time: TimeOfAStep
+  /// By the machine's clock.
+  let began: Double
+  let ended: Double
+
+  init(by clock: @escaping ClockOfBounds, _ work: () throws -> Void) {
+    let time = TimeOfAStep(by: clock)
+    self.time = time
+    began = Date().timeIntervalSince1970
+    result = Result {
+      try refuseIfInterrupted()
+      try TimeOfAStep.$current.withValue(time, operation: work)
+      try refuseIfInterrupted()
+    }
+    time.end()
+    ended = Date().timeIntervalSince1970
+  }
+}
+
+/// A check that only reads the repository's files, and so may run beside others.
+struct CheckThatReads: Sendable {
+  let name: String
+  /// Nil for one with no `"reads"`.
+  let recorded: StepOfARecord?
+  /// Its `"reads"`.
+  let reads: [String]?
+  let work: @Sendable () throws -> Void
 }
 
 package final class Steps: ~Sendable {
@@ -112,6 +159,8 @@ package final class Steps: ~Sendable {
   fileprivate private(set) var skipped: [String] = []
   fileprivate private(set) var passed: [String] = []
   fileprivate private(set) var elsewhere: [(step: String, system: GateSystem)] = []
+  /// The one line that says so names all of the part.
+  fileprivate private(set) var isSkippedWhole = false
   /// Each test step called, run or not.
   fileprivate private(set) var steps: [String] = []
   /// Each test step that ships files, in every run, with its suites.
@@ -121,6 +170,8 @@ package final class Steps: ~Sendable {
     []
   /// A step's program passed, and the step failed for a file it ships.
   fileprivate private(set) var failedForWhatShips = false
+  /// The steps that failed for the crash of another repository's test program alone, those that rest on one of them too.
+  private var ofAnothersCrash: Set<String> = []
 
   fileprivate init(
     of part: Part, running: StepsRun, files: [String], root: String, passes: StepPasses?,
@@ -216,48 +267,232 @@ package final class Steps: ~Sendable {
 
   @discardableResult
   package func check<Made>(_ name: String, _ work: () throws -> Made) throws(PartStopped) -> Made {
-    if let why = nameRefusal(name, of: "check") { throw PartStopped(why, at: name) }
-    let time = TimeOfAStep(by: clock)
+    try check(name, as: nil, reads: nil, work)
+  }
+
+  /// `recorded` is what the check's pass is kept for, and `reads` its own `"reads"`, both nil for one that has none. It
+  /// runs whatever it passed for: where a check need not run its whole part is skipped (`skipWhole`).
+  @discardableResult
+  func check<Made>(
+    _ name: String, as recorded: StepOfARecord?, reads: [String]?, _ work: () throws -> Made
+  ) throws(PartStopped) -> Made {
+    try refuse(checkNamed: name)
+    try sayWhyItRuns(name, recorded)
     let killed = killedForMemory()
     let there = namesLeft(by: name)
     defer { note(whatIsLeftBy: name, since: there) }
-    let made: Made
-    do {
-      try refuseIfInterrupted()
+    var made: Made?
+    let tried = Tried(by: clock) {
       made = try inItsFolder("\(part)/\(name)") {
-        try TimeOfAStep.$current.withValue(time) {
-          try during("the check \(part)/\(name)", work)
-        }
+        try during("the check \(part)/\(name)", work)
       }
-      try refuseIfInterrupted()
-    } catch {
-      if isInterrupted { throw PartStopped("\(error)", at: nil) }
-      RunTimer.current?.step("\(part)/\(name)", took: time, passed: false)
-      let memory = memoryKillsSaid(before: killed, after: killedForMemory())
-      throw PartStopped(
-        "\(name) failed after \(time.said): \(error)\(memory)", at: name)
     }
-    RunTimer.current?.step("\(part)/\(name)", took: time, passed: true)
-    sayLine(.passed("\(part): \(name) passed (\(time.said))"))
-    passed.append(name)
+    try tell(tried, of: name, as: recorded, reads: reads) {
+      memoryKillsSaid(before: killed, after: killedForMemory())
+    }
+    guard let made else { fatalError("the check \(name) passed and made nothing") }
     return made
   }
 
-  /// Checks of which none rests on one before it: each runs whatever the others found, so that one run shows every
-  /// failure of them, told after those that passed, and the part stops there.
-  func checks(_ all: [(name: String, work: () throws -> Void)]) throws(PartStopped) {
-    var failed: [PartStopped] = []
+  /// Checks of which none rests on one before it, as each only reads: they run side by side, as many at once as the
+  /// machine has cores and never under two, on threads of the call's own, and each whatever the others found, so that one run shows every failure of them, each told in
+  /// the order of `all`, and the part stops there. Under `one-gate reads` they run one after another, as the time at
+  /// which a file was opened tells there which check opened it.
+  func checks(_ all: [CheckThatReads]) throws(PartStopped) {
+    if all.isEmpty { return }
     for one in all {
+      try refuse(checkNamed: one.name)
+      try sayWhyItRuns(one.name, one.recorded)
+    }
+    let names = all.map { "\(part)/\($0.name)" }.joined(separator: " ")
+    // they start no program and leave nothing, so what is there of the run's folder is looked at once, before them all
+    let gone = goneTemporaryFolder(after: "what ran before \(names)")
+    let clock = clock
+    let tried = during("the \(all.count == 1 ? "check" : "checks") \(names)") {
+      if let gone { return all.map { _ in Tried(by: clock) { throw Refused(gone) } } }
+      if case .traced = running { return all.map { Tried(by: clock, $0.work) } }
+      // the system may have no second thread for atOnce while others use them, and one core has two at work all the same
+      let most = max(2, ProcessInfo.processInfo.activeProcessorCount)
+      return eachOnAThread(all, atMost: most) { Tried(by: clock, $0.work) }
+    }
+    var failed: [PartStopped] = []
+    for (one, tried) in zip(all, tried) {
       do {
-        try check(one.name, one.work)
+        try tell(tried, of: one.name, as: one.recorded, reads: one.reads)
       } catch {
         if isInterrupted { throw error }
+        sayLine(.failed("\(part): \(error)"))
         failed.append(error)
       }
     }
-    guard let last = failed.popLast() else { return }
-    for one in failed { sayLine(.failed("\(part): \(one)")) }
-    throw PartStopped(last.description, atEach: failed.flatMap(\.at) + last.at)
+    if !failed.isEmpty { throw PartStopped(saidOfEach: failed) }
+  }
+
+  private func refuse(checkNamed name: String) throws(PartStopped) {
+    if let why = nameRefusal(name, of: "check") { throw PartStopped(why, at: name) }
+  }
+
+  /// Says how a check ended and records it; one that failed stops the part. `memory` tells what the system killed
+  /// meanwhile, where the check started a program.
+  private func tell(
+    _ tried: Tried, of name: String, as recorded: StepOfARecord?, reads: [String]?,
+    memory: () -> String = { "" }
+  ) throws(PartStopped) {
+    if reads != nil { note(name, isACheck: true, reads: reads, from: tried.began, to: tried.ended) }
+    if case .failure(let error) = tried.result {
+      if isInterrupted { throw PartStopped("\(error)", at: nil) }
+      RunTimer.current?.step("\(part)/\(name)", took: tried.time, passed: false)
+      if let recorded {
+        // the list of a package's tests has no reads for a path to be added to
+        if reads != nil { try sayWhereItWasSkippedSince(name, recorded) }
+        try known(name) { try passes?.note(recorded, passed: false) }
+      }
+      throw PartStopped("\(name) failed after \(tried.time.said): \(error)\(memory())", at: name)
+    }
+    RunTimer.current?.step("\(part)/\(name)", took: tried.time, passed: true)
+    sayLine(.passed("\(part): \(name) passed (\(tried.time.said))"))
+    passed.append(name)
+    if let recorded {
+      try known(name) { try passes?.note(recorded, passed: true) }
+      try sayWhyItsPassServesNone(recorded, name, hasPassed: true)
+    }
+  }
+
+  /// For `one-gate reads`, whose run alone is traced.
+  private func note(
+    _ name: String, isACheck: Bool, reads: [String]?, from began: Double, to ended: Double
+  ) {
+    guard case .traced(let noted) = running else { return }
+    do {
+      try noted.note(
+        StepRan(
+          part: part, step: name, isACheck: isACheck, reads: reads.map(thoseThatNameAFile),
+          began: began, ended: ended))
+    } catch { sayLine(.failed("\(part): \(name) is not noted for one-gate reads: \(error)")) }
+  }
+
+  private func thoseThatNameAFile(_ paths: [String]) -> [String] {
+    paths.filter { path in files.contains { isInside($0, folder: path) } }
+  }
+
+  /// A check or a step as its passes are looked for and recorded. `paths` are those a change of which runs it again.
+  func recorded(
+    _ name: String, isACheck: Bool, of kinds: Set<KindOfAStep>, with tools: Set<ToolOfAStep>,
+    paths: [String], saying says: String
+  ) -> StepOfARecord {
+    StepOfARecord(
+      name: "\(part)/\(name)", isACheck: isACheck, kinds: kinds, tools: tools,
+      paths: thoseThatNameAFile(paths), says: says)
+  }
+
+  /// Whether this run leaves out what passed before: `one-gate test` alone does.
+  var goesByPasses: Bool {
+    if case .changed = running { true } else { false }
+  }
+
+  /// Why this run need not run the check or the step, by what it passed for before; nil where it is to run.
+  func whyItIsSkipped(
+    _ name: String, _ recorded: StepOfARecord, onlyInAll: Bool = false
+  ) throws(PartStopped) -> String? {
+    if case .isSkipped(let why) = try standing(of: name, recorded, onlyInAll: onlyInAll) {
+      why
+    } else {
+      nil
+    }
+  }
+
+  private func standing(
+    of name: String, _ recorded: StepOfARecord, onlyInAll: Bool = false
+  ) throws(PartStopped) -> Standing {
+    guard case .changed(let since, let runningAgain) = running,
+      !runningAgain.contains(recorded.name)
+    else { return .runs }
+    if let end = try known(name, { try passes?.lastEnd(of: recorded) }) {
+      // where it failed, whatever changed since the last pass of all: that run may have been the one it failed
+      if !end.passed { return .runs }
+      return .isSkipped(
+        why: "it passed for the files it reads, by OneGate \(end.version)"
+          + (try known(name) {
+            try passes?.saidOfThoseNotFound(of: recorded, goingBy: end.tools) ?? ""
+          }))
+    }
+    if onlyInAll {
+      return try known(name, { try passes?.failedForTheLastCommit(recorded) }) == true
+        ? .runs : .isSkipped(why: "it runs in one-gate test --all alone")
+    }
+    guard let last = try known(name, { try lastPass(serving: recorded, of: since) }),
+      !last.changedWhatIsRead(by: recorded.paths)
+    else { return .neverRan }
+    return .isSkipped(
+      why:
+        "nothing it reads changed since \(last.commit), the last commit every step passed for, by OneGate "
+        + last.version
+        + (try known(name) {
+          try passes?.saidOfThoseNotFound(of: recorded, goingBy: last.tools) ?? ""
+        }))
+  }
+
+  /// Leaves the whole part out of this run, said in one line: each check and step of it here, with why it need not run.
+  func skipWhole(_ entries: [(name: String, why: String)]) {
+    let names = entries.map(\.name)
+    var whys: [(why: String, names: [String])] = []
+    for (name, why) in entries {
+      if let at = whys.firstIndex(where: { $0.why == why }) {
+        whys[at].names.append(name)
+      } else {
+        whys.append((why, [name]))
+      }
+    }
+    let said = whys.map {
+      "of \(whys.count == 1 ? "each" : $0.names.joined(separator: " ")), \($0.why)"
+    }
+    sayLine(
+      .passed(
+        "\(part): skipped \(names.joined(separator: " ")), the whole part: \(said.joined(separator: "; "))"
+      ))
+    skipped += names
+    isSkippedWhole = true
+  }
+
+  /// Before a check or a step that has no end by the counts and tools of now: which of them voids the pass it had; and
+  /// that the pass it may come to serves no later run, where that is known.
+  private func sayWhyItRuns(
+    _ name: String, _ recorded: StepOfARecord?, standing given: Standing? = nil
+  ) throws(PartStopped) {
+    guard let recorded else { return }
+    let standing = if let given { given } else { try standing(of: name, recorded) }
+    if case .changed(let since, _) = running, case .neverRan = standing,
+      let raised = try known(
+        name,
+        {
+          try passes?.whyAPassOfBeforeIsNone(
+            recorded, lastPass: since.first { !$0.changedWhatIsRead(by: recorded.paths) })
+        })
+    {
+      sayLine(.passed("\(part): \(name) \(raised)"))
+    }
+    try sayWhyItsPassServesNone(recorded, name, hasPassed: false)
+  }
+
+  /// Of one that failed in a run of all, for what is of this repository: that the runs of the changed steps left it out
+  /// since the last pass of all, by its `"reads"`, so that these may miss a path.
+  private func sayWhereItWasSkippedSince(
+    _ name: String, _ recorded: StepOfARecord
+  ) throws(PartStopped) {
+    guard case .all(let since) = running, !failedForAnothersCrash(name),
+      let last = try known(name, { try lastPass(serving: recorded, of: since) }),
+      !last.changedWhatIsRead(by: recorded.paths),
+      // where a tool is not found it may fail for that alone, whatever it reads
+      try known(name, { try passes?.isMissingATool(recorded) }) != true
+    else { return }
+    let (left, whose) =
+      recorded.isACheck
+      ? ("may have skipped it with its part", "the check") : ("skipped it", "its test")
+    sayLine(
+      .failed(
+        "\(part): \(name) reads none of the files changed since \(last.commit), the last commit every step "
+          + "passed for, so each run of the changed steps since \(left): when its failure comes from a file "
+          + "of those, add the path \(whose) reads to its reads"))
   }
 
   /// `onlyInAll` is for a step too slow for each commit, or one that takes another machine: `one-gate test` skips it, but
@@ -308,55 +543,18 @@ package final class Steps: ~Sendable {
       leave(name, to: system)
       return nil
     }
-    let read = reads.map { paths in
-      paths.filter { path in files.contains { isInside($0, folder: path) } }
+    let recorded = reads.map {
+      self.recorded(name, isACheck: false, of: kinds, with: tools, paths: $0, saying: says)
     }
-    let recorded = read.map {
-      StepOfARecord(name: "\(part)/\(name)", kinds: kinds, tools: tools, paths: $0, says: says)
-    }
-    if case .changed(let since, let runningAgain) = running, let read, let recorded,
-      !runningAgain.contains(recorded.name)
-    {
-      let end = try known(name) { try passes?.lastEnd(of: recorded) }
-      let why: String? =
-        if let end {
-          // where it failed, whatever changed since the last pass of all: that run may have been the one it failed
-          end.passed
-            ? "it passed for the files it reads, by OneGate \(end.version)"
-              + (try known(name) {
-                try passes?.saidOfThoseNotFound(of: recorded, goingBy: end.tools) ?? ""
-              }) : nil
-        } else if onlyInAll {
-          try known(name, { try passes?.failedForTheLastCommit(recorded) }) == true
-            ? nil : "it runs in one-gate test --all alone"
-        } else if let last = try known(name, { try lastPass(serving: recorded, of: since) }),
-          !last.changedWhatIsRead(by: read)
-        {
-          "nothing it reads changed since \(last.commit), the last commit every step passed for, by OneGate "
-            + last.version
-            + (try known(name) {
-              try passes?.saidOfThoseNotFound(of: recorded, goingBy: last.tools) ?? ""
-            })
-        } else {
-          nil
-        }
-      if end == nil, why == nil, !onlyInAll,
-        let raised = try known(
-          name,
-          {
-            try passes?.whyAPassOfBeforeIsNone(
-              recorded, lastPass: since.first { !$0.changedWhatIsRead(by: read) })
-          })
-      {
-        sayLine(.passed("\(part): \(name) \(raised)"))
-      }
-      if let why {
+    if let recorded {
+      let standing = try standing(of: name, recorded, onlyInAll: onlyInAll)
+      if case .isSkipped(let why) = standing {
         sayLine(.passed("\(part): \(name) skipped: \(why)"))
         skipped.append(name)
         return nil
       }
+      try sayWhyItRuns(name, recorded, standing: standing)
     }
-    if let recorded { try sayWhyItsPassServesNone(recorded, name, hasPassed: false) }
     if let ships, case .all = running { try refuseWhatCannotShip(ships, of: name) }
     let time = TimeOfAStep(by: clock)
     let killed = killedForMemory()
@@ -364,14 +562,7 @@ package final class Steps: ~Sendable {
     let there = namesLeft(by: name)
     defer {
       note(whatIsLeftBy: name, since: there)
-      if case .traced(let noted) = running {
-        do {
-          try noted.note(
-            StepRan(
-              part: part, step: name, reads: read, began: beganAt,
-              ended: Date().timeIntervalSince1970))
-        } catch { sayLine(.failed("\(part): \(name) is not noted for one-gate reads: \(error)")) }
-      }
+      note(name, isACheck: false, reads: reads, from: beganAt, to: Date().timeIntervalSince1970)
     }
     do {
       try refuseIfInterrupted()
@@ -406,18 +597,7 @@ package final class Steps: ~Sendable {
       let memory = memoryKillsSaid(before: killed, after: killedForMemory())
       sayLine(
         .failed("\(part): \(name) failed after \(time.said): \(error)\(memory)"))
-      if case .all(let since) = running, let read, let recorded,
-        let last = try known(name, { try lastPass(serving: recorded, of: since) }),
-        !last.changedWhatIsRead(by: read),
-        // where a tool is not found it may fail for that alone, whatever it reads
-        try known(name, { try passes?.isMissingATool(recorded) }) != true
-      {
-        sayLine(
-          .failed(
-            "\(part): \(name) reads none of the files changed since \(last.commit), the last commit every step "
-              + "passed for, so each run of the changed steps since skipped it: when its failure comes from a file "
-              + "of those, add the path its test reads to its reads"))
-      }
+      if let recorded { try sayWhereItWasSkippedSince(name, recorded) }
       failed.append("\(part)/\(name)")
       if let recorded { try known(name) { try passes?.note(recorded, passed: false) } }
       return nil
@@ -444,13 +624,13 @@ package final class Steps: ~Sendable {
     }
   }
 
-  /// What the records and the tools answer of a step, whose part stops where they give none.
+  /// What the records and the tools answer of a check or a step, whose part stops where they give none.
   private func known<Answer>(_ step: String, _ look: () throws -> Answer) throws(PartStopped)
     -> Answer
   {
     do { return try look() } catch {
       throw PartStopped(
-        "what the test step \(step) passed for before is not known: \(error)",
+        "what \(step) passed for before is not known: \(error)",
         at: isInterrupted ? nil : step)
     }
   }
@@ -460,6 +640,12 @@ package final class Steps: ~Sendable {
     sayLine(.passed("\(part): \(name) not run here, as it is left to \(system.rawValue)"))
     elsewhere.append((name, system))
   }
+
+  /// Said of a check or a step that fails for the crash of another repository's test program, as the run says of a failure
+  /// of such alone that nothing is to be mended for it.
+  func noteAnothersCrash(_ name: String) { ofAnothersCrash.insert(name) }
+
+  func failedForAnothersCrash(_ name: String) -> Bool { ofAnothersCrash.contains(name) }
 
   /// A step that cannot run, for a reason of another entry: the part fails by it too.
   func fail(_ name: String, _ why: String) {
@@ -603,19 +789,20 @@ extension LastPass {
 
 /// `ends` says how the parts that did not pass ended, and `named` those of its words that name a check or a step.
 /// `passed` are the steps and the checks that ran and passed, each as `<part>/<name>`; `needARunOfAll` is as
-/// `WhereAGateStopped.parts` has it.
+/// `WhereAGateStopped.parts` has it, and so is `isOfAnothersCrash`.
 package func runParts(
   _ parts: [Part], running: StepsRun, files: [String], root: String = "",
   passes: StepPasses? = nil, say: @escaping (Line) -> Void
 ) throws -> (
   ends: [String], named: [String], passed: [String], skipped: [String],
   elsewhere: [(name: String, system: GateSystem)],
-  shipped: [ShippedFiles], needARunOfAll: Bool
+  shipped: [ShippedFiles], needARunOfAll: Bool, isOfAnothersCrash: Bool
 ) {
   var shipped: [ShippedFiles] = []
   var failed: [String] = []
   var passed: [String] = []
   var needARunOfAll = false
+  var isOfAnothersCrash = true
   var skipped: [String] = []
   var elsewhere: [(name: String, system: GateSystem)] = []
   var left: [String] = []
@@ -651,17 +838,28 @@ package func runParts(
     passed += steps.passed.map { "\(part.name)/\($0)" }
     if steps.failedForWhatShips || unremoved != nil { needARunOfAll = true }
     if let stopped {
-      say(.failed("\(part.name): \(stopped)"))
+      let failedSteps = steps.failed.map { String($0.dropFirst(part.name.count + 1)) }
+      if stopped.at.isEmpty
+        || !(stopped.at + failedSteps).allSatisfy(steps.failedForAnothersCrash)
+      {
+        isOfAnothersCrash = false
+      }
+      if !stopped.isSaid { say(.failed("\(part.name): \(stopped)")) }
       ends.append("stopped at \(stopped.at.map { "\(part.name)/\($0)" }.joined(separator: " "))")
       break
     }
     let (untested, isForWhatShips) = try shippedUntested(
       by: steps, of: part.name, root: root, into: &shipped, say: say)
     failed += untested
+    if !(steps.failed + untested).allSatisfy({
+      steps.failedForAnothersCrash(String($0.dropFirst(part.name.count + 1)))
+    }) {
+      isOfAnothersCrash = false
+    }
     if isForWhatShips { needARunOfAll = true }
     skipped += steps.skipped.map { "\(part.name)/\($0)" }
     elsewhere += steps.elsewhere.map { ("\(part.name)/\($0.step)", $0.system) }
-    if steps.failed.isEmpty, untested.isEmpty, unremoved == nil {
+    if steps.failed.isEmpty, untested.isEmpty, unremoved == nil, !steps.isSkippedWhole {
       say(.passed("\(part.name): \(summary(passed: steps.passed, skipped: steps.skipped))"))
     }
   }
@@ -670,7 +868,10 @@ package func runParts(
   }
   let named = ends
   ends += left.map { "left \($0), which cannot be removed: delete it" }
-  return (ends, named, passed, skipped, elsewhere, shipped, needARunOfAll)
+  return (
+    ends, named, passed, skipped, elsewhere, shipped, needARunOfAll,
+    isOfAnothersCrash: isOfAnothersCrash && !ends.isEmpty && !needARunOfAll
+  )
 }
 
 /// The steps of the part whose shipped files no suite of theirs tested as they ship, each said; what the others shipped
@@ -724,6 +925,8 @@ private func shippedUntested(
       || !notAfter.allSatisfy({ steps.failed.contains("\(part)/\($0)") })
     {
       isForWhatShips = true
+    } else if notAfter.allSatisfy(steps.failedForAnothersCrash) {
+      steps.noteAnothersCrash(made.step)
     }
   }
   return (untested, isForWhatShips)

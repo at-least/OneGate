@@ -48,7 +48,8 @@ func rangePrompt(
 
 /// The range of a clone reviewed by one of the machine's reviewers, under its lock, and the end noted on origin as R2's
 /// line on the range's tip: its points written as findings first, in one commit with their proofs, and a failure as the
-/// range's failed finding; a spent quota is noted and writes no finding. The range is looked for once the lock is held,
+/// range's failed finding. A spent quota says nothing of the commits: it is said, noted nowhere and written as no finding,
+/// so the range stays due as it was, and the next run tries it again. The range is looked for once the lock is held,
 /// as another run may have had it meanwhile: nil, and said, where none is left, or where the one that is left is not
 /// due at `dueAt`, where that is given, as one that failed meanwhile. A review that finished closes the failed findings
 /// of the reviewer whose tip it holds, as reviewed. Where findings of the tip and the reviewer stand with no note (a
@@ -85,8 +86,11 @@ func reviewRange(
         "one-gate review: the range \(reviewed) of \(repository), \(range.commits.count) commits, by "
           + "\(reviewer.name) (\(reviewer.model))"))
     try removeWhatEndedReviewsLeft(home: home, say: say)
-    func note(_ end: RangeReviewEnd) throws -> String {
-      let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
+    /// The line noted, nil for an end that is noted nowhere.
+    func note(_ end: RangeReviewEnd) throws -> String? {
+      guard
+        let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
+      else { return nil }
       try appendNote(
         line, on: range.tip, of: reviewer, in: clone, again: "one-gate review range in \(clone)",
         say: say)
@@ -98,8 +102,7 @@ func reviewRange(
         $0.id.hasPrefix(prefix) && $0["reviewer"] == reviewer.name
       }
     }
-    if !standing.isEmpty {
-      let line = try note(.points(standing.count))
+    if !standing.isEmpty, let line = try note(.points(standing.count)) {
       say(
         .passed(
           "one-gate review: \(standing.count) findings of \(range.tip.prefix(12)) by \(reviewer.name) stood with no "
@@ -124,7 +127,14 @@ func reviewRange(
       }
       return answered.end
     }
-    let line = try note(end)
+    guard let line = try note(end) else {
+      say(
+        .passed(
+          "one-gate review: \(reviewer.name)'s quota is spent, so the range \(reviewed) of \(repository) is not "
+            + "reviewed, and nothing is noted: the next run tries it again; the answer is \(underReview.answer) "
+            + "(\(seconds(since: began))s)"))
+      return end
+    }
     say(
       .passed(
         "one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line); the answer is "
@@ -207,7 +217,7 @@ private struct RangeUnderReview {
           throw error
         }
         answered.end = .points(count)
-      case .quotaSpent: answered.end = .quotaSpent(at: timestamp())
+      case .quotaSpent: answered.end = .quotaSpent
       case .failed(let why):
         answered.failure = why
         answered.end = .failed(at: timestamp(), why: why)
@@ -264,7 +274,7 @@ private func refusal(ofAFailureAs why: String) -> String {
 /// `one-gate review range`, in a checkout: its range reviewed now by each of the machine's reviewers, due or not, after
 /// the fetch of origin and its notes, each having ranges of its own; where a reviewer has no finished line the default
 /// branch reaches, a start line is noted on its tip and nothing is reviewed. A failed review is noted and written as a
-/// finding. Given are the names of those that failed, each said.
+/// finding, and a spent quota is said alone (`reviewRange`). Given are the names of those that failed, each said.
 func reviewRangeOfACheckout(
   in folder: String, by reviewers: [Reviewer], shown: [String], home: String, say: (Line) -> Void
 ) throws -> [String] {
@@ -330,7 +340,8 @@ func whyNothingIsReviewed(of clone: String, findings: String?, machineFile: Stri
 /// reviews: in each clone, after the fetch of origin and its notes, each plan `plansToReview` finds reviewed, as a plan
 /// holds work back, by each reviewer that has not, and a start noted where a reviewer has none; then by each reviewer one range
 /// alone, of all the clones' that are due, the one due longest, so that a plan waits for one range's turn of each at
-/// most. A spent quota ends that reviewer's reviews of the run, as each turn of it would be spent too, and no other's.
+/// most. A spent quota ends that reviewer's reviews of the run, as each turn of it would be spent too, and no other's, and
+/// the run's last line says so.
 /// A clone `whyNothingIsReviewed` names a reason for is passed over before anything of it is fetched, and said. A clone that
 /// cannot be looked at, or a review that fails, is said and the rest go on; it ends refused where any did.
 func reviewWaiting(
@@ -399,14 +410,17 @@ func reviewWaiting(
     // read for each, as the range before may have taken more than an hour
     let now = Date()
     var range = "no range was due"
+    let noneAsSpent =
+      "no range was reviewed, as its quota is spent, and the next run tries again"
     if quotaSpent.contains(name) {
-      range = "no range was reviewed, as its quota is spent"
+      range = noneAsSpent
     } else if let next = rangeDueLongest(ranges, at: now) {
       range = "the range of \(next.clone), due longest, had its turn"
       do {
         let end = try reviewRange(
           of: next.clone, by: reviewer, shown: machine.shown, home: home, dueAt: now, say: say)
         if end == nil { range = "the range of \(next.clone), due longest, was left, as said above" }
+        if case .quotaSpent? = end { range = noneAsSpent }
         if case .failed(_, let why)? = end { throw Refused(refusal(ofAFailureAs: why)) }
       } catch {
         try said(error, of: "\(next.clone) by \(name)")

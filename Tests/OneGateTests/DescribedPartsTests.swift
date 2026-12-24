@@ -11,15 +11,17 @@ private func described(_ steps: String, checks: String = "") -> String {
     + (steps.isEmpty ? "" : ", \"steps\": [\(steps)]") + "}]}\n"
 }
 
-private func run(_ folder: String, _ run: Run = .changed) throws -> (
-  status: Int32, said: [Line]
-) {
+private func run(
+  _ folder: String, _ run: Run = .changed, clock: @escaping ClockOfBounds = { .now }
+) throws -> (status: Int32, said: [Line]) {
   let repository = try Repository(holding: folder)
   let made = try description(
     reading: try Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(descriptionFile)")),
     files: try repository.files())
   var said: [Line] = []
-  let status = runGate(made.gateParts(), repository: folder, run: run) { said.append($0) }
+  let status = runGate(made.gateParts(clock: clock), repository: folder, run: run) {
+    said.append($0)
+  }
   return (status, said)
 }
 
@@ -36,8 +38,10 @@ private func entries(_ said: [Line]) -> [String] {
   }
 }
 
-private func entriesSaid(in folder: String) throws -> [String] {
-  entries(try run(folder).said)
+private func entriesSaid(
+  in folder: String, clock: @escaping ClockOfBounds = { .now }
+) throws -> [String] {
+  entries(try run(folder, clock: clock).said)
 }
 
 /// A step that appends its name to the file `ran`, which git ignores.
@@ -152,7 +156,8 @@ private func ran(in folder: String) -> [String] {
     let said = try entriesSaid(in: folder)
     #expect(
       said.contains(
-        "p: one skipped: it passed for the files it reads, by OneGate \(oneGateVersion)"),
+        "p: skipped one, the whole part: of each, it passed for the files it reads, by OneGate \(oneGateVersion)"
+      ),
       "\(said)")
     #expect(ran(in: folder) == ["one"])
   }
@@ -201,6 +206,162 @@ private func ran(in folder: String) -> [String] {
     try write([descriptionFile: file("y")], in: folder)
     _ = try run(folder)
     #expect(ran(in: folder) == ["one", "one"])
+  }
+}
+
+/// What a check built of its files may be what the later one runs, which names its own alone.
+@Test func aCheckIsRunAgainForWhatACheckBeforeItReads() throws {
+  func check(_ name: String, reads: String) -> String {
+    "{\"check\": \"\(name)\", \"run\": [\"true\"], \"reads\": [\"\(reads)\"], \"fix\": \"mend it\"}"
+  }
+  let part = try #require(
+    try description(
+      reading: Data(
+        described(
+          "",
+          checks: [check("build", reads: "a"), check("rule", reads: "b")].joined(
+            separator: ", ")
+        ).utf8), files: ["a", "b"]
+    ).parts.first)
+  #expect(part.checks.map { part.paths(of: $0) } == [["a"], ["b", "a"]])
+}
+
+@Test func aCheckThatFailsReadingNoFileChangedSinceTheLastPassIsSaidToReadTooFew() throws {
+  let check = #"{"check": "c", "run": ["sh", "-c", "! test -e b"], "reads": ["a"], "fix": "f"}"#
+  try inRepository([
+    "a": "1", ".gitignore": "ran\n", descriptionFile: described(step("one"), checks: check),
+  ]) { folder in
+    #expect(try run(folder, .all).status == 0)
+    let last = String(try gitAnswer(["rev-parse", "HEAD"], in: folder).prefix(12))
+    try write(["b": "1"], in: folder)
+    try commit("b", in: folder)
+    let said = entries(try run(folder, .all).said)
+    #expect(
+      said.first
+        == "p: c reads none of the files changed since \(last), the last commit every step passed for, so each run of the "
+        + "changed steps since may have skipped it with its part: when its failure comes from a file of those, add the "
+        + "path the check reads to its reads", "\(said)")
+  }
+}
+
+/// What a reader would else look for: why a build runs where no step does.
+@Test func thePartSaysWhichCheckHasNotPassedWhereNoStepIsToRun() throws {
+  let checks = [
+    #"{"check": "build", "run": ["true"], "reads": ["a"], "fix": "f"}"#,
+    #"{"check": "rule", "run": ["true"], "reads": ["b"], "fix": "f"}"#,
+  ].joined(separator: ", ")
+  try inRepository([
+    "a": "1", "b": "1", ".gitignore": "ran\n", descriptionFile: described("", checks: checks),
+  ]) { folder in
+    // all of them, which their own lines say
+    #expect(
+      try entriesSaid(in: folder) == ["p: build passed", "p: rule passed", "p: passed build rule"])
+    try write(["b": "2"], in: folder)
+    #expect(
+      try entriesSaid(in: folder) == [
+        "p: runs, each check of it, as its check rule has not passed for the files read and for what \(descriptionFile) says",
+        "p: build passed", "p: rule passed", "p: passed build rule",
+      ])
+  }
+}
+
+/// Each for its own reason; what is left to the other system is said as in a part that runs.
+@Test func aPartSkippedWholeSaysWhyOfEachAndWhatIsLeft() throws {
+  let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
+  let steps = [
+    step("one"), step("slow", "\"only-in-all\": true, \"reads\": [\"a\"]"),
+    step("theirs", "\"only-on\": \"\(other.described)\", \"reads\": [\"a\"]"),
+  ].joined(separator: ", ")
+  try inRepository(["a": "1", ".gitignore": "ran\n", descriptionFile: described(steps)]) { folder in
+    #expect(try run(folder).status == 0)
+    let (_, said) = try run(folder)
+    #expect(
+      entries(said) == [
+        "p: skipped one slow, the whole part: of one, it passed for the files it reads, by OneGate \(oneGateVersion); "
+          + "of slow, it runs in one-gate test --all alone",
+        "p: theirs not run here, as it is left to \(other.rawValue)",
+      ])
+    #expect(
+      "\(String(describing: said.last))".contains("; left to \(other.rawValue): p/theirs"),
+      "\(said)")
+    #expect(ran(in: folder) == ["one"])
+  }
+}
+
+/// No run of the changed steps runs the one step that reads the target, so the list's own pass is of what that step reads,
+/// written or told by the manifest.
+@Test(arguments: [
+  #""reads": ["server/Tests/BTests", "server/Package.swift"]"#, #""reads-its-sources": true"#,
+])
+func aNewTestInATargetOfAStepOfTheRunOfAllAloneIsToldByTheRunOfTheChangedSteps(reads: String)
+  throws
+{
+  let file = described(
+    #"{"step": "a", "swift-test": {"package": "server", "targets": ["ATests"]}, "reads": ["server/Tests/ATests", "server/Package.swift"]}, "#
+      + #"{"step": "b", "swift-test": {"package": "server", "targets": ["BTests"], "suites": ["B"]}, "only-in-all": true, "#
+      + "\(reads)}",
+    checks:
+      #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "reads": ["server/Tests/ATests"], "fix": "f"}"#
+  )
+  func tests(_ name: String) -> String {
+    "import Testing\n@Suite struct \(name) { @Test func a() {} }\n"
+  }
+  try inRepository([
+    "server/Package.swift":
+      "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"server\", "
+      + "targets: [.testTarget(name: \"ATests\"), .testTarget(name: \"BTests\")])\n",
+    "server/Tests/ATests/a.swift": tests("A"), "server/Tests/BTests/b.swift": tests("B"),
+    ".gitignore": ".build/\nPackage.resolved\n", descriptionFile: file,
+  ]) { folder in
+    let first = try run(folder)
+    try #require(first.status == 0, "\(first.said)")
+    #expect(
+      try entriesSaid(in: folder).first?.hasPrefix("p: skipped build a b test-list-server, ")
+        == true)
+    try write(["server/Tests/BTests/c.swift": tests("C")], in: folder)
+    let (status, said) = try run(folder)
+    #expect(status == 1)
+    #expect(
+      entries(said).contains {
+        $0.contains("the suite C of BTests: 1 tests of the package server that no")
+      },
+      "\(said)")
+  }
+}
+
+/// A target or a suite that no entry runs is refused by the list of the package's tests alone, and one entry less may leave
+/// one so, though no file that another reads changed.
+@Test func aPackagesTestsAreListedAgainOnceAnEntryThatRunsThemIsTakenOut() throws {
+  func file(_ targets: [String]) -> String {
+    described(
+      targets.map {
+        "{\"step\": \"\($0)\", \"swift-test\": {\"package\": \"server\", \"targets\": [\"\($0)\"]}, \"reads\": [\"server\"]}"
+      }.joined(separator: ", "),
+      checks:
+        #"{"check": "build", "run": ["swift", "build", "--build-tests"], "in": "server", "reads": ["server"], "fix": "f"}"#
+    )
+  }
+  try inRepository([
+    "server/Package.swift":
+      "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"server\", "
+      + "targets: [.testTarget(name: \"ATests\"), .testTarget(name: \"BTests\")])\n",
+    "server/Tests/ATests/a.swift": "import Testing\n@Suite struct A { @Test func a() {} }\n",
+    "server/Tests/BTests/b.swift": "import Testing\n@Suite struct B { @Test func b() {} }\n",
+    ".gitignore": ".build/\nPackage.resolved\n", descriptionFile: file(["ATests", "BTests"]),
+  ]) { folder in
+    let first = try run(folder)
+    try #require(first.status == 0, "\(first.said)")
+    let second = try entriesSaid(in: folder)
+    #expect(second.count == 1, "\(second)")
+    #expect(
+      second.first?.hasPrefix("p: skipped build ATests BTests test-list-server, ") == true,
+      "\(second)")
+    try write([descriptionFile: file(["ATests"])], in: folder)
+    let (status, said) = try run(folder)
+    #expect(status == 1)
+    #expect(
+      entries(said).contains { $0.contains("no \"swift-test\" of \(descriptionFile) runs") },
+      "\(said)")
   }
 }
 
@@ -374,6 +535,25 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
   }
 }
 
+/// A generator's file that the repository does not have yet, which a rule before the generator could not see.
+@Test func aRuleOnLinesSeesAFileThatACheckBeforeItMade() throws {
+  func rule(_ name: String) -> String {
+    "{\"check\": \"\(name)\", \"refuse-lines\": {\"pattern\": \"planted\", \"among\": [\"src\"]}, \"fix\": \"mend it\"}"
+  }
+  let generator =
+    #"{"check": "generate", "run": ["sh", "-c", "echo planted > src/made"], "fix": "f"}"#
+  let file = described(
+    "", checks: [rule("first"), generator, rule("second")].joined(separator: ","))
+  try inRepository(["src/a": "1\n", descriptionFile: file]) { folder in
+    let said = try entriesSaid(in: folder)
+    #expect(
+      said == [
+        "p: first passed", "p: generate passed",
+        "p: second failed: src/made:1: planted\neach line above holds what planted takes: mend it",
+      ])
+  }
+}
+
 /// A writer mends the lines of every rule after one run.
 @Test func everyRuleOnLinesThatStandTogetherIsToldInOneRun() throws {
   func rule(_ name: String, _ pattern: String) -> String {
@@ -389,10 +569,10 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
     let (_, said) = try run(folder)
     #expect(
       entries(said) == [
-        "p: second passed",
         "p: first failed: a:1: one three four\neach line above holds what one takes: mend first",
+        "p: second passed",
         "p: third failed: a:1: one three four\neach line above holds what three takes: mend third",
-      ], "the failures stand last, and the program after them does not run")
+      ], "they stand in the order of the file, and the program after them does not run")
     #expect(said.last == .failed("gate: stopped at p/first p/third"), "\(said)")
   }
 }
@@ -469,21 +649,42 @@ func aNeedWhoseOwnNeedFailsAsItRunsFirstIsRunForNoLaterStep(needs: String, said:
   }
 }
 
-/// One that prints is let run on past the silence it is given.
-@Test func aProgramThatFallsSilentIsEndedAndOneThatPrintsIsNot() throws {
+/// The clock stands still until the line is printed, however long the shell takes to come there, and goes on a minute later.
+@Test func aProgramThatFallsSilentIsEnded() throws {
   let file = described(
-    "{\"step\": \"talks\", \"run\": [\"sh\", \"-c\", \"for i in 1 2 3 4 5 6 7 8; do echo $i; sleep 0.3; done\"], "
-      + "\"stops-when-silent\": 2, \"always-runs\": true, \"fix\": \"mend it\"},"
-      + "{\"step\": \"hangs\", \"run\": [\"sh\", \"-c\", \"echo began; sleep 900\"], \"stops-when-silent\": 1, "
-      + "\"always-runs\": true, \"fix\": \"mend it\"}")
-  try inRepository(["a": "1", descriptionFile: file]) { folder in
-    let said = try entriesSaid(in: folder)
+    "{\"step\": \"hangs\", \"run\": [\"sh\", \"-c\", \"echo began; touch printed; sleep 900\"], "
+      + "\"stops-when-silent\": 1, \"always-runs\": true, \"fix\": \"mend it\"}")
+  try inRepository(["a": "1", ".gitignore": "printed\n", descriptionFile: file]) { folder in
+    let start = ContinuousClock.now
+    let said = try entriesSaid(in: folder) {
+      FileManager.default.fileExists(atPath: "\(folder)/printed") ? .now + .seconds(60) : start
+    }
     #expect(
       said == [
-        "p: talks passed",
-        "p: hangs failed: began\nsh -c echo began; sleep 900 printed nothing for 1 s after these lines, so it was ended as "
-          + "hung (where what its last line began takes longer, raise \"stops-when-silent\"): mend it",
+        "p: hangs failed: began\nsh -c echo began; touch printed; sleep 900 printed nothing for 1 s after these lines, so it "
+          + "was ended as hung (where what its last line began takes longer, raise \"stops-when-silent\"): mend it"
       ])
+  }
+}
+
+/// It prints four lines, each once the one before was looked for, and each 1.5 s after it by the clock: none falls silent
+/// for the 2 s it may, and all of them take longer.
+@Test func aProgramThatPrintsRunsOnPastTheSilenceItMayFallIn() throws {
+  let file = described(
+    "{\"step\": \"talks\", \"run\": [\"sh\", \"-c\", \"for i in 1 2 3 4; do echo $i; touch printed-$i; "
+      + "until [ -e looked-$i ]; do sleep 0.05; done; done\"], "
+      + "\"stops-when-silent\": 2, \"always-runs\": true, \"fix\": \"mend it\"}")
+  try inRepository(["a": "1", ".gitignore": "*-[0-4]\n", descriptionFile: file]) { folder in
+    let start = ContinuousClock.now
+    let said = try entriesSaid(in: folder) {
+      let printed = (1...4).filter {
+        FileManager.default.fileExists(atPath: "\(folder)/printed-\($0)")
+      }.count
+      _ = FileManager.default.createFile(atPath: "\(folder)/looked-\(printed)", contents: nil)
+      return start + .seconds(1.5) * printed
+    }
+    // its own line, and the part's at the end
+    #expect(said == ["p: talks passed", "p: passed talks"])
   }
 }
 

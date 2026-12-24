@@ -423,7 +423,7 @@ private func git(_ words: [String], onDay day: Int, in folder: String) throws {
   }
 }
 
-/// A range that failed, by a spent quota too, one of which a part has no count and one of commits main no longer reaches
+/// A range that failed, one whose reviewer's quota was spent, one of which a part has no count and one of commits main no longer reaches
 /// are no beginning: the plans another finished are left out, and the reviewer's ranges are to begin at the tip, where its
 /// start is noted next. One that ended with its count and no start before it was of the whole history, so the plans are
 /// given.

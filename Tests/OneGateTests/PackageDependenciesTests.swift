@@ -25,7 +25,7 @@ private func off(
 ) throws -> [String] {
   try inFolder { empty in
     try dependenciesOffTheImports(
-      ofPackage: manifest, repository: folder, describedBy: PackagesDescribed(),
+      ofPackage: manifest, repository: folder, describedBy: PackagesDescribed(atMost: 2),
       keptIn: kept ?? "\(empty)/packages")
   }
 }
@@ -939,7 +939,7 @@ private func manifestText(in folder: String) throws -> String {
     let refused = try #require(throws: Refused.self) {
       try refuseDependenciesOffTheImports(
         ["app/Package.swift", "broken/Package.swift", "server/Package.swift"], repository: folder,
-        describedBy: PackagesDescribed())
+        describedBy: PackagesDescribed(atMost: 2))
     }
     let parts = refused.description.components(separatedBy: "\n\n")
     #expect(
@@ -957,6 +957,37 @@ private func manifestText(in folder: String) throws -> String {
       refused.description.contains(
         "\n\nbroken/Package.swift: what its targets depend on is not judged, as SwiftPM did not answer: "
       ))
+  }
+}
+
+/// A package takes another by a way from its own folder, and the repository holds that one too.
+@Test func aPackageTakenByItsFolderIsAskedOfOnce() throws {
+  try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
+    try inFolder { empty in
+      let packages = PackagesDescribed(atMost: 2)
+      _ = try dependenciesOffTheImports(
+        ofPackage: "app/Package.swift", repository: folder, describedBy: packages, keptIn: empty)
+      let known = packages.answers.keys.sorted()
+      try #require(known.count == 3, "\(known)")
+      packages.ask(of: ["app", "words", "letters"].map { "\(folder)/\($0)" })
+      #expect(packages.answers.keys.sorted() == known)
+    }
+  }
+}
+
+@Test func aPackageThatSwiftPMDoesNotReadHidesNothingOfTheOthers() throws {
+  try inRepository([
+    "broken/Package.swift": "// swift-tools-version: 6.2\nimport NoSuchModule\n",
+    "server/Package.swift": manifest(
+      "server", "targets: [.target(name: \"A\"), .target(name: \"B\")]"),
+    "server/Sources/A/a.swift": "import B\n", "server/Sources/B/b.swift": one,
+  ]) { folder in
+    let refused = try #require(throws: Refused.self) {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    }.description
+    #expect(refused.components(separatedBy: "Invalid manifest").count == 2, "\(refused)")
+    #expect(refused.contains("server/Package.swift: target A lacks"), "\(refused)")
+    #expect(refused.contains("server/Package.swift: target A imports B"), "\(refused)")
   }
 }
 

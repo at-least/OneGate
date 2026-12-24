@@ -290,8 +290,12 @@ private final class SwiftRules: SyntaxVisitor {
       foldersListedInTheSystemsOrder(in: tree, converter: converter)
     }
     find(.hostNameIsTheKernels) {
+      // a program that stands among tests is none: it has no function that uses it, and may end itself
       hostNamesAskedOfFoundation(
-        in: tree, isOfTests: isATest || targetOfTestsAlone != nil, converter: converter)
+        in: tree,
+        isOfTests: tests || isInATestsFolder && !isMain && !Self.holdsAnEntry(tree)
+          || targetOfTestsAlone != nil,
+        converter: converter)
     }
   }
 
@@ -478,12 +482,13 @@ private final class SwiftRules: SyntaxVisitor {
         ["Darwin", "Glibc", "Foundation", "Swift"].contains($0.base?.trimmedDescription)
           ? $0.declName.baseName.text : nil
       }
-    let asked = node.calledExpression.as(MemberAccessExprSyntax.self)
-    if asked?.declName.baseName.text == "currentDirectory",
-      let type = asked?.base?.trimmedDescription, ["URL", "Foundation.URL"].contains(type)
+    if let asked = node.calledExpression.as(MemberAccessExprSyntax.self),
+      asked.declName.baseName.text == "currentDirectory",
+      asked.base.map({ Self.namesAURL($0) }) ?? Self.isWrittenForAURL(node) == true
     {
       refuseArguments(
-        node, "\(type).currentDirectory() is read", type: "URL", told: Self.whereTheFolderChanges)
+        node, "\(asked.trimmedDescription)() is read", type: "URL",
+        told: Self.whereTheFolderChanges)
     }
     guard let called else { return .visitChildren }
     if ["getenv", "setenv", "unsetenv"].contains(called) {
@@ -506,11 +511,88 @@ private final class SwiftRules: SyntaxVisitor {
     return .visitChildren
   }
 
+  private static func namesAURL(_ type: some SyntaxProtocol) -> Bool {
+    ["URL", "Foundation.URL"].contains(type.trimmedDescription)
+  }
+
+  /// Whether what stands where the node does is a URL, as `.currentDirectory()` is another type's function elsewhere: an
+  /// argument that a URL is made of, or the value of a variable or of a parameter with that type written. nil where no type
+  /// is seen; `.init(…)` with none written for it is taken for a URL by its label `relativeTo`. The value of a call is that
+  /// of what holds it as `wholeValue` has it.
+  private static func isWrittenForAURL(_ node: FunctionCallExprSyntax) -> Bool? {
+    let place = wholeValue(of: node).parent
+    if let given = place?.as(LabeledExprSyntax.self),
+      let call = given.parent?.parent?.as(FunctionCallExprSyntax.self)
+    {
+      let made = call.calledExpression.as(MemberAccessExprSyntax.self)
+      let isOfAURL =
+        made?.declName.baseName.text == "init"
+        ? made?.base.map(namesAURL) ?? isWrittenForAURL(call)
+          ?? (given.label?.text == "relativeTo")
+        : namesAURL(call.calledExpression)
+      // what another function or type takes there is not known
+      return isOfAURL ? true : nil
+    }
+    guard let value = place?.as(InitializerClauseSyntax.self) else { return nil }
+    let type =
+      value.parent?.as(PatternBindingSyntax.self)?.typeAnnotation?.type
+      ?? value.parent?.as(FunctionParameterSyntax.self)?.type
+    return type.map { namesAURL($0.as(OptionalTypeSyntax.self)?.wrappedType ?? $0) }
+  }
+
+  /// What has the type of `call`, which is written with no type before its dot: the calls and properties after it
+  /// (`.currentDirectory().appending(path: "a")`), as Swift takes what the last of them gives for the type of the first, and
+  /// what gives one of several values of a type, by `??` or `? :`.
+  private static func wholeValue(of call: FunctionCallExprSyntax) -> Syntax {
+    var here = Syntax(call)
+    while let above = here.parent {
+      let isBefore =
+        above.as(MemberAccessExprSyntax.self)?.base?.id == here.id
+        || here.is(MemberAccessExprSyntax.self)
+          && above.as(FunctionCallExprSyntax.self)?.calledExpression.id == here.id
+      guard isBefore else { break }
+      here = above
+    }
+    while let above = here.parent {
+      if let given = above.as(LabeledExprSyntax.self) {
+        guard let tuple = given.parent?.parent?.as(TupleExprSyntax.self), tuple.elements.count == 1
+        else { break }
+        here = Syntax(tuple)
+        continue
+      }
+      let isAround =
+        above.is(TryExprSyntax.self) || above.is(SequenceExprSyntax.self)
+        || above.is(UnresolvedTernaryExprSyntax.self)
+        || above.as(ExprListSyntax.self).map { isOneOfTheValues(here, of: $0) } == true
+      guard isAround else { break }
+      here = above
+    }
+    return here
+  }
+
+  /// Whether the row, an expression before its operators are weighed, gives what stands at `here` in it as its value, or
+  /// another of the same type: `a ?? here`, `b ? a : here`, but not `here == a ? b : c` nor `a = here`.
+  private static func isOneOfTheValues(_ here: Syntax, of row: ExprListSyntax) -> Bool {
+    let row = Array(row)
+    guard let at = row.firstIndex(where: { $0.id == here.id }),
+      !row.contains(where: { $0.is(AssignmentExprSyntax.self) })
+    else { return false }
+    let isATernary = { (part: ExprSyntax) in part.is(UnresolvedTernaryExprSyntax.self) }
+    if isATernary(row[at]) { return true }
+    // before the ? of one stands its condition
+    guard !row[at...].contains(where: isATernary) else { return false }
+    let first = row[..<at].lastIndex(where: isATernary).map { $0 + 1 } ?? 0
+    return row[first...].allSatisfy { part in
+      part.as(BinaryOperatorExprSyntax.self).map { $0.operator.text == "??" } ?? true
+    }
+  }
+
   private func refuse(_ stop: Stop, _ node: FunctionCallExprSyntax, in target: String) {
     refuse(
       node,
       "\(stop.function)(…) ends the test process, and with it every other test's result, as tests alone depend on this "
-        + "file's target, \(target)", rule: .noCrashInTestSupport, fix: mendByAnError(of: stop))
+        + "file's target, \(target)", rule: .noCrashInTestSupport,
+      fix: mendByAnError(of: stop, at: node))
   }
 
   /// In a test `no-crash-in-tests` refuses each stop, so no place is refused by both. In test support the mend is another,
@@ -538,7 +620,8 @@ private final class SwiftRules: SyntaxVisitor {
           ? ", and delete the statements after it, which never run and which the compiler then warns of"
           : "")
         + (stop.isWrittenByTheFormat ? ", which one-gate format writes too" : "")
-        + "; where only tests depend on this target, throw an error that says the same")
+        + "; where only tests depend on this target, throw an error that says the same, past any catch around it"
+    )
   }
 
   /// Whether an `unsafe` covers the call: one written before it or before an expression of its statement that holds it

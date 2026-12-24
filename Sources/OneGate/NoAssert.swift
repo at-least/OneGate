@@ -67,7 +67,7 @@ private final class Asserts: SyntaxVisitor {
           converter.location(for: node.positionAfterSkippingLeadingTrivia).line,
           "a release build leaves \(stop.function) out, so what it tells of goes on there and nobody is told",
           isTestSupport
-            ? mendInTestSupport(of: stop, throwing: anErrorMayLeave(node)) : mend(of: stop)
+            ? mendInTestSupport(of: stop, at: node) : mend(of: stop)
         )
       ))
     return .visitChildren
@@ -112,10 +112,10 @@ private final class Asserts: SyntaxVisitor {
   }
 
   /// Where no error may leave, the rule on test support lets a `fatalError` stand.
-  private func mendInTestSupport(of stop: Stop, throwing: Bool) -> String {
-    throwing
+  private func mendInTestSupport(of stop: Stop, at node: FunctionCallExprSyntax) -> String {
+    anErrorMayLeave(node)
       ? "tests alone depend on this file's target, so the test is to fail and not to stop: "
-        + mendByAnError(of: stop)
+        + mendByAnError(of: stop, at: node)
       : "no error can leave here, by which one test alone would fail, so "
         + mendInPlace(of: stop, by: stop.written(calling: "fatalError"), short: "fatalError(…)")
   }

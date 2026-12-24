@@ -111,10 +111,93 @@ private func kernelsName() throws -> String {
   #expect(printed.map { $0.lowercased() } == placesOfTheName.map { _ in name.lowercased() })
 }
 
+/// Each as it stands once the name is read by `LET` before the statement that `RETURN` begins, in what now throws, and with
+/// what the finding says of that statement. Without the marks it is what stood before.
+private let placesInWhatGivesAValue: [(text: String, told: String)] = [
+  ("func a() THROWS-> String { LET RETURN HOST }", "it, outside each closure, in the function"),
+  ("var b: String { GET LET RETURN HOST END }", "it, outside"),
+  ("var c: String { get THROWS{ LET RETURN \"a\" + HOST } }", "it, outside"),
+  (
+    "func d(_ n: Int) THROWS-> [String] { LET RETURN [n].map { _ in \"a\" + HOST } }",
+    "it, outside"
+  ),
+  (
+    "func e(_ n: Int) THROWS-> String { LET RETURN if n == 1 { HOST } else { \"b\" } }",
+    "the whole if, outside"
+  ),
+  (
+    "func f(_ n: Int) THROWS-> String { LET RETURN if n == 1 { \"b\" } else if n == 2 { switch n { case 2: HOST; "
+      + "default: \"c\" } } else { \"d\" } }", "the whole if, outside"
+  ),
+  (
+    "func g(_ n: Int) THROWS-> String { LET let a = switch n { case 1: HOST; default: \"b\" }; return a }",
+    "the whole switch, outside"
+  ),
+  (
+    "func h(_ n: Int) THROWS-> String { if n == 1 { LET return HOST } else { return \"b\" } }",
+    "it, outside"
+  ),
+  (
+    "func i(_ n: Int) THROWS-> [String] { LET RETURN [n].map { if $0 == 1 { HOST } else { \"b\" } } }",
+    "it, outside"
+  ),
+  (
+    "func n() THROWS-> String { LET RETURN if HOST == \"a\" { \"b\" } else { \"c\" } }",
+    "it, outside"
+  ),
+  (
+    "func o() THROWS-> String { LET if HOST == \"a\" { return \"b\" } else { return \"c\" } }",
+    "it, outside"
+  ),
+  ("func j() THROWS { LET print(HOST) }", "it, outside"),
+  ("func k(_ n: Int) THROWS { if n == 1 { LET print(HOST) } }", "it, outside"),
+  ("func l() THROWS-> Void { LET print(HOST) }", "it, outside"),
+  (
+    "func m() THROWS-> String {\n#if DEBUG\n\"a\"\n#else\nLET RETURN HOST\n#endif\n}",
+    "it, outside"
+  ),
+]
+
+/// What gives a value by its only statement gives none once another stands before that, so the mend has a `return` too.
+@Test func theNameThatIsTheValueOfABodyIsStillGivenBack() throws {
+  func written(_ text: String, _ marks: [(String, String)]) -> String {
+    marks.reduce(text) { $0.replacing($1.0, with: $1.1) }
+  }
+  let read = "ProcessInfo.processInfo.hostName"
+  let file = "Tests/ATests/A.swift"
+  for (text, told) in placesInWhatGivesAValue {
+    let before = written(
+      text,
+      [("LET ", ""), ("RETURN ", ""), ("THROWS", ""), ("GET ", ""), (" END", ""), ("HOST", read)])
+    let fix = try #require(found(in: before, of: file).first)
+    #expect(fix.contains("before the statement that holds \(told)"), "\(fix)")
+    let returns = fix.contains(", and return before that statement")
+    #expect(returns == text.contains("RETURN"), "\(fix)")
+    let throwsByAGetter = fix.contains("in the getter, which is written get throws { … }")
+    #expect(throwsByAGetter == text.contains("var "), "\(fix)")
+  }
+  let bodies = placesInWhatGivesAValue.map { text, _ in
+    written(
+      text,
+      [
+        ("LET", "let shortName = try shortHostName();"), ("RETURN", "return"),
+        ("HOST", "shortName"), ("THROWS", "throws "), ("GET", "get throws {"), ("END", "}"),
+      ])
+  }
+  let function = try mended("print(\(read))", of: file) { "func f() { \($0) }" }.function
+  try inFolder { folder in
+    let text = "import Foundation\n\(function)\n\(bodies.joined(separator: "\n"))\n"
+    try write(["a.swift": text], in: folder)
+    try buildByTheStandard(
+      ["a.swift"], options: ["-parse-as-library", "-emit-library"], in: folder)
+  }
+}
+
 @Test(arguments: [
   "struct A { static let host = ProcessInfo.processInfo.hostName }",
   "func f(_ host: String = Host.current().name ?? \"mac\") {}",
   "@Test(arguments: [ProcessInfo.processInfo.hostName]) func f(_ host: String) {}",
+  "struct A { var host: String { get { ProcessInfo.processInfo.hostName } set {} } }",
 ])
 func theNameInATestIsTakenOutOfWhatNoErrorLeaves(text: String) {
   let told =
@@ -122,6 +205,41 @@ func theNameInATestIsTakenOutOfWhatNoErrorLeaves(text: String) {
     + "one that throws: let shortName = try shortHostName() there, with import Foundation and once in the target func "
     + "shortHostName() throws -> String {"
   #expect(found(in: text, of: "Tests/ATests/A.swift").first?.contains(told) == true)
+}
+
+/// It has no function that uses it, and may end itself.
+@Test func theNameInAProgramAmongTestsIsReadByTheFunctionThatStopsIt() throws {
+  let shape = "print(ProcessInfo.processInfo.hostName)"
+  for file in ["Tests/ServerForTests/main.swift", "Tests/kite.swift"] {
+    let mended = try mended(shape, of: file)
+    #expect(mended.text == "print(shortHostName())")
+    #expect(mended.function.hasPrefix("func shortHostName() -> String {"))
+    let program = "import Foundation\n\(mended.function)\n\(mended.text)\n"
+    #expect(swiftFindings(in: program, of: file, builtOnMacOS: true) == [])
+    let printed = try inFolder { folder in
+      try write(["main.swift": program], in: folder)
+      try buildByTheStandard(in: folder)
+      return try answer(["\(folder)/main"], in: folder)
+    }
+    #expect(printed == (try kernelsName()))
+  }
+}
+
+/// A `main()` that throws is what `entry-catches` names, so none is asked for.
+@Test func theNameInAProgramWithATypeThatIsMainAmongTestsIsReadByTheFunctionThatStopsIt() throws {
+  let shape =
+    "@main struct Server { static func main() { print(ProcessInfo.processInfo.hostName) } }"
+  let file = "Tests/ServerForTests/Server.swift"
+  let mended = try mended(shape, of: file)
+  #expect(mended.text == "@main struct Server { static func main() { print(shortHostName()) } }")
+  let program = "import Foundation\n\(mended.function)\n\(mended.text)\n"
+  #expect(swiftFindings(in: program, of: file, builtOnMacOS: true) == [])
+  let printed = try inFolder { folder in
+    try write(["Server.swift": program], in: folder)
+    try buildByTheStandard(["Server.swift"], options: ["-parse-as-library"], in: folder)
+    return try answer(["\(folder)/main"], in: folder)
+  }
+  #expect(printed == (try kernelsName()))
 }
 
 /// What a default names has to be as open as the function is.

@@ -109,12 +109,12 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
     case .systems, .lock, .frozen, .simulatorKeepers, .parts: [.file]
     case .part, .checks, .steps: [.part]
     case .check: [.check]
-    case .step, .onlyInAll, .reads, .readsItsSources, .alwaysRuns, .ships, .needs: [.step]
+    case .step, .onlyInAll, .readsItsSources, .alwaysRuns, .ships, .needs: [.step]
     case .run, .swiftTest, .refuseLines, .xcodebuildTest, .gradleTest, .nodeTest, .detekt,
       .gradleDetekt, .inFolder, .environment, .stopsAfter, .stopsWhenSilent,
       .simulator, .under,
       .mustFail, .prints,
-      .leavesUnchanged, .says, .fix, .printsItsFix:
+      .leavesUnchanged, .says, .fix, .printsItsFix, .reads:
       [.check, .step]
     case .onlyOn, .why: [.part, .check, .step]
     case .testedBy: [.check, .step, .ships]

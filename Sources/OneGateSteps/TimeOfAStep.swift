@@ -11,6 +11,7 @@ final class TimeOfAStep: Sendable {
     /// In the order they began.
     var waits: [(what: String, time: Duration)] = []
     var suites = SlowestSuites()
+    var ended: ContinuousClock.Instant?
   }
 
   let clock: ClockOfBounds
@@ -33,6 +34,12 @@ final class TimeOfAStep: Sendable {
     }
   }
 
+  /// Its time goes no further: of checks side by side each is told once all have ended.
+  func end() {
+    let now = clock()
+    taken.withLock { $0.ended = now }
+  }
+
   func ran(_ suites: SlowestSuites) { taken.withLock { $0.suites = suites } }
 
   /// Whole seconds, those that took none left out.
@@ -49,8 +56,8 @@ final class TimeOfAStep: Sendable {
   var worked: Int64 { workedSoFar.components.seconds }
 
   private var workedSoFar: Duration {
-    let waited = taken.withLock { $0.waits }.reduce(Duration.zero) { $0 + $1.time }
-    return clock() - began - waited
+    let taken = taken.withLock { $0 }
+    return (taken.ended ?? clock()) - began - taken.waits.reduce(Duration.zero) { $0 + $1.time }
   }
 
   /// `work`'s answer, and the seconds it took but for what it waited.

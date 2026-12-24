@@ -105,6 +105,11 @@ private func ran(
       ),
       (.parts(["failed at p/a"], needARunOfAll: true), "failed at p/a", everyStep),
       (
+        .parts(["failed at p/a"], isOfAnothersCrash: true),
+        "failed at p/a, for the crash of another repository's test program",
+        (["one-gate", "test"], ["p/a"])
+      ),
+      (
         .nowhereItNames, "no step it names, its last line: gate: failed at planted/word", everyStep
       ),
       (
@@ -200,10 +205,54 @@ private func ran(
     (WhereAGateStopped.look($0), ofTheCommit.contains($0))
   }
   let atTheEnd = StopAfterTheParts.allCases.map { (WhereAGateStopped.afterItsLastPart($0), true) }
-  for (stopped, isTheCommits) in looks + atTheEnd + [(step, true), (.nowhereItNames, false)] {
+  let ofAnothersCrash = WhereAGateStopped.parts(["failed at p/a"], isOfAnothersCrash: true)
+  for (stopped, isTheCommits) in looks + atTheEnd + [
+    (step, true), (.nowhereItNames, false), (ofAnothersCrash, false),
+  ] {
     for tries in [[stopped, stopped], [stopped, step], [step, stopped]] {
       let run = try ran([.exited(1), .exited(1)], stopped: tries).run
       #expect(isOfTheCommit(run.failures) == isTheCommits, "\(tries)")
     }
+  }
+}
+
+/// The commit is run again, and is not said to need no mend where a try failed for itself.
+@Test func anUndecidedRunThatFailedForItselfAtOneTryIsNotToldToNeedNoMend() throws {
+  let step = WhereAGateStopped.parts(["failed at p/a"])
+  let crash = WhereAGateStopped.parts(["failed at p/a"], isOfAnothersCrash: true)
+  for (tries, mayBeTheCommits) in [
+    ([crash, step], true), ([step, crash], true), ([crash, crash], false),
+    ([crash, .nowhereItNames], false),
+  ] {
+    let run = try ran([.exited(1), .exited(1)], stopped: tries).run
+    #expect(!isOfTheCommit(run.failures), "\(tries)")
+    let said = saidInPlaceOfAMend(ofUndecided: run.failures)
+    #expect(said.contains("mend nothing of it") == !mayBeTheCommits, "\(said)")
+    #expect(said.contains("which may be the commit's") == mayBeTheCommits, "\(said)")
+  }
+}
+
+/// Of a run by a program that runs the commit again by itself, which says nothing in place of a mend: one try that failed
+/// for a reason of its own asks for a mend all the same.
+@Test func aFailureForAnotherRepositorysCrashAloneAsksForNoMend() throws {
+  let step = WhereAGateStopped.parts(["failed at p/a"])
+  let crash = WhereAGateStopped.parts(["failed at p/a"], isOfAnothersCrash: true)
+  for (tries, ends, isToBeMended) in [
+    ([crash, crash], [.exited(1), .exited(1)], false), ([crash], [.exited(1), .exited(0)], false),
+    ([crash, step], [.exited(1), .exited(1)], true),
+    ([step, crash], [.exited(1), .exited(1)], true),
+    ([step], [.exited(1), .exited(0)], true),
+  ] as [([WhereAGateStopped], [End], Bool)] {
+    let told = message(
+      of: try ran(ends, stopped: tries).run,
+      by: ToldBy(
+        run: "A run", onceMended: "it runs again", inPlaceOfAMend: nil, whatGivesAPass: "A pass.",
+        also: "", readFrom: .itsTop), commits: "")
+    #expect(told.contains("Nothing of it is to be mended: ") == !isToBeMended, "\(told)")
+    let asksForAMend = ["Mend it before new work: ", "mend the test or what it waits"].contains {
+      told.contains($0)
+    }
+    #expect(asksForAMend == isToBeMended, "\(told)")
+    if !isToBeMended { #expect(told.contains("The commit has no note of a pass"), "\(told)") }
   }
 }

@@ -26,9 +26,10 @@ private struct Ready {
 /// `one-gate test --all --note --unattended`: the whole gate of HEAD, whose end is told by a note on the commit, an exit
 /// status and the last lines printed, as another program sent it to this machine and nobody sees more. A pass is noted
 /// as `--note` does; after a failure the failed steps run once more, and what failed is noted in `failuresRef`, or,
-/// where it passed then, a pass of every step was recorded meanwhile or the cause may be the machine's (`isOfTheCommit`), in
-/// `undecidedRef`: a pass after what may be the machine's is told as the latter, as nothing is left to be looked for in the commit. `program` is the file of
-/// this one, which runs the gate, and `words` are those after `test`.
+/// where it passed then, a pass of every step was recorded meanwhile or the cause may be another than the commit
+/// (`isOfTheCommit`), in `undecidedRef`: a pass after what may be of another cause is told as the latter, as nothing is
+/// left to be looked for in the commit. `program` is the file of this one, which runs the gate, and `words` are those
+/// after `test`.
 ///
 /// What it needs (`NeedOfAnUnattendedRun`) is looked at before the first run, and what is lacking ends with `couldNotRun`.
 func runUnattended(
@@ -108,8 +109,6 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   let ended: String
   var inPlaceOfAMend: String?
   let isTheCommits = isOfTheCommit(run.failures)
-  let nothingIsWrong =
-    "Nothing is wrong with the commit for all that is known, as the machine or the network may have ended "
   switch run.end {
   case .notForThisSystem:
     fatalError("ready(_:in:home:program:say:) refuses a gate that does not run on this system")
@@ -147,10 +146,7 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
     (status, ended) = (notSurelyTheCommits, failed)
-    inPlaceOfAMend =
-      nothingIsWrong
-      + "the run: mend nothing of it, unless the output above says that a file of it is at fault: a fault of \(containerFile) that keeps "
-      + "its image from being built or its container from starting, or that it is missing, ends so too."
+    inPlaceOfAMend = saidInPlaceOfAMend(ofUndecided: run.failures)
   case .failed(let failed):
     refusal = try noteFailure(run.failures, of: commit, in: repository, say: say)
     noted =
@@ -169,6 +165,24 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   say(.failed(message(of: run, by: teller, commits: commits)))
   say(.failed("gate: \(of): \(ended) (exit status \(status))"))
   return status
+}
+
+private let nothingIsWrong =
+  "Nothing is wrong with the commit for all that is known, as the machine, the network or the crash of another "
+  + "repository's test program may have ended "
+
+/// Of a run that passed at neither try and is not surely the commit's failure (`isOfTheCommit`).
+func saidInPlaceOfAMend(ofUndecided failures: [Failure]) -> String {
+  let ofItsOwn = failures.filter { isOfTheCommit([$0]) }
+  if !ofItsOwn.isEmpty, failures.contains(where: \.stopped.isOfAnothersCrash) {
+    return
+      "One try of it failed for the crash of another repository's test program alone, and the other for what the "
+      + "output above says, which may be the commit's: read it."
+  }
+  return
+    nothingIsWrong
+    + "the run: mend nothing of it, unless the output above says that a file of it is at fault: a fault of \(containerFile) that keeps "
+    + "its image from being built or its container from starting, or that it is missing, ends so too."
 }
 
 /// The commits since the newest before `commit` that this system noted a pass on, by origin's notes, as last fetched

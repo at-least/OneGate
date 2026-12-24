@@ -9,7 +9,7 @@ extension Description {
     clock: @escaping ClockOfBounds = { .now }
   ) -> [Part] {
     parts.map { part in
-      let here = part.steps.filter { $0.onlyOn == nil || $0.onlyOn == .current }
+      let here = (part.checks + part.steps).filter { $0.onlyOn == nil || $0.onlyOn == .current }
       return Part(
         part.name, on: part.onlyOn,
         kinds: here.reduce(into: []) { $0.formUnion(part.kinds(of: $1)) },
@@ -26,27 +26,36 @@ extension Description {
 }
 
 extension DescribedPart {
-  /// What a step's pass is kept for beside the files it reads: what its entry says, and those it rests on, so a change of
-  /// one of them runs it again.
-  func says(of step: DescribedEntry) -> String {
-    ([step] + restsOn(step)).map(\.does).joined(separator: " on ")
+  /// What the pass of a check or a step is kept for beside the files it reads: what its entry says, and those it rests
+  /// on, so a change of one of them runs it again.
+  func says(of entry: DescribedEntry) -> String {
+    ([entry] + restsOn(entry)).map(\.does).joined(separator: " on ")
   }
 
-  /// The kinds a step's pass is of, by whose counts it stands: its own, and those of what it rests on, as what one of them
-  /// leaves for it may be another once that one is run otherwise.
-  func kinds(of step: DescribedEntry) -> Set<KindOfAStep> {
-    Set(([step] + restsOn(step)).map(\.kind.kindOfAStep))
+  /// The files a check's pass is of, nil where it has no `"reads"`: its own, and those of the checks before it, as what
+  /// one of them builds of its files may be what this one runs. It costs no run, as a change of those runs the whole
+  /// part.
+  func paths(of check: DescribedEntry) -> [String]? {
+    check.reads.map { $0 + restsOn(check).flatMap { $0.reads ?? [] } }
+  }
+
+  /// The kinds the pass of a check or a step is of, by whose counts it stands: its own, and those of what it rests on,
+  /// as what one of them leaves for it may be another once that one is run otherwise.
+  func kinds(of entry: DescribedEntry) -> Set<KindOfAStep> {
+    Set(([entry] + restsOn(entry)).map(\.kind.kindOfAStep))
   }
 
   /// The tools that OneGate starts on this system for it and for what it rests on, whose versions its pass is of. What is left
   /// to the other system starts none here, and a pass serves on the system alone that gave it.
-  func tools(of step: DescribedEntry) -> Set<ToolOfAStep> {
-    let here = ([step] + restsOn(step)).filter { $0.onlyOn == nil || $0.onlyOn == .current }
+  func tools(of entry: DescribedEntry) -> Set<ToolOfAStep> {
+    let here = ([entry] + restsOn(entry)).filter { $0.onlyOn == nil || $0.onlyOn == .current }
     return Set(here.compactMap { $0.tool(in: name) })
   }
 
-  /// Each check of the part, which stands before every step, and the steps that `step` needs or is tested by, with theirs.
+  /// Of a check those before it. Of a step each check of the part, which stands before every step, and the steps that
+  /// it needs or is tested by, with theirs.
   private func restsOn(_ step: DescribedEntry) -> [DescribedEntry] {
+    if let at = checks.firstIndex(where: { $0.name == step.name }) { return Array(checks[..<at]) }
     var names: Set<String> = []
     func add(_ entry: DescribedEntry) {
       for other in steps
@@ -93,25 +102,37 @@ private final class DescribedRun {
   }
 
   func run() throws(PartStopped) {
-    var readingAlone: [DescribedEntry] = []
+    if try isSkippedWhole() { return }
+    // those that stand together run side by side, whatever the others found
+    var readingAlone: [CheckThatReads] = []
+    // listed once for those, and anew after a check of another kind, which may have made or deleted some
+    var files: Result<[String], any Error>?
     func runThoseReadingAlone() throws(PartStopped) {
       let run = readingAlone
       readingAlone = []
-      try steps.checks(run.map { check in (check.name, { try self.work(of: check) }) })
+      try steps.checks(run)
     }
     for check in part.checks {
-      // those that stand together run whatever the others found, as each only reads
-      if case .refuseLines = check.kind, isHere(check) {
-        readingAlone.append(check)
+      if case .refuseLines(let lines) = check.kind, isHere(check) {
+        let (root, whys) = (steps.repository, whys(of: check))
+        let held = files ?? Result { try Repository(holding: root).files() }
+        files = held
+        readingAlone.append(
+          CheckThatReads(name: check.name, recorded: recorded(check), reads: check.reads) {
+            try withWhys(whys) {
+              try lines.refuse(in: try held.get(), of: root, fix: check.fix)
+            }
+          })
         continue
       }
       try runThoseReadingAlone()
+      files = nil
       if let tests = check.swiftTest, isHere(check) { try listTests(for: tests) }
       if let system = check.onlyOn, system != .current {
         steps.leave(check.name, to: system)
         continue
       }
-      try steps.check(check.name) { try work(of: check) }
+      try steps.check(check.name, as: recorded(check), reads: check.reads) { try work(of: check) }
     }
     try runThoseReadingAlone()
     for step in part.steps where isHere(step) {
@@ -124,12 +145,116 @@ private final class DescribedRun {
     entry.onlyOn == nil || entry.onlyOn == .current
   }
 
+  /// Skips the part whole where `one-gate test` need run none of its checks and steps here, and answers whether it did.
+  /// Where one is to run, every check runs: a check makes what a later one or a step takes, as a build does, and
+  /// nothing says which. Where no step is to run, whose own line would say why, the checks that keep the part from being
+  /// skipped are named: those that have not passed for what they read, or else those with no `"reads"`, as that is how a
+  /// writer finds them.
+  private func isSkippedWhole() throws(PartStopped) -> Bool {
+    guard steps.goesByPasses else { return false }
+    var skipped: [(name: String, why: String)] = []
+    var withoutReads: [String] = []
+    var notPassed: [String] = []
+    for check in part.checks where isHere(check) {
+      guard let recorded = recorded(check) else {
+        withoutReads.append(check.name)
+        continue
+      }
+      if let why = try steps.whyItIsSkipped(check.name, recorded) {
+        skipped.append((check.name, why))
+      } else {
+        notPassed.append(check.name)
+      }
+    }
+    for step in part.steps where isHere(step) {
+      // one whose reads are not known, or that always runs, is told of once it runs
+      guard let reads = try? reads(of: step),
+        let why = try steps.whyItIsSkipped(
+          step.name, recorded(step, reading: reads), onlyInAll: step.onlyInAll)
+      else { return false }
+      skipped.append((step.name, why))
+    }
+    if skipped.isEmpty { return false }
+    var lists: Set<String> = []
+    for tests in (part.checks + part.steps).filter(isHere).compactMap(\.swiftTest)
+    where lists.insert(tests.listName).inserted {
+      if let list = recordedList(of: tests),
+        let why = try steps.whyItIsSkipped(tests.listName, list)
+      {
+        skipped.append((tests.listName, why))
+      } else {
+        notPassed.append(tests.listName)
+      }
+    }
+    func its(_ names: [String]) -> String {
+      "its check\(names.count == 1 ? "" : "s") \(names.joined(separator: " ")) \(names.count == 1 ? "has" : "have")"
+    }
+    if !notPassed.isEmpty {
+      steps.say(
+        "runs, each check of it, as \(its(notPassed)) not passed for the files read and for what \(descriptionFile) says"
+      )
+      return false
+    }
+    guard withoutReads.isEmpty else {
+      steps.say(
+        "runs, as \(its(withoutReads)) no \"\(DescriptionKey.reads.rawValue)\", and nothing else of the part is to run: give such a check "
+          + "the files a change of which may fail it, as \(DescriptionKey.reads.example), or, where it looks at more than files "
+          + "(commits, the clock, the machine) or at every file of the repository, write it in a part of its own"
+      )
+      return false
+    }
+    steps.skipWhole(skipped)
+    for entry in part.checks + part.steps {
+      if let system = entry.onlyOn, system != .current { steps.leave(entry.name, to: system) }
+    }
+    return true
+  }
+
+  /// A check as its passes are looked for and recorded, nil for one with no `"reads"`.
+  private func recorded(_ check: DescribedEntry) -> StepOfARecord? {
+    part.paths(of: check).map { paths in
+      steps.recorded(
+        check.name, isACheck: true, of: part.kinds(of: check), with: part.tools(of: check),
+        paths: paths, saying: part.says(of: check))
+    }
+  }
+
+  private func recorded(_ step: DescribedEntry, reading paths: [String]) -> StepOfARecord {
+    steps.recorded(
+      step.name, isACheck: false, of: part.kinds(of: step), with: part.tools(of: step),
+      paths: paths, saying: part.says(of: step))
+  }
+
+  /// The list of a package's tests, by which a test that no entry runs is refused, is kept for what every `swift-test`
+  /// of the package says, so that one taken out of the description has it asked again. A file of the package has it asked
+  /// again by the entries here that read it, as the list is asked wherever one of the part runs, and by what is read by
+  /// those that this run leaves out whatever changed: a step of the run of all alone, and the written `"reads"` of one
+  /// left to the other system. What `"reads-its-sources"` adds to the latter is known there alone, and so is a new test
+  /// in it that no entry runs. Nil where SwiftPM does not say what is read, which the listing itself then refuses.
+  private func recordedList(of tests: DescribedSwiftTest) -> StepOfARecord? {
+    let entries = description.parts.flatMap { $0.checks + $0.steps }
+      .filter { $0.swiftTest?.listName == tests.listName }
+    let leftOut = description.parts.flatMap { part in
+      (part.checks + part.steps).filter { entry in
+        entry.swiftTest?.listName == tests.listName
+      }.map { (entry: $0, isHere: ($0.onlyOn ?? part.onlyOn ?? .current) == .current) }
+    }.filter { !$0.isHere || $0.entry.onlyInAll }
+    guard
+      let paths = try? leftOut.flatMap({ entry, isHere in
+        (isHere ? try reads(of: entry) : entry.reads) ?? []
+      })
+    else { return nil }
+    return steps.recorded(
+      tests.listName, isACheck: true, of: [.swiftTest], with: [], paths: paths,
+      saying: entries.map(\.does).joined(separator: " and "))
+  }
+
   /// Lists a package's tests once, after each check that stands before its first `swift-test`, one of which built them,
-  /// and in every run, as a new target or suite is in no step's `reads`.
+  /// and wherever the part is not skipped, as a new target or suite is in no step's `reads`.
   private func listTests(for tests: DescribedSwiftTest) throws(PartStopped) {
     let name = tests.listName
     if listed[name] != nil { return }
-    listed[name] = try steps.check(name) {
+    listed[name] = try steps.check(name, as: recordedList(of: tests), reads: nil) {
       let package = try read(tests.package)
       let all = try listedSwiftTests(
         of: tests, package: package,
@@ -173,6 +298,7 @@ private final class DescribedRun {
     if !failed.isEmpty, step.onlyOn.map({ $0 == .current }) ?? true {
       steps.fail(
         step.name, "not run, as \(failed.joined(separator: " and ")) failed, which it rests on")
+      if failed.allSatisfy(steps.failedForAnothersCrash) { steps.noteAnothersCrash(step.name) }
       ended[step.name] = .failed
       return
     }
@@ -203,6 +329,7 @@ private final class DescribedRun {
     for name in step.needs where ended[name] != .passed {
       guard let needed = part.steps.first(where: { $0.name == name }) else { continue }
       if ended[name] == .failed {
+        if steps.failedForAnothersCrash(name) { steps.noteAnothersCrash(step.name) }
         throw Refused("\(name), which it needs, failed, so it did not run")
       }
       steps.say("\(name), which was skipped, runs first, as \(step.name) needs what it leaves")
@@ -211,6 +338,7 @@ private final class DescribedRun {
         try work(of: needed)
       } catch {
         ended[name] = .failed
+        if steps.failedForAnothersCrash(name) { steps.noteAnothersCrash(step.name) }
         throw Refused("\(error)\n\(name), which it needs, failed, so it did not run")
       }
       ended[name] = .passed
@@ -218,7 +346,7 @@ private final class DescribedRun {
   }
 
   private func work(of entry: DescribedEntry) throws {
-    do {
+    try withWhys(whys(of: entry)) {
       guard let device = entry.simulator else { return try work(of: entry, udid: nil) }
       // the entry's bounds are its programs', so they begin once it has its simulator
       try withSimulator(device, iOS: .newest, in: simulators, say: say) { simulator in
@@ -226,13 +354,13 @@ private final class DescribedRun {
         given.environment.merge(simulator.environment) { $1 }
         try work(of: given, udid: simulator.udid)
       }
-    } catch let refused as Refused {
-      let whys = [(entry.name, entry.why), ("the part \(part.name)", part.why)].compactMap {
-        of, why in
-        why.map { "\n\(descriptionFile) says why \(of) is there: \($0)" }
-      }
-      guard !whys.isEmpty else { throw refused }
-      throw Refused("\(refused)\(whys.joined())", end: refused.end)
+    }
+  }
+
+  /// What `one-gate.json` says of why the entry and its part are there, which a refusal ends with.
+  private func whys(of entry: DescribedEntry) -> [String] {
+    [(entry.name, entry.why), ("the part \(part.name)", part.why)].compactMap { of, why in
+      why.map { "\n\(descriptionFile) says why \(of) is there: \($0)" }
     }
   }
 
@@ -287,9 +415,7 @@ private final class DescribedRun {
     case .gradleDetekt(let detekt):
       try running.withFix { try detekt.refuseFindings(in: root) }
     case .refuseLines(let lines):
-      try lines.refuse(in: try Repository(holding: root).files(), fix: entry.fix) { file in
-        try textOfATrackedFile("\(root)/\(file)")
-      }
+      try lines.refuse(in: try Repository(holding: root).files(), of: root, fix: entry.fix)
     }
   }
 
@@ -454,7 +580,18 @@ private final class DescribedRun {
           "\(refusal)\nthis was refused after the build and its listing, before any test ran")
       }
     }
-    let start = Date()
+    let build = BuildForTests(
+      derivedData: "\(root)/\(tests.derivedData)", environment: .ofThisProcess(adding: environment),
+      secondsForAnAnswer: questions.secondsForAnAnswer)
+    let (reportsBefore, secondsOfTheReports) = try time.timed {
+      // one written late is of a crash before these tests
+      if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
+        steps.say(
+          "\(running.entry.name): \(notWhole), before these tests began: a report of a crash before them that comes "
+            + "meanwhile may be taken for one of theirs")
+      }
+      return Result { try CrashReportsHeld(in: questions.reports) }
+    }
     let ((end, log), secondsOfTheTests) = try time.timed {
       try running.attempt(
         tests.words(
@@ -465,9 +602,14 @@ private final class DescribedRun {
     }
     // before how they ended, as where a run that failed spent its time is asked too
     let waits = saidOfWaits(time.waits)
+    let ofTheReports =
+      secondsOfTheReports > 0
+      ? "; before the tests began, \(secondsOfTheReports)s went by as macOS's reports of crashes were looked at"
+      : ""
     steps.say(
       "\(running.entry.name): built in \(secondsOfTheBuild)s, its tests listed in \(secondsOfTheList)s and run in "
-        + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)")
+        + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)\(ofTheReports)"
+    )
     let output = log.asOneLog
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
@@ -481,51 +623,92 @@ private final class DescribedRun {
           output, why: lines, said: said + (kept ? " (the run's whole record: \(record))" : "")),
         end: end == .exited(0) ? nil : end)
     }
-    try running.withFix {
-      // before the tests that failed, which it may be the cause of
-      if let refusal = refusalOfBuildSettings(givenToTheRunOf: output) {
-        throw refused(why(output, marks: xcodeMarks), refusal)
+    func record(_ part: String) throws -> Data {
+      Data(
+        try answer(
+          ["xcrun", "xcresulttool", "get", "test-results", part, "--path", bundle, "--compact"],
+          environment: .ofThisProcess(adding: environment),
+          stoppingAfter: questions.secondsForTheRecord
+        ).utf8)
+    }
+    // before the tests that failed, which it may be the cause of
+    let settings = refusalOfBuildSettings(givenToTheRunOf: output)
+    // read before the run is refused, which moves its record
+    let ran: Result<XcodeTestsRan, any Error>
+    var crash: CrashThatFailedTests?
+    if case .exited(let status) = end, settings == nil,
+      status == 0 || FileManager.default.fileExists(atPath: bundle)
+    {
+      ran = Result { try xcodeTestsRan(record("tests")) }
+      try refuseIfInterrupted()
+      switch ran {
+      case .success(let ran):
+        var asIfTheyPassed = ran
+        for test in ran.failed { asIfTheyPassed.ends[test] = "Passed" }
+        crash = try ran.crashThatFailedTests(
+          of: build, since: reportsBefore,
+          alsoFailed: [
+            // those xcodebuild ends with where its tests failed, or passed by another try
+            [0, 65].contains(status)
+              ? nil
+              : "the run ended with \(end), and xcodebuild ends with 65 where tests fail: xcodebuild failed otherwise too, "
+                + "or what \"\(DescriptionKey.under.rawValue)\" puts before it did",
+            output.contains(startedAgain)
+              ? "xcodebuild started the tests' process again after it crashed or stood still" : nil,
+            tests.refusal(listed: listed.on, ran: asIfTheyPassed),
+          ].compactMap(\.self), began: { try whenXcodesTestsBegan(record("summary")) },
+          asking: questions, say: { steps.say("\(running.entry.name): \($0)") })
+      case .failure(let error):
+        crash = .besideTheFailure(
+          "whether a test failed for the crash of another process is not known, as the run's record could not be read by "
+            + "xcrun xcresulttool: \(error)")
       }
+    } else {
+      ran = .failure(Refused("xcodebuild ended with \(end)"))
+    }
+    let beside = if case .besideTheFailure(let said) = crash { "; \(said)" } else { "" }
+    // with no "fix" of the entry's, which is of what is to be mended here
+    if case .ofAnother(let whose) = crash {
+      steps.noteAnothersCrash(running.entry.name)
+      throw refused(
+        why(output, marks: xcodeMarks),
+        "xcodebuild ended with \(end), as \(whose): nothing in this repository is to be mended for it, run it again"
+      )
+    }
+    try running.withFix {
+      if let settings { throw refused(why(output, marks: xcodeMarks), settings) }
       guard end == .exited(0) else {
         throw refused(
           why(output, marks: xcodeMarks),
-          "xcodebuild ended with \(end): mend what the lines above say")
+          "xcodebuild ended with \(end): mend what the lines above say\(beside)")
       }
       guard !output.contains(startedAgain) else {
         throw refused(
           why(output, marks: xcodeMarks),
           "xcodebuild ended with exit status 0, and it had started the tests' process again after it crashed or stood still: "
-            + "mend what the test that ran before the line above does")
+            + "mend what the test that ran before the line above does\(beside)")
       }
-      let ran: XcodeTestsRan
+      let whatRan: XcodeTestsRan
       do {
-        ran = try xcodeTestsRan(
-          Data(
-            try answer(
-              [
-                "xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle,
-                "--compact",
-              ], environment: .ofThisProcess(adding: environment),
-              stoppingAfter: questions.secondsForTheRecord
-            ).utf8))
+        whatRan = try ran.get()
       } catch {
-        try refuseIfInterrupted()
         // nothing else says what each test came to
         throw refused(
           why(output, marks: xcodeMarks),
           "xcodebuild ended with exit status 0, and its record, which alone says what each test came to, could not be read "
             + "by xcrun xcresulttool: \(error)\nthis tells of no test that failed: run it again")
       }
-      time.ran(SlowestSuites(of: ran.suites))
-      if let refusal = tests.refusal(listed: listed.on, ran: ran) {
-        throw refused(why(output, marks: xcodeMarks), refusal)
+      time.ran(SlowestSuites(of: whatRan.suites))
+      if let refusal = tests.refusal(listed: listed.on, ran: whatRan) {
+        throw refused(why(output, marks: xcodeMarks), "\(refusal)\(beside)")
       }
       // before what is asked of the machine, as no answer to that changes how the tests ended
-      sayWhatRan(ran, listed: listed, of: tests, others: others, named: running.entry.name)
-      let crashes: [String]
+      sayWhatRan(whatRan, listed: listed, of: tests, others: others, named: running.entry.name)
+      let crashes: [CrashOfTheBuild]
       do {
         crashes = try reportsOfCrashes(
-          inTestsBuiltIn: "\(root)/\(tests.derivedData)", since: start, asking: questions,
+          in: build, since: reportsBefore,
+          asking: questions,
           say: { steps.say("\(running.entry.name): \($0)") })
       } catch {
         try refuseIfInterrupted()
@@ -536,9 +719,15 @@ private final class DescribedRun {
       guard crashes.isEmpty else {
         throw refused(
           why(output, marks: xcodeMarks),
-          "xcodebuild ended with exit status 0 and every test passed, but a process that held them crashed as it exited: "
-            + "mend what runs then (what atexit was given, a thread that still runs), which the stack in macOS's report "
-            + "names: \(crashes.joined(separator: ", "))")
+          "xcodebuild ended with exit status 0 and every test passed, but what this run built crashed since they began: mend it "
+            + "by the stack in macOS's report of it: "
+            + crashes.map { "\($0.report.process) (\($0.report.path))" }.joined(separator: ", ")
+            + (crashes.contains(where: \.heldTests)
+              ? "; a process that held tests crashed as it exited, so mend what runs then (what atexit was given, a thread that "
+                + "still runs)" : "")
+            + "; where a test means the crash, have it come in an exit test of Swift Testing "
+            + "(#expect(processExitsWith: .failure)), whose report macOS writes elsewhere, or have the program end with a "
+            + "status, where it is a tool of its own")
       }
     }
   }
@@ -641,6 +830,12 @@ private final class DescribedRun {
   }
 }
 
+private func withWhys(_ whys: [String], _ work: () throws -> Void) throws {
+  do { try work() } catch let refused as Refused where !whys.isEmpty {
+    throw Refused("\(refused)\(whys.joined())", end: refused.end)
+  }
+}
+
 /// What the file holds, or each file of the folder by its path; nothing where none is there, so that one made is a
 /// change.
 private func contents(of path: String) throws -> [String: Data] {
@@ -703,8 +898,8 @@ private func lastLine(of file: FileHandle) throws -> String {
   return text.split(whereSeparator: \.isNewline).suffix(1).joined()
 }
 
-/// Tells the time the bounds of a step's program, or of one that `reading` reads, are counted by: the system's, but in a test that makes a bound run out at
-/// a moment of its own.
+/// Tells the time the bounds of a step's program, or of one that `reading` reads, are counted by: the system's, but in a
+/// test that makes a bound run out at a moment of its own.
 package typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
 
 /// The log of a step's program, of both its streams, as each reader of one looks through it for what the program's

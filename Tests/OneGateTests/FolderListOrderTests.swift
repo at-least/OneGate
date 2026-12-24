@@ -100,6 +100,46 @@ private let urls = "files.contentsOfDirectory(at: u, includingPropertiesForKeys:
     "the first of the list is taken"
   ),
   ("print(try #require(files.subpaths(atPath: p)))", "the list is printed"),
+  // where the first match stands hangs on the order
+  ("let a = try \(names).joined().range(of: \"a\")", "its names are joined to one text"),
+  (
+    "let a = try \(names).joined().firstMatch(of: /a./)?.output == \"ab\"",
+    "its names are joined to one text"
+  ),
+  (
+    "var all = \"\"\nfor name in try \(names) { all += \"\\(name)\\n\" }\n#expect(all.contains(\"a\"))\nprint(all)",
+    "a loop writes its names into a text"
+  ),
+  (
+    "var all = \"\"\nfor name in try \(names) { all += \"\\(name)\\n\" }",
+    "a loop writes its names into a text"
+  ),
+  (
+    "all = \"\"\nfor name in try \(names) { all += \"\\(name)\\n\" }\n#expect(all.contains(\"a\"))",
+    "a loop writes its names into a text"
+  ),
+  (
+    "for p in all { var all = \"\"; for name in try \(names) { all += name + \"\\n\"; if all.count > 9 { break } }; #expect(all.contains(\"a\")) }",
+    "a loop writes its names into a text"
+  ),
+  // the first alone is kept
+  (
+    "var all = \"\"\nfor name in try \(names) { if all.isEmpty { all += name + \"\\n\" } }\n#expect(all.contains(\"a\"))",
+    "a loop writes its names into a text"
+  ),
+  (
+    "var all = \"\"\nfor name in try \(names) { if more, all.isEmpty { all += \"- \"; all += name + \"\\n\" } }\n#expect(all.contains(\"a\"))",
+    "a loop writes its names into a text"
+  ),
+  // which names it holds hangs on the order where the loop asks how much it holds yet
+  (
+    "var all = \"\"\nfor name in try \(names) { if all.count > 9 { break }; all += name + \"\\n\" }\n#expect(all.contains(\"a\"))",
+    "a loop writes its names into a text"
+  ),
+  (
+    "for url in try \(urls) where url.standardizedFileURL.pathExtension == \"a\" { print(url) }",
+    "a loop prints its names"
+  ),
   ("let all = try \(names)\nlet other = 1\nprint(all)", "the list is printed in line 4"),
   ("guard let all = try? \(names) else { return }\nprint(all)", "the list is printed in line 3"),
   ("if let all = try? \(names) {\nprint(all)\n}", "the list is printed in line 3"),
@@ -122,6 +162,20 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "let files = try \(names)\nlet all = try files.map(text).joined()\nif all.contains(\"a\") { g() }",
   "if (try? \(names))?.joined().contains(\"a\") == true { g() }",
   "let all = ((try? \(names)) ?? []).joined()\nlet a = all.isEmpty",
+  "#expect(try \(names).joined().range(of: \"a\") == nil)",
+  "let a = try \(names).joined(separator: \" \").firstMatch(of: /a.*b/) != nil && more",
+  "let all = try \(names).joined()\nlet a = more || nil != all.range(of: \"a\")",
+  "var all = \"\"\nfor name in try \(names) { all += \"\\(name)\\n\" }\n#expect(all.contains(\"a\"))\n#expect(all.range(of: \"b\") == nil)",
+  "var all = \"\"\nif more { for name in try \(names) { all += name + \" \" } }\nall += \"-\"\nif all.isEmpty { g() }",
+  "var all = \"\"\nfor name in try \(names) { if !all.isEmpty { all += \", \" }; all += name + \".\" }\n#expect(all.count == 9)",
+  // each name is kept, whichever the first is
+  "var all = \"\"\nfor name in try \(names) { if all.isEmpty { all += name + \".\" } else { all += \", \" + name } }\n#expect(all.count == 9)",
+  "var all = \"\"\nfor name in try \(names) { if all.isEmpty { all += name + \".\"; continue }; all += \", \" + name }\n#expect(all.count == 9)",
+  "var all = \"\"\nif all.isEmpty { for name in try \(names) { all += name + \".\" } }\n#expect(all.count == 9)",
+  "for p in all { var all = \"\"; for name in try \(names) { all += name + \"\\n\" }; if all.count == 9 { g() } }",
+  "let a = try \(urls).filter { $0.standardizedFileURL == u }.first",
+  "let a = try \(urls).filter { u.path == $0.resolvingSymlinksInPath().path }.first",
+  "for url in try \(urls) where url.resolvingSymlinksInPath() == u { print(url) }",
   "for name in try \(names) { try files.removeItem(atPath: name) }",
   "for name in try \(names) { size += sizes[name] ?? 0 }",
   "for name in try \(names) { print(\".\") }",

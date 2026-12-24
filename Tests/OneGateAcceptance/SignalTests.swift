@@ -172,3 +172,13 @@ func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, sig
     #expect(!text.asOneLog.contains("was looked for"), "\(text.asOneLog)")
   }
 }
+
+/// The place that a signal's line names, and those that wait for the run are told: a thread that ends takes no other's away.
+@Test func threadsSideBySideAreEachInAPlaceOfTheirOwn() throws {
+  let (end, text) = try attempt([try besideTheTests("interrupted-gate"), "places-side-by-side"])
+  #expect(end == .exited(0), "\(text.asOneLog)")
+  #expect(
+    text.asOneLog.split(separator: "\n") == [
+      "in the wait 2 in the check", "in the wait 2 in the check", "in the check", "after the check",
+    ], "\(text.asOneLog)")
+}

@@ -79,6 +79,16 @@
     ])
   }
 
+  /// Whether `commit` has a note in origin's ref of `reviewer`, which stands there.
+  private func hasANoteOnOrigin(_ commit: String, of reviewer: String, in checkout: String) throws
+    -> Bool
+  {
+    let origin = "\((checkout as NSString).deletingLastPathComponent)/kite.git"
+    return try answer([
+      "git", "--git-dir", origin, "notes", "--ref", "refs/notes/commit-review/\(reviewer)", "list",
+    ]).contains(commit)
+  }
+
   /// The file at `path` of the findings' main, nil where there is none.
   private func findingsFile(_ path: String, beside checkout: String) throws -> String? {
     let findings = "\((checkout as NSString).deletingLastPathComponent)/findings.git"
@@ -145,7 +155,7 @@
 
   /// A range whose review fails is refused, noted with its time, and one finding of its range; the next review of a
   /// range holding its tip closes it as reviewed, given the tip's tree alone without the paths left out and each
-  /// commit's patch beside it, as its trees hold such paths. A spent quota is noted and writes no finding.
+  /// commit's patch beside it, as its trees hold such paths. A spent quota is noted nowhere and writes no finding.
   @Test func aFailedRangeIsAFindingClosedOnceItsTipIsReviewed() throws {
     try withARepositoryToReview(secrets: true) { checkout, home in
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
@@ -157,7 +167,8 @@
       let spent = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(spent.end == .exited(0), "\(spent.text)")
-      #expect(try noteOnOrigin(of: tip, in: checkout).hasSuffix(": fake's quota is spent"))
+      #expect(spent.text.contains("fake's quota is spent, so the range "), "\(spent.text)")
+      #expect(try !hasANoteOnOrigin(tip, of: "fake", in: checkout))
       #expect(
         try findingsFile("kite/failed-range-\(tip.prefix(12))-fake.md", beside: checkout) == nil)
       try reviewer("echo 'a private word'\nexit 3\n", in: home)
@@ -395,7 +406,8 @@
           "refs/notes/commit-review/other", "show", tip,
         ])
       }
-      #expect(try noteOfOther().hasSuffix("other's quota is spent"))
+      #expect(spent.text.contains("other's quota is spent, so the range "), "\(spent.text)")
+      #expect(try !hasANoteOnOrigin(tip, of: "other", in: checkout))
       try withASecondReviewer(
         "[ \"$OTHER_KEY\" = a-key ] || { echo no key; exit 1; }\necho 'Points raised: 0'", in: home)
       let given = try oneGate(

@@ -8,7 +8,9 @@ enum WhereAGateStopped: Codable, Equatable {
   /// At the checks and the steps it names, each as its last line has them: `failed at src/unit`, `stopped at src/build`.
   /// `needARunOfAll` is said where a step did what a run of those steps by `one-gate test` need not show again: it failed
   /// for a file it ships, though its program passed, or left a folder that cannot be removed, though it passed itself.
-  case parts([String], needARunOfAll: Bool = false)
+  /// `isOfAnothersCrash` is said where each of them failed as another repository's test program crashed on the Mac while its
+  /// UI tests ran, or as it rests on one that did: nothing of the commit.
+  case parts([String], needARunOfAll: Bool = false, isOfAnothersCrash: Bool = false)
   /// After its last part, with no check and no step that failed, for what its steps did.
   case afterItsLastPart(StopAfterTheParts)
   /// Before its first part, with 0 and nothing run, as a pass of every step for the same files is recorded.
@@ -51,13 +53,18 @@ enum WhereAGateStopped: Codable, Equatable {
 
   /// `failed at src/unit`; nil where it names no check and no step.
   var steps: String? {
-    guard case .parts(let ends, _) = self else { return nil }
+    guard case .parts(let ends, _, _) = self else { return nil }
     return ends.joined(separator: "; ")
   }
 
   /// As `parts` has it.
   var needsARunOfAll: Bool {
-    if case .parts(_, needARunOfAll: true) = self { true } else { false }
+    if case .parts(_, needARunOfAll: true, _) = self { true } else { false }
+  }
+
+  /// As `parts` has it.
+  var isOfAnothersCrash: Bool {
+    if case .parts(_, _, isOfAnothersCrash: true) = self { true } else { false }
   }
 
   /// Whether every step had passed for the files, by the gate's own pass or one it found.
@@ -67,7 +74,7 @@ enum WhereAGateStopped: Codable, Equatable {
   /// some steps did not run, and a gate that named no step may have run none.
   var stepsToRunAgain: [String]? {
     let begins = "\(failedAt) "
-    guard case .parts(let ends, needARunOfAll: false) = self, !ends.isEmpty,
+    guard case .parts(let ends, needARunOfAll: false, _) = self, !ends.isEmpty,
       ends.allSatisfy({ $0.hasPrefix(begins) })
     else { return nil }
     return ends.flatMap { $0.dropFirst(begins.count).split(separator: " ").map(String.init) }

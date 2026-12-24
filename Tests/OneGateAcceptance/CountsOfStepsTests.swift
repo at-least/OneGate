@@ -18,7 +18,7 @@ private func asOfBefore(_ line: String, raised: String? = nil) throws -> String 
 }
 
 private let skippedByItsOwn =
-  "src: unit skipped: it passed for the files it reads, by OneGate 0.1.0"
+  "src: skipped unit more, the whole part: of each, it passed for the files it reads, by OneGate 0.1.0"
 
 /// The line of a step that runs for the count of `what`, in the words of the table after it.
 private func runsAgain(_ step: String, for what: String) -> String {
@@ -54,7 +54,6 @@ private let files = [
 
     let same = try ran()
     #expect(same.contains(skippedByItsOwn), "\(same)")
-    #expect(same.contains("src: skipped unit more"), "\(same)")
 
     for (raised, what) in whatEachCountIsOf {
       let again = try ran(raised: raised)
@@ -104,12 +103,10 @@ private let files = [
     }
 
     let same = try ran("same", noted: asOfBefore(pass))
-    for step in ["unit", "more"] {
-      #expect(
-        same.contains(
-          "src: \(step) skipped: nothing it reads changed since \(head), the last commit every step passed for, by "
-            + "OneGate 0.1.0"), "\(same)")
-    }
+    #expect(
+      same.contains(
+        "src: skipped unit more, the whole part: of each, nothing it reads changed since \(head), the last commit every "
+          + "step passed for, by OneGate 0.1.0"), "\(same)")
 
     for (raised, what) in whatEachCountIsOf {
       let again = try ran(

@@ -117,17 +117,38 @@ package func during<Made, Failure: Error>(
   _ what: String, inside file: String? = nil, _ work: () throws(Failure) -> Made
 ) throws(Failure) -> Made {
   if isInterrupted { return try work() }
-  let now = placeNow()
-  let outer = now?.isOver == true ? nil : now
-  let text = outer.map { "\(what) in \($0.said)" } ?? what
-  stand(at: Place(text: text, since: milliseconds(), isOver: false, inside: file))
+  let text = PlaceOfAThread.current.map { "\(what) in \($0)" } ?? what
+  let its = kept(Place(text: text, since: milliseconds(), isOver: false, inside: file))
+  placesUnderWay.withLock {
+    $0.append(its)
+    stand(at: its)
+  }
   defer {
     if !isInterrupted {
-      stand(at: outer ?? Place(text: text, since: milliseconds(), isOver: true, inside: nil))
+      placesUnderWay.withLock {
+        $0.removeAll { $0 == its }
+        stand(
+          at: $0.last
+            ?? kept(Place(text: text, since: milliseconds(), isOver: true, inside: nil)))
+      }
     }
   }
-  return try work()
+  let made = PlaceOfAThread.$current.withValue(text) {
+    Result { () throws(Failure) in try work() }
+  }
+  return try made.get()
 }
+
+/// What `during` runs on this thread, as its lines name it, with what that is in: threads side by side are each in a place
+/// of their own (`CarriedToAThread`).
+enum PlaceOfAThread {
+  @TaskLocal static var current: String?
+}
+
+/// The addresses of the places that work is under way in, the newest last, which is the one the gate says it is in: where
+/// threads each have one, that which began last stands until it ends, and then the newest of the others.
+// one-owner: synchronous-caller: what runs in a place is a synchronous closure, on a thread that others stand beside
+private let placesUnderWay = Mutex<[UInt]>([])
 
 /// The variable that names the file a gate that another started says its place in, for that one to read: a signal's lines of
 /// one in a container may never come out.
@@ -137,8 +158,10 @@ package let placeVariable = "ONE_GATE_PLACE"
 /// for as long as that one runs: a try of `--unattended` starts one in a container, whose step is what goes on.
 func placeFurtherIn(than file: String) -> String { "\(file).inside" }
 
-private func stand(at new: Place) {
-  place.store(kept(new), ordering: .sequentiallyConsistent)
+/// Called by one thread at a time, so that the files say what `place` does.
+private func stand(at address: UInt) {
+  guard let new = unsafe UnsafePointer<Place>(bitPattern: address)?.pointee else { return }
+  place.store(address, ordering: .sequentiallyConsistent)
   tellThoseThatWait(work(at: new))
   if let file = environmentOfTheGate[placeVariable] {
     let link = placeFurtherIn(than: file)
@@ -419,7 +442,7 @@ package func tellOfTheRecord(_ what: String, isOfTheGateItself: Bool = false) {
 }
 
 /// Whether a call of `saidWhenSignalled` is under way on this thread, which says how a signal ended the whole of it.
-private enum EndOfASignal {
+enum EndOfASignal {
   @TaskLocal static var isSaidByACaller = false
 }
 

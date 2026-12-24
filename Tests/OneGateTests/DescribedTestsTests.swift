@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -244,6 +245,92 @@ func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
     ])
 }
 
+/// A record gives a test one result of several runs of it, or has a node for each: a failure is told whatever else it came
+/// to, and one that failed for a try alone before one that was skipped.
+@Test func aTestEndsByTheWorstOfItsRuns() throws {
+  func node(_ name: String, _ result: String, _ runs: [String] = []) -> String {
+    let children = runs.map {
+      #"{"name": "\#($0)", "nodeType": "Test Plan Configuration", "result": "\#($0)"}"#
+    }.joined(separator: ", ")
+    return
+      #"{"name": "\#(name)", "nodeIdentifier": "\#(name)", "nodeType": "Test Case", "result": "\#(result)", "children": [\#(children)]}"#
+  }
+  let nodes = [
+    node("a()", "Skipped", ["Failed", "Skipped"]), node("b()", "Expected Failure", ["Failed"]),
+    node("c()", "Skipped", ["Passed", "Skipped"]),
+    node("d()", "Skipped"), node("d()", "Failed"), node("d()", "Passed"),
+    node("e()", "Passed", ["Failed", "Passed"]), node("e()", "Skipped"),
+    node("f()", "Skipped"), node("f()", "Expected Failure"),
+  ].joined(separator: ", ")
+  let ran = try xcodeTestsRan(
+    Data(
+      #"{"testNodes": [{"name": "T", "nodeType": "Unit test bundle", "result": "Failed", "children": [\#(nodes)]}]}"#
+        .utf8))
+  #expect(
+    ran.ends == [
+      "T/a()": "Failed", "T/b()": "Failed", "T/c()": "Skipped", "T/d()": "Failed",
+      "T/e()": "failed a try and passed another", "T/f()": "Skipped",
+    ])
+  #expect(ran.failed == ["T/a()", "T/b()", "T/d()", "T/e()"])
+  #expect(ran.failuresOfNoTest.isEmpty, "\(ran.failuresOfNoTest)")
+}
+
+/// The nodes of the tests and all beneath them are as Xcode 27.2 wrote them of what XCTExpectFailure and withKnownIssue let
+/// fail, but for their times and addresses, the first of a run that had its tests twice: nothing there is "Failed".
+@Test func aTestThatFailsAsItSaysItDoesPassesByXcodesRecordOfIt() throws {
+  let ran = try xcodeTestsRan(
+    Data(
+      #"""
+      {"testNodes": [{"name": "Heron", "nodeType": "Test Plan", "result": "Passed", "children": [
+        {"name": "HeronTests", "nodeType": "Unit test bundle", "result": "Passed", "children": [
+          {"name": "known()", "nodeType": "Test Case", "nodeIdentifier": "known()", "result": "Expected Failure", "children": [
+            {"name": "Repetition 1", "nodeType": "Repetition", "nodeIdentifier": "1", "result": "Expected Failure", "children": [
+              {"name": "known in Testing", "nodeType": "Expected Failure"}]},
+            {"name": "Repetition 2", "nodeType": "Repetition", "nodeIdentifier": "2", "result": "Expected Failure", "children": [
+              {"name": "known in Testing", "nodeType": "Expected Failure"}]}]},
+          {"name": "knownOfOne(n:)", "nodeType": "Test Case", "nodeIdentifier": "knownOfOne(n:)", "result": "Passed", "children": [
+            {"name": "1", "nodeType": "Arguments", "result": "Expected Failure", "children": [
+              {"name": "known of one", "nodeType": "Expected Failure"}]},
+            {"name": "2", "nodeType": "Arguments", "result": "Passed"}]},
+          {"name": "Old", "nodeType": "Test Suite", "result": "Expected Failure", "children": [
+            {"name": "testExpected()", "nodeType": "Test Case", "nodeIdentifier": "Old/testExpected()", "result": "Expected Failure", "children": [
+              {"name": "known in XCTest", "nodeType": "Expected Failure"}]}]}]}]}]}
+      """#.utf8))
+  #expect(
+    ran.ends == [
+      "HeronTests/known()": "Expected Failure", "HeronTests/knownOfOne(n:)": "Passed",
+      "HeronTests/Old/testExpected()": "Expected Failure",
+    ])
+  #expect(ran.failed.isEmpty)
+  #expect(ran.failuresOfNoTest.isEmpty)
+  #expect(probe.refusal(listed: Set(ran.ends.keys), ran: ran) == nil)
+}
+
+/// What holds a failure is "Failed" too, and is no failure of its own then; one that a test expects is none.
+@Test func aSuiteThatFailedWithNothingInItThatDidIsAFailureOfNoTest() throws {
+  func ran(_ inTheSuite: String) throws -> [String] {
+    try xcodeTestsRan(
+      Data(
+        #"""
+        {"testNodes": [{"name": "Plan", "nodeType": "Test Plan", "result": "Failed", "children": [
+          {"name": "T", "nodeType": "Unit test bundle", "result": "Failed", "children": [
+            {"name": "S", "nodeType": "Test Suite", "result": "Failed", "children": [\#(inTheSuite)]}]}]}]}
+        """#.utf8)
+    ).failuresOfNoTest
+  }
+  func test(_ result: String) -> String {
+    #"{"name": "a()", "nodeIdentifier": "a()", "nodeType": "Test Case", "result": "\#(result)", "children": [{"name": "known", "nodeType": "Failure Message", "result": "Failed"}]}"#
+  }
+  let ofItself = ["the Test Suite S failed, and the run's record says nothing of why"]
+  #expect(try ran("") == ofItself)
+  #expect(try ran(test("Expected Failure")) == ofItself)
+  #expect(try ran(test("Failed")).isEmpty)
+  #expect(
+    try ran(#"{"name": "no port", "nodeType": "Failure Message", "result": "Failed"}"#) == [
+      "no port"
+    ])
+}
+
 /// A new class of a test target is in the list at once, and in no step until one names it: refused before any test runs.
 @Test func aTestOfTheSchemeThatNoEntryRunsIsRefused() {
   let (one, other) = (chosen(only: ["T/One"]), chosen(skip: ["T"]))
@@ -349,13 +436,31 @@ private func nodesRefusal(_ events: String, end: End = .exited(0)) throws -> Str
 
 private let waiting = "waiting for another project's macOS UI tests to finish"
 
-/// The Mac's screen is one, and how long another project's tests hold it is no time of these.
+/// The Mac's screen is one, and how long another project's tests hold it is no time of these: five seconds by the clock,
+/// one for each look at the program since it printed `line`, are past both of its bounds.
 @Test func theWaitForAnotherProjectsTestsCountsTowardNoBound() throws {
   func run(_ line: String) throws -> End {
-    try attempt(
-      ["sh", "-c", "echo \"\(line)\"; sleep 5; echo ran"], in: ".", environment: [:],
-      stoppingAfter: 2, orSilentFor: 3, fix: "f", asItHangs: nil
-    ).end
+    try inFolder { folder in
+      let start = ContinuousClock.now
+      let looks = Mutex(0)
+      return try attempt(
+        [
+          "sh", "-c",
+          "echo \"\(line)\"; touch printed; until [ -e goes-on ]; do sleep 0.05; done; echo ran",
+        ], in: folder, environment: [:], stoppingAfter: 2, orSilentFor: 3, fix: "f", asItHangs: nil,
+        clock: {
+          guard FileManager.default.fileExists(atPath: "\(folder)/printed") else { return start }
+          let passed = looks.withLock {
+            $0 = min($0 + 1, 5)
+            return $0
+          }
+          if passed == 5 {
+            _ = FileManager.default.createFile(atPath: "\(folder)/goes-on", contents: nil)
+          }
+          return start + .seconds(passed)
+        }
+      ).end
+    }
   }
   let time = TimeOfAStep { .now }
   let ends = try TimeOfAStep.$current.withValue(time) { try run(waiting) }

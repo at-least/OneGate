@@ -1,13 +1,20 @@
 import Foundation
 import SwiftSyntax
 
-/// The mend of a stop in test support: the throw that says the same, by which the one test fails and the others go on.
-func mendByAnError(of stop: Stop) -> String {
+/// The mend of a stop in test support, `node`: the throw that says the same, by which the one test fails and the others go on.
+func mendByAnError(of stop: Stop, at node: some SyntaxProtocol) -> String {
   mendInPlace(
     of: stop, by: stop.thrown(as: "WrongInATest"), short: "throw WrongInATest(description: …)",
     told:
-      ", in a function that throws (a getter is written get throws { … }), which the test calls by try, and once in "
-      + "the target struct WrongInATest: Error, CustomStringConvertible { let description: String }"
+      ", in a function that throws (a getter is written get throws { … }), which the test calls by try"
+      + (isCaughtInItsFunction(node)
+        ? ", and before the first catch of each do around it there catch let wrong as WrongInATest { throw wrong }, as "
+          + "the test goes on where that catch takes it" : "")
+      + (clausesAround(node).joined().contains(where: \.readsAnErrorOfNoTypeWritten)
+        ? ", and where each call of the do around it throws one type alone, as throws(KiteError), its catch that names no "
+          + "type and reads the error is written catch let error as KiteError, as error is any Error beside the new throw"
+        : "")
+      + ", and once in the target struct WrongInATest: Error, CustomStringConvertible { let description: String }"
   )
 }
 
@@ -31,10 +38,83 @@ func mendInPlace(of stop: Stop, by ending: String, short: String, told: String =
       : "; \(isCut ? "for the message, which is not given, write" : "in place of … write") what was found broken")
 }
 
+/// Whether an error of the program's own that is thrown where the node stands is taken by a `catch` of its function that may
+/// not throw it on. One that names a type, or a case of one, takes none but its own.
+private func isCaughtInItsFunction(_ node: some SyntaxProtocol) -> Bool {
+  clausesAround(node).contains { clauses in
+    for clause in clauses where clause.takesAnyError {
+      if !clause.endsByAThrow { return true }
+      // what a where lets by, the next clause is asked of
+      if clause.takesEachError { return false }
+    }
+    return false
+  }
+}
+
+/// The `catch` clauses of each `do` in whose body the node stands, within its function.
+private func clausesAround(_ node: some SyntaxProtocol) -> [CatchClauseListSyntax] {
+  var found: [CatchClauseListSyntax] = []
+  var above = node.parent
+  while let here = above, !here.is(FunctionDeclSyntax.self), !here.is(InitializerDeclSyntax.self),
+    !here.is(AccessorBlockSyntax.self)
+  {
+    if let tried = here.as(DoStmtSyntax.self), node.position < tried.body.endPosition {
+      found.append(tried.catchClauses)
+    }
+    above = here.parent
+  }
+  return found
+}
+
+extension CatchClauseSyntax {
+  /// Whether an error of any type may be taken, a `where` letting it by or not.
+  fileprivate var takesAnyError: Bool {
+    catchItems.isEmpty || catchItems.contains(where: Self.namesNoTypeOfItsOwn)
+  }
+
+  fileprivate var takesEachError: Bool {
+    catchItems.isEmpty
+      || catchItems.contains { Self.namesNoTypeOfItsOwn($0) && $0.whereClause == nil }
+  }
+
+  /// Whether the body reads the error by its name where the clause writes no type of it, so that it has the one type that
+  /// all in the `do` throw, or is `any Error`.
+  fileprivate var readsAnErrorOfNoTypeWritten: Bool {
+    let bound = catchItems.first?.pattern?.as(ValueBindingPatternSyntax.self)?.pattern
+    let isNamed = catchItems.first?.pattern != nil
+    guard let name = isNamed ? bound?.as(IdentifierPatternSyntax.self)?.identifier.text : "error"
+    else { return false }
+    return body.tokens(viewMode: .sourceAccurate).contains { $0.tokenKind == .identifier(name) }
+  }
+
+  /// Whether no way through the body but a `throw` is seen.
+  fileprivate var endsByAThrow: Bool {
+    body.statements.last?.item.is(ThrowStmtSyntax.self) == true
+      && !body.tokens(viewMode: .sourceAccurate).contains {
+        [.keyword(.return), .keyword(.break), .keyword(.continue)].contains($0.tokenKind)
+      }
+  }
+
+  /// `let error`, `_`, a `where` alone, and `is` or `as` a type that every error is; and the type of the mend itself, whose
+  /// clause stands there already where another stop of the same `do` was mended.
+  private static func namesNoTypeOfItsOwn(_ item: CatchItemSyntax) -> Bool {
+    guard let pattern = item.pattern else { return true }
+    let bound = pattern.as(ValueBindingPatternSyntax.self)?.pattern ?? pattern
+    if bound.is(IdentifierPatternSyntax.self) || bound.trimmedDescription == "_" { return true }
+    let words = Array(bound.tokens(viewMode: .sourceAccurate))
+    guard let last = words.last(where: { [.keyword(.as), .keyword(.is)].contains($0.tokenKind) })
+    else { return false }
+    let type = words.filter { $0.position > last.position && $0.tokenKind != .keyword(.any) }
+    return ["Error", "Swift.Error", "NSError", "Foundation.NSError", "WrongInATest"]
+      .contains(type.map(\.text).joined())
+  }
+}
+
 /// Whether an error thrown where the node stands may leave by the function around it, that being made to throw where it
 /// does not yet. None leaves what is no function's: a closure, as nothing here tells whether it may throw, the value of a
-/// stored variable or of a parameter's default, a `defer`, a `deinit`, an attribute and a setter; nor one that is held to its type, as
-/// `throws(KiteError)`, or to what it is given, by `rethrows`; nor one that something else may have not throw.
+/// stored variable or of a parameter's default, a `defer`, a `deinit`, an attribute and a setter; nor a getter beside a
+/// setter, as Swift takes none beside one that throws; nor one that is held to its type, as `throws(KiteError)`, or to what
+/// it is given, by `rethrows`; nor one that something else may have not throw.
 func anErrorMayLeave(_ node: some SyntaxProtocol) -> Bool {
   func mayThrow(_ declaration: some SyntaxProtocol, _ effects: ThrowsClauseSyntax?) -> Bool {
     guard let effects else { return !mayBeHeldToNotThrow(declaration) }
@@ -50,7 +130,8 @@ func anErrorMayLeave(_ node: some SyntaxProtocol) -> Bool {
       return mayThrow(made, made.signature.effectSpecifiers?.throwsClause)
     }
     if let accessor = here.as(AccessorDeclSyntax.self) {
-      return accessor.accessorSpecifier.tokenKind == .keyword(.get)
+      let beside = accessor.parent?.as(AccessorDeclListSyntax.self)
+      return accessor.accessorSpecifier.tokenKind == .keyword(.get) && beside?.count == 1
         && mayThrow(accessor, accessor.effectSpecifiers?.throwsClause)
     }
     if here.is(AccessorBlockSyntax.self) { return mayThrow(here, nil) }
@@ -110,7 +191,7 @@ func filesOfTestSupport(
     folder.isEmpty ? repository : "\(repository)/\(folder)"
   }
   let asked = held.keys.compactMap(\.self).sorted()
-  try packages.ask(of: asked.map(path))
+  packages.ask(of: asked.map(path))
   try refuseIfInterrupted()
   var found: [String: String] = [:]
   var notTold: [(manifest: String, error: any Error)] = []

@@ -193,14 +193,15 @@ private func isOnlySearched(_ joined: Syntax) -> Bool {
   var here = joined
   while let above = here.parent {
     if let member = above.as(MemberAccessExprSyntax.self) {
-      return ["contains", "count", "isEmpty"].contains(member.declName.baseName.text)
+      let name = member.declName.baseName.text
+      // where a part is found first hangs on the order, and whether there is one does not
+      return ["contains", "count", "isEmpty"].contains(name)
+        || ["range", "firstRange", "firstMatch", "firstIndex"].contains(name)
+          && member.parent.map { $0.is(FunctionCallExprSyntax.self) && isComparedWithNil($0) }
+            == true
     }
     if above.is(InitializerClauseSyntax.self) {
-      guard let (name, scope) = nameGiven(to: above) else { return false }
-      let reader = NamesRead(of: name)
-      for each in scope { reader.walk(each) }
-      return !reader.isDeclaredAgain && !reader.found.isEmpty
-        && reader.found.allSatisfy(isOnlySearched)
+      return nameGiven(to: above).map(isOnlySearched(byTheName:in:)) == true
     }
     if above.is(ExpressionSegmentSyntax.self) { return isInAnExpectation(above) }
     let isAround =
@@ -219,15 +220,103 @@ private func isOnlySearched(_ joined: Syntax) -> Bool {
   return false
 }
 
+private func isOnlySearched(byTheName name: String, in scope: [Syntax]) -> Bool {
+  let reader = NamesRead(of: name)
+  for each in scope { reader.walk(each) }
+  let read = reader.found.filter { !isAddedTo($0) }
+  return !reader.isDeclaredAgain && !read.isEmpty && read.allSatisfy(isOnlySearched)
+}
+
+/// Whether the name is the one before a `+=`, which gives nobody what the text holds.
+private func isAddedTo(_ name: Syntax) -> Bool {
+  let row = name.parent?.as(ExprListSyntax.self)
+  return row?.first?.id == name.id
+    && row?.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text == "+="
+}
+
+/// Whether all that is asked of the text that `row` adds to by `+=` is what it holds. Its `var` stands before, in a block
+/// around the row: a text of any other kind may be read where the syntax does not see it. How much it holds hangs on the
+/// order while the loop still adds to it, as `if all.count > 1000 { break }` there leaves out other names each time.
+private func isAddedToATextOnlySearched(_ row: ExprListSyntax) -> Bool {
+  guard let text = row.first?.as(DeclReferenceExprSyntax.self)?.baseName.text else { return false }
+  var above = row.parent
+  while let here = above {
+    above = here.parent
+    guard let list = here.parent?.as(CodeBlockItemListSyntax.self) else { continue }
+    for item in list.prefix(while: { $0.id != here.id }).reversed() {
+      guard let declaration = item.item.as(VariableDeclSyntax.self),
+        declaration.bindings.contains(where: {
+          $0.pattern.as(IdentifierPatternSyntax.self)?.identifier.text == text
+        })
+      else { continue }
+      return !isCounted(text, inALoopAround: row, within: here) && !isTheFirstAlone(row, in: text)
+        && isOnlySearched(byTheName: text, in: statements(after: Syntax(declaration)))
+    }
+  }
+  return false
+}
+
+/// Whether the text keeps what the first turn of the loop adds and no other's: the row stands under `if text.isEmpty`, and
+/// nothing outside that `if`, in its `else` neither, adds to the text in the loop. Beside such an adding every name is kept.
+private func isTheFirstAlone(_ row: ExprListSyntax, in text: String) -> Bool {
+  var asking: IfExprSyntax?
+  var above = row.parent
+  while let here = above, !here.is(DeclSyntax.self), !here.is(ClosureExprSyntax.self) {
+    if let loop = here.as(ForStmtSyntax.self) {
+      guard let asking else { return false }
+      let reader = NamesRead(of: text)
+      reader.walk(loop.body)
+      let kept = asking.body.position..<asking.body.endPosition
+      return reader.found.filter(isAddedTo).allSatisfy { kept.contains($0.position) }
+    }
+    if let choice = here.as(IfExprSyntax.self), row.position < choice.body.endPosition,
+      choice.conditions.contains(where: {
+        let asked = $0.condition.as(ExprSyntax.self)?.as(MemberAccessExprSyntax.self)
+        return asked?.declName.baseName.text == "isEmpty"
+          && asked?.base?.as(DeclReferenceExprSyntax.self)?.baseName.text == text
+      })
+    {
+      asking = choice
+    }
+    above = here.parent
+  }
+  return false
+}
+
+/// `statement` stands in the block of the text's `var`: a loop around that begins with another text each time.
+private func isCounted(
+  _ text: String, inALoopAround row: ExprListSyntax, within statement: Syntax
+) -> Bool {
+  var above = row.parent
+  while let here = above, here.id != statement.id, !here.is(DeclSyntax.self),
+    !here.is(ClosureExprSyntax.self)
+  {
+    above = here.parent
+    guard here.is(ForStmtSyntax.self) else { continue }
+    let reader = NamesRead(of: text)
+    reader.walk(here)
+    let isCounted = reader.found.contains { name in
+      let member = name.parent?.as(MemberAccessExprSyntax.self)
+      return member?.declName.baseName.text == "count" && !isInAnExpectation(name)
+    }
+    if isCounted { return true }
+  }
+  return false
+}
+
 /// `== nil` and `!= nil`, which ask whether there is one, whichever it is.
 private func isComparedWithNil(_ node: Syntax) -> Bool {
   var here = node
   while let above = here.parent {
     if let row = above.as(ExprListSyntax.self) {
-      return row.count == 3
-        && ["==", "!="].contains(
-          row.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text)
-        && row.contains { $0.is(NilLiteralExprSyntax.self) }
+      let row = Array(row)
+      guard let at = row.firstIndex(where: { $0.id == here.id }) else { return false }
+      return [-1, 1].contains { step in
+        row.indices.contains(at + 2 * step)
+          && ["==", "!="].contains(
+            row[at + step].as(BinaryOperatorExprSyntax.self)?.operator.text)
+          && row[at + 2 * step].is(NilLiteralExprSyntax.self)
+      }
     }
     guard above.is(TryExprSyntax.self) || above.is(OptionalChainingExprSyntax.self) else {
       return false
@@ -254,7 +343,7 @@ private func asksForOneName(_ call: FunctionCallExprSyntax) -> Bool {
 }
 
 /// Whether one side of a comparison by `mark` is the whole name of a file: one of `names`, or its `lastPathComponent` or its
-/// `path`. By a part of it, as its `pathExtension`, several files are meant.
+/// `path`, or the same place spelt as every URL of it is, by `standardizedFileURL` or `resolvingSymlinksInPath()`. By a part of it, as its `pathExtension`, several files are meant.
 private func comparesOneName(
   _ node: some SyntaxProtocol, by mark: String, among names: Set<String>
 ) -> Bool {
@@ -271,8 +360,10 @@ private func isTheName(_ expression: ExprSyntax, among names: Set<String>) -> Bo
   guard let member = read.as(MemberAccessExprSyntax.self), let base = member.base else {
     return false
   }
-  return ["lastPathComponent", "path"].contains(member.declName.baseName.text)
-    && isTheName(base, among: names)
+  let whole = [
+    "lastPathComponent", "path", "standardizedFileURL", "resolvingSymlinksInPath",
+  ]
+  return whole.contains(member.declName.baseName.text) && isTheName(base, among: names)
 }
 
 /// The two sides of each comparison by one operator, none within a closure, as what that is given is another thing.
@@ -441,7 +532,7 @@ private final class WhatALoopDoes: SyntaxVisitor {
     let row = node.elements
     if row.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text == "+=",
       isAText(row.dropFirst(2)), isOfTheList(row),
-      !isOfOneName, row.first.map(isOfOneTurn) != true
+      !isOfOneName, row.first.map(isOfOneTurn) != true, !isAddedToATextOnlySearched(row)
     {
       found.append(("a loop writes its names into a text", Syntax(node)))
     }

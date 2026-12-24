@@ -123,6 +123,16 @@ func listingRefused(_ refused: Refused, under: [String]) -> Refused {
 /// A test whose plan runs it again when it fails, as it does not hold each time.
 private let failedAndPassed = "failed a try and passed another"
 
+/// How a test ends that fails no run, from the best to the worst.
+let endsOfNoFailure = ["Passed", "Expected Failure", "Skipped"]
+
+/// The worse of two ends of one test, as of its runs on several devices: a failure whatever the other is.
+private func worse(of one: String, _ other: String) -> String {
+  let ends = endsOfNoFailure + [failedAndPassed]
+  func rank(_ end: String) -> Int { ends.firstIndex(of: end) ?? ends.count }
+  return rank(other) > rank(one) ? other : one
+}
+
 /// What a result bundle says of its tests, each by its name as xcodebuild lists it.
 struct XcodeTestsRan {
   static let noReason = "OneGate read no reason in the run's record"
@@ -134,6 +144,10 @@ struct XcodeTestsRan {
   /// The seconds of each suite's tests, by the suite's name as a test's begins with it, a test in none under its target's.
   /// Empty where the record gives no test's time.
   var suites: [String: Double] = [:]
+  /// What failed each that failed, a text for each failure of it.
+  var failures: [String: [String]] = [:]
+  /// What the record says failed outside every test.
+  var failuresOfNoTest: [String] = []
 
   var skipped: [SkippedTest] {
     ends.filter { $0.value == "Skipped" }.keys.sorted().map {
@@ -147,6 +161,14 @@ private func suite(of test: String) -> String {
   test.prefix { $0 != "(" }.split(separator: "/").dropLast().joined(separator: "/")
 }
 
+/// `json` is what `xcresulttool get test-results summary` prints. xcodebuild sets the time as it begins the run, once it
+/// has had its turn at the Mac's screen.
+func whenXcodesTestsBegan(_ json: Data) throws -> Date {
+  struct Summary: Decodable { let startTime: Double }
+  return Date(
+    timeIntervalSince1970: try JSONDecoder().decode(Summary.self, from: json).startTime)
+}
+
 /// `json` is what `xcresulttool get test-results tests` prints.
 func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
   struct Node: Decodable {
@@ -157,10 +179,37 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
     let durationInSeconds: Double?
     let children: [Node]?
 
-    /// A test a plan tries again is "Passed" by its last try, and each try is a node beneath it.
+    /// A test a plan tries again is "Passed" by its last try, and one a configuration skips may be "Skipped" though it
+    /// failed in another: each try is a node beneath it.
     var failedATry: Bool {
       (children ?? []).contains {
         ($0.nodeType != "Failure Message" && $0.result == "Failed") || $0.failedATry
+      }
+    }
+
+    /// The text of each failure in it, and of what failed in it with none, one that says so.
+    var failures: [String] {
+      if nodeType == "Failure Message" { return result == "Skipped" ? [] : [name] }
+      let texts = (children ?? []).flatMap(\.failures)
+      return texts.isEmpty && result == "Failed" ? [failedWithNoText] : texts
+    }
+
+    var failedWithNoText: String {
+      "the \(nodeType) \(name) failed, and the run's record says nothing of why"
+    }
+
+    /// How a test ended, by the worst of its tries: the record gives it the result of one of them.
+    var end: String {
+      guard let result, result != "Failed", failedATry else { return result ?? "unknown" }
+      return result == "Passed" ? failedAndPassed : "Failed"
+    }
+
+    /// Whether it tells of a failure, a test's own or one of no test.
+    var hasFailed: Bool {
+      switch nodeType {
+      case "Failure Message": result != "Skipped"
+      case "Test Case": !endsOfNoFailure.contains(end)
+      default: result == "Failed" || (children ?? []).contains(where: \.hasFailed)
       }
     }
 
@@ -180,19 +229,22 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
   func walk(_ node: Node, in bundle: String?) {
     let bundle = node.nodeType.hasSuffix("test bundle") ? node.name : bundle
     if node.nodeType == "Test Case", let bundle, let name = node.nodeIdentifier {
-      // of one run on several devices, the worst
-      let (one, other) = (
-        ran.ends["\(bundle)/\(name)"],
-        node.result == "Passed" && node.failedATry ? failedAndPassed : node.result ?? "unknown"
-      )
-      ran.ends["\(bundle)/\(name)"] = one == nil || one == "Passed" ? other : one
+      let end = node.end
+      ran.ends["\(bundle)/\(name)"] = worse(of: ran.ends["\(bundle)/\(name)"] ?? end, end)
       if let seconds = node.durationInSeconds {
         ran.suites[suite(of: "\(bundle)/\(name)"), default: 0] += seconds
       }
-      if other == "Skipped", let reason = node.reasonOfTheSkip {
+      if end == "Skipped", let reason = node.reasonOfTheSkip {
         ran.reasons["\(bundle)/\(name)"] = reason
       }
+      ran.failures["\(bundle)/\(name)", default: []] += node.failures
       return
+    }
+    if node.nodeType == "Failure Message" {
+      ran.failuresOfNoTest += node.failures
+    } else if node.result == "Failed", !(node.children ?? []).contains(where: \.hasFailed) {
+      // a suite or a bundle is "Failed" for what failed in it, and by itself where nothing did
+      ran.failuresOfNoTest.append(node.failedWithNoText)
     }
     for child in node.children ?? [] { walk(child, in: bundle) }
   }
@@ -243,12 +295,10 @@ extension DescribedXcodebuildTest {
           + "mends; send these names to OneGate's own repository"
       )
     }
-    let failed = ran.ends.filter {
-      $0.value != "Passed" && $0.value != "Skipped" && $0.value != "Expected Failure"
-    }
+    let failed = ran.failed
     if !failed.isEmpty {
       refusals.append(
-        failed.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+        failed.map { "\($0): \(ran.ends[$0] ?? "")" }.joined(separator: "\n")
           + "\nthe tests above did not pass: mend each")
     }
     // of a run that ran nothing, the tests missing say all there is to say

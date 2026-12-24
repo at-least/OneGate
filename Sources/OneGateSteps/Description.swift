@@ -13,7 +13,7 @@ package struct DescribedPart: Equatable, Sendable {
   package let name: String
   package let onlyOn: GateSystem?
   let why: String?
-  var checks: [DescribedEntry] = []
+  package var checks: [DescribedEntry] = []
   package var steps: [DescribedEntry] = []
 }
 
@@ -36,7 +36,7 @@ package struct DescribedEntry: Equatable, Sendable {
   package var testedBy: [String] = []
   var why: String?
   var fix = ""
-  /// A step's alone; nil where it always runs.
+  /// Nil where a step always runs, and of a check that keeps its part from being skipped.
   var reads: [String]?
   /// The folders of the targets its `swift-test` names, and of those they depend on, are read too.
   var readsItsSources = false
@@ -88,6 +88,9 @@ struct Fields {
   package let line: Int
   let members: [DescriptionKey: JSONWithLines]
 
+  /// What a refusal calls an entry whose fields these are.
+  var noun: String { members[.check] == nil ? "step" : "check" }
+
   func line(of key: DescriptionKey) -> Int { members[key]?.line ?? line }
 }
 
@@ -132,6 +135,7 @@ struct DescriptionReader {
       }
       made.parts.append(read)
     }
+    refuseBuildsOfAnotherBranch(in: made)
     return made
   }
 
@@ -221,6 +225,13 @@ struct DescriptionReader {
           + "\(kind.rawValue), or \(DescriptionKey.printsItsFix.example) where each failure of its run prints its own"
       )
     }
+    entry.reads = texts(.reads, of: fields)
+    for path in entry.reads ?? [] where !files.contains(where: { isInside($0, folder: path) }) {
+      refuse(
+        fields.line(of: .reads),
+        "\(fields.what) reads \"\(path)\", which names no file of the repository: \(pathToWrite(for: path))"
+      )
+    }
     if kind == .step { readAStepsOwn(of: &entry, fields) }
     entry.does = whatItDoes(value)
     refuseWhatDoesNotFit(entry, fields, in: part, earlier: earlier, systems: systems)
@@ -229,7 +240,6 @@ struct DescriptionReader {
 
   mutating func readAStepsOwn(of entry: inout DescribedEntry, _ fields: Fields) {
     let alwaysRuns = holds(.alwaysRuns, of: fields)
-    entry.reads = texts(.reads, of: fields)
     entry.readsItsSources = holds(.readsItsSources, of: fields)
     entry.onlyInAll = holds(.onlyInAll, of: fields)
     if entry.readsItsSources {
@@ -263,12 +273,6 @@ struct DescriptionReader {
         fields.line(of: .onlyInAll),
         "\(fields.what) has both \"only-in-all\" and \"always-runs\": give it \"reads\" in place of \"always-runs\", as "
           + "its last end is kept for the files it reads")
-    }
-    for path in entry.reads ?? [] where !files.contains(where: { isInside($0, folder: path) }) {
-      refuse(
-        fields.line(of: .reads),
-        "\(fields.what) reads \"\(path)\", which names no file of the repository: \(pathToWrite(for: path))"
-      )
     }
     guard let value = fields.members[.ships],
       let ships = self.fields(of: value, what: "\"ships\" of \(fields.what)", in: .ships)
@@ -374,7 +378,8 @@ struct DescriptionReader {
     refuseWhatIsNotRead(by: entry, fields)
   }
 
-  /// What an entry writes again is a file kept with the rest, and one a step reads, as an edit of it by hand is refused.
+  /// What an entry writes again is a file kept with the rest, and one of its `"reads"`, as an edit of it by hand is
+  /// refused.
   mutating func refuseWhatCannotStayUnchanged(_ entry: DescribedEntry, _ fields: Fields) {
     let key = DescriptionKey.leavesUnchanged
     for path in entry.leavesUnchanged {
@@ -387,12 +392,12 @@ struct DescriptionReader {
         refuse(
           fields.line(of: key),
           "\(fields.what) leaves \"\(path)\" unchanged, which its \"reads\" do not hold, so an edit of it would not run the "
-            + "step: add \"\(path)\" to them")
+            + "\(fields.noun): add \"\(path)\" to them")
       }
     }
   }
 
-  /// A program of the project is tested before what it says is trusted, and is among what the step reads.
+  /// A program of the project is tested before what it says is trusted, and is among what the entry reads.
   mutating func refuseAProgramOfTheProject(
     _ words: [String], _ key: DescriptionKey, in folder: String?, of entry: DescribedEntry,
     _ fields: Fields
@@ -422,7 +427,7 @@ struct DescriptionReader {
         refuse(
           fields.line(of: key),
           "\(fields.what) runs a program built from \(missing.joined(separator: " and ")), which its \"reads\" do not hold, so a "
-            + "change of it would not run the step: add \(quoted(missing)) to them")
+            + "change of it would not run the \(fields.noun): add \(quoted(missing)) to them")
       }
     }
     for word in words {
@@ -432,7 +437,7 @@ struct DescriptionReader {
       }
       refuse(
         fields.line(of: key),
-        "\(fields.what) runs with \(path), which its \"reads\" do not hold, so a change of it would not run the step: add "
+        "\(fields.what) runs with \(path), which its \"reads\" do not hold, so a change of it would not run the \(fields.noun): add "
           + "\"\(path)\" to them")
     }
   }
@@ -451,7 +456,7 @@ struct DescriptionReader {
 
   /// The path from the root that a word names for a program run in `folder`, "" for the root itself; nil where it is
   /// outside the repository.
-  private func fromTheRoot(_ word: String, in folder: String?) -> String? {
+  func fromTheRoot(_ word: String, in folder: String?) -> String? {
     if word.hasPrefix("/") { return nil }
     var path: [Substring] = []
     for name in "\(folder ?? "")/\(word)".split(separator: "/") where name != "." {
