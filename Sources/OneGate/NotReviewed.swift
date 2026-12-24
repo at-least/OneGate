@@ -7,13 +7,14 @@ func pathsNotReviewed(at commit: String, in clone: String) throws -> (
   entries: [PathNotReviewed], said: [String]
 ) {
   let place = "\(descriptionFile) of \(commit.prefix(12))"
-  let spec = "\(commit):\(descriptionFile)"
-  guard
-    let blob = try answerWhereItPasses(git(["rev-parse", "--verify", "--quiet", spec]), in: clone)
-  else { return ([], []) }
-  guard let text = try answerWhereItPasses(git(["cat-file", "blob", blob]), in: clone) else {
-    return ([], ["\(place) is no file that git can read, so every path is taken for reviewed"])
+  // it fails where the clone lacks the tree, of which a git rev-parse says as of a file that is not there
+  let listed = try answer(
+    git(["ls-tree", "--format=%(objecttype)", commit, "--", descriptionFile]), in: clone)
+  guard !listed.isEmpty else { return ([], []) }
+  guard listed == "blob" else {
+    return ([], ["\(place) is a \(listed) and no file, so every path is taken for reviewed"])
   }
+  let text = try answer(git(["cat-file", "blob", "\(commit):\(descriptionFile)"]), in: clone)
   let whole: JSONWithLines
   do { whole = try jsonWithLines(Data(text.utf8)) } catch {
     return (
@@ -61,6 +62,13 @@ struct RangeNotReviewed {
   /// What was taken for reviewed as its entry could not be read.
   let said: [String]
 
+  /// Of a range that failed before it was looked at: nothing is passed over.
+  static let notLookedAt = RangeNotReviewed()
+
+  private init() {
+    (counting, came, went, passedOver, isNoneToReview, said) = ([], [], [], [], false, [])
+  }
+
   init(_ range: ReviewRange, of clone: String) throws {
     let end = try pathsNotReviewed(at: range.tip, in: clone)
     let begins = try range.excluded.map { try pathsNotReviewed(at: $0, in: clone) }
@@ -71,15 +79,7 @@ struct RangeNotReviewed {
     let counted = Set(counting.map(\.path))
     came = end.entries.map(\.path).filter { !counted.contains($0) }
     went = Set(before.joined()).subtracting(after).sorted()
-    let changed =
-      counting.isEmpty
-      ? [] : try filesOfEachCommit(upTo: range.tip, after: range.excluded, in: clone)
-    guard counting.isEmpty || changed.count == range.commits.count else {
-      throw Refused(
-        "git log gave the files of \(changed.count) commits of the range up to \(range.tip.prefix(12)) in \(clone), which "
-          + "has \(range.commits.count)")
-    }
-    let commits = changed.map(\.files)
+    let commits = counting.isEmpty ? [] : try filesOfEachCommit(of: range, in: clone)
     let entries = counting
     passedOver = entries.compactMap { entry in
       let count = commits.count { $0.contains(where: entry.holds) }
@@ -110,8 +110,8 @@ func named(_ entries: [PathNotReviewed]) -> String {
 /// A line that stands beside a finished range's in its note (`RangeNotReviewed.lines`), read back.
 struct NotReviewedLine: Equatable {
   enum Kind: Equatable {
-    /// So many commits of the range changed the path, which no reviewer was asked about.
-    case passedOver(commits: Int)
+    /// Commits of the range changed the path, which no reviewer was asked about.
+    case passedOver
     case came
     case went
   }
@@ -136,31 +136,41 @@ struct NotReviewedLine: Equatable {
     case "not-reviewed-went": (kind, path) = (.went, String(words[4]))
     case "not-reviewed":
       let rest = words[4].split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
-      guard rest.count == 2, let commits = Int(rest[0]) else { return nil }
-      (kind, path) = (.passedOver(commits: commits), String(rest[1]))
+      guard rest.count == 2, Int(rest[0]) != nil else { return nil }
+      (kind, path) = (.passedOver, String(rest[1]))
     default: return nil
     }
   }
 }
 
-/// The files that each commit up to `tip` and none of `excluded` reaches changes, by their paths, the oldest commit first;
-/// of a merge those that it took from none of its parents as they were, as what it joins are commits of the same range, or
-/// of one before.
-func filesOfEachCommit(upTo tip: String, after excluded: [String], in clone: String) throws -> [(
-  commit: String, files: [String]
-)] {
+/// The files that each commit of `range` changes, by their paths; of a merge those that it took from none of its parents
+/// as they were, as what it joins are commits of the range too, or were reviewed.
+private func filesOfEachCommit(of range: ReviewRange, in clone: String) throws -> [[String]] {
   let printed = try answer(
     git(
       [
-        "log", "--root", "--reverse", "--topo-order", "--format=%x01%H", "--name-only", "-z",
-        "--no-renames", "--diff-merges=combined", tip,
-      ] + excluded.map { "^\($0)" }), in: clone)
-  return printed.split(separator: "\u{1}").map { commit in
-    // the hash, and a line's end before the first file
-    let words = commit.split(separator: "\0")
-    let files = words.dropFirst().enumerated().map { index, file in
-      String(index == 0 ? file.drop { $0 == "\n" } : file)
-    }.filter { !$0.isEmpty }
-    return (words.first.map { String($0.filter(\.isHexDigit)) } ?? "", files)
+        // no path in git begins with a /
+        "log", "--root", "--format=/%H", "--name-only", "-z", "--no-renames",
+        "--diff-merges=combined", range.tip,
+      ] + range.excluded.map { "^\($0)" }), in: clone)
+  var commits: [[String]] = []
+  var isTheFirst = false
+  for word in printed.split(separator: "\0") {
+    if word.hasPrefix("/") {
+      commits.append([])
+      isTheFirst = true
+      continue
+    }
+    // a line's end stands before the first file, and the name may begin with another
+    let file = isTheFirst && word.first == "\n" ? word.dropFirst() : word
+    isTheFirst = false
+    guard !commits.isEmpty else { break }
+    commits[commits.count - 1].append(String(file))
   }
+  guard commits.count == range.commits.count else {
+    throw Refused(
+      "git log gave the files of \(commits.count) commits of the range up to \(range.tip.prefix(12)) in \(clone), which "
+        + "has \(range.commits.count)")
+  }
+  return commits
 }

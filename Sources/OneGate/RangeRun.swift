@@ -105,7 +105,13 @@ func reviewRange(
         "one-gate review: the range \(reviewed) of \(repository), \(range.commits.count) commits, by "
           + "\(reviewer.name) (\(reviewer.model))"))
     try removeWhatEndedReviewsLeft(home: home, say: say)
-    let notReviewed = try RangeNotReviewed(range, of: clone)
+    // a range that cannot be looked at fails, and is noted so, as any other does
+    var notReviewed = RangeNotReviewed.notLookedAt
+    var notLookedAt: (any Error)?
+    do { notReviewed = try RangeNotReviewed(range, of: clone) } catch {
+      try refuseIfInterrupted()
+      notLookedAt = error
+    }
     for line in notReviewed.said { say(.passed("one-gate review: \(line)")) }
     func note(_ end: RangeReviewEnd) throws -> String {
       let line = rangeNoteLine(reviewer, excluded: range.excluded, tip: range.tip, end: end)
@@ -116,12 +122,13 @@ func reviewRange(
         [line] + beside, on: range.tip, of: reviewer, in: clone,
         again: "one-gate review range in \(clone)", say: say)
       for other in beside { say(.passed("one-gate review: noted beside its end: \(other)")) }
-      if case .points = end, !notReviewed.went.isEmpty {
-        try fetchForReviews(clone)
-        try sayWhatIsToBeRead(
-          in: clone, by: [reviewer], home: home, of: { $0.commit == range.tip }, say: say)
-      }
       return line
+    }
+    /// Said last, so that a fault of it hides nothing of how the range ended.
+    func sayWhatWent() throws {
+      guard !notReviewed.went.isEmpty else { return }
+      try fetchForReviews(clone)
+      try sayWhatIsToBeRead(in: clone, by: [reviewer], home: home, wentIn: range.tip, say: say)
     }
     let prefix = "\(repository)/range-\(range.tip.prefix(12))-\(reviewer.name)-"
     let standing = try withFindings(home: home, say: say) { findings in
@@ -136,6 +143,7 @@ func reviewRange(
           "one-gate review: \(standing.count) findings of \(range.tip.prefix(12)) by \(reviewer.name) stood with no "
             + "note, as a run ended between its pushes, so nothing is reviewed and the note is \(line)"
         ))
+      try sayWhatWent()
       return .ended(.points(standing.count))
     }
     let underReview = RangeUnderReview(
@@ -153,7 +161,13 @@ func reviewRange(
       return .passedOver
     }
     let end = try withAReviewsFolder(home: home, say: say) { folder in
-      var answered = try underReview.answered(shown: shown, home: home, folder: folder, say: say)
+      var answered =
+        if let notLookedAt {
+          RangeAnswered(end: .points(0))
+            .failed(as: notLookedAt, withoutValuesOf: reviewer.values())
+        } else {
+          try underReview.answered(shown: shown, home: home, folder: folder, say: say)
+        }
       do {
         try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
       } catch {
@@ -170,20 +184,27 @@ func reviewRange(
       .passed(
         "one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line); the answer is "
           + "\(underReview.answer) (\(seconds(since: began))s)"))
+    if case .points = end { try sayWhatWent() }
     return .ended(end)
   }
 }
 
-/// Says what is open of the paths of `clone` that `reviewers` are to read whole, but those `isMeant` is false of, then how
-/// many points nobody weighed name each.
+/// Says what is open of the paths of `clone` that `reviewers` are to read whole, or of those alone that went in `ofARange`,
+/// the end of one, then how many points nobody weighed name each.
 private func sayWhatIsToBeRead(
   in clone: String, by reviewers: [Reviewer], home: String,
-  of isMeant: (PathBeingRead) -> Bool = { _ in true }, say: (Line) -> Void
+  wentIn ofARange: String? = nil, say: (Line) -> Void
 ) throws {
   var paths: [(path: String, commit: String)] = []
   for reviewer in reviewers {
     let (all, said) = try pathsBeingRead(in: clone, by: reviewer.name)
-    let reads = all.filter(isMeant)
+    let reads = all.filter { ofARange == nil || $0.commit == ofARange }
+    for read in reads where ofARange != nil && read.parts.isEmpty {
+      say(
+        .passed(
+          "one-gate review: \(read.path) went from \"not-reviewed\" and holds no file that is to be read"
+        ))
+    }
     for line in said + saidOfTheParts(of: reads) {
       say(.passed("one-gate review: \(clone) by \(reviewer.name): \(line)"))
     }
@@ -344,7 +365,8 @@ private func refuseAFailure(of turn: PartTurn?) throws {
   throw Refused(
     "the turn of \(turn.words) failed, as \(why), which is noted, and "
       + (unread.map { "the \($0.count) files it left unread are" } ?? "its files are")
-      + " due again a day later" + (turn.failure == why ? "" : ": \(turn.failure)"))
+      + (turn.isGivenUp ? " read again only once someone asks" : " due again a day later")
+      + (turn.failure == why ? "" : ": \(turn.failure)"))
 }
 
 /// `one-gate review range`, in a checkout: its range reviewed now by each of the machine's reviewers, due or not, after
@@ -372,7 +394,7 @@ func reviewRangeOfACheckout(
         try pathsBeingRead(in: root, by: reviewer.name).reads.contains(where: { !$0.open.isEmpty })
       else { return }
       let turn = try readNextPart(
-        of: root, by: reviewer, shown: shown, home: home, dueAt: nil, say: say)
+        of: root, by: reviewer, shown: shown, home: home, .anyNow, say: say)
       try refuseAFailure(of: turn)
     case .range:
       if case .ended(.failed(_, let why))? = try reviewRange(
@@ -535,7 +557,8 @@ func reviewWaiting(
         do {
           try refuseAFailure(
             of: try readNextPart(
-              of: next.clone, by: reviewer, shown: machine.shown, home: home, dueAt: now, say: say))
+              of: next.clone, by: reviewer, shown: machine.shown, home: home, .due(at: now),
+              say: say))
         } catch { try said(error, of: "\(next.clone) by \(name)") }
       }
     }
@@ -561,7 +584,7 @@ private func partDueLongestOfAll(
   for clone in clones {
     do {
       let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
-      guard let (read, part) = partDueLongest(reads, at: now) else { continue }
+      guard let (read, part) = partDueLongest(reads, .due(at: now)) else { continue }
       if let longest, longest.due <= part.due { continue }
       longest = (clone, "a part of \(read.path)", part.due)
     } catch { try said(error, "\(clone) by \(reviewer.name)") }

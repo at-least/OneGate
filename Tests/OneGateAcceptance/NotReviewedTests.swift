@@ -71,6 +71,7 @@ private let mistakenEntries: [(KeyValuePairs<String, String>, String)] = [
     ["port/deep/b.txt": "x", "./": "y"],
     "one-gate.json:5: \"port/deep/b.txt\" of \"not-reviewed\" is inside \"./\""
   ),
+  (["port\u{2028}x/": "x"], "which holds a line's end or another control character"),
   (["port/": "x", "port/": "y"], "one-gate.json:9: \"not-reviewed\" names \"port/\" twice"),
 ]
 
@@ -336,6 +337,39 @@ func aMistakenEntryIsRefusedByTheStandard(
       #expect(end == .exited(0), "\(text)")
       #expect(try reviewed.promptGiven()?.contains("its plan plans/kite.md") == true, "\(text)")
       #expect(try reviewed.noted(on: plan) == ["fake a-model plan \(plan)^..\(plan) 0"])
+    }
+  }
+
+  /// A file's name may hold any character but two, and one that git lists beside the commits is no commit.
+  @Test func aFileOfAnOddNameIsPassedOverAsAnyOther() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, start in
+      let tip = try reviewed.pushed(
+        ["port/x\u{1}y": "b\n", "port/\nz": "b\n", "port/\u{e9}": "b\n"], "Odd names")
+      let (end, text) = try reviewed.review("range")
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        try reviewed.noted(on: tip) == [
+          "fake a-model range \(start)..\(tip) 0",
+          "fake a-model not-reviewed \(start)..\(tip) 1 port/",
+        ], "\(text)")
+    }
+  }
+
+  /// A clone that lacks what the entries are read from does not say that there are none, which would note each as gone; and the
+  /// range is noted as failed, as one with no note is due before every other at each run.
+  @Test func aRangeWhoseEntriesCannotBeReadIsNotedAsFailed() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, start in
+      let tip = try reviewed.pushed(["port/a.txt": "b\n"], "The port")
+      let gate = try gitAnswer(["rev-parse", "\(tip):one-gate.json"], in: reviewed.checkout)
+      try FileManager.default.removeItem(
+        atPath: "\(reviewed.checkout)/.git/objects/\(gate.prefix(2))/\(gate.dropFirst(2))")
+      let (end, text) = try reviewed.review("range", by: findsNothing)
+      #expect(end == .exited(1), "\(text)")
+      let noted = try reviewed.noted(on: tip)
+      #expect(noted.count == 1, "\(text)")
+      #expect(noted.first?.hasPrefix("fake a-model range \(start)..\(tip) failed at ") == true)
+      #expect(try reviewed.promptGiven() == nil)
+      #expect(try reviewed.idsOfTheFindings() == ["kite/failed-range-\(tip.prefix(12))-fake"])
     }
   }
 #endif

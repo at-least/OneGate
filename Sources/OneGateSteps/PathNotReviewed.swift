@@ -28,7 +28,8 @@ package struct PathNotReviewed: Equatable, Sendable {
 
   /// Whether a line of a note can hold the path, as each is a line's last words.
   package static func fitsALine(_ path: String) -> Bool {
-    !path.isEmpty && !path.unicodeScalars.contains { $0.properties.generalCategory == .control }
+    !path.isEmpty && !path.contains(where: \.isNewline)
+      && !path.unicodeScalars.contains { $0.properties.generalCategory == .control }
   }
 }
 

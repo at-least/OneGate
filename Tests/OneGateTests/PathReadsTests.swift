@@ -1,4 +1,5 @@
 import Foundation
+import OneGateFixtures
 import Testing
 
 @testable import OneGate
@@ -88,4 +89,87 @@ private func newLines() throws -> [String] {
 func whatATurnDidNotReadIsWhatItsLastLinesName(answer: String, unread: [String]?) throws {
   #expect(
     try filesNotRead(answer, of: ["port/x", "port/y", "port/z z"], repository: "kite") == unread)
+}
+
+private let day: TimeInterval = 24 * 60 * 60
+
+/// The turns of a part one by one: a day after a failed one it is due with what that left, three that left files give it up,
+/// and a spent quota or a fault of OneGate's own is none of them.
+@Test func whatIsLeftOfAPartFollowsFromItsTurns() throws {
+  let failedAt = "2026-12-21T00:44:05+0800"
+  let failed = try #require(rangeLineTime(failedAt))
+  let firstDue = failed.addingTimeInterval(-day)
+  let part = RangePart(index: 1, of: 2)
+  func open(after ends: [PartEnd], isNobodys: (String) -> Bool = { _ in false }) throws -> (
+    open: [OpenPart], finished: Int
+  ) {
+    let turns = try ends.map { end in
+      try #require(
+        PartLine(
+          PartLine.written(
+            reviewer, part, of: "port/", at: commit, asked: ["a", "b"], end: end), of: "fake"))
+    }
+    return openParts([["a", "b"], ["c"]], turns: turns, firstDue: firstDue, isNobodys: isNobodys)
+  }
+  func leaving(_ files: [String]?) -> PartEnd { .failed(at: failedAt, why: "x", unread: files) }
+  let second = OpenPart(
+    part: RangePart(index: 2, of: 2), files: ["c"], due: firstDue, cutShort: 0)
+  func first(_ files: [String], due: Date = failed.addingTimeInterval(day), cutShort: Int)
+    -> OpenPart
+  {
+    OpenPart(part: part, files: files, due: due, cutShort: cutShort)
+  }
+  #expect(try open(after: []).open == [first(["a", "b"], due: firstDue, cutShort: 0), second])
+  #expect(try open(after: [leaving(["b"])]).open == [first(["b"], cutShort: 1), second])
+  #expect(
+    try open(after: [.quotaSpent(at: failedAt), leaving(nil)]).open
+      == [first(["a", "b"], cutShort: 0), second])
+  let thrice = try open(after: [leaving(["a", "b"]), leaving(["b"]), leaving(["b"])]).open
+  #expect(thrice == [first(["b"], cutShort: 3), second])
+  #expect(thrice.map(\.isGivenUp) == [true, false])
+  let finished = try open(after: [leaving(["b"]), .points(0)])
+  #expect(finished.open == [second])
+  #expect(finished.finished == 1)
+  #expect(try open(after: [], isNobodys: { $0 != "b" }).open.map(\.files) == [["b"]])
+}
+
+/// A path that stood still for years has more commits than a turn can look at: the newest are given, and that there are older
+/// ones is known.
+@Test func thePatchesOfAPartHaveABound() throws {
+  try inRepository(["port/a": "0\n", "app": "0\n"]) { folder in
+    func made(_ files: [String: String]) throws -> String {
+      try write(files, in: folder)
+      try OneGateFixtures.commit("x", in: folder)
+      return try answer(git(["rev-parse", "HEAD"]), in: folder)
+    }
+    let start = try answer(git(["rev-parse", "HEAD"]), in: folder)
+    let port = try (1...3).map { try made(["port/a": "\($0)\n"]) }
+    let tip = try made(["app": "1\n"])
+    try OneGateFixtures.git(
+      [
+        "notes", "--ref", "\(reviewNotesFetched)fake", "add", "-m",
+        "fake a-model not-reviewed \(start)..\(tip) 3 port/", tip,
+      ], in: folder)
+    let read = PathBeingRead(
+      path: "port/", commit: tip, parts: [["port/a"]], finished: 0, open: [], ended: 0)
+    let all = try CommitsPassedOver(of: ["port/a"], in: read, by: "fake", in: folder)
+    #expect(all.commits == port)
+    #expect(!all.leavesOutOlder)
+    let some = try CommitsPassedOver(of: ["port/a"], in: read, by: "fake", in: folder, atMost: 2)
+    #expect(some.commits == Array(port.suffix(2)))
+    #expect(some.leavesOutOlder)
+  }
+}
+
+/// A partial or a broken clone may lack the tree that says whether there are entries: that is no answer that there are none,
+/// by which a range would note each entry as gone.
+@Test func aTreeThatTheCloneLacksIsNotOneWithoutEntries() throws {
+  try inRepository(["one-gate.json": "{}\n"]) { folder in
+    let head = try answer(git(["rev-parse", "HEAD"]), in: folder)
+    #expect(try pathsNotReviewed(at: head, in: folder).entries == [])
+    let tree = try answer(git(["rev-parse", "HEAD^{tree}"]), in: folder)
+    try FileManager.default.removeItem(
+      atPath: "\(folder)/.git/objects/\(tree.prefix(2))/\(tree.dropFirst(2))")
+    #expect(throws: (any Error).self) { try pathsNotReviewed(at: head, in: folder) }
+  }
 }

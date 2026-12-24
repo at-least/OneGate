@@ -201,7 +201,7 @@ system does not let it.
   Sources/OneGate/NotReviewed.swift). Where an entry went, no later range holds what was passed over, so each reviewer
   reads its path whole, once, as it stood at that range's end: in parts of at most `partOfAPathBound` bytes
   (Sources/OneGate/PathReads.swift), each a turn of its own with the whole tree, the list of its files and the patches of
-  the commits that were passed over, noted on the same commit. A turn has to say which files it did not read whole. Where
+  the commits that were passed over, the newest `patchesOfAPart` of them, noted on the same commit. A turn has to say which files it did not read whole. Where
   it names one, says nothing of them or fails, its points are kept, and the part is due again a day later with those files
   alone; after `turnsOfAPart` turns that left the same files it is told to the repository's session and waits until
   someone asks. The command gives the next open part a turn, due or not, where the default branch's tip is reviewed. An

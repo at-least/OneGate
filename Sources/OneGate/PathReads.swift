@@ -7,6 +7,9 @@ import Foundation
 /// more than fills a model that holds 200 thousand.
 let partOfAPathBound = 250_000
 
+/// The most commits passed over whose patches one turn is given, the newest ones; the prompt says where older ones are left out.
+let patchesOfAPart = 500
+
 /// How many turns a part is given that end with the same file unread, before it waits for someone to ask.
 let turnsOfAPart = 3
 
@@ -120,11 +123,11 @@ struct PathBeingRead: Equatable {
   /// The files of each part, in git's order.
   let parts: [[String]]
   let finished: Int
-  /// Those that are neither finished nor ended by an entry that came back.
+  /// Those that are neither finished nor ended by an entry that came back, one that went again since among them.
   let open: [OpenPart]
 
   /// How many parts nobody reads any more, as an entry names their files again.
-  var ended: Int { parts.count - finished - open.count }
+  let ended: Int
 }
 
 /// `files` in their order, split into parts of at most `bound` bytes, each file's path and a line's end counted with it. One
@@ -174,35 +177,55 @@ private func filesToRead(of path: String, at commit: String, in clone: String) t
     }
 }
 
-/// The departures of `reviewer`'s notes in `clone` that count, as `went` lines name them: of each path the newest, by the
-/// commits that origin's default branch reaches; what was passed over is said.
-private struct Departures {
-  var counted: [(path: String, commit: String)] = []
-  var said: [String] = []
+/// Where entries of `"not-reviewed"` came and went, as `reviewer`'s notes tell it.
+private struct EntriesNoted {
+  typealias Change = (path: String, commit: String)
+  var came: [Change] = []
+  var went: [Change] = []
 
-  init(_ lines: [String], by reviewer: String, in clone: String, branch: String, tip: String) throws
-  {
-    var found: [(path: String, commit: String)] = []
-    for line in lines.compactMap({ NotReviewedLine($0, of: reviewer) }) where line.kind == .went {
-      let asked =
-        "whether \(line.tip.prefix(12)) of a line of a path that is reviewed again is a commit"
-      guard let commit = try commitNamed(line.tip, whichTells: asked, in: clone),
-        try isReached(commit, by: tip, called: branch, in: clone)
-      else {
-        said.append(
-          "\(line.path) went from \"not-reviewed\" in \(line.tip.prefix(12)), which \(branch) does not reach, so it is not "
-            + "read whole there")
-        continue
+  /// By the lines of its finished ranges, and, of a start noted by hand past commits that no range of it holds, by what stood
+  /// at the finished commits before it and at the start itself. A commit that the clone lacks is left as the line gives it.
+  init(_ lines: [String], by reviewer: String, in clone: String) throws {
+    for line in lines.compactMap({ NotReviewedLine($0, of: reviewer) }) {
+      switch line.kind {
+      case .passedOver: continue
+      case .came: came.append((line.path, line.tip))
+      case .went: went.append((line.path, line.tip))
       }
-      if !found.contains(where: { $0 == (line.path, commit) }) { found.append((line.path, commit)) }
     }
-    counted = try found.filter { one in
-      try !found.contains { other in
-        try other.path == one.path && other.commit != one.commit
-          && isReached(one.commit, by: other.commit, called: other.commit, in: clone)
-      }
+    for start in try startsNoted(by: reviewer, lines: lines, in: clone) {
+      let older = try reviewedBefore(start, by: reviewer, lines: lines, in: clone)
+      guard !older.isEmpty else { continue }
+      let at = Set(try pathsNotReviewed(at: start.tip, in: clone).entries.map(\.path))
+      let before = Set(
+        try older.flatMap { try pathsNotReviewed(at: $0, in: clone).entries.map(\.path) })
+      went += before.subtracting(at).sorted().map { ($0, start.tip) }
+      came += at.subtracting(before).sorted().map { ($0, start.tip) }
     }
   }
+}
+
+/// The commits before `start` up to which `reviewer` had finished ranges or an earlier start, but those that another of them
+/// reaches: what stands between them and the start was passed over by it.
+private func reviewedBefore(
+  _ start: StartNoted, by reviewer: String, lines: [String], in clone: String
+) throws -> [String] {
+  let before = try rangesBeganAfter(by: reviewer, lines: lines).compactMap {
+    try commit($0, reachedBy: start.tip, in: clone)
+  }.filter { $0 != start.tip }
+  guard !before.isEmpty else { return [] }
+  // an entry that stood at an older one and went since was told by the range it went in, and its path read there
+  return try answer(git(["merge-base", "--independent"] + before), in: clone)
+    .split(separator: "\n").map(String.init)
+}
+
+/// The commit that a reviewer's line gives as `given`, whole, nil where `clone` lacks it or `tip` does not reach it.
+private func commit(_ given: String, reachedBy tip: String, in clone: String) throws -> String? {
+  let asked = "whether \(given.prefix(12)) of a reviewer's line is a commit"
+  guard let commit = try commitNamed(given, whichTells: asked, in: clone),
+    try isReached(commit, by: tip, called: String(tip.prefix(12)), in: clone)
+  else { return nil }
+  return commit
 }
 
 /// Whether `lines` hold a finished turn of every part of `path` at `commit`, however many those were when they were read, as
@@ -215,60 +238,96 @@ private func isReadWhole(_ path: String, at commit: String, lines: [PartLine]) -
   return finished.contains { $0.value.count == $0.key }
 }
 
+/// The open ones of `parts`, by the `turns` that were had of the path, in their order of time, and how many are finished. The
+/// first turn of each is due at `firstDue`, and after a failed one the next is a day later, with the files that it left; a
+/// file that `isNobodys` is read by nobody.
+func openParts(
+  _ parts: [[String]], turns: [PartLine], firstDue: Date, isNobodys: (_ file: String) -> Bool
+) -> (open: [OpenPart], finished: Int) {
+  var finished = 0
+  var open: [OpenPart] = []
+  for (index, files) in parts.enumerated() {
+    let part = RangePart(index: index + 1, of: parts.count)
+    var (left, due, cutShort) = (files, firstDue, 0)
+    var isFinished = false
+    for turn in turns where turn.part == part {
+      switch turn.end {
+      case .points: isFinished = true
+      case .failed(let at, let unread):
+        if let at = rangeLineTime(at) { due = at.addingTimeInterval(rangeWait) }
+        if unread != nil { cutShort += 1 }
+        if case .files(let names)? = unread {
+          let kept = left.filter(names.contains)
+          // names of none of them would leave the part with nothing to read, and never finished
+          if !kept.isEmpty { left = kept }
+        }
+      }
+    }
+    if isFinished {
+      finished += 1
+      continue
+    }
+    left.removeAll(where: isNobodys)
+    if !left.isEmpty {
+      open.append(OpenPart(part: part, files: left, due: due, cutShort: cutShort))
+    }
+  }
+  return (open, finished)
+}
+
 /// The paths that `reviewer` is still to read whole in `clone`, from the notes fetched into `reviewNotesFetched`, and what
 /// was passed over, each said as a line. A part is due as a range is: a day after its commit, and after a failed turn a day
-/// after that. The files that an entry of origin's default branch names again are read by nobody.
+/// after that. A file that an entry names again, at origin's default branch or in a range reviewed since, is read by nobody
+/// there: once that entry goes too, its own path is read, as it stands then. So is a path that went again since, alone or
+/// within a wider one, read there alone.
 func pathsBeingRead(in clone: String, by reviewer: String) throws -> (
   reads: [PathBeingRead], said: [String]
 ) {
   let noted = try linesNoted(by: reviewer, in: clone)
+  let changes = try EntriesNoted(noted, by: reviewer, in: clone)
   // before the default branch is asked for, which only a path that went needs
-  guard noted.contains(where: { NotReviewedLine($0, of: reviewer)?.kind == .went }) else {
-    return ([], [])
-  }
+  guard !changes.went.isEmpty else { return ([], []) }
   let (branch, tip) = try defaultBranch(of: clone)
+  var said: [String] = []
+  var went: [EntriesNoted.Change] = []
+  for (path, given) in changes.went {
+    guard let commit = try commit(given, reachedBy: tip, in: clone) else {
+      said.append(
+        "\(path) went from \"not-reviewed\" in \(given.prefix(12)), which \(branch) does not reach, so it is not read "
+          + "whole there")
+      continue
+    }
+    if !went.contains(where: { $0 == (path, commit) }) { went.append((path, commit)) }
+  }
+  func isAfter(_ other: String, _ commit: String) throws -> Bool {
+    try other != commit && isReached(commit, by: other, called: other, in: clone)
+  }
   let lines = noted.compactMap { PartLine($0, of: reviewer) }
-  let departures = try Departures(noted, by: reviewer, in: clone, branch: branch, tip: tip)
   let entries = try pathsNotReviewed(at: tip, in: clone).entries
   var reads: [PathBeingRead] = []
-  for (path, commit) in departures.counted
-  where !isReadWhole(path, at: commit, lines: lines) {
-    let parts = partsOfAPath(try filesToRead(of: path, at: commit, in: clone))
-    let firstDue = try timeCommitted(commit, in: clone).addingTimeInterval(rangeWait)
-    var finished = 0
-    var open: [OpenPart] = []
-    for (index, files) in parts.enumerated() {
-      let part = RangePart(index: index + 1, of: parts.count)
-      let turns = lines.filter { $0.path == path && $0.commit == commit && $0.part == part }
-      var (left, due, cutShort) = (files, firstDue, 0)
-      var isFinished = false
-      // as they stand in the note, which is their order of time
-      for turn in turns {
-        switch turn.end {
-        case .points: isFinished = true
-        case .failed(let at, let unread):
-          if let at = rangeLineTime(at) { due = at.addingTimeInterval(rangeWait) }
-          if unread != nil { cutShort += 1 }
-          if case .files(let names)? = unread {
-            let kept = left.filter(names.contains)
-            // names of none of them would leave the part with nothing to read, and never finished
-            if !kept.isEmpty { left = kept }
-          }
-        }
-      }
-      if isFinished {
-        finished += 1
-        continue
-      }
-      left.removeAll { file in entries.contains { $0.holds(file) } }
-      if !left.isEmpty {
-        open.append(OpenPart(part: part, files: left, due: due, cutShort: cutShort))
+  for (path, commit) in went where !isReadWhole(path, at: commit, lines: lines) {
+    let isReadLater = try went.contains {
+      try PathNotReviewed(path: $0.path, why: "").encloses(path) && isAfter($0.commit, commit)
+    }
+    if isReadLater { continue }
+    let cameSince = try changes.came.compactMap { path, given in
+      try OneGate.commit(given, reachedBy: tip, in: clone).flatMap {
+        try isAfter($0, commit) ? PathNotReviewed(path: path, why: "") : nil
       }
     }
+    let parts = partsOfAPath(try filesToRead(of: path, at: commit, in: clone))
+    func isNamedNow(_ file: String) -> Bool { entries.contains { $0.holds(file) } }
+    let (open, finished) = openParts(
+      parts, turns: lines.filter { $0.path == path && $0.commit == commit },
+      firstDue: try timeCommitted(commit, in: clone).addingTimeInterval(rangeWait),
+      isNobodys: { file in isNamedNow(file) || cameSince.contains { $0.holds(file) } })
+    let isAnyNamedNow = parts.joined().contains(where: isNamedNow)
     reads.append(
-      PathBeingRead(path: path, commit: commit, parts: parts, finished: finished, open: open))
+      PathBeingRead(
+        path: path, commit: commit, parts: parts, finished: finished, open: open,
+        ended: isAnyNamedNow ? parts.count - finished - open.count : 0))
   }
-  return (reads, departures.said)
+  return (reads, said)
 }
 
 /// What a run says of the parts that are open, or were ended by an entry that came back, one line a path.
@@ -296,15 +355,24 @@ func saidOfTheParts(of reads: [PathBeingRead]) -> [String] {
   }
 }
 
-/// Of the open parts, the one whose turn it is: at `now` the one due longest, of those not given up; where that is nil
-/// the same, due or not, and those given up after all others, as someone asks.
-func partDueLongest(_ reads: [PathBeingRead], at now: Date?) -> (
+/// Which open parts may have a turn.
+enum PartsAsked: Equatable {
+  /// Those due at that time and not given up, as the timer's run gives them.
+  case due(at: Date)
+  /// Any, those given up after all others, as someone asks for one now.
+  case anyNow
+}
+
+/// Of the open parts that are `asked` for, the one due longest.
+func partDueLongest(_ reads: [PathBeingRead], _ asked: PartsAsked) -> (
   read: PathBeingRead, part: OpenPart
 )? {
   let open = reads.flatMap { read in read.open.map { (read: read, part: $0) } }
   let due = open.filter { one in
-    guard let now else { return true }
-    return !one.part.isGivenUp && one.part.due <= now
+    switch asked {
+    case .due(let now): !one.part.isGivenUp && one.part.due <= now
+    case .anyNow: true
+    }
   }
   return due.min { a, b in
     a.part.isGivenUp == b.part.isGivenUp
@@ -312,42 +380,40 @@ func partDueLongest(_ reads: [PathBeingRead], at now: Date?) -> (
   }
 }
 
-/// The commits that changed files of a part while no reviewer was asked about them, the oldest range first and in each the
-/// oldest commit, and the commits of the starts before which the notes do not say what was reviewed.
+/// The commits that changed files of a part while no reviewer was asked about them.
 struct CommitsPassedOver: Equatable {
-  var commits: [String] = []
-  var notKnownBefore: [String] = []
+  /// The oldest range first and in each the oldest commit, `patchesOfAPart` at the most, the newest ones.
+  private(set) var commits: [String] = []
+  /// Whether there are older ones than those.
+  private(set) var leavesOutOlder = false
+  /// The starts before which the notes do not say what was reviewed.
+  private(set) var notKnownBefore: [String] = []
 
   /// Those of the ranges that `reviewer` noted for an entry that names `files`, and those before a start of its ranges, as
   /// one noted by hand passes over all that stands between the finished range before it and itself. What a path's earlier
   /// read covered is left out.
-  init(of files: [String], in read: PathBeingRead, by reviewer: String, in clone: String) throws {
+  init(
+    of files: [String], in read: PathBeingRead, by reviewer: String, in clone: String,
+    atMost bound: Int = patchesOfAPart
+  ) throws {
     let lines = try linesNoted(by: reviewer, in: clone)
     let parts = lines.compactMap { PartLine($0, of: reviewer) }
-    func reached(_ given: String, by tip: String) throws -> String? {
-      let asked = "whether \(given.prefix(12)) of a reviewer's line is a commit"
-      guard let commit = try commitNamed(given, whichTells: asked, in: clone),
-        try isReached(commit, by: tip, called: String(tip.prefix(12)), in: clone)
-      else { return nil }
-      return commit
-    }
-    let noted = lines.compactMap { NotReviewedLine($0, of: reviewer) }
     var readBefore: [String] = []
-    for line in noted where line.kind == .went {
-      guard PathNotReviewed(path: line.path, why: "").encloses(read.path),
-        let commit = try reached(line.tip, by: read.commit), commit != read.commit,
-        isReadWhole(line.path, at: commit, lines: parts)
+    for (path, given) in try EntriesNoted(lines, by: reviewer, in: clone).went {
+      guard PathNotReviewed(path: path, why: "").encloses(read.path),
+        let commit = try commit(given, reachedBy: read.commit, in: clone), commit != read.commit,
+        isReadWhole(path, at: commit, lines: parts)
       else { continue }
       readBefore.append(commit)
     }
     var ranges: [(entry: PathNotReviewed, excluded: [String], tip: String)] = []
     for start in try startsNoted(by: reviewer, lines: lines, in: clone)
-    where try reached(start.tip, by: read.commit) != nil {
-      let older = try rangesBeganAfter(by: reviewer, lines: lines).compactMap {
-        try reached($0, by: start.tip)
-      }.filter { $0 != start.tip }
+    where try commit(start.tip, reachedBy: read.commit, in: clone) != nil {
+      let older = try reviewedBefore(start, by: reviewer, lines: lines, in: clone)
       if older.isEmpty {
-        if try readBefore.allSatisfy({ try reached(start.tip, by: $0) == nil }) {
+        if try readBefore.allSatisfy({
+          try commit(start.tip, reachedBy: $0, in: clone) == nil
+        }) {
           notKnownBefore.append(start.tip)
         }
       } else {
@@ -355,21 +421,30 @@ struct CommitsPassedOver: Equatable {
         ranges.append((all, older, start.tip))
       }
     }
-    for line in noted {
-      guard case .passedOver = line.kind, let tip = try reached(line.tip, by: read.commit) else {
-        continue
-      }
+    for line in lines.compactMap({ NotReviewedLine($0, of: reviewer) })
+    where line.kind == .passedOver {
+      guard let tip = try commit(line.tip, reachedBy: read.commit, in: clone) else { continue }
       ranges.append((PathNotReviewed(path: line.path, why: ""), line.excluded, tip))
     }
     let timed = try ranges.map { (range: $0, at: try timeCommitted($0.tip, in: clone)) }
-    for (range, _) in timed.sorted(by: { $0.at < $1.at }) {
-      let named = Set(files.filter(range.entry.holds))
+    // from the newest back, until there are enough
+    var newestFirst: [String] = []
+    for (range, _) in timed.sorted(by: { $0.at > $1.at }) {
+      let named = files.filter(range.entry.holds)
       guard !named.isEmpty else { continue }
-      for (commit, changed) in try filesOfEachCommit(
-        upTo: range.tip, after: range.excluded + readBefore, in: clone)
-      where !named.isDisjoint(with: changed) && !commits.contains(commit) {
-        commits.append(commit)
+      let found = try answer(
+        git(
+          [
+            // each commit that changed one, on every side of a merge, and a merge that took it from none of its parents
+            "--literal-pathspecs", "log", "--full-history", "--topo-order", "--format=%H",
+            "--max-count=\(bound + 1)", range.tip,
+          ] + (range.excluded + readBefore).map { "^\($0)" } + ["--"] + named), in: clone)
+      for commit in found.split(separator: "\n").map(String.init)
+      where !newestFirst.contains(commit) {
+        if newestFirst.count == bound { leavesOutOlder = true } else { newestFirst.append(commit) }
       }
+      if leavesOutOlder { break }
     }
+    commits = newestFirst.reversed()
   }
 }

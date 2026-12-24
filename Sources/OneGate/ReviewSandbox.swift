@@ -171,7 +171,7 @@ func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [Str
 }
 
 /// Under home, where each review's answer is kept, `<repository>/<commit>-<plan or range>-<reviewer>.txt` or, of a
-/// part of a path, `<repository>/<commit>-read-<path, a + for each />-<i>-of-<k>-<reviewer>.txt`, and where one that runs
+/// part of a path, `<repository>/<commit>-read-<i>-of-<k>-<time>-<reviewer>.txt`, and where one that runs
 /// has a folder of its own (`withAReviewsFolder`).
 package let reviewsFolderInHome = ".cache/one-gate/reviews"
 
