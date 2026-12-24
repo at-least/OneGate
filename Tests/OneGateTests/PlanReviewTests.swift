@@ -29,8 +29,11 @@ private let reviewer = Reviewer(
   #expect(!isAPlanReviewWithNoQuota(failed))
 }
 
+private let noPointsAndAHeading =
+  "its last line says 0 points, and lines of it begin as a point's heading does, with #s and a number: 1"
+
 /// A review's end is the count of the last line of its standard output where it exited 0, else a spent quota where either
-/// stream says so, and else a failure, by itself where the program wrote its answer nowhere it is read.
+/// stream says so, the answer only where it holds no point, and else a failure, by itself where the program wrote its answer nowhere it is read.
 @Test(
   arguments: [
     (End.exited(0), "### 1. A\n\nPoints raised: 1\n\n", "", ReviewEnd.points(1)),
@@ -69,6 +72,23 @@ private let reviewer = Reviewer(
       .failed("the reviewer ended with exit status 1")
     ),
     (.exited(1), "one\ntwo\nQUOTA SPENT\n\nthree\n", "", .quotaSpent),
+    // a review that broke off after it began its points, of which the words are one's own
+    (
+      .exited(0), "### 1. The plan matches QUOTA SPENT anywhere", "",
+      .failed("its answer does not end with the line Points raised: <n>")
+    ),
+    (
+      .exited(1), "### 1. The plan matches QUOTA SPENT anywhere", "",
+      .failed("the reviewer ended with exit status 1")
+    ),
+    (.exited(1), "### 1. A kite\n", "QUOTA SPENT", .quotaSpent),
+    // a point under a heading of another form than the prompt's
+    (
+      .exited(0), "## 1. A kite\nPoints raised: 0", "", .failed(noPointsAndAHeading)
+    ),
+    (.exited(0), "### 1) A kite\nPoints raised: 0", "", .failed(noPointsAndAHeading)),
+    (.exited(0), "  ### 1. A kite\nPoints raised: 0", "", .failed(noPointsAndAHeading)),
+    (.exited(0), "## What was read\n#a\nPoints raised: 0", "", .points(0)),
     (
       .exited(0), "### 1. A\n", "Points raised: 1",
       .failed("its answer does not end with the line Points raised: <n>")
@@ -140,6 +160,15 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
       #expect(refused.contains("write each of \"reviewers\" as {\"name\""), "\(refused)")
     }
   }
+}
+
+/// A reviewer is told what makes its answer a failed review.
+@Test func thePromptOfAPlanSaysHowItsPointsAreCounted() {
+  let prompt = planPrompt(own: "Review.", repository: "kite", commit: "a", plans: ["plans/a.md"])
+  #expect(
+    prompt.contains(
+      " begin no other line with #s and a number: an answer with more or fewer points than its last line says is a "
+        + "failed review. "), "\(prompt)")
 }
 
 /// A program that may not be run is refused before any review is begun, as what is wrong with the machine, and not noted

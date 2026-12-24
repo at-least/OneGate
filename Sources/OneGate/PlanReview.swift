@@ -209,9 +209,10 @@ private func endedByItself(_ end: End) -> Bool {
 }
 
 /// How a review ended, from its answer, which is its standard output: the count its last line gives where it exited 0,
-/// which has to be that of its points where they are `headings`; else a spent quota where it ended by itself and the last
-/// lines of either stream say so, as which one an agent says it on is its own; else a failure in OneGate's words. A
-/// finished answer may quote the words of a spent quota, and so may one that was cut short, whose text decides nothing.
+/// which has to be that of its points where they are `headings`, and 0 beside no line that begins as a heading of any form;
+/// else a spent quota where it ended by itself and the last lines of either stream say so, as which one an agent says it
+/// on is its own; else a failure in OneGate's words. Any answer may quote the words of a spent quota, so they are read in
+/// none that was cut short by a bound or a signal, and on the errors alone where the answer had begun its points.
 func reviewEnd(
   _ ended: End, answer: String, errors: String, quotaSpent: String, pointsAre place: PointsOfAReview
 ) -> ReviewEnd {
@@ -220,6 +221,8 @@ func reviewEnd(
   }
   let said = linesSaid(answer)
   let last = said.last ?? ""
+  // in any form a reviewer may give it, as `## 1. A` or `### 1) A`
+  let begunPoints = said.count { $0.prefixMatch(of: /\s*#+\s*[0-9]/) != nil }
   if ended == .exited(0), let count = last.wholeMatch(of: /\s*Points raised: ([0-9]+)\s*/) {
     guard let points = Int(count.output.1) else {
       return .failed(
@@ -231,10 +234,15 @@ func reviewEnd(
       return .failed(
         "its last line says \(points) points, and it holds \(headings) headings ### <n>. <title>")
     }
+    guard place == .files || points > 0 || begunPoints == 0 else {
+      return .failed(
+        "its last line says 0 points, and lines of it begin as a point's heading does, with #s and a number: "
+          + "\(begunPoints)")
+    }
     return .points(points)
   }
   // the last thing such a reviewer says, while a review quotes the words of its plan anywhere
-  let saysSo = [said, linesSaid(errors)].contains { stream in
+  let saysSo = [begunPoints == 0 ? said : [], linesSaid(errors)].contains { stream in
     stream.suffix(3).contains { $0.contains(quotaSpent) }
   }
   if endedByItself(ended), saysSo { return .quotaSpent }
@@ -256,8 +264,8 @@ func planPrompt(own: String, repository: String, commit: String, plans: [String]
     \(plans.joined(separator: ", ")). Your working folder is the repository at that commit, read-only, with the paths \
     that may hold secrets left out (\(leftOut)).
 
-    Start each point with a heading line of its own, `### <n>. <one-line title>`, numbered from 1 in order, and write no \
-    other line of that form: an answer with more or fewer of them than its last line says is a failed review. Nothing \
+    Start each point with a heading line of its own, `### <n>. <one-line title>`, numbered from 1 in order, and begin \
+    no other line with #s and a number: an answer with more or fewer points than its last line says is a failed review. Nothing \
     found is a normal answer. The last line of your answer is `Points raised: <n>`, the number of points (0 for \
     nothing found).
     """

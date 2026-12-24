@@ -159,10 +159,10 @@ system does not let it.
   answer by its beginning and its file, and its answer
   alone is kept, as `~/.cache/one-gate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. The answer is what the
   reviewer's program writes on standard output; what it writes on standard error is kept after it where the review did
-  not finish. A spent quota, which a reviewer that ended by itself says in the last lines of either, is noted so and
-  holds no work back; any other failure is noted in OneGate's words and refused; either is noted once every reviewer has
-  answered, so that no work goes on before the last has read the plan. A value of `environment` on either is a failure
-  of which nothing is kept.
+  not finish. A spent quota, which a reviewer that ended by itself says in the last lines of either, of standard error
+  alone where its answer had begun its points, is noted so and holds no work back; any other failure is noted in
+  OneGate's words and refused; either is noted once every reviewer has answered, so that no work goes on before the last
+  has read the plan. A value of `environment` on either is a failure of which nothing is kept.
 - `one-gate review range`, in a checkout, reviews by each reviewer in turn the commits of origin's default branch after
   those its own finished reviews cover, now, due or not, with the words of the machine's file's `range-prompt`: in a
   sandbox as a plan is, given a copy of its own to build and run tests in, of the range's history cut at its start, or,
