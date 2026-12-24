@@ -41,7 +41,10 @@ import Testing
 /// Another run that looks for what a killed one left holds the folder alone for that time, which a clone with many folders
 /// makes long.
 @Test func whatWaitsForTheFolderThatFormatWritesInSaysSo() throws {
-  try inFolder { folder in
+  try inFolder { temporary in
+    // its name has the form of a wait, as a folder's random name may, and is said as it is
+    let folder = "\(temporary)/9s"
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: false)
     let other = unsafe open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     defer { close(other) }
     #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
@@ -56,7 +59,7 @@ import Testing
     }
     let what = "the folder one-gate format writes in"
     #expect(
-      said.map { $0.replacing(/[0-9]+s/, with: "0s") } == [
+      said.map { $0.replacing(/\ [0-9]+s\ /, with: " 0s ") } == [
         "one-gate: waiting for the other process that holds \(what) (\(folder))",
         "one-gate: still waiting, for 0s now, for the other process that holds \(what)",
         "one-gate: still waiting, for 0s now, for the other process that holds \(what)",
