@@ -182,9 +182,9 @@ starts is given and which goes with the run ("The temporary folder of a run", be
 - `one-gate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
   in `plans/`, by each reviewer in turn that the machine's file gives in its list `reviewers` (`Reviewer` in
   Sources/OneGate/PlanReview.swift says the keys of one), one review of a repository by a reviewer at a time. An entry's `at-once` is how
-  many reviews of ranges and plans that reviewer has under way at the most in a run of `one-gate review waiting` (below); a
-  command by hand is not counted in it. Each runs in a sandbox of
-  its own, a unit of the user's systemd that holds of the machine the system's programs, the tools the file's `shown`
+  many reviews of plans, of ranges and of parts of a path that reviewer has under way at the most in a run of `one-gate
+  review waiting` (below); a command by hand is not counted in it. Each runs in a sandbox of its own, a unit of the
+  user's systemd that holds of the machine the system's programs, the tools the file's `shown`
   lists, and nothing else (`ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift): it needs Linux, systemd 257 or later
   with a user manager, and Debian's packages catatonit, passt and util-linux, and is refused on a machine without them.
   The file's `memory` is the most that all reviews of the machine may take together, those of a command by hand too, beside
@@ -225,19 +225,20 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   someone asks. The command gives the next open part a turn, due or not, where the default branch's tip is reviewed. An
   entry that comes back ends the parts left of its files, and each run says how many are open, and how many
   findings that name files of the path were closed as not taken up. A range's spent quota is said and nothing of it is
-  noted or filed, so the range stays due as it was and the next run tries it again; so it is with a part, but for the
-  points it had written by then, which are kept and noted. A repository the reviewer has reviewed no range of has a start
+  noted or filed, so the range stays due as it was, and is tried again by the next command by hand or, in a run of
+  `one-gate review waiting`, as that says below; so it is with a part, but for the points it had written by then, which are
+  kept and noted. A repository the reviewer has reviewed no range of has a start
   noted on its default branch's tip, and its ranges begin after it.
   `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews what waits in the
-  clones side by side, as many reviews of a reviewer at once as its `at-once` says, and one of a repository by a reviewer at
-  a time; two reviewers may have the same repository at once. It looks at the clones, gives each free place of a reviewer
+  clones side by side, as many reviews of a reviewer at once as its `at-once` says; two reviewers may have the same
+  repository at once. It looks at the clones, gives each free place of a reviewer
   what comes first, waits until a review ends and looks again, until nothing is under way and nothing begins. First come the
   plans with no review by that reviewer noted (`plansToReview` in Sources/OneGate/PlanReview.swift says which are left to a
   reviewer that is new there), then the range due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is,
   which is at once where more commits wait than one review takes), then, where no due range could have the place, the part
   of a path due longest, a day after the commit it is read at (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift
-  says each case). Each line of a review names its repository and its reviewer. A review by hand is counted in no
-  `at-once`, and one of the same reviewer and repository waits for the other. What an error ended
+  says each case). Each line of a review names its repository and its reviewer. One that a command by hand
+  has under way is waited for by another of the same reviewer and repository, and the other way round. What an error ended
   is tried again in the same run: after an hour where no reviewer had been started, and where a review was made and its
   end is on origin nowhere, as long after as one that failed (`RestsAfterAnError` in Sources/OneGate/ReviewsUnderWay.swift);
   the next run, which knows nothing of it, tries it at once. A plan pushed during a run waits for a look and a free place, never for the run's end: a run
@@ -400,7 +401,8 @@ is `true` is left out where it is not so.
     same crash where it has no room for another report (`reportsMacOSKeeps` in Sources/OneGateSteps/CrashReports.swift),
     but where the old one names programs and none of these tests. Where it is not known whether macOS was still writing
     one, or its folder has no room for one more of that name, the run says so, the second with the command that makes
-    room by the oldest, and passes. A run whose result bundle cannot be read is refused, as nothing else says what each
+    room by the oldest once the Mac has been restarted, and passes. A run whose result bundle cannot be read is
+    refused, as nothing else says what each
     test came to, and the bundle is kept. A test ends by the worst of its runs: one that failed in a configuration of
     its plan and was skipped in another failed. The tests skipped are named, with the reason where the bundle has it. A
     test the build leaves out, as one under an `#if` it does not meet or in a file its project excludes, is in no such
@@ -1189,7 +1191,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   the command that takes it away; and what had been recorded as passed before it. SIGPIPE has no first line, as its reader
   is gone. SIGKILL can be told by no program: a run whose output stops with neither an end nor these lines was killed so,
   or its machine stopped; a simulator, a container or an image it made is deleted by the next run that makes one, and its
-  temporary folder by the next run of a subcommand that makes one, which is every one but `test-main` and `version`.
+  temporary folder by the next run that makes one ("The temporary folder of a run", below).
 - On Linux a program starts with a score high enough that the kernel kills it first when memory runs out
   (`scoredToDieFirst` in the library ProcessRunner), and all it starts with it, so that a test dies and not the session
   the gate was run from. A check or a step that fails says how many processes the kernel killed for memory meanwhile.
@@ -1468,10 +1470,8 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - A commit that passes at the first run is noted and the note pushed (`--note`), where `one-gate passed` reads it on any
   machine. Where origin has no note of it all the same (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift),
   as it did not take the push or git could not read HEAD or the record of the pass, the same is run again at each look,
-  and runs no step where the pass is recorded; on Linux, where `one-gate.Dockerfile` fixes no Swift (above), it builds
-  the image to ask its Swift: where that is the Swift that passed no step runs again, and where it is another every step
-  does. One that passes only the
-  second time has no note: `one-gate test --all --note` by hand gives it one.
+  and runs no step where the pass is recorded, but where the image has another Swift by then (`--note`, above). One that
+  passes only the second time has no note: `one-gate test --all --note` by hand gives it one.
 - After a pass on Linux, `one-gate reads` (above) runs when `one-gate.json` changed since it last did, or once
   `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed: a path missing from a step's reads is told to
   the repository's session, and the pass stands.
