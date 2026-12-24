@@ -773,7 +773,7 @@ is skipped when what it tests changed. So a gate has two runs:
   tool that OneGate starts itself for the step or for what it rests on: the Node of `"node-test"`, the Java that starts
   Gradle or detekt, the Xcode of `"xcodebuild-test"`. It names each by the part and the
   step it was started for, as two steps may each have a Java or a Node of their own, and a step goes by its own and by
-  those of what it rests on. A program that several steps start alike is asked once in a run, and a step that runs since
+  those of what it rests on, but for what is left to the other system. A program that several steps start alike is asked once in a run, and a step that runs since
   one is another says which. The pass of `one-gate test --all` names as many as `bytesOfToolsAtMost` in
   Sources/OneGateSteps/ToolsOfSteps.swift lets it, and says how many it leaves out: a step of one left out runs where no
   pass of its own is kept. Where no program of a tool is found, as `node` in a shell that no login's file set up, a pass

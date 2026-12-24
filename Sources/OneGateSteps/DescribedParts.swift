@@ -38,9 +38,11 @@ extension DescribedPart {
     Set(([step] + restsOn(step)).map(\.kind.kindOfAStep))
   }
 
-  /// The tools that OneGate starts for it and for what it rests on, whose versions its pass is of.
+  /// The tools that OneGate starts on this system for it and for what it rests on, whose versions its pass is of. What is left
+  /// to the other system starts none here, and a pass serves on the system alone that gave it.
   func tools(of step: DescribedEntry) -> Set<ToolOfAStep> {
-    Set(([step] + restsOn(step)).compactMap { $0.tool(in: name) })
+    let here = ([step] + restsOn(step)).filter { $0.onlyOn == nil || $0.onlyOn == .current }
+    return Set(here.compactMap { $0.tool(in: name) })
   }
 
   /// Each check of the part, which stands before every step, and the steps that `step` needs or is tested by, with theirs.

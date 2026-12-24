@@ -138,6 +138,26 @@ private func ran(in folder: String) -> [String] {
   }
 }
 
+/// The check does not run here, so nothing of its tool, which is not found here either, says whether the step's pass holds.
+@Test func aCheckLeftToTheOtherSystemKeepsNoPassOfAStepFromServing() throws {
+  let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
+  let check =
+    #"{"check": "sdk", "gradle-test": {"project": "sdk", "task": "test", "sources": ["sdk/src"]}, "#
+    + #""environment": {"JAVA_HOME": "/no"}, "only-on": "\#(other.described)"}"#
+  try inRepository([
+    "a": "1", ".gitignore": "ran\n", "sdk/gradlew": "", "sdk/src/A.kt": "@Test fun a() {}\n",
+    descriptionFile: described(step("one"), checks: check),
+  ]) { folder in
+    #expect(try run(folder).status == 0)
+    let said = try entriesSaid(in: folder)
+    #expect(
+      said.contains(
+        "p: one skipped: it passed for the files it reads, by OneGate \(oneGateVersion)"),
+      "\(said)")
+    #expect(ran(in: folder) == ["one"])
+  }
+}
+
 /// By way of another step too, and each check of the part, which stands before every step.
 @Test func aStepIsRecordedWithTheKindsOfWhatItRestsOn() throws {
   let steps = [
