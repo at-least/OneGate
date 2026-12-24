@@ -571,6 +571,12 @@ func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(identifier: String) 
     }
   }
 
+  /// Whether this process may delete no file of `folder`, which is there, as in a sandbox that shows it alone.
+  private func mayNotWrite(_ folder: String) -> Bool {
+    let files = FileManager.default
+    return files.fileExists(atPath: folder) && !files.isWritableFile(atPath: folder)
+  }
+
   /// The reports in `folder` of crashes of `crasher`.
   private func reportsOfTheCrasher(in folder: String) throws -> [String] {
     try FileManager.default.contentsOfDirectory(atPath: folder)
@@ -579,14 +585,21 @@ func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(identifier: String) 
 
   /// The crash, its report and dwarfdump are the system's, and the program is one-gate itself, which looks in the user's
   /// own folder of reports where no CFFIXED_USER_HOME names another home. The stand-in of xcodebuild ends once the report
-  /// is there, so what one-gate does while macOS still writes one is not held here. Where the report could not be seen
-  /// nothing is crashed, as nobody would remove it.
+  /// is there, so what one-gate does while macOS still writes one is not held here. Where the report could not be seen or
+  /// not be deleted nothing is crashed, as it would stay, and macOS keeps some 25 of a name.
   @Test(
     .disabled(
       if: try mayNotRead(folderOfReports()),
       """
       this process may not read ~\(NSUserName())/Library/Logs/DiagnosticReports, where macOS writes the reports of \
       crashes, as in a sandbox that hides it: a run outside a sandbox runs this test
+      """),
+    .disabled(
+      if: try mayNotWrite(folderOfReports()),
+      """
+      this process may read ~\(NSUserName())/Library/Logs/DiagnosticReports, where macOS writes the reports of crashes, \
+      and delete none there, as in a sandbox that shows it alone, so the report this test makes would stay: a run outside \
+      a sandbox runs this test
       """))
   func aRunWhoseProcessCrashesAsItExitsIsRefusedByMacOSsReportOfIt() throws {
     let xcrunOfTheSystem = try programOnPath("xcrun")
@@ -605,6 +618,7 @@ func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(identifier: String) 
         cp "$state/Info.plist" \(contents)
         "\(xcrunOfTheSystem)" clang -bundle -o \(bundle) "$state/kite.c" || exit 9
         "\(xcrunOfTheSystem)" dwarfdump --uuid \(bundle) | cut -d ' ' -f 2 | tr A-F a-f >"$state/uuid"
+        [ -s "$state/uuid" ] || { echo "dwarfdump named no UUID of \(bundle)"; exit 9; }
         """,
         "dwarfdump-does": #"exec "\#(xcrunOfTheSystem)" "$@""#,
         // macOS begins the report some 0.1 s after the process has ended, by when a real xcodebuild still writes its
@@ -646,7 +660,8 @@ func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(identifier: String) 
         """
         one report in \(folderOfReports) was to name \(uuid.output.1), the UUID of the bundle, and these do: \(reports). \
         Reports of \(crasher) there: \(all.count). macOS saves no more of one name once some 25 are there: where that is \
-        why none came, delete them (rm "\(folderOfReports)/\(crasher)-"*.ips) and run this again
+        why none came, delete them (rm "\(folderOfReports)/\(crasher)-"*.ips) and run this again. Or macOS wrote it to \
+        /Library/Logs/DiagnosticReports, as it does for a process that asked for no report: look for \(crasher)-*.ips there
         """)
       #expect(
         crashed.text.contains("names: \(reports.joined(separator: ", "))"), "\(crashed.text)")

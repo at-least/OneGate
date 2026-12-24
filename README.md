@@ -301,7 +301,8 @@ is `true` is left out where it is not so.
     report and the program that crashed, and an unattended run notes no failure of the commit then (below). In every
     other case the step fails as it did, with what is known of the crash beside it: that it was of this run's own
     bundle, to be mended by that report, or that it is not known whose it was, with the reports there are, as where
-    macOS wrote none, still writes one, or has no room for one more of that name.
+    macOS wrote none, still writes one, or has no room for one more of that name. Where there is none, run yours again:
+    macOS writes none past those it keeps of one name, and moves old ones to the folder `Retired` there.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
     It needs node 26, and names the tests that were skipped, each with its reason or that it gave none.
