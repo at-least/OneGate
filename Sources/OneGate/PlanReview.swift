@@ -320,7 +320,12 @@ func reviewPlan(
     }
     switch end {
     case .points(let points):
-      try noted(end, by: reviewer)
+      do { try noted(end, by: reviewer) } catch  where isInterrupted && points > 0 {
+        throw PointsNotTold(
+          description:
+            "whether the review is noted is not known, as a signal ended that, and its points were not told: send "
+            + "\(plan.answer(of: reviewer, home: home)) to the session of \(plan.repository)")
+      }
       try tell(points, of: plan, by: reviewer, home: home, say: say)
     case .quotaSpent: spent.append(reviewer.name)
     case .failed(let why):
@@ -444,8 +449,12 @@ func failing(
   var failed: [String] = []
   for reviewer in reviewers {
     do { try work(reviewer) } catch {
-      if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
-      say(.failed("one-gate review: \(reviewer.name): \(error)"))
+      let status = interruptedStatus
+      // a signal's own line is the last one, and says nothing of the points
+      if status == nil || error is PointsNotTold {
+        say(.failed("one-gate review: \(reviewer.name): \(error)"))
+      }
+      if let status { throw Refused("ended by a signal", end: .exited(status)) }
       failed.append(reviewer.name)
     }
   }
@@ -585,6 +594,12 @@ private func note(
 /// writes around the message, as one that sends it on by a command of its own.
 private let toldOfAnAnswer = 32 * 1024
 
+/// The points of a review that is noted as finished, and so not made again, did not reach the repository's session, or may
+/// not have: `failing` says it after a signal too, as nothing else tells anyone to send them.
+private struct PointsNotTold: Error, CustomStringConvertible {
+  let description: String
+}
+
 /// The points of a finished review told to the repository's session: the answer, or of one past `toldOfAnAnswer` its
 /// beginning and the file that holds it whole.
 private func tell(
@@ -613,19 +628,17 @@ private func tell(
   switch ToldASession(by: words, stoppingAfter: networkBound) {
   case .taken: break
   case .notSent(let why):
-    try refuseIfInterrupted()
     // a refusal to start it may hold the whole message, one of its words
-    throw Refused(
-      "the review is noted, and its points were not told: \(why.replacing(message, with: "{message}")); send "
+    throw PointsNotTold(
+      description:
+        "the review is noted, and its points were not told: \(why.replacing(message, with: "{message}")); send "
         + "\(answer) to the session of \(plan.repository)")
   case .notKnown(let why):
-    let notKnown =
-      "the review is noted, and whether its points were told is not known: \(why.replacing(message, with: "{message}"))"
-      + "; look first whether the session of \(plan.repository) has them, and send it \(answer) only where it has not"
-    // a signal's own line is the last one, and says nothing of this
-    if isInterrupted { say(.failed("one-gate review: \(notKnown)")) }
-    try refuseIfInterrupted()
-    throw Refused(notKnown)
+    throw PointsNotTold(
+      description:
+        "the review is noted, and whether its points were told is not known: \(why.replacing(message, with: "{message}"))"
+        + "; look first whether the session of \(plan.repository) has them, and send it \(answer) only where it has not"
+    )
   }
   say(
     .passed(

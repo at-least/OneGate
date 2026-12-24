@@ -352,6 +352,56 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     }
   }
 
+  /// A review that is noted is not made again, so a signal that comes once its note is on origin, and before the program
+  /// that tells has begun, leaves nobody but the user to send its points.
+  @Test(arguments: [
+    (
+      push: "\"$git\" \"$@\"; kill -TERM $PPID; sleep 900", delete: "",
+      says:
+        "whether the review is noted is not known, as a signal ended that, and its points were not told"
+    ),
+    (
+      // the first of the two is before the push; the signal has come to one-gate once it is pending no more
+      push: "touch \"$0.pushed\"",
+      delete: """
+      if [ -e "$0.pushed" ]; then
+        kill -TERM $PPID
+        while grep -q '^ShdPnd:.*[4567cdef]...$' /proc/$PPID/status; do :; done
+      fi
+      """, says: "the review is noted, and its points were not told"
+    ),
+  ])
+  func pointsThatASignalKeptFromBeingToldAreAskedToBeSent(
+    push: String, delete: String, says: String
+  ) throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      let git = try answer(["sh", "-c", "command -v git"], in: reviewed.home)
+      try write(
+        [
+          "tell": "#!/bin/sh\nexit 3\n",
+          "bin/git": """
+          #!/bin/sh
+          git=\(git.trimmingCharacters(in: .newlines))
+          case "$*" in
+            *" push "*|"push "*) \(push) ;;
+            *"update-ref -d "*) :; \(delete) ;;
+          esac
+          exec "$git" "$@"
+
+          """,
+        ], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/bin/git")
+      let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 1'")
+      let log = ran.text.asOneLog
+      #expect(ran.end == .exited(128 + SIGTERM), "\(log)")
+      #expect(try reviewed.noted().hasSuffix(" 1"), "\(log)")
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      let answer = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-plan-fake.txt"
+      #expect(log.contains("one-gate review: fake: \(says)"), "\(log)")
+      #expect(log.contains(" send \(answer) to the session of kite"), "\(log)")
+    }
+  }
+
   /// A plan about quotas may be quoted in its review: one that a signal ended then is no spent quota, by which the work on
   /// the plan would pass, nor is a range's.
   @Test(arguments: ["plan", "range"])
