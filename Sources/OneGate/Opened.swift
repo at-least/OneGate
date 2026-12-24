@@ -58,108 +58,6 @@ struct Opened: Equatable {
   let what: What
 }
 
-/// What a log's lines tell, each with when it is charged: a process a step started, and those it starts, are that
-/// step's though they outlive it, so what one opens later is charged to when the step started it. The gate's own
-/// process is the one that wrote the first line.
-func opened(inLog text: String) -> [Opened] {
-  let lines = text.split(separator: "\n")
-  guard let gate = lines.first?.split(separator: " ").first else { return [] }
-  var started: [Substring: (by: Substring, at: Double)] = [:]
-  // the gate's own process is its threads too, which work for whichever step runs
-  var gates: Set<Substring> = [gate]
-  var startingThreads: Set<Substring> = []
-  var threads: [(by: Substring, thread: Substring, at: Double)] = []
-  // a process's line may stand before the one that tells of its start
-  for line in lines {
-    let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
-    guard fields.count == 3, let at = Double(fields[1]) else { continue }
-    if fields[2].contains("CLONE_THREAD") { startingThreads.insert(fields[0]) }
-    // the call's end, whatever it answered: one that failed (= -1 EAGAIN …) started nothing, and its thread's next
-    // start is no thread's
-    guard
-      let end = fields[2].firstMatch(
-        of: /^(?:<\.\.\. )?(?:clone3?|v?fork)\b.*\) += (?:-[0-9]+ .*|([0-9]+)(?:<[^>]*>)?)$/)
-    else { continue }
-    let isThread = startingThreads.remove(fields[0]) != nil
-    guard let child = end.output.1 else { continue }
-    if isThread {
-      threads.append((fields[0], child, at))
-    } else {
-      started[child] = (fields[0], at)
-    }
-  }
-  // a thread of the gate's thread is the gate's, though its start may stand before its starter's
-  var grew = true
-  while grew {
-    grew = false
-    for start in threads where gates.contains(start.by) && gates.insert(start.thread).inserted {
-      grew = true
-    }
-  }
-  for start in threads where !gates.contains(start.thread) {
-    started[start.thread] = (start.by, start.at)
-  }
-  func charged(_ process: Substring, at time: Double) -> Double {
-    var process = process
-    var at = time
-    var seen: Set<Substring> = []
-    while !gates.contains(process), let start = started[process], seen.insert(process).inserted {
-      at = start.at
-      process = start.by
-    }
-    return at
-  }
-  // of a call another process came between, the first half alone says that it only writes
-  var writing: Set<Substring> = []
-  // and the second half of a start of a program names none
-  var starting: [Substring: Substring] = [:]
-  return lines.compactMap { line in
-    let process = line.prefix { $0 != " " }
-    if line.hasSuffix("<unfinished ...>") {
-      // a process is in one call at a time, so this one ends what was known of the last
-      writing.remove(process)
-      starting[process] = nil
-      if line.contains("O_WRONLY") { writing.insert(process) }
-      if line.contains(" execve(") { starting[process] = line }
-      return nil
-    }
-    if line.contains("<... execve resumed>"), let first = starting.removeValue(forKey: process) {
-      guard line.hasSuffix(" = 0") else { return nil }
-      return opened(inLine: first).map {
-        Opened(at: charged(process, at: $0.at), what: $0.what)
-      }
-    }
-    if line.contains(" resumed>"), writing.remove(process) != nil { return nil }
-    return opened(inLine: line).map {
-      Opened(at: charged(process, at: $0.at), what: $0.what)
-    }
-  }
-}
-
-/// A line of `strace -f -ttt -y`: `<pid> <time> openat(…) = 3</path>`, its end alone where another process came
-/// between (`<... openat resumed>) = 3</path>`), or `execve("<program>", ["<word>", …], …) = 0`.
-func opened(inLine line: Substring) -> Opened? {
-  let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
-  guard fields.count == 3, let at = Double(fields[1]) else { return nil }
-  let call = fields[2]
-  if call.hasPrefix("execve(") {
-    let words = quoted(in: call)
-    guard !call.contains(") = -1 "), let program = words.first,
-      let tests = testsRun(by: program, with: { words.dropFirst(2) })
-    else { return nil }
-    return Opened(at: at, what: tests)
-  }
-  guard !call.contains("O_WRONLY"),
-    let result = call.range(of: #"\) += [0-9]+<.*>$"#, options: .regularExpression),
-    let from = call[result].firstIndex(of: "<")
-  else { return nil }
-  return Opened(
-    at: at,
-    what: .file(
-      unescaped(Array(call[call.index(after: from)..<call.index(before: call.endIndex)].utf8)[...]))
-  )
-}
-
 /// swift test starts the runner of every test target, to list its tests and to run them, with the words it was given
 /// itself: the target's tests ran where no `--filter` chose others. With `--build-system native` it starts one bundle of
 /// them all.
@@ -193,11 +91,6 @@ func choose(_ target: String, _ words: [String]) -> Bool {
   }
   let chosen = names("--filter")
   return (chosen.isEmpty || chosen.contains(true)) && !names("--skip").contains(true)
-}
-
-/// The texts between quotes, as strace writes them.
-private func quoted(in call: Substring) -> [String] {
-  call.matches(of: /"((?:[^"\\]|\\.)*)"/).map { unescaped(Array($0.output.1.utf8)[...]) }
 }
 
 /// strace writes what is not printable ASCII as `\345`, but five control characters as C does (`\t`), and a quote and a

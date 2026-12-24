@@ -317,8 +317,36 @@ private func what(_ line: String) throws -> Opened.What? {
   #expect(said.utf8.count < 1000)
 }
 
-@Test func theLogIsReadAsBefore() throws {
-  let before = opened(inLog: recordedLogOfStrace)
-  #expect(!before.isEmpty)
-  #expect(try openedAsRead(inLog: recordedLogOfStrace) == before)
+/// The gate had two steps: `threads` is a program whose three threads open src/f1 to src/f3, which fails to start a
+/// fourth and then starts one that opens src/f4, and `tests` starts programs side by side, among them a runner of tests.
+@Test func theRecordedLogTellsWhatEachStepOpened() throws {
+  let steps = [
+    StepRan(
+      part: "p", step: "threads", isACheck: false, reads: ["many.py"], began: 1798151335.3022676,
+      ended: 1798151335.4236166),
+    StepRan(
+      part: "p", step: "tests", isACheck: false, reads: ["src/f1"], began: 1798151335.430131,
+      ended: 1798151335.502358),
+  ]
+  var notInReads = FilesNotInReads(
+    steps,
+    files: [
+      ".gitignore", "many.py", "one-gate.json", "src/a \"b\"", "src/f1", "src/f2", "src/f3",
+      "src/f4",
+      "src/late",
+    ],
+    root: "/tmp/g/gate-é",
+    built: { target, package in
+      target == "KitTests" && package == "/tmp/g/gate-é/kit" ? ["src/late"] : []
+    },
+    testTargets: { _ in [] })
+  for one in try openedAsRead(inLog: recordedLogOfStrace) { try notInReads.see(one) }
+  let found = notInReads.found
+  #expect(found.map(\.step.step) == ["threads", "tests"])
+  #expect(
+    found.first?.files == ["src/f1": nil, "src/f2": nil, "src/f3": nil, "src/f4": nil])
+  #expect(
+    found.last?.files == [
+      "src/a \"b\"": nil, "src/f2": nil, "src/f3": nil, "src/f4": nil, "src/late": "KitTests",
+    ])
 }
