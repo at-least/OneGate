@@ -1545,8 +1545,10 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         let look = try attempt(
           ["\(try folderOfOneGate())/one-gate"] + words, in: sent.clone,
           environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
-        #expect(look.end == .exited(1), "\(look.text)")
-        #expect(look.text.contains("strace, which macOS has not: run it on Linux"), "\(look.text)")
+        #expect(look.end == .exited(1), "\(look.text.asOneLog)")
+        #expect(
+          look.text.asOneLog.contains("strace, which macOS has not: run it on Linux"),
+          "\(look.text.asOneLog)")
       }
       #expect(sent.note("gate-reads") == nil)
     }

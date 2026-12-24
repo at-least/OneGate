@@ -138,7 +138,9 @@ private func programOf(_ process: Int32) -> String {
             ["sample", "\(process)", "1", "-file", file, "-fullPaths"],
             stoppingAfter: secondsForTheStacks)
           guard end == .exited(0), let stacks = try? String(contentsOfFile: file, encoding: .utf8)
-          else { return "no stack of the process \(process) was read \(asItHung): \(text)" }
+          else {
+            return "no stack of the process \(process) was read \(asItHung): \(text.asOneLog)"
+          }
           return said(of: stacks, threads: framesByThread(readBySample: stacks, root: root))
         }.joined(separator: "\n")
       }
