@@ -241,11 +241,26 @@ private func textWithStops(_ text: String) -> String {
   #expect(fixes(source).count == 4)
 }
 
+/// Linked into a program, it ends the program at the signal of a stop with the status a shell gives that signal: a process
+/// that a signal ends leaves a report among macOS's, which keeps some 25 of one name and has no room for later ones.
+private let endsAtTheSignalOfAStop = """
+  #include <signal.h>
+  #include <unistd.h>
+  static void end(int number) { _exit(128 + number); }
+  __attribute__((constructor)) static void catchStops(void) {
+    signal(SIGTRAP, end);
+    signal(SIGILL, end);
+    signal(SIGABRT, end);
+  }
+
+  """
+
 /// Built as a release is, each stops with the status it had, and now prints why.
 @Test func aProgramWrittenByTheFormatStopsAsBeforeAndSaysWhy() throws {
-  try inRepository(["main.swift": program]) { folder in
+  try inRepository(["main.swift": program, "ends.c": endsAtTheSignalOfAStop]) { folder in
+    _ = try answer(["clang", "-c", "ends.c", "-o", "ends.o"], in: folder)
     func built(as name: String) throws -> [(end: End, text: String)] {
-      _ = try answer(["swiftc", "-O", "main.swift", "-o", name], in: folder)
+      _ = try answer(["swiftc", "-O", "main.swift", "ends.o", "-o", name], in: folder)
       return try atOnce(Array(0...13)) { n in
         try attempt(["env", "SWIFT_BACKTRACE=enable=no", "\(folder)/\(name)", "\(n)"], in: folder)
       }
@@ -254,6 +269,10 @@ private func textWithStops(_ text: String) -> String {
     #expect(try rewriteToTheStandard(repository: folder) == ["main.swift"])
     let after = try built(as: "after")
     #expect(before.map(\.end) == after.map(\.end))
+    for (n, stopped) in after.enumerated().dropFirst() {
+      let ends = [SIGTRAP, SIGILL].map { End.exited(128 + $0) }
+      #expect(ends.contains(stopped.end), "\(n): \(stopped)")
+    }
     #expect(after[0].text == "ran on")
     let why = [
       "interpolated 1", "with a place", "by name", "with comments", "of two lines,\n  5",
