@@ -258,12 +258,12 @@ private let ownIdentifier = "44bc71dd-0c9e-353e-a260-403979b6ccd2"
 /// second of its threads.
 private func report(
   of program: String = "OtherTests", _ identifier: String = "0f0ee4b2-1b5e-3b1d-9c1a-0a53e1d6d0c5",
-  in symbol: String = "steps(on:)", process: String = "xctest"
+  in symbol: String = "steps(on:)", process: String = "xctest", inTheYear year: Int = 2126
 ) -> String {
   """
   {"app_name":"\(process)","bug_type":"309","name":"\(process)"}
   {
-    "captureTime" : "2126-12-24 14:01:01.6116 +0800",
+    "captureTime" : "\(year)-12-24 14:01:01.6116 +0800",
     "procName" : "\(process)",
     "faultingThread" : 1,
     "threads" : [{"id":1,"frames":[{"imageOffset":3104,"symbol":"waits(for:)","imageIndex":2}]},
@@ -457,7 +457,15 @@ func aUITestThatFailedForACrashThatMayBeItsOwnOrBesideAnotherFailureStaysAFailur
       "run-does":
         #"for i in $(seq 100001 100024); do : >"$state/reports/xctest-2126-12-24-$i.ips"; done; cp "$state/written/"* "$state/reports/"; exit 65"#
     ],
-    "/reports holds 25 reports of xctest, and macOS saves no more of one name past 25: rm \""
+    "/reports holds 25 reports of crashes of xctest, and macOS keeps 25 of one name (rm \""
+  ),
+  (
+    // the one of the crash found no room, and another's of before was dated anew for it
+    [
+      "written/xctest-2025-12-24-140101.ips": report(
+        of: "MoreTests", in: "parse(_:)", inTheYear: 2025)
+    ],
+    "as macOS may have written no report of it, as it dated an old one anew, "
   ),
 ])
 func aCrashOfWhichAReportMayBeMissingIsNotToldAsAnothers(more: [String: String], why: String) throws
@@ -471,6 +479,70 @@ func aCrashOfWhichAReportMayBeMissingIsNotToldAsAnothers(more: [String: String],
   #expect(ran.text.contains("those written since the run began: "), "\(ran.text)")
   #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
   #expect(ran.stopped.contains(#""isOfAnothersCrash":false"#), "\(ran.stopped)")
+}
+
+/// What a build does that puts the tests in an app that hosts them.
+private let buildsAnApp = """
+  mkdir -p dd/Build/Products/Kite.app/PlugIns
+  mv dd/Build/Products/KiteTests.xctest dd/Build/Products/Kite.app/PlugIns
+  sed s/KiteTests/Kite/ "$state/Info.plist" >dd/Build/Products/Kite.app/Info.plist
+  cp "$0" dd/Build/Products/Kite.app/Kite
+  """
+
+/// `count` reports of crashes of before the run, by their names.
+private func kept(_ count: Int, of process: String) -> [String: String] {
+  Dictionary(
+    uniqueKeysWithValues: (100_000..<100_000 + count).map {
+      ("reports/\(process)-2025-12-24-\($0).ips", report(process: process, inTheYear: 2025))
+    })
+}
+
+/// macOS keeps a number of reports of one name, and has no room for one more: the step passes, as that tells of no crash,
+/// and says that it would have seen none.
+@Test(arguments: [("xctest", [:]), ("Kite", ["build-does": buildsAnApp])])
+func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
+  process: String, planted: [String: String]
+) throws {
+  let full = try run(planted.merging(kept(25, of: process)) { $1 })
+  #expect(full.end == .exited(0), "\(full.text)")
+  #expect(
+    full.says(
+      "tests: \(full.reports) holds 25 reports of crashes of \(process), and macOS keeps 25 of one name "
+        + "(rm \"\(full.reports)/\(process)-\"[0-9]*.ips makes room): whether a process of these tests crashed as it exited "
+        + "is not known, as its report may not have been written\n"), "\(full.text)")
+  for others in [kept(24, of: process), kept(25, of: "Swallow")] {
+    let ran = try run(planted.merging(others) { $1 })
+    #expect(ran.end == .exited(0), "\(ran.text)")
+    #expect(!ran.text.contains("is not known"), "\(ran.text)")
+  }
+}
+
+/// For a crash that macOS has no room for it may date an old report of the same crash anew. That is no report of a crash
+/// of now, though it be of these tests' bundle, and it tells that there was one.
+@Test(arguments: ["0f0ee4b2-1b5e-3b1d-9c1a-0a53e1d6d0c5", ownIdentifier])
+func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(identifier: String) throws {
+  let old = "xctest-2025-12-24-140101.ips"
+  let dated = [
+    old: report(of: "KiteTests", identifier, inTheYear: 2025),
+    "Swallow-2025-12-24-140101.ips": report(process: "Swallow", inTheYear: 2025),
+  ]
+  func ran(with names: [String]) throws -> Ran {
+    try run(
+      [
+        "run-does": names.map { #"touch "$state/reports/\#($0)""# }.joined(separator: "\n")
+      ].merging(dated.map { ("reports/\($0.key)", $0.value) }) { $1 })
+  }
+  let anothers = try ran(with: ["Swallow-2025-12-24-140101.ips"])
+  #expect(anothers.end == .exited(0), "\(anothers.text)")
+  let ran = try ran(with: Array(dated.keys))
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(
+    ran.says(
+      "every test passed, but a process that held them may have crashed as it exited: since they began macOS had a crash of "
+        + "a process named xctest, and it may have written no report of it, as it dated an old one anew, which it does once "
+        + "it keeps 25 of one name: \(ran.reports)/\(old)\n"), "\(ran.text)")
+  #expect(
+    ran.says("run it again: rm \"\(ran.reports)/xctest-\"[0-9]*.ips"), "\(ran.text)")
 }
 
 #if os(macOS)

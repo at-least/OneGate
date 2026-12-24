@@ -4,16 +4,31 @@ import Testing
 
 @testable import OneGate
 
-@Test func theReportsOfARunAreThoseWrittenSinceItBegan() throws {
+/// macOS dates an old report anew where it has no room for the one of a crash that comes later, so the file's date alone
+/// does not tell a new one. One that does not say when its process crashed may be new.
+@Test func theReportsOfARunAreThoseOfCrashesSinceItBegan() throws {
   try inFolder { folder in
-    let start = Date(timeIntervalSince1970: 1_800_000_000)
-    for (name, seconds) in [("before.ips", -1.0), ("after.ips", 1), ("after.spin", 1)] {
-      try write([name: "{}"], in: folder)
+    let start = Date(timeIntervalSince1970: 1_800_000_000)  // 2027-01-15 16:00 in Taipei
+    func body(_ time: String) -> String { "{}\n{\"captureTime\": \"\(time)\"}" }
+    for (name, seconds, text) in [
+      ("before.ips", -1.0, body("2027-01-15 16:00:01.0000 +0800")),
+      ("new.ips", 1, body("2027-01-15 16:00:00.5000 +0800")),
+      ("new-elsewhere.ips", 1, body("2027-01-15 08:00:00.5000 +0000")),
+      ("renewed.ips", 1, body("2027-01-15 15:59:59.9000 +0800")),
+      ("timeless.ips", 1, "{}"), ("of-no-time.ips", 1, body("today")), ("after.spin", 1, "{}"),
+    ] {
+      try write([name: text], in: folder)
       try FileManager.default.setAttributes(
         [.modificationDate: start.addingTimeInterval(seconds)], ofItemAtPath: "\(folder)/\(name)")
     }
-    #expect(try crashReports(in: folder, since: start) == ["\(folder)/after.ips"])
-    #expect(try crashReports(in: "\(folder)/none", since: start) == [])
+    let found = try crashReports(in: folder, since: start)
+    #expect(
+      found.written
+        == ["new-elsewhere.ips", "new.ips", "of-no-time.ips", "timeless.ips"].map {
+          "\(folder)/\($0)"
+        })
+    #expect(found.renewed == ["\(folder)/renewed.ips"])
+    #expect(try crashReports(in: "\(folder)/none", since: start) == CrashReportsSince())
   }
 }
 

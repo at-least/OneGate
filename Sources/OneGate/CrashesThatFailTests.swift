@@ -164,18 +164,15 @@ private func reportsOfTheCrashes(
     Refused("\(CrashReport.whoseIsNotKnown), as \(why)\(CrashReport.named(paths: paths))")
   }
   do {
-    let written = try crashReports(in: folder, since: start)
-    paths = written.filter { path in processes.contains { isReport(path, ofA: $0) } }
+    let found = try crashReports(in: folder, since: start)
+    func ofThese(_ reports: [String]) -> [String] {
+      reports.filter { path in processes.contains { isReport(path, ofA: $0) } }
+    }
+    paths = ofThese(found.written)
+    let renewed = ofThese(found.renewed)
+    if !renewed.isEmpty { throw notKnown(as: "macOS \(saidOfRenewed(renewed))") }
     for process in processes {
-      let kept = try crashReports(in: folder, since: .distantPast).filter {
-        isReport($0, ofA: process)
-      }
-      if kept.count >= reportsMacOSKeeps {
-        throw notKnown(
-          as:
-            "\(folder) holds \(kept.count) reports of \(process), and macOS saves no more of one name past "
-            + "\(reportsMacOSKeeps): \(removingReports(ofA: process, in: folder)) makes room")
-      }
+      if let full = try FullOfReports(ofA: process, in: folder) { throw notKnown(as: "\(full)") }
     }
   } catch let refused as Refused {
     throw refused
