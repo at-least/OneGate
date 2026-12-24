@@ -39,7 +39,7 @@ func makeFile(_ path: String, holding bytes: Data) throws {
 }
 
 /// How the name begins of each new file that `writeWhole` makes, before a UUID, until it takes the place of the one it is
-/// made for: a run that is killed leaves one so named.
+/// made for: a run that is killed leaves one so named, which `clearingWhatAKilledRunLeft` knows by it.
 let beginningOfANewFile = ".one-gate-new-"
 
 /// Refuses to write over `file` of `repository` where an editor or another agent saved it, or took it away, while `tool`
@@ -104,8 +104,78 @@ func writeWhole(
     try refuseOneSavedMeanwhile(file, in: repository, while: tool, rest: rest, isWhatWasRead)
     if unsafe rename(new, place) != 0 { throw cannot(unsafe String(cString: strerror(errno))) }
   } catch {
-    // one that was never made is not there to remove
+    // one that was never made is not there to remove, and one that stays is the next run's to clear
     try? files.removeItem(atPath: new)
     throw error
+  }
+}
+
+/// Whether `path` is of a new file that `writeWhole` makes, and so of no writer's.
+func isANewFile(_ path: String) -> Bool {
+  let name = (path as NSString).lastPathComponent
+  return name.hasPrefix(beginningOfANewFile)
+    && UUID(uuidString: String(name.dropFirst(beginningOfANewFile.count))) != nil
+}
+
+/// The new files that stand in a folder of `repository` in which git lists a file, those git ignores among them, but none
+/// that git holds.
+private func newFilesNotHeldByGit(in repository: String) throws -> [String] {
+  let held = try answer(git(["ls-files", "-z", "--cached"]), in: repository)
+    .split(separator: "\0").map(String.init)
+  let others = try answer(
+    git(["ls-files", "-z", "--others", "--exclude-standard"]), in: repository
+  ).split(separator: "\0").map(String.init)
+  let folders = Set((held + others).map(folderHolding)).union([""])
+  let found = try folders.flatMap { folder -> [String] in
+    // git lists a folder's files until its deletion is committed
+    if !isFolder("\(repository)/\(folder)") { return [] }
+    do {
+      return try FileManager.default.contentsOfDirectory(atPath: "\(repository)/\(folder)")
+        .filter(isANewFile).map { folder.isEmpty ? $0 : "\(folder)/\($0)" }
+        .filter { !isFolder("\(repository)/\($0)") }
+    } catch {
+      throw Refused("the folder \(folder) cannot be read: \(systemsWords(of: error)): mend that")
+    }
+  }
+  return Set(found).subtracting(held).sorted()
+}
+
+private let whoseANewFileIs =
+  "which a run of one-gate format that was killed left as it wrote it"
+
+/// `work`'s answer, with `repository` held as one that a run may be writing in. Before it, each new file that a killed run
+/// left there is removed and said, but one git holds, which `one-gate test` refuses; where another run holds the
+/// repository so, what stands there may be what that one writes, and is left and said.
+func clearingWhatAKilledRunLeft<Made>(
+  in repository: String, say: (Line) -> Void, _ work: () throws -> Made
+) throws -> Made {
+  try whileWriting(in: repository) { isAlone in
+    for file in try newFilesNotHeldByGit(in: repository) {
+      if !isAlone {
+        say(
+          .passed(
+            "gate: \(file) is left, as another one-gate format runs in this clone and may be writing it"
+          ))
+        continue
+      }
+      do { try FileManager.default.removeItem(atPath: "\(repository)/\(file)") } catch {
+        throw Refused(
+          "\(file), \(whoseANewFileIs), cannot be removed: \(systemsWords(of: error)): mend that and run "
+            + "\(typedInAShell(["rm", "--", file]))")
+      }
+      say(.passed("gate: removed \(file), \(whoseANewFileIs)"))
+    }
+  } work: {
+    try work()
+  }
+}
+
+/// Refuses the new files that git lists, held by it or not: what a killed run left is no file of a commit.
+func refuseNewFilesLeft(repository: String) throws {
+  let found = try files(under: ["."], endingIn: "", repository: repository).filter(isANewFile)
+  if !found.isEmpty {
+    throw Refused(
+      "\(found.joined(separator: " ")): \(whoseANewFileIs), or one that runs now writes, beside the file it is for, and "
+        + "part of no commit: once none runs, run \(typedInAShell(["rm", "--"] + found))")
   }
 }

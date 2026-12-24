@@ -113,7 +113,9 @@ system does not let it.
   holds what was read, whole or not at all, as a new file put in its place (`writeWhole` in
   Sources/OneGate/FilesWritten.swift says what that changes of it). One saved or taken away meanwhile is left so and
   refused. One language's refusal leaves the others laid out. A run that is refused names first which files
-  changed during it, by the layout or by another's save. `one-gate standard` holds the files to the
+  changed during it, by the layout or by another's save. One that is killed may leave its new file beside a file, under
+  a name that begins as `beginningOfANewFile` there says: the next `one-gate format` removes and names each that git does
+  not hold and that stands in a folder with a file git lists, unless another run goes on in the clone, and `one-gate test` refuses one that git lists. `one-gate standard` holds the files to the
   standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step; each check of it that
   took longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time. Each file that changed, was
   deleted or was added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where
@@ -935,7 +937,7 @@ installed beside it until each repository has moved. You move it in one commit:
    file git tracks or would add, those in hidden folders and in `testdata` and generated ones too, it writes `one-gate`
    for the word `onegate` and `at-least/one-gate` for `at-least/OneGate`, says how many lines of which file, renames
    `onegate.json` and `onegate.Dockerfile` by `git mv`, and lays the files out. One that was stopped midway is finished by
-   running it again.
+   running it again, which first removes the new file that one killed as it wrote may have left.
 2. Read what it lists as left, each with its place and why (`WhyLeft` in Sources/OneGate/MoveFromTheFormerProgram.swift),
    and write by hand what is to say `one-gate` there. An "an" before the word is written "a", but not one that ends the
    line before: look at those. Read the whole diff of each file it names as one where `one-gate` stood already, as a line

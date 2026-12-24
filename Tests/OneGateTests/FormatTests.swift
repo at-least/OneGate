@@ -374,10 +374,10 @@ private let boundOfAFile = "ulimit -Sf 128"
 private let long = 100_000
 
 /// What is wrong once `one-gate format`, which wrote `file` of `folder`, was cut short by `bound` and `ended`: the file
-/// holds what it held, and a kill alone leaves the new file beside it.
+/// holds what it held, and the new file that a kill leaves beside it is cleared by the next run, which lays the file out.
 private func wrong(
   with file: String, in folder: String, holding before: String, by bound: String,
-  _ ended: (end: End, text: String)
+  _ ended: (end: End, text: String), environment: [String: String]
 ) throws -> [String] {
   var wrong: [String] = []
   func want(_ holds: Bool, _ what: @autoclosure () throws -> String) rethrows {
@@ -394,6 +394,16 @@ private func wrong(
     want(ended.end == .exited(1) && ended.text.contains(said), "\(ended.end): \(ended.text)")
     want(beside == [], "beside it stand \(beside)")
   }
+  let next = try oneGate("format", in: folder, environment: environment)
+  want(next.end == .exited(0), "the next run ended with \(next.end): \(next.text)")
+  for name in beside {
+    want(next.text.contains("gate: removed \(name), "), "the next run said \(next.text)")
+  }
+  let after = try newFilesLeft(in: folder)
+  want(after == [], "the next run left \(after)")
+  want(
+    try String(contentsOfFile: "\(folder)/\(file)", encoding: .utf8) != before,
+    "the next run did not lay it out: \(next.text)")
   return wrong
 }
 
@@ -406,7 +416,8 @@ func aStylesheetWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
     """
   let wrong = try format(["a.css": "a{}\n"], by: ["biome": script], first: bound) {
     try wrong(
-      with: "a.css", in: $0, holding: "a{}\n", by: bound, $1)
+      with: "a.css", in: $0, holding: "a{}\n", by: bound, $1,
+      environment: try standingIn(["biome": script], for: $0))
   }
   #expect(wrong == [])
 }
@@ -418,7 +429,7 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
   let wrong = try inRepository(["src/a": "", "one-gate.json": description]) { folder in
     try wrong(
       with: "one-gate.json", in: folder, holding: description, by: bound,
-      try oneGate("format", in: folder, first: bound))
+      try oneGate("format", in: folder, first: bound), environment: [:])
   }
   #expect(wrong == [])
 }
@@ -510,6 +521,101 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
       "a.css: its copy, which Biome laid out, was not read back, as the system answered No such file"
     ),
     "\(ended.text)")
+}
+
+// MARK: what a run that was killed left
+
+/// The name of a new file as `writeWhole` gives it.
+private func aNewFile(_ digit: Int) -> String {
+  "\(beginningOfANewFile)00000000-0000-0000-0000-00000000000\(digit)"
+}
+
+/// A writer's own file or folder may begin as OneGate's do.
+@Test func whatOnlyBeginsAsANewFileIsNotRemoved() throws {
+  let description = describedGate(describedStep("unit", "true"))
+  let kept = ["\(beginningOfANewFile)notes.md", "\(aNewFile(1))/a.txt"]
+  try inRepository(["src/a": "", "one-gate.json": description]) { folder in
+    try write([kept[0]: "mine", kept[1]: "mine"], in: folder)
+    let ended = try oneGate("format", in: folder)
+    #expect(ended.end == .exited(0), "\(ended.text)")
+    #expect(!ended.text.contains("removed"), "\(ended.text)")
+    #expect(try texts(kept, in: folder) == ["mine", "mine"])
+  }
+}
+
+/// Beside a file in a folder git reads, and where git ignores it, as no commit would show it then.
+@Test(arguments: ["", ".*\n"])
+func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
+  let description = describedGate(describedStep("unit", "true"))
+  let left = [aNewFile(1), "src/\(aNewFile(2))"]
+  try inRepository(["src/a": "", "one-gate.json": description, "ignored": ignored]) { folder in
+    try write([left[0]: "half", left[1]: "half", ".gitignore": ignored], in: folder)
+    let ended = try oneGate("format", in: folder)
+    #expect(ended.end == .exited(0), "\(ended.text)")
+    #expect(try texts(left, in: folder) == [nil, nil])
+    for name in left {
+      #expect(
+        ended.text.contains(
+          "gate: removed \(name), which a run of one-gate format that was killed left as it wrote it"
+        ),
+        "\(ended.text)")
+    }
+  }
+}
+
+/// The move ends with git add -A, which would commit it.
+@Test func theMoveRemovesWhatAKilledRunLeft() throws {
+  let description = describedGate(describedStep("unit", "true"))
+  let left = "src/\(aNewFile(1))"
+  try inRepository(["src/a": "", "onegate.json": description]) { folder in
+    try write([left: "onegate"], in: folder)
+    let ended = try oneGate("format", in: folder)
+    #expect(ended.end == .exited(0), "\(ended.text)")
+    #expect(ended.text.contains("gate: removed \(left), "), "\(ended.text)")
+    #expect(!ended.text.contains("\(left): one-gate written"), "\(ended.text)")
+    #expect(try texts([left, "one-gate.json"], in: folder) == [nil, description])
+  }
+}
+
+/// Two runs in one clone take nothing from each other: the second runs while the first one's formatter does.
+@Test func whatARunStillGoingWritesIsLeftToIt() throws {
+  let new = aNewFile(1)
+  let script = """
+    [ -e "$repository/.git/inner" ] && exit 0
+    echo half >"$repository/\(new)"
+    (cd "$repository" && one-gate format >.git/inner 2>&1; echo $? >>.git/inner)
+    cp "$repository/\(new)" "$repository/.git/left"
+    """
+  try format(["a.css": "a {}\n"], by: ["biome": script]) { folder, ended in
+    #expect(ended.end == .exited(0), "\(ended.text)")
+    let inner = try String(contentsOfFile: "\(folder)/.git/inner", encoding: .utf8)
+    #expect(inner.hasSuffix("\n0\n"), "\(inner)")
+    #expect(!inner.contains("removed"), "\(inner)")
+    #expect(
+      inner.contains(
+        "gate: \(new) is left, as another one-gate format runs in this clone and may be writing it"),
+      "\(inner)")
+    #expect(try texts([".git/left"], in: folder) == ["half\n"])
+    let next = try oneGate(
+      "format", in: folder, environment: try standingIn(["biome": ":"], for: folder))
+    #expect(next.text.contains("gate: removed \(new), "), "\(next.text)")
+  }
+}
+
+/// One that is committed is no longer format's to remove, and the gate passes no tree with one.
+@Test func whatAKilledRunLeftIsRefusedByTheTestWhereGitListsIt() throws {
+  let description = describedGate(describedStep("unit", "true"))
+  let left = ["src/\(aNewFile(1))", "src/\(aNewFile(2))"]
+  try inRepository(["src/a": "", "one-gate.json": description, left[0]: "half"]) { folder in
+    try write([left[1]: "half"], in: folder)
+    let refused = try oneGate("test", in: folder)
+    #expect(refused.end == .exited(1), "\(refused.text)")
+    #expect(refused.text.contains("rm -- \(left[0]) \(left[1])"), "\(refused.text)")
+    let ended = try oneGate("format", in: folder)
+    #expect(ended.end == .exited(0), "\(ended.text)")
+    #expect(try texts(left, in: folder) == ["half", nil])
+    #expect(!ended.text.contains("removed \(left[0])"), "\(ended.text)")
+  }
 }
 
 // MARK: what a run did

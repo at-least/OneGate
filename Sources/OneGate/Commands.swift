@@ -333,8 +333,9 @@ private func gateAnswer(
     }
     if name == "format" {
       if let word = rest.first { throw Refused("one-gate format takes no \(word): \(usage)") }
-      let changed = try rewriteToTheStandard(
-        repository: repository, frozen: Set(frozen.keys), say: say)
+      let changed = try clearingWhatAKilledRunLeft(in: repository, say: say) {
+        try rewriteToTheStandard(repository: repository, frozen: Set(frozen.keys), say: say)
+      }
       say(
         .passed(
           changed.isEmpty

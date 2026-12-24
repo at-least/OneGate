@@ -66,6 +66,24 @@ func whileHolding<Made>(
   return try work()
 }
 
+/// `work`'s answer, with the folder `repository` held, together with each other run that holds it so. `first` runs before
+/// it, told whether no other run holds the folder: none can begin to until `first` has ended then. The folder itself is
+/// held, so that no file is added to it, and the kernel lets it go once this process has ended, however it ended.
+func whileWriting<Made>(
+  in repository: String, first: (_ isAlone: Bool) throws -> Void, work: () throws -> Made
+) throws -> Made {
+  let named = "the folder that a run of one-gate format writes in,"
+  let descriptor = unsafe open(repository, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+  guard descriptor >= 0 else {
+    throw Refused(unsafe "cannot open \(named) \(repository): \(String(cString: strerror(errno)))")
+  }
+  defer { close(descriptor) }
+  try first(takesAtOnce(descriptor, LOCK_EX, repository, what: named))
+  // taken from the one that looks first, it waits for that look alone
+  try take(descriptor, LOCK_SH, repository, what: named)
+  return try work()
+}
+
 private func opened(_ path: String, what: String = "the gate's lock") throws -> Int32 {
   let descriptor = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {

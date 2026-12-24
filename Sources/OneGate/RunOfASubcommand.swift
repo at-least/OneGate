@@ -132,7 +132,9 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     if moves {
       let status = saidWhenSignalled {
         ending {
-          leftByTheMove = try moveFromTheFormerProgram(repository: root, say: say)
+          leftByTheMove = try clearingWhatAKilledRunLeft(in: root, say: say) {
+            try moveFromTheFormerProgram(repository: root, say: say)
+          }
           return 0
         }
       }

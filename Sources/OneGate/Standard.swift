@@ -147,7 +147,7 @@ private let configurationsOfTheStandardByStart = [
 ]
 
 /// The files a repository's writers write in a language, every one git lists whose name ends in a suffix given, but
-/// those no one writes by hand: one whose first line says so (`isGenerated`), one in a hidden folder (a worktree, a tool's
+/// those no one writes by hand: a new file of `writeWhole`'s, one whose first line says so (`isGenerated`), one in a hidden folder (a worktree, a tool's
 /// state), one in a `testdata` folder (data a test reads as it is) and a script or a stylesheet published minified
 /// (`.min.js`, `.min.css`), a submodule or a clone within, which git lists as one name, nor one of `frozen`, which no mend may change, nor a secret of git-crypt's, a line of which
 /// a refusal would print where the checkout is unlocked.
@@ -161,6 +161,8 @@ func filesWrittenByHand(
   let secrets = try secretsOfGitCrypt(among: listed, repository: repository)
   return
     listed.filter { path in
+      // one is made and gone while a run of one-gate format goes on
+      if isANewFile(path) { return false }
       // before anything opens the file
       if secrets.contains(path) || isFolder("\(repository)/\(path)") { return false }
       return !frozen.contains(path)
@@ -256,6 +258,7 @@ package func refuseWhatIsNotTheStandard(
   try each([
     "the frozen files": { try refuseFrozenFilesChanged(sums, repository: repository) },
     "\(descriptionFile)'s layout": { try refuseADescriptionNotLaidOut(repository: repository) },
+    "what a killed run left": { try refuseNewFilesLeft(repository: repository) },
     "\(containerFile)": { try refuseADockerfileThatCopies(repository: repository) },
     "\(containerFile)'s Swift": { try refuseASwiftImageThatMoves(repository: repository) },
     "configurations of a repository's own": {

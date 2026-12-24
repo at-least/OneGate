@@ -56,7 +56,7 @@ func moveFromTheFormerProgram(repository root: String, say: (Line) -> Void) thro
           + "the move:"))
     for path in uncommitted { say(.passed(path)) }
   }
-  let paths = try Repository(holding: root).files().sorted()
+  let paths = try Repository(holding: root).files().filter { !isANewFile($0) }.sorted()
   let frozen = try frozenByTheFormerDescription(in: root)
   let secrets = try secretsOfGitCrypt(among: paths, repository: root)
   // a macro of git's own, which a repository gives its pictures; what has a NUL is found by its bytes
