@@ -164,6 +164,25 @@ func aSecretCommittedInPlaintextIsRefusedByItsPath(_ given: CommitOfSecrets) thr
   }
 }
 
+/// git tells such a file once for each parent that it differs from.
+@Test func aSecretThatAMergeResolvesInPlaintextIsToldOnce() throws {
+  try inAClone(published: [".gitattributes": "s/** filter=git-crypt\n", "s/a": encrypted]) {
+    folder in
+    for branch in ["one", "other"] {
+      try git(["checkout", "--quiet", "-b", branch, "origin/main"], in: folder)
+      try write(["s/a": "\(encrypted) of \(branch)"], in: folder)
+      try commit(branch, in: folder)
+    }
+    try git(["merge", "--quiet", "--no-ff", "--no-commit", "-s", "ours", "one"], in: folder)
+    try write(["s/a": secret], in: folder)
+    try commit("Both", in: folder)
+    let merge = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let found = try filesOfGitCrypt(committedBy: [merge], repository: folder)
+    #expect(found.inPlaintext == [try place("s/a", in: folder)])
+    #expect(found.asked == 1)
+  }
+}
+
 /// git says nothing of a .gitattributes it cannot read, and takes it for none.
 @Test func aCommitWhoseAttributesGitCannotReadIsNotPassed() throws {
   try inAClone { folder in

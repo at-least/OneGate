@@ -98,13 +98,15 @@ private struct LookForPlaintext {
   }
 
   /// The regular files that the commit has otherwise than a parent, or where a .gitattributes is among them all it holds:
-  /// git gives no link and no repository to a filter.
+  /// git gives no link and no repository to a filter. Each is answered once, as git tells one that a merge has otherwise
+  /// than several of its parents once for each of them.
   private func filesToAsk(of commit: String) throws -> [File] {
     var changed: [File] = []
+    var told: Set<Data> = []
     let words = ["diff-tree", "-m", "-r", "--root", "-z", "--no-commit-id", "--no-renames", commit]
     for (file, mode, _) in try differences(printedBy: words) {
       if file.isOfAttributes { return try filesHeld(by: commit) }
-      if mode.hasPrefix("100") { changed.append(file) }
+      if mode.hasPrefix("100"), told.insert(file.path).inserted { changed.append(file) }
     }
     return changed
   }
