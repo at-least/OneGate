@@ -210,7 +210,7 @@ import Testing
       #expect(old.end == .exited(1), "\(old.said)")
       #expect(
         old.said.contains(
-          "git check-attr --source is of git 2.41 or later, and git version 2.39.5 answered: install git 2.41 or later here"
+          "git check-attr --source is of git 2.40 or later, and git version 2.39.5 answered: install git 2.40 or later here"
         ),
         "\(old.said)")
       let new = try look(path)

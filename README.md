@@ -1328,7 +1328,7 @@ machines keeps as an artifact.
 A file that a commit's own `.gitattributes` gives to git-crypt, by the filter `git-crypt` or `git-crypt-<key>`, and that
 stands in the commit in plaintext, as one committed where git-crypt was not unlocked, is refused by its path, before any
 name too, with how it is mended (`filesOfGitCrypt` in Sources/OneGate/PlaintextOfGitCrypt.swift says of which files that
-is asked); it needs git 2.41 or later in a repository whose `.gitattributes` names git-crypt. What is not committed yet
+is asked); it needs git 2.40 or later in a repository whose `.gitattributes` names git-crypt. What is not committed yet
 is not asked, as an unlocked checkout holds its secrets in plaintext.
 
 `one-gate test` reads what a push would publish: a line that origin holds already is not read. `--commit <commit>` reads

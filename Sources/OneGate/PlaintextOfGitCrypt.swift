@@ -236,7 +236,7 @@ private struct LookForPlaintext {
     } catch let refused as Refused where refused.end == .exited(129) {
       throw Refused(
         "whether a file that is given to git-crypt is committed in plaintext is not known, as git check-attr --source is "
-          + "of git 2.41 or later, and \(try answer(git(["--version"]), in: repository)) answered: install git 2.41 or later "
+          + "of git 2.40 or later, and \(try answer(git(["--version"]), in: repository)) answered: install git 2.40 or later "
           + "here", end: refused.end)
     }
     // path, attribute, value, each ended by a NUL
