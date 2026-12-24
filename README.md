@@ -376,9 +376,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
     else { fatalError("…") }`. `assert` and `assertionFailure`, which stop no release build, stand.
-  - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
-    `main.swift`, the file of the `@main` type, a `Package.swift`, a test and a file named `Environment.swift`, which a
-    target that starts programs has.
+  - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv`, `unsetenv` or `putenv`
+    outside `main.swift`, the file of the `@main` type, a `Package.swift`, a test and a file named `Environment.swift`,
+    which a target that starts programs has.
   - `sharing-is-checked`: `@unchecked Sendable`, `@preconcurrency import`, and `nonisolated(unsafe)` but of a `let`
     whose written type is a pointer of the standard library's (`OpaquePointer`, `UnsafeMutablePointer<…>?`), as the
     compiler does not check what threads share of the value they name, and only warns of the types of a module so

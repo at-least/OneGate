@@ -318,7 +318,7 @@ private final class SwiftRules: SyntaxVisitor {
           ? $0.declName.baseName.text : nil
       }
     guard let called else { return .visitChildren }
-    if ["getenv", "setenv", "unsetenv"].contains(called) {
+    if ["getenv", "setenv", "unsetenv", "putenv"].contains(called) {
       refuseEnvironment(node, "\(called)(…) is called")
     }
     if !tests, let stop = Stop(node) { refuseSilence(of: stop, node) }
