@@ -3,6 +3,9 @@ import Foundation
 /// The environment the gate was started in, which every program it starts inherits.
 package var environmentOfTheGate: [String: String] { ProcessInfo.processInfo.environment }
 
+/// The folder the gate was started in, empty where that is gone.
+package var folderOfTheGate: String { FileManager.default.currentDirectoryPath }
+
 /// Whether the gate runs on a machine of GitHub's, which has no file git ignores and keeps nothing after the run.
 package var isOnGitHub: Bool { environmentOfTheGate["GITHUB_ACTIONS"] == "true" }
 

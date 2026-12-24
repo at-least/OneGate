@@ -823,10 +823,11 @@ private struct Inside {
 /// file is named by its whole path.
 func typedToRunThisAgain(
   _ words: [String], program: String,
-  path: String = environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet
+  path: String = environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet,
+  in folder: String = folderOfTheGate
 ) -> String {
   let found = findExecutable(
-    "one-gate", on: path, in: FileManager.default.currentDirectoryPath)
+    "one-gate", on: path, in: folder)
   let isThis =
     found.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
     == URL(fileURLWithPath: program).resolvingSymlinksInPath().path

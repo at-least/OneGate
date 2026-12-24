@@ -418,6 +418,12 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
     `main.swift`, the file of the `@main` type, a `Package.swift`, a test and a file named `Environment.swift`, which a
     target that starts programs has.
+  - `arguments-at-entry`, which is coming, as `one-owner` is (below): `CommandLine.arguments`,
+    `ProcessInfo.processInfo.arguments` and `FileManager.default.currentDirectoryPath` outside the same files, as the
+    default of a parameter too. A function that reads them by itself does another thing by who starts the program, and
+    nothing at its call says so. Not seen: the same by a name (`let files = FileManager.default`), as another type may
+    have a property of that name; `CommandLine.argc` and `unsafeArgv`; `getcwd`; and what hangs on the folder without
+    naming it, as a path that begins with no `/`.
   - `sharing-is-checked`: `@unchecked Sendable`, `@preconcurrency import`, and `nonisolated(unsafe)` but of a `let`
     whose written type is a pointer of the standard library's (`OpaquePointer`, `UnsafeMutablePointer<…>?`), as the
     compiler does not check what threads share of the value they name, and only warns of the types of a module so

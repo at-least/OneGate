@@ -101,7 +101,7 @@ private func withSimulatorInItsTurn<Result>(
   deleteAbandoned(heldIn: holds, say: say)
   let began = ContinuousClock.now
   let name = simulatorName(
-    of: FileManager.default.currentDirectoryPath, project: try projectName())
+    of: folderOfTheGate, project: try projectName())
   guard let hold = try SimulatorHold("\(holds)/\(name)") else {
     throw Refused("\(holds)/\(name), made for this run alone, is held by another: run it again")
   }

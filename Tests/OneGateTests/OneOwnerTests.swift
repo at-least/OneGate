@@ -604,6 +604,10 @@ private func text(of line: Line) -> String {
     .folderListIsSorted, "let a = try files.contentsOfDirectory(atPath: \"b\").first\n",
     "contentsOfDirectory lists a folder in the system's order"
   ),
+  (
+    .argumentsAtEntry, "let a = CommandLine.arguments\n",
+    "CommandLine.arguments is read outside the program's entry"
+  ),
   (.noAssert, "assert(1 == 2, \"a\")\n", "a release build leaves assert out"),
   (
     .entryCatches, "@main struct Kite { static func main() throws {} }\n",

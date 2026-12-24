@@ -96,6 +96,41 @@ func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) 
   }
 }
 
+/// A rule beside the environment's, which is refused already while this one is coming.
+@Test(arguments: [
+  ("Sources/A/A.swift", "", true), ("Sources/A/main.swift", "", false),
+  ("Sources/A/A.swift", "@main struct A {}\n", false), ("Sources/A/Environment.swift", "", false),
+  ("Tests/ATests/Support.swift", "", false), ("Sources/A/A.swift", "import Testing\n", false),
+  ("Package.swift", "", false),
+])
+func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, refused: Bool) {
+  for (read, type) in [
+    ("CommandLine.arguments", "[String]"), ("Swift.CommandLine.arguments", "[String]"),
+    ("ProcessInfo.processInfo.arguments", "[String]"), ("ProcessInfo().arguments", "[String]"),
+    ("FileManager.default.currentDirectoryPath", "String"),
+    ("Foundation.FileManager().currentDirectoryPath", "String"),
+  ] {
+    let found = swiftFindings(
+      in: "\(entry)func f(_ a: \(type) = \(read)) {}\n", of: file, builtOnMacOS: true)
+    let line = entry.isEmpty ? 1 : 2
+    let told =
+      "\(file):\(line): \(read) is read outside the program's entry, so no test can give this another, and it changes "
+      + "with who starts the program [arguments-at-entry]\n  fix: take it as a parameter of type \(type), and read it in "
+      + "main.swift or the file of the @main type, which passes it down; a target that starts programs may read it in a "
+      + "file named Environment.swift"
+    #expect(found == (refused ? [told] : []), "\(read)")
+  }
+}
+
+/// A type of the program's own may have a property of either name.
+@Test(arguments: [
+  "call.arguments", "process.arguments", "files.currentDirectoryPath", "arguments",
+  "Kite.CommandLine.arguments", "ProcessInfo.processInfo.processName", "CommandLine.argc",
+])
+func anotherTypesArgumentsArePassedOver(read: String) {
+  #expect(rules("let a = \(read)\n", of: "Sources/A/A.swift") == [])
+}
+
 @Test func xcTestIsForUITestsAlone() {
   #expect(rules("import XCTest\n") == ["1 swift-testing"])
   #expect(rules("import `XCTest`\n") == ["1 swift-testing"])

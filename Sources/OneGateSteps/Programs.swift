@@ -657,7 +657,7 @@ func newFolder(for part: String) -> URL {
 /// one folder's name, with no slash: `/`, in which launchd starts a job that names no folder, is `root` there, and a folder
 /// that is gone, which has no path, is `gone`.
 func beginningOfAFoldersName(
-  in path: String = FileManager.default.currentDirectoryPath
+  in path: String = folderOfTheGate
 ) -> String {
   let last = URL(fileURLWithPath: path).lastPathComponent
   let here = path.isEmpty ? "gone" : last == "/" ? "root" : last

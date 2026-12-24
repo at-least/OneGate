@@ -66,6 +66,7 @@ enum SwiftRule: String, CaseIterable {
   case noAssert = "no-assert"
   case entryCatches = "entry-catches"
   case environmentAtEntry = "environment-at-entry"
+  case argumentsAtEntry = "arguments-at-entry"
   case sharingIsChecked = "sharing-is-checked"
   case oneOwner = "one-owner"
   case escapeByScalars = "escape-by-scalars"
@@ -83,7 +84,7 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: Stage {
     switch self {
-    case .errorIsNamed, .noAssert, .entryCatches, .oneOwner, .escapeByScalars,
+    case .errorIsNamed, .noAssert, .entryCatches, .argumentsAtEntry, .oneOwner, .escapeByScalars,
       .folderListIsSorted:
       .coming
     default: .refused
@@ -224,7 +225,7 @@ private final class SwiftRules: SyntaxVisitor {
     return .skipChildren
   }
 
-  // MARK: The environment
+  // MARK: What the program was started with
 
   private func refuseEnvironment(_ node: some SyntaxProtocol, _ read: String) {
     guard !readsTheEnvironment else { return }
@@ -235,12 +236,30 @@ private final class SwiftRules: SyntaxVisitor {
         + "and so needs the whole of it reads it in a file named Environment.swift")
   }
 
+  private func refuseArguments(_ node: some SyntaxProtocol, _ read: String, type: String) {
+    guard !readsTheEnvironment else { return }
+    refuse(
+      node,
+      "\(read) outside the program's entry, so no test can give this another, and it changes with who starts the program",
+      rule: .argumentsAtEntry,
+      fix:
+        "take it as a parameter of type \(type), and read it in main.swift or the file of the @main type, "
+        + "which passes it down; a target that starts programs may read it in a file named Environment.swift"
+    )
+  }
+
   override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
-    if node.declName.baseName.text == "environment",
-      let base = node.base?.trimmedDescription,
-      base.contains(/(?:^|\.)ProcessInfo(?:\.processInfo|\(\))$/)
-    {
+    guard let base = node.base?.trimmedDescription else { return .visitChildren }
+    let name = node.declName.baseName.text
+    let isOfTheProcess = base.contains(/(?:^|\.)ProcessInfo(?:\.processInfo|\(\))$/)
+    if name == "environment", isOfTheProcess {
       refuseEnvironment(node, "\(base).environment is read")
+    }
+    if name == "arguments", isOfTheProcess || base.contains(/^(?:Swift\.)?CommandLine$/) {
+      refuseArguments(node, "\(base).arguments is read", type: "[String]")
+    }
+    if name == "currentDirectoryPath", base.contains(/(?:^|\.)FileManager(?:\.default|\(\))$/) {
+      refuseArguments(node, "\(base).currentDirectoryPath is read", type: "String")
     }
     return .visitChildren
   }

@@ -22,14 +22,17 @@ private let failuresKeptDays = 14.0
 /// Keeps all a failed program printed, as its refusal shows a part and a run that passes afterwards shows none, in a
 /// file of its own that only its owner reads, and answers the line that names it. One older than `failuresKeptDays` goes
 /// as another comes.
-func kept(_ output: String, in folder: String = failuresFolder, now: Date = Date()) -> String {
+func kept(
+  _ output: String, of checkout: String = folderOfTheGate, in folder: String = failuresFolder,
+  now: Date = Date()
+) -> String {
   if output.isEmpty { return "" }
-  let checkout = (FileManager.default.currentDirectoryPath as NSString).lastPathComponent
+  let name = (checkout as NSString).lastPathComponent
   let files = FileManager.default
   do {
     try files.createDirectory(atPath: folder, withIntermediateDirectories: true)
-    for name in try files.contentsOfDirectory(atPath: folder) {
-      let path = "\(folder)/\(name)"
+    for old in try files.contentsOfDirectory(atPath: folder) {
+      let path = "\(folder)/\(old)"
       // another gate may have deleted it meanwhile
       guard let made = try? files.attributesOfItem(atPath: path)[.modificationDate] as? Date,
         now.timeIntervalSince(made) > failuresKeptDays * 24 * 3600
@@ -40,7 +43,7 @@ func kept(_ output: String, in folder: String = failuresFolder, now: Date = Date
       .verbatim(
         "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)",
         timeZone: .current, calendar: Calendar(identifier: .gregorian)))
-    let path = "\(folder)/\(checkout)-\(at)-\(UUID().uuidString.prefix(4)).txt"
+    let path = "\(folder)/\(name)-\(at)-\(UUID().uuidString.prefix(4)).txt"
     guard
       files.createFile(
         atPath: path, contents: Data(output.utf8), attributes: [.posixPermissions: 0o600])
