@@ -119,7 +119,7 @@ func reviewRange(
         try refuseIfInterrupted()
         guard case .points = answered.end else { throw error }
         // as a range with no note is reviewed again at each run, before every other
-        answered = answered.failed(as: error)
+        answered = answered.failed(as: error, withoutValuesOf: reviewer.values())
         try underReview.writeFindings(of: answered, home: home, folder: folder, say: say)
       }
       return answered.end
@@ -142,10 +142,16 @@ private struct RangeAnswered {
   var failure = ""
 
   /// The range's failure as an error of OneGate's own: the note is on origin, which may be public, and the error's words,
-  /// which may name the machine's folders, stand in the finding alone.
-  func failed(as error: any Error) -> RangeAnswered {
+  /// which may name the machine's folders, stand in the finding alone. They may name what the reviewer wrote too, as the
+  /// system does a folder it cannot read, so none are kept that hold one of `values`, which it was given.
+  func failed(as error: any Error, withoutValuesOf values: [String: String]) -> RangeAnswered {
     let why = "OneGate could not run it, read its answer or write its points, as its finding says"
-    return RangeAnswered(end: .failed(at: timestamp(), why: why), form: form, failure: "\(error)")
+    var failure = "\(error)"
+    if let name = nameOfAValue(in: Data(failure.utf8), of: values) {
+      failure =
+        "the error's words held the value of \(name), which the reviewer was given, so they are kept nowhere"
+    }
+    return RangeAnswered(end: .failed(at: timestamp(), why: why), form: form, failure: failure)
   }
 }
 
@@ -208,7 +214,7 @@ private struct RangeUnderReview {
       }
     } catch {
       try refuseIfInterrupted()
-      answered = answered.failed(as: error)
+      answered = answered.failed(as: error, withoutValuesOf: reviewer.values())
     }
     return answered
   }

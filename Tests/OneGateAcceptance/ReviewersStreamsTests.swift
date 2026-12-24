@@ -109,8 +109,22 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
 
     var folder: String { (checkout as NSString).deletingLastPathComponent }
 
-    func run(_ reviewer: String) throws -> (end: End, text: OutputAndErrors) {
+    /// With `key` the reviewer is given it as the variable A_KEY.
+    func run(_ reviewer: String, givenAKey key: String? = nil) throws -> (
+      end: End, text: OutputAndErrors
+    ) {
       try write(["reviewer": reviewer + "\n"], in: home)
+      var environment = environment
+      if let key {
+        let file = "\(home)/.config/one-gate/review.json"
+        let machine = try String(contentsOfFile: file, encoding: .utf8)
+        try write(
+          [
+            ".config/one-gate/review.json": machine.replacing(
+              #""environment": {}"#, with: #""environment": {"A_KEY": "KEY_OF_THE_TEST"}"#)
+          ], in: home)
+        environment["KEY_OF_THE_TEST"] = key
+      }
       return kind == "plan"
         ? try oneGate("review", "plan", "HEAD", in: checkout, environment: environment)
         : try oneGate("review", "range", in: checkout, environment: environment)
@@ -329,23 +343,36 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   /// A value the reviewer was given is looked for in what it wrote on standard error too.
   @Test func aGivenValueOnStandardErrorIsKeptNowhere() throws {
     try withWhatWaits(for: "plan") { reviewed in
-      let file = "\(reviewed.home)/.config/one-gate/review.json"
-      let machine = try String(contentsOfFile: file, encoding: .utf8)
-      try write(
-        [
-          ".config/one-gate/review.json": machine.replacing(
-            #""environment": {}"#, with: #""environment": {"A_KEY": "KEY_OF_THE_TEST"}"#)
-        ], in: reviewed.home)
-      try write(
-        ["reviewer": "echo 'Points raised: 0'; echo \"it is $A_KEY\" >&2\n"], in: reviewed.home)
-      var environment = reviewed.environment
-      environment["KEY_OF_THE_TEST"] = "a-value-of-its-own"
-      let ran = try oneGate(
-        "review", "plan", "HEAD", in: reviewed.checkout, environment: environment)
+      let ran = try reviewed.run(
+        "echo 'Points raised: 0'; echo \"it is $A_KEY\" >&2", givenAKey: "a-value-of-its-own")
       #expect(ran.end == .exited(1), "\(ran.text)")
       #expect(ran.text.contains("its standard error held the value of A_KEY"), "\(ran.text)")
       #expect(!ran.text.contains("a-value-of-its-own"), "\(ran.text)")
       #expect(!(try reviewed.kept().contains("a-value-of-its-own")))
+    }
+  }
+
+  /// A folder of proofs that cannot be read is named by the system in its error, which goes into the failed finding: it is
+  /// pushed without the value where the reviewer gave the folder that name.
+  @Test func aGivenValueInTheSystemsErrorIsPushedNowhere() throws {
+    try withWhatWaits(for: "range") { reviewed in
+      let ran = try reviewed.run(
+        """
+        for word; do
+          case $word in BindPaths=*:/review/found) found=${word#BindPaths=} ;; esac
+        done
+        cd "${found%:*}" || exit 9
+        echo '# A kite' >1.md; mkdir -p "1/$A_KEY"; chmod 0 "1/$A_KEY"; echo 'Points raised: 1'
+        """, givenAKey: "a-value-of-its-own")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      let patches = try gitAnswer(
+        ["--git-dir", "\(reviewed.folder)/findings.git", "log", "--format=%B", "--patch", "main"],
+        in: reviewed.folder)
+      #expect(
+        patches.contains("held the value of A_KEY, which the reviewer was given"), "\(patches)")
+      for said in [patches, ran.text.asOneLog, try reviewed.noted()] {
+        #expect(!said.contains("a-value-of-its-own"), "\(said)")
+      }
     }
   }
 #endif
