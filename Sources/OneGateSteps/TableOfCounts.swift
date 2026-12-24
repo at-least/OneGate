@@ -8,7 +8,7 @@
 //   environment, its simulator, the program it is `"under"`, how a program is started, bounded and ended, how its entry
 //   is read, the form of the records), and a kind's own for what is done of that kind (its words, and how what it printed
 //   or wrote is judged), or each one's where several share it, as Detekt's. Then the hash is written anew too. Every pass
-//   of those steps is void with it.
+//   of those steps is void with it, and of each that rests on one of them (`kinds(of:)` in DescribedParts.swift).
 // - Where no step that passed before could fail now and none is run otherwise, as for a refusal's words, the hash alone is
 //   written anew.
 // A count left as it was by mistake is met by the next `one-gate test --all`, whose own pass is of one version alone.
@@ -29,4 +29,4 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "aa015d1e6922474019283dffefea1390b3bfa91fadea3dd8b78e420f4136c13b"
+package let hashOfWhatRunsAStep = "67a6d23d75e18d77b973afc6f395651d8ad002496206c1cc1452fad640d716d4"

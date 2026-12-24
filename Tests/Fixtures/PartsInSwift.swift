@@ -18,7 +18,7 @@ extension Steps {
     ships: Shipped? = nil, saying says: String = "", _ work: () throws -> Made
   ) throws(PartStopped) -> Made? {
     try step(
-      name, of: .run, on: system, reads: reads, onlyInAll: onlyInAll, ships: ships, saying: says,
+      name, of: [.run], on: system, reads: reads, onlyInAll: onlyInAll, ships: ships, saying: says,
       work)
   }
 }

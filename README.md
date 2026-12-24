@@ -763,20 +763,21 @@ is skipped when what it tests changed. So a gate has two runs:
   git's folder, by the files' contents, so it holds on every branch and worktree of the clone, and after a run that
   another step failed: once that is mended, only what the mend touches runs. What `one-gate.json` says of the step and
   of those it rests on is read too, and nothing else of that file; but a step with no end kept, below, runs where any of
-  that file changed. A step's pass is of two counts, of what every step goes through and of what one of its kind
-  (`"run"`, `"swift-test"`) does, which stand in Sources/OneGateSteps/TableOfCounts.swift with what their last change
-  made stricter. So it stands under another version of OneGate, which the line of a skipped step names, until one that
-  raised either count: a step that runs for that alone says so, with what is stricter now, once for each kind. A step
-  with no end kept is skipped too when nothing it reads changed since the last commit every step passed for on this
-  system, by a pass that has its two counts, whichever version gave it: the newest of HEAD's last commits, as many as
-  `commitsLookedBack` in Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its notes
-  being fetched, for some two seconds, where they may tell of a newer one. With none, as on a system the gate was just
-  given, each step runs that has no pass of its own. One that failed when it last ran for the files it reads runs until
-  it passed, a step that says `"always-runs"` runs each time, and a tree that may not be the files runs every step. It
-  records what each step passed for, and no pass of the tree, as a step that names too few paths would be skipped
-  unseen. So a step may be skipped beside one that runs, and needs nothing another step made: what two steps share is
-  made by a check, or by whichever of them needs it first. Its last line names the steps it skipped, which the commit's
-  `Untested:` then names, and says how many commits came since that last pass of every step.
+  that file changed. A step's pass is of the counts of what every step goes through and of what one of its kind
+  (`"run"`, `"swift-test"`) does, and of the kinds of what it rests on: the checks of its part, and the steps it needs.
+  They stand in Sources/OneGateSteps/TableOfCounts.swift with what their last change made stricter. So a pass stands
+  under another version of OneGate, which the line of a skipped step names, until one that raised a count of its: a step
+  that runs for that alone says so, with what is stricter now, once for each raise. A step with no end kept is skipped
+  too when nothing it reads changed since the last commit every step passed for on this system, by a pass that has its
+  counts, whichever version gave it: the newest of HEAD's last commits, as many as `commitsLookedBack` in
+  Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its notes being fetched, for
+  some two seconds, where they may tell of a newer one. With none, as on a system the gate was just given, each step
+  runs that has no pass of its own. One that failed when it last ran for the files it reads runs until it passed, a step
+  that says `"always-runs"` runs each time, and a tree that may not be the files runs every step. It records what each
+  step passed for, and no pass of the tree, as a step that names too few paths would be skipped unseen. So a step may be
+  skipped beside one that runs, and needs nothing another step made: what two steps share is made by a check, or by
+  whichever of them needs it first. Its last line names the steps it skipped, which the commit's `Untested:` then names,
+  and says how many commits came since that last pass of every step.
 - `one-gate test` begins once the machine has `memoryForARun` in Sources/OneGate/Memory.swift free, and waits for it
   itself, saying so, as long as `waitForMemory` in Sources/OneGate/Memory.swift waits. The check is at the start alone:
   a run takes more later, and several begun together each see the same free memory.

@@ -18,7 +18,7 @@ package enum GateSystem: String, Sendable, CaseIterable {
 package struct Part: Sendable {
   package let name: String
   package let system: GateSystem?
-  /// Those of its steps that run on this system.
+  /// Those of its steps that run on this system, and of what they rest on.
   package let kinds: Set<KindOfAStep>
   let work: @Sendable (Steps) throws(PartStopped) -> Void
 
@@ -200,11 +200,11 @@ package final class Steps: ~Sendable {
   /// where it failed for the last commit, so that its mend is tried. `ships` names the files the step builds that a
   /// deploy takes, kept by a run of `one-gate test --all` that passed. `says` is what the description says of the step and
   /// of those it rests on, which is read too, as a change of them is a change of what it does; nothing of a step written
-  /// in Swift, as the tests' are. `kind` is that of its entry, whose count its pass is of: it has no default, as a step
-  /// recorded under another kind than its own would tell of it nowhere.
+  /// in Swift, as the tests' are. `kinds` are that of its entry and those of what it rests on, whose counts its pass is
+  /// of: they have no default, as a step recorded under another kind than its own would tell of it nowhere.
   @discardableResult
   package func step<Made>(
-    _ name: String, of kind: KindOfAStep, on system: GateSystem? = nil,
+    _ name: String, of kinds: Set<KindOfAStep>, on system: GateSystem? = nil,
     reads: [String]? = nil, onlyInAll: Bool = false, ships: Shipped? = nil,
     saying says: String = "", _ work: () throws -> Made
   ) throws(PartStopped) -> Made? {
@@ -248,15 +248,16 @@ package final class Steps: ~Sendable {
     if case .changed(let since, let runningAgain) = running, let read,
       !runningAgain.contains("\(part)/\(name)")
     {
-      let end = passes?.lastEnd(of: name, of: part, kind: kind, reading: read, saying: says)
+      let end = passes?.lastEnd(of: name, of: part, kinds: kinds, reading: read, saying: says)
       let why: String? =
         if let end {
           // where it failed, whatever changed since the last pass of all: that run may have been the one it failed
           end.passed ? "it passed for the files it reads, by OneGate \(end.version)" : nil
         } else if onlyInAll {
-          try failedForTheLastCommit(name, of: kind, reading: read, saying: says)
+          try failedForTheLastCommit(name, of: kinds, reading: read, saying: says)
             ? nil : "it runs in one-gate test --all alone"
-        } else if let last = lastPass(serving: kind, of: since), !last.changedWhatIsRead(by: read) {
+        } else if let last = lastPass(serving: kinds, of: since), !last.changedWhatIsRead(by: read)
+        {
           "nothing it reads changed since \(last.commit), the last commit every step passed for, by OneGate "
             + last.version
         } else {
@@ -264,7 +265,7 @@ package final class Steps: ~Sendable {
         }
       if end == nil, why == nil, !onlyInAll,
         let raised = passes?.whyAPassOfBeforeIsNone(
-          name, of: part, kind: kind, reading: read, saying: says,
+          name, of: part, kinds: kinds, reading: read, saying: says,
           lastPass: since.first { !$0.changedWhatIsRead(by: read) })
       {
         sayLine(.passed("\(part): \(name) \(raised)"))
@@ -308,7 +309,7 @@ package final class Steps: ~Sendable {
       }
       passed.append(name)
       if let read {
-        passes?.note(name, of: part, kind: kind, reading: read, saying: says, passed: true)
+        passes?.note(name, of: part, kinds: kinds, reading: read, saying: says, passed: true)
       }
       return made
     } catch {
@@ -317,7 +318,7 @@ package final class Steps: ~Sendable {
       let memory = memoryKillsSaid(before: killed, after: killedForMemory())
       sayLine(
         .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
-      if case .all(let since) = running, let read, let last = lastPass(serving: kind, of: since),
+      if case .all(let since) = running, let read, let last = lastPass(serving: kinds, of: since),
         !last.changedWhatIsRead(by: read)
       {
         sayLine(
@@ -328,23 +329,23 @@ package final class Steps: ~Sendable {
       }
       failed.append("\(part)/\(name)")
       if let read {
-        passes?.note(name, of: part, kind: kind, reading: read, saying: says, passed: false)
+        passes?.note(name, of: part, kinds: kinds, reading: read, saying: says, passed: false)
       }
       return nil
     }
   }
 
-  /// The newest of `passes` whose counts serve a step of the kind: by another's the step may have passed for less.
-  private func lastPass(serving kind: KindOfAStep, of all: [LastPass]) -> LastPass? {
-    all.first { $0.counts.serve(kind, by: passes?.counts ?? countsOfSteps) }
+  /// The newest of `passes` whose counts serve a step of the kinds: by another's the step may have passed for less.
+  private func lastPass(serving kinds: Set<KindOfAStep>, of all: [LastPass]) -> LastPass? {
+    all.first { $0.counts.serve(kinds, by: passes?.counts ?? countsOfSteps) }
   }
 
   private func failedForTheLastCommit(
-    _ name: String, of kind: KindOfAStep, reading paths: [String], saying says: String
+    _ name: String, of kinds: Set<KindOfAStep>, reading paths: [String], saying says: String
   ) throws(PartStopped) -> Bool {
     do {
       return try passes?.failedForTheLastCommit(
-        name, of: part, kind: kind, reading: paths, saying: says) == true
+        name, of: part, kinds: kinds, reading: paths, saying: says) == true
     } catch {
       throw PartStopped(
         "whether the test step \(name) failed for the last commit is not known: \(error)",

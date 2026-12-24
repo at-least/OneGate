@@ -67,8 +67,9 @@ package struct CountWritten: Hashable, Sendable, CustomStringConvertible {
   }
 }
 
-/// The counts a step's pass is of, in place of OneGate's version: a pass that another version gave stands where both
-/// counts of the step, that of every step and that of its kind, are what they were, with the words of their last raise. They stand in TableOfCounts.swift.
+/// The counts a step's pass is of, in place of OneGate's version: a pass that another version gave stands where the
+/// counts of the step, that of every step, that of its kind and those of the kinds it rests on, are what they were, with the
+/// words of their last raise. They stand in TableOfCounts.swift.
 package struct CountsOfSteps: Sendable {
   let everyStep: StepCount
   private let ofItsKind: @Sendable (KindOfAStep) -> StepCount
@@ -82,30 +83,30 @@ package struct CountsOfSteps: Sendable {
 
   func of(_ kind: KindOfAStep) -> StepCount { ofItsKind(kind) }
 
-  /// Those of a step of `kind`, as its record writes them.
-  func written(of kind: KindOfAStep) -> CountsWritten {
-    CountsWritten(everyStep: everyStep.written, kinds: [kind.rawValue: of(kind).written])
+  /// Those of a step's `kinds`, its own and those of what it rests on, as its record writes them.
+  func written(of kinds: Set<KindOfAStep>) -> CountsWritten {
+    CountsWritten(
+      everyStep: everyStep.written,
+      kinds: Dictionary(uniqueKeysWithValues: kinds.map { ($0.rawValue, of($0).written) }))
   }
 
   /// Every one, as the line of a whole run's pass writes them.
-  package var written: CountsWritten {
-    CountsWritten(
-      everyStep: everyStep.written,
-      kinds: Dictionary(
-        uniqueKeysWithValues: KindOfAStep.allCases.map { ($0.rawValue, of($0).written) }))
-  }
+  package var written: CountsWritten { written(of: Set(KindOfAStep.allCases)) }
 
-  /// What a step of `kind` goes through that is stricter than `before`, each as its count's words have it; none where no
-  /// count was raised since, as where `before` is of a later OneGate, or names no such kind.
-  func raised(since before: CountsWritten, for kind: KindOfAStep) -> [String] {
-    guard let kindsBefore = before.kinds[kind.rawValue] else { return [] }
+  /// What a step of `kinds`, its own and those of what it rests on, goes through that is stricter than `before`, each as
+  /// its count's words have it; none where no count was raised since, as where `before` is of a later OneGate, or names
+  /// one of the kinds not at all.
+  func raised(since before: CountsWritten, for kinds: Set<KindOfAStep>) -> [String] {
     var raised: [String] = []
     if everyStep.written.isStricter(than: before.everyStep) {
       raised.append("what every step goes through is stricter now: \(everyStep.stricter)")
     }
-    if of(kind).written.isStricter(than: kindsBefore) {
-      raised.append(
-        "what a step of \"\(kind.rawValue)\" goes through is stricter now: \(of(kind).stricter)")
+    for kind in kinds.sorted(by: { $0.rawValue < $1.rawValue }) {
+      guard let kindsBefore = before.kinds[kind.rawValue] else { return [] }
+      if of(kind).written.isStricter(than: kindsBefore) {
+        raised.append(
+          "what a step of \"\(kind.rawValue)\" goes through is stricter now: \(of(kind).stricter)")
+      }
     }
     return raised
   }
@@ -144,10 +145,11 @@ package struct CountsWritten: Hashable, Sendable, CustomStringConvertible {
       .joined(separator: ", ")
   }
 
-  /// Whether a pass of these counts serves a step of `kind` that `counts` hold now: both of its counts are the same, and
-  /// what they were raised for.
-  package func serve(_ kind: KindOfAStep, by counts: CountsOfSteps) -> Bool {
-    everyStep == counts.everyStep.written && kinds[kind.rawValue] == counts.of(kind).written
+  /// Whether a pass of these counts serves a step of `kinds`, its own and those of what it rests on, that `counts` hold now:
+  /// that of every step and each kind's are the same, and what they were raised for.
+  package func serve(_ kinds: Set<KindOfAStep>, by counts: CountsOfSteps) -> Bool {
+    everyStep == counts.everyStep.written
+      && kinds.allSatisfy { self.kinds[$0.rawValue] == counts.of($0).written }
   }
 }
 

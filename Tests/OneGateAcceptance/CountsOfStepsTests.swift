@@ -60,7 +60,7 @@ private let files = [
       let again = try ran(raised: raised)
       #expect(again.contains(runsAgain("unit", for: what)), "\(again)")
       #expect(again.contains("src: passed unit more"), "\(again)")
-      // once for its kind
+      // once for the raise
       #expect(!again.contains("more runs again"), "\(again)")
     }
 

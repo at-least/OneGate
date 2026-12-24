@@ -35,7 +35,7 @@ func systemAndSwift(of toolchain: String) -> String {
   String(toolchain[..<(toolchain.range(of: ofOneGate)?.lowerBound ?? toolchain.endIndex)])
 }
 
-/// The kinds of the steps that `parts` run on this system.
+/// The kinds of the steps that `parts` run on this system, and of what those rest on.
 func kindsRunHere(by parts: [Part]) -> Set<KindOfAStep> {
   parts.filter { $0.system == nil || $0.system == .current }.reduce(into: []) {
     $0.formUnion($1.kinds)
@@ -108,9 +108,7 @@ extension Repository {
             commit: words[0], tree: words[1], after: after, version: line.version,
             counts: line.counts))
       }
-      if let whole = passes.first(where: { pass in
-        kinds.allSatisfy { pass.counts.serve($0, by: counts) }
-      }) {
+      if let whole = passes.first(where: { $0.counts.serve(kinds, by: counts) }) {
         return LookForPasses(passes: passes, servingEachStep: whole, among: among)
       }
     }

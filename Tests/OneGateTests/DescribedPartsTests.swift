@@ -108,6 +108,35 @@ private func ran(in folder: String) -> [String] {
   }
 }
 
+/// By way of another step too, and each check of the part, which stands before every step.
+@Test func aStepIsRecordedWithTheKindsOfWhatItRestsOn() throws {
+  let steps = [
+    #"{"step": "made", "run": ["true"], "reads": ["a"], "fix": "f"}"#,
+    #"{"step": "lines", "refuse-lines": {"pattern": "x", "among": ["a"]}, "reads": ["a"], "needs": ["made"], "fix": "f"}"#,
+    #"{"step": "web", "node-test": {"among": ["web"]}, "reads": ["a", "web"], "needs": ["lines"]}"#,
+  ].joined(separator: ", ")
+  let check = #"{"check": "c", "run": ["true"], "fix": "f"}"#
+  for checks in ["", check] {
+    let steps =
+      checks.isEmpty
+      ? steps : steps.replacing(#", "needs": ["made"]"#, with: "")
+    try inRepository([
+      "a": "1", "web/a.test.js": "throw new Error('planted')\n",
+      descriptionFile: described(steps, checks: checks),
+    ]) { folder in
+      _ = try run(folder)
+      func kinds(_ step: String) throws -> [String]? {
+        let record = "\(folder)/.git/gate-records/steps/p/\(step)"
+        return StepEnd(line: try String(contentsOfFile: record, encoding: .utf8))?.counts.kinds.keys
+          .sorted()
+      }
+      #expect(try kinds("made") == ["run"])
+      #expect(try kinds("lines") == ["refuse-lines", "run"])
+      #expect(try kinds("web") == ["node-test", "refuse-lines", "run"])
+    }
+  }
+}
+
 /// What the part's checks leave (a build) is what its steps run on.
 @Test func aStepRunsAgainOnceACheckOfItsPartChanges() throws {
   func file(_ word: String) -> String {

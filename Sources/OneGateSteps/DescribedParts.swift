@@ -10,7 +10,10 @@ extension Description {
   ) -> [Part] {
     parts.map { part in
       let here = part.steps.filter { $0.onlyOn == nil || $0.onlyOn == .current }
-      return Part(part.name, on: part.onlyOn, kinds: Set(here.map(\.kind.kindOfAStep))) {
+      return Part(
+        part.name, on: part.onlyOn,
+        kinds: here.reduce(into: []) { $0.formUnion(part.kinds(of: $1)) }
+      ) {
         (steps) throws(PartStopped) in
         try DescribedRun(
           of: part, in: whole ?? self, by: steps, simulators: simulators,
@@ -23,8 +26,19 @@ extension Description {
 
 extension DescribedPart {
   /// What a step's pass is kept for beside the files it reads: what its entry says, and those it rests on, so a change of
-  /// one of them runs it again. Each check of the part stands before every step.
+  /// one of them runs it again.
   func says(of step: DescribedEntry) -> String {
+    ([step] + restsOn(step)).map(\.does).joined(separator: " on ")
+  }
+
+  /// The kinds a step's pass is of, by whose counts it stands: its own, and those of what it rests on, as what one of them
+  /// leaves for it may be another once that one is run otherwise.
+  func kinds(of step: DescribedEntry) -> Set<KindOfAStep> {
+    Set(([step] + restsOn(step)).map(\.kind.kindOfAStep))
+  }
+
+  /// Each check of the part, which stands before every step, and the steps that `step` needs or is tested by, with theirs.
+  private func restsOn(_ step: DescribedEntry) -> [DescribedEntry] {
     var names: Set<String> = []
     func add(_ entry: DescribedEntry) {
       for other in steps
@@ -34,8 +48,7 @@ extension DescribedPart {
       }
     }
     add(step)
-    let restsOn = checks + steps.filter { names.contains($0.name) }
-    return ([step] + restsOn).map(\.does).joined(separator: " on ")
+    return checks + steps.filter { names.contains($0.name) }
   }
 }
 
@@ -165,7 +178,7 @@ private final class DescribedRun {
       return
     }
     let passed: Void? = try steps.step(
-      step.name, of: step.kind.kindOfAStep, on: step.onlyOn, reads: reads,
+      step.name, of: part.kinds(of: step), on: step.onlyOn, reads: reads,
       onlyInAll: step.onlyInAll,
       ships: step.ships.map { Shipped($0.files, testedBy: $0.testedBy) },
       saying: part.says(of: step)

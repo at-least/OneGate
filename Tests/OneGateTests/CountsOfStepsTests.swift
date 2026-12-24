@@ -22,39 +22,39 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
   let faulty = counts(run: 2, for: "11111111")
   let reverted = counts()
   let later = counts(run: 2, for: "22222222")
-  #expect(!faulty.written.serve(.run, by: reverted))
-  #expect(counts().written.serve(.run, by: reverted))
-  #expect(!faulty.written.serve(.run, by: later))
-  #expect(faulty.written.serve(.swiftTest, by: later))
+  #expect(!faulty.written.serve([.run], by: reverted))
+  #expect(counts().written.serve([.run], by: reverted))
+  #expect(!faulty.written.serve([.run], by: later))
+  #expect(faulty.written.serve([.swiftTest], by: later))
   #expect(
-    later.raised(since: faulty.written, for: .run) == [
+    later.raised(since: faulty.written, for: [.run]) == [
       "what a step of \"run\" goes through is stricter now: what it prints is judged too"
     ])
   // going back raised nothing
-  #expect(reverted.raised(since: faulty.written, for: .run) == [])
+  #expect(reverted.raised(since: faulty.written, for: [.run]) == [])
 }
 
 @Test func aPassServesAStepWhoseTwoCountsAreTheSameAndNoOther() {
   let passed = counts(run: 2).written
-  #expect(passed.serve(.run, by: counts(run: 2)))
-  #expect(!passed.serve(.run, by: counts(run: 3)))
+  #expect(passed.serve([.run], by: counts(run: 2)))
+  #expect(!passed.serve([.run], by: counts(run: 3)))
   // another kind's count says nothing of a step
-  #expect(passed.serve(.swiftTest, by: counts(run: 3)))
+  #expect(passed.serve([.swiftTest], by: counts(run: 3)))
   for kind in KindOfAStep.allCases {
-    #expect(!passed.serve(kind, by: counts(everyStep: 2, run: 2)))
+    #expect(!passed.serve([kind], by: counts(everyStep: 2, run: 2)))
   }
   // a kind that came later has no count in it, and one of a later OneGate is passed over
   #expect(
     !CountsWritten(
       everyStep: passed.everyStep, kinds: ["other": passed.everyStep]
-    ).serve(.run, by: counts()))
+    ).serve([.run], by: counts()))
 }
 
 @Test func theCountsOfAPassAreReadAsTheyAreWritten() {
   let written = counts(everyStep: 3, run: 12).written
   #expect(CountsWritten("\(written)") == written)
   #expect(
-    "\(counts(everyStep: 3).written(of: .swiftTest))"
+    "\(counts(everyStep: 3).written(of: [.swiftTest]))"
       == "every step 3 4e5f6a7b, swift-test 1 8c9d0e1f")
   for text in [
     "", "every step", "every step x 0a1b2c3d", "every step 1 0a1b2c3d, run", "run 1 0a1b2c3d",
@@ -66,22 +66,22 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
 
 @Test func whatIsStricterIsSaidOfEachCountThatWasRaisedInTheTablesWords() {
   let before = counts().written
-  #expect(counts().raised(since: before, for: .run) == [])
+  #expect(counts().raised(since: before, for: [.run]) == [])
   #expect(
-    counts(everyStep: 2, run: 2).raised(since: before, for: .run) == [
+    counts(everyStep: 2, run: 2).raised(since: before, for: [.run]) == [
       "what every step goes through is stricter now: no step reads the terminal",
       "what a step of \"run\" goes through is stricter now: what it prints is judged too",
     ])
-  #expect(counts(run: 2).raised(since: before, for: .swiftTest) == [])
+  #expect(counts(run: 2).raised(since: before, for: [.swiftTest]) == [])
   // a pass of a later OneGate, in a clone an older one runs in: no count was raised
-  #expect(counts().raised(since: counts(everyStep: 2, run: 2).written, for: .run) == [])
+  #expect(counts().raised(since: counts(everyStep: 2, run: 2).written, for: [.run]) == [])
 }
 
 @Test func theLineOfAStepsEndIsReadAsItIsWrittenAndOneWithoutCountsIsNone() {
   for passed in [true, false] {
     let end = StepEnd(
       passed: passed, version: "0.1.2", on: "Linux, Swift 6.4.3",
-      counts: counts().written(of: .run), what: "a=1 b: c=2 by {\"run\": [\"x: y\"]}")
+      counts: counts().written(of: [.run]), what: "a=1 b: c=2 by {\"run\": [\"x: y\"]}")
     #expect(StepEnd(line: end.line) == end, "\(end.line)")
   }
   let what = "a=1 by run"
@@ -103,7 +103,7 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
 
 /// The steps `names` of one part, each reading `a` and of the kind given, as a OneGate of that version and counts runs them.
 private func run(
-  _ steps: [(name: String, kind: KindOfAStep)], in folder: String, version: String,
+  _ steps: [(name: String, kinds: Set<KindOfAStep>)], in folder: String, version: String,
   by counts: CountsOfSteps, lastPasses: [LastPass] = [], failing: Bool = false
 ) throws -> [String] {
   let repository = try Repository(holding: folder)
@@ -112,7 +112,7 @@ private func run(
     counts: counts)
   let part = Part("p") { (run) throws(PartStopped) in
     for step in steps {
-      try run.step(step.name, of: step.kind, reads: ["a"]) {
+      try run.step(step.name, of: step.kinds, reads: ["a"]) {
         if failing { throw Refused("broke") }
       }
     }
@@ -131,7 +131,7 @@ private func run(
 
 @Test func aStepsPassStandsOverAVersionWithItsCountsAndIsNamedByTheOneThatGaveIt() throws {
   try inRepository(["a": "1"]) { (folder) throws in
-    let steps = [("one", KindOfAStep.run), ("tests", .swiftTest)]
+    let steps = [("one", [KindOfAStep.run] as Set), ("tests", [.swiftTest])]
     #expect(
       try run(steps, in: folder, version: "0.1.0", by: counts())
         == ["p: one passed (0s)", "p: tests passed (0s)", "p: passed one tests"])
@@ -145,7 +145,7 @@ private func run(
     #expect(
       try run(steps, in: folder, version: "0.3.0", by: counts(run: 2)) == [
         "p: one runs again, though nothing it reads changed since it passed by OneGate 0.1.0, as what a step of \"run\" "
-          + "goes through is stricter now: what it prints is judged too (said once for the steps of \"run\")",
+          + "goes through is stricter now: what it prints is judged too (said of the first step alone that runs for it)",
         "p: one passed (0s)",
         "p: tests skipped: it passed for the files it reads, by OneGate 0.1.0",
         "p: passed one; skipped tests",
@@ -153,14 +153,14 @@ private func run(
   }
 }
 
-@Test func aRaiseIsSaidOnceForEachKind() throws {
+@Test func aRaiseIsSaidOfTheFirstStepAloneThatRunsForIt() throws {
   try inRepository(["a": "1"]) { (folder) throws in
-    let steps = [("one", KindOfAStep.run), ("two", .run), ("tests", .swiftTest)]
+    let steps = [("one", [KindOfAStep.run] as Set), ("two", [.run]), ("tests", [.swiftTest])]
     _ = try run(steps, in: folder, version: "0.1.0", by: counts())
     let said = try run(steps, in: folder, version: "0.2.0", by: counts(everyStep: 2))
     #expect(
       said.filter { $0.contains("stricter") }.map { String($0.prefix { $0 != "," }) }
-        == ["p: one runs again", "p: tests runs again"], "\(said)")
+        == ["p: one runs again"], "\(said)")
     #expect(said.last == "p: passed one two tests")
     // a file it reads changed besides, and that is why it runs
     try write(["a": "2"], in: folder)
@@ -173,28 +173,28 @@ private func run(
 /// It would run whatever the counts are.
 @Test func aStepThatFailedByTheCountsOfBeforeIsSaidToRunForNoRaise() throws {
   try inRepository(["a": "1"]) { (folder) throws in
-    _ = try run([("one", .run)], in: folder, version: "0.1.0", by: counts(), failing: true)
+    _ = try run([("one", [.run])], in: folder, version: "0.1.0", by: counts(), failing: true)
     #expect(
-      try run([("one", .run)], in: folder, version: "0.2.0", by: counts(run: 2))
+      try run([("one", [.run])], in: folder, version: "0.2.0", by: counts(run: 2))
         == ["p: one passed (0s)", "p: passed one"])
     // and by the same counts it runs until it passed, under another version too
     try write(["a": "2"], in: folder)
-    _ = try run([("one", .run)], in: folder, version: "0.2.0", by: counts(run: 2), failing: true)
+    _ = try run([("one", [.run])], in: folder, version: "0.2.0", by: counts(run: 2), failing: true)
     #expect(
-      try run([("one", .run)], in: folder, version: "0.3.0", by: counts(run: 2))
+      try run([("one", [.run])], in: folder, version: "0.3.0", by: counts(run: 2))
         == ["p: one passed (0s)", "p: passed one"])
   }
 }
 
 @Test func theLastCommitEveryStepPassedForServesTheKindsWhoseCountsItHas() throws {
   try inRepository(["a": "1"]) { (folder) throws in
-    let steps = [("one", KindOfAStep.run), ("tests", .swiftTest)]
+    let steps = [("one", [KindOfAStep.run] as Set), ("tests", [.swiftTest])]
     let older = LastPass(
       commit: "older", version: "0.1.0", counts: counts().written, changed: [])
     #expect(
       try run(steps, in: folder, version: "0.2.0", by: counts(run: 2), lastPasses: [older]) == [
         "p: one runs again, though nothing it reads changed since it passed by OneGate 0.1.0, as what a step of \"run\" "
-          + "goes through is stricter now: what it prints is judged too (said once for the steps of \"run\")",
+          + "goes through is stricter now: what it prints is judged too (said of the first step alone that runs for it)",
         "p: one passed (0s)",
         "p: tests skipped: nothing it reads changed since older, the last commit every step passed for, by OneGate 0.1.0",
         "p: passed one; skipped tests",
@@ -205,7 +205,18 @@ private func run(
       commit: "older", version: "0.1.0", counts: counts().written, changed: ["a"])
     #expect(
       try run(
-        [("one", .run)], in: folder, version: "0.2.0", by: counts(run: 2), lastPasses: [changed])
+        [("one", [.run])], in: folder, version: "0.2.0", by: counts(run: 2), lastPasses: [changed])
         == ["p: one passed (0s)", "p: passed one"])
+  }
+}
+
+/// What the step it needs leaves for it may be another, once that one is run or judged otherwise.
+@Test func aStepRunsAgainForTheRaiseOfAKindItRestsOn() throws {
+  try inRepository(["a": "1"]) { (folder) throws in
+    let steps = [("made", [KindOfAStep.run] as Set), ("tests", [.swiftTest, .run])]
+    _ = try run(steps, in: folder, version: "0.1.0", by: counts())
+    #expect(
+      try run(steps, in: folder, version: "0.2.0", by: counts(run: 2)).last
+        == "p: passed made tests")
   }
 }

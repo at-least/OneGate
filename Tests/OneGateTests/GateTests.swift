@@ -306,7 +306,7 @@ private func countsBeforeRunWasRaised() -> CountsWritten {
 
 private let ofTwoKinds = Part("p", kinds: [.run, .swiftTest]) { (steps) throws(PartStopped) in
   try steps.step("one", reads: ["a"]) {}
-  try steps.step("tests", of: .swiftTest, reads: ["a"]) {}
+  try steps.step("tests", of: [.swiftTest], reads: ["a"]) {}
 }
 
 @Test func eachStepGoesByTheNewestCommitWhosePassHasItsCounts() throws {
@@ -339,7 +339,7 @@ private let ofTwoKinds = Part("p", kinds: [.run, .swiftTest]) { (steps) throws(P
     let before = try noteThePass(of: ["p"], by: countsBeforeRunWasRaised(), in: folder)
     let noCommit = " by the counts of now, the last one before being \(before), by OneGate 0.1.0"
     let tests = Part("p", kinds: [.swiftTest]) { (steps) throws(PartStopped) in
-      try steps.step("tests", of: .swiftTest, reads: ["a"]) {}
+      try steps.step("tests", of: [.swiftTest], reads: ["a"]) {}
     }
     let ofOne = gateIn([tests], in: folder, .changed).said
     #expect(!ofOne.contains { "\($0)".contains(noCommit) }, "\(ofOne)")
