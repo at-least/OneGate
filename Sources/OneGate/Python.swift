@@ -30,8 +30,9 @@ private let ruffConfiguration = """
     "FIX", "INP001", "S101", "T20", "TD",
     # Chinese text's own punctuation, taken for a mistyped Latin one
     "RUF001", "RUF002", "RUF003",
-    # what it suspects for being there, whatever is done about it: a program started, a URL opened, a random number
-    "S310", "S311", "S404", "S603", "S607",
+    # what it suspects for being there, whatever is done about it: a program started or become, a URL opened, a random
+    # number
+    "S310", "S311", "S404", "S603", "S606", "S607",
     # an f-string of SQL, a constant table's name too, which no other form but a dodge writes
     "S608",
     # prose with a code-like line, taken for code left in a comment

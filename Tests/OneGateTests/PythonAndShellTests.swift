@@ -150,6 +150,17 @@ private let bash = "#!/usr/bin/env bash\nset -euo pipefail\n"
   #expect(why == nil)
 }
 
+/// ruff's S606 names each `os.exec*` for being there, whatever its words are; S605 names a shell with a word put in, which
+/// another form is better than.
+@Test func aScriptMayBecomeItsCommandAndPutsNoWordInAShells() throws {
+  let becomes = "import os\n\nos.execvp(\"git\", [\"git\", \"status\"])\n"
+  #expect(try refusal(of: ["a.py": becomes]) == nil)
+  let shell = "import os\nimport sys\n\nword = sys.argv[1]\nos.system(\"rm \" + word)\n"
+  let refused = try #require(try refusal(of: ["a.py": shell]))
+  #expect(refused.contains("a.py:5: "), "\(refused)")
+  #expect(refused.contains("[S605]"), "\(refused)")
+}
+
 /// Each was passed over once, by a name, a place or a first line the check did not read.
 @Test(arguments: [
   ("t/ab.py", "x: int = \"a\"\n", "t/ab.py:1: "), ("v", "#!/usr/bin/env python3\nx = y\n", "v:2: "),

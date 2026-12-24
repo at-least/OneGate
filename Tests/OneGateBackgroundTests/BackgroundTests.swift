@@ -210,6 +210,28 @@ private final class Said: Sendable {
   }
 }
 
+/// By the gate's own word, which it is given a file for as each whole gate is.
+@Test func filesAStepChangedAreToldAsThatThoughThePassOfAnotherRunWasFound() throws {
+  let script = """
+    if [ -e again ]; then echo '{"atARecordedPass":{}}' >"$ONE_GATE_STOPPED"; exit 0; fi
+    touch again
+    echo 'gate: the pass is recorded for no tree, as files changed while it ran: src/made'
+    echo '{"afterItsLastPart":{"_0":"files of the checkout changed while the steps ran"}}' >"$ONE_GATE_STOPPED"
+    exit 1
+    """
+  try withApp(gate: script) { folder, background in
+    try runLate(background)
+    let told = text("\(folder)/told")
+    #expect(
+      told.contains(
+        "did not pass: stopped at the end, after its last part, as files of the checkout changed while the steps ran, and "
+          + "nothing ran once more, as another run passed every step.\nA step writes files of the checkout, which "
+      ),
+      "\(told)")
+    #expect(!told.contains("left to chance"), "\(told)")
+  }
+}
+
 @Test func aFailureThatPassesTheSecondTimeIsToldAsLeftToChance() throws {
   let script = "case $* in *--all*)\n\(gateStopped("failed at p/a")) ;; esac"
   try withApp(gate: script) { folder, background in
@@ -819,6 +841,44 @@ func aRepositoryWithTheFormerDescriptionIsLeftOutAndWhatIsNotToldYetIsKept(
     #endif
     for message in isTold { #expect(told.contains(message), "\(told)") }
     for message in isOver { #expect(!told.contains(message), "\(told)") }
+  }
+}
+
+/// No program runs a gate there until somebody deletes the old file, so the user is told, once, though an earlier fault was
+/// told by then; a repository that has not moved yet is the former program's, and nobody is told.
+@Test func theUserIsToldOfARepositoryThatHoldsBothDescriptions() throws {
+  for holdsBoth in [true, false] {
+    let files = ["onegate.json": "{}"].merging(holdsBoth ? ["one-gate.json": "{}"] : [:]) { $1 }
+    try withApp(gate: "exit 0", files: files) { folder, background in
+      var known = Known()
+      known.fault = .init(text: "origin does not answer", since: Date())
+      known.fault?.alerted = true
+      known.undelivered = .init(text: "The gate failed", since: Date())
+      try FileManager.default.createDirectory(
+        atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+      try background.write(known, of: "app")
+      try background.run()
+      known = try background.read("app")
+      #expect((known.fault != nil) == holdsBoth)
+      #expect(text("\(folder)/alerted").isEmpty)
+      known.fault?.since = Date().addingTimeInterval(-alertAfter)
+      try background.write(known, of: "app")
+      for _ in 1...2 { try background.run() }
+      let alerted = text("\(folder)/alerted")
+      let told =
+        "app 的背景完整 gate 已經 \(inChinese(alertAfter))無法執行：\nit has moved to one-gate: its main has one-gate.json, "
+        + "and onegate.json still: "
+      #expect(alerted.components(separatedBy: told).count == (holdsBoth ? 2 : 1), "\(alerted)")
+      #expect(alerted.contains("(git rm onegate.json)") == holdsBoth, "\(alerted)")
+      // what its session has not taken yet stays kept, and a mend ends the fault
+      #expect(text("\(folder)/told").isEmpty)
+      #expect(try background.read("app").undelivered == known.undelivered)
+      try git(["rm", "--quiet", "onegate.json"], in: "\(folder)/repository")
+      try write(["one-gate.json": "{}"], in: "\(folder)/repository")
+      try commit("the mend", in: "\(folder)/repository")
+      try background.run()
+      #expect(try background.read("app").fault == nil)
+    }
   }
 }
 

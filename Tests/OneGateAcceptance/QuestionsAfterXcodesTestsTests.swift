@@ -1195,8 +1195,9 @@ func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) thro
         reports.count == 1,
         """
         one report in \(folderOfReports) was to name \(uuid.output.1), the UUID of the bundle, and these do: \(reports). \
-        Those there of a process named \(crasher): \(all). Where there is none, macOS may have written it to \
-        /Library/Logs/DiagnosticReports, as it does for a process that asked for no report: look for \(crasher)-*.ips there
+        Those there of a process named \(crasher): \(all). Where there is none, macOS's log says what became of it: log show \
+        --last 30m --predicate 'process == "ReportCrashService" AND eventMessage CONTAINS "result"'. A process that asked \
+        for no report has it in /Library/Logs/DiagnosticReports
         """)
       #expect(
         crashed.text.asOneLog.contains(

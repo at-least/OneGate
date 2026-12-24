@@ -163,20 +163,26 @@ private let renamed = [
 
 /// What is said last once the repository has moved, whether it is laid out or not: the next `one-gate format` is one of a
 /// repository that has moved, and says nothing of it. The commit's command is named, as `git mv` staged the renames alone
-/// and a plain `git commit` would leave out each line that was written.
-func whatIsNextAfterTheMove(isLaidOut: Bool, leftAnything: Bool) -> Line {
+/// and a plain `git commit` would leave out each line that was written. `arePinsStale` says that a `Package.resolved` is
+/// told above with its command (`PinsBeforeALayout`).
+func whatIsNextAfterTheMove(isLaidOut: Bool, leftAnything: Bool, arePinsStale: Bool) -> Line {
   let left = "what is left above where it is to say one-gate"
   let last = "one-gate test, then git add -A and one commit of it all"
+  let ofThePins = "the command above of each Package.resolved"
   if isLaidOut {
+    let mends =
+      (leftAnything ? ["mend \(left)"] : []) + (arePinsStale ? ["run \(ofThePins)"] : [])
     return .passed(
       "gate: the repository has moved to one-gate"
-        + (leftAnything
-          ? ": mend \(left), then run \(last)" : ", and nothing was left: run \(last)"))
+        + (mends.isEmpty
+          ? ", and nothing was left: run \(last)"
+          : ": \(mends.joined(separator: ", ")), then run \(last)"))
   }
   return .failed(
     "gate: the repository has moved to one-gate, and is not laid out: mend what is said above"
-      + (leftAnything ? ", and \(left)" : " (nothing was left)")
-      + ", run one-gate format again, then \(last)")
+      + (leftAnything ? ", and \(left)" : arePinsStale ? "" : " (nothing was left)")
+      // the layout that is still to come may write the manifest once more
+      + ", run one-gate format again, then " + (arePinsStale ? "\(ofThePins), then " : "") + last)
 }
 
 /// Whether a line of a file git reads says by their names which files it ignores, how it holds them (as a secret of
@@ -194,7 +200,7 @@ private func givesNamesOfFiles(_ line: String, of path: String) -> Bool {
 
 /// The files that the former description names as frozen, each with the line that does. No other key of it is read: once it is renamed, one that
 /// one-gate does not take is refused by its line.
-private func frozenByTheFormerDescription(in root: String) throws -> [String: Int] {
+func frozenByTheFormerDescription(in root: String) throws -> [String: Int] {
   let text = try bytes(ofFile: "\(root)/\(formerDescriptionFile)")
   let whole: JSONWithLines
   do throws(JSONRefused) {

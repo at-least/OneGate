@@ -413,6 +413,84 @@ func aMoveThatIsNotLaidOutSaysWhatIsNextAllTheSame(
   }
 }
 
+private let manifest = """
+  // swift-tools-version: 6.2
+  import PackageDescription
+
+  let package = Package(name: "P")
+
+  """
+
+/// `folder`'s package has pins that SwiftPM goes by, whatever its manifest says by now.
+private func pin(_ folder: String) throws {
+  let hash = try sha256(of: "\(folder)/Package.swift")
+  try write(
+    ["Package.resolved": #"{"originHash": "\#(hash)", "pins": [], "version": 3}"#], in: folder)
+}
+
+/// The commands of a text that a refusal of pins is in, each after the path of its file.
+private func commands(in text: String) -> [String] {
+  text.split(separator: "\n").filter { $0.contains("Package.resolved: its originHash is ") }
+    .compactMap { $0.components(separatedBy: "…: ").last }
+}
+
+/// The layout writes a manifest, whose pins are of another one then: one-gate format says so with the command by which
+/// one-gate test then has nothing to refuse, and tells pins that were stale before as those. Where it wrote no manifest it
+/// says nothing of pins.
+@Test func formatSaysWhichPinsAreStaleForTheManifestItWrote() throws {
+  let gate = describedGate(describedStep("unit", "exit 0"))
+  let files = [
+    ".gitignore": ".build/\n", "src/a": "1\n", "one-gate.json": gate,
+    "fits/Package.swift": manifest.replacing(" = ", with: "="), "stale/Package.swift": manifest,
+  ]
+  try inRepository(files) { folder in
+    try pin("\(folder)/fits")
+    try write(
+      ["Package.resolved": #"{"originHash": "00", "pins": [], "version": 3}"#],
+      in: "\(folder)/stale")
+    let ran = try oneGate("format", in: folder)
+    let text = ran.text.asOneLog
+    #expect(ran.end == .exited(0), "\(text)")
+    let parts = text.components(separatedBy: "SwiftPM did not go by these before this run either")
+    try #require(parts.count == 2, "\(text)")
+    #expect(parts[0].contains("run the command of each:\nfits/Package.resolved: "), "\(text)")
+    #expect(!parts[0].contains("stale/Package.resolved"), "\(text)")
+    #expect(parts[1].contains("run the command of each:\nstale/Package.resolved: "), "\(text)")
+    #expect(!parts[1].contains("fits/Package.resolved"), "\(text)")
+
+    let standard = try oneGate("standard", in: folder).text.asOneLog
+    #expect(commands(in: standard) == commands(in: text), "\(standard)")
+    let again = try oneGate("format", in: folder).text.asOneLog
+    #expect(!again.contains("Package.resolved"), "\(again)")
+    try #require(commands(in: text).count == 2, "\(text)")
+    for command in commands(in: text) { _ = try answer(["sh", "-c", command], in: folder) }
+    let mended = try oneGate("standard", in: folder).text.asOneLog
+    #expect(!mended.contains("originHash"), "\(mended)")
+  }
+}
+
+/// The move alone writes this manifest, as it is laid out already.
+@Test func aMoveThatMakesPinsStaleNamesThemAsWhatIsLeft() throws {
+  let files = [
+    "src/a": "1\n", "Package.swift": manifest + "// built by onegate\n",
+    "onegate.json": describedGate(describedStep("unit", "exit 0")),
+  ]
+  try inRepository(files) { folder in
+    try pin(folder)
+    try commit("pins", in: folder)
+    let ran = try oneGate("format", in: folder)
+    let text = ran.text.asOneLog
+    #expect(ran.end == .exited(0), "\(text)")
+    #expect(
+      text.contains("run the command of each:\nPackage.resolved: its originHash is "), "\(text)")
+    #expect(!text.contains("before this run either"), "\(text)")
+    #expect(
+      text.hasSuffix(
+        "\ngate: the repository has moved to one-gate: run the command above of each Package.resolved, then run one-gate "
+          + "test, then git add -A and one commit of it all"), "\(text)")
+  }
+}
+
 @Test func aMoveThatLeavesNothingAsksForNoMendOfIt() throws {
   let description = describedGate(describedStep("unit", "exit 0"))
   try inRepository(["src/a.md": "onegate\n", "onegate.json": description]) { folder in

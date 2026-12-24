@@ -38,6 +38,15 @@
           "fix": "cut a text by cutWithoutKeys(_:to:), and join its lines by onOneLineWithoutKeys(_:), both of Sources/OneGateSteps/KeysOfServices.swift, which mask its keys first; cut a list in the expression that joins or maps it: list.prefix(20).joined(separator: \", \")"
         },
         {
+          "check": "a-programs-output-is-read-apart-from-its-errors-in-one-place",
+          "why": "attemptWithErrorsApart starts a program, reads what it printed and tells of a file it cannot read: the same written out by hand is a second place for each. It does not see: the two files under other names than output and errors, or named over two lines",
+          "refuse-lines": {
+            "pattern": "output: \\.file\\(output\\), errors: \\.file\\(errors\\)",
+            "among": ["Sources/OneGate", "Sources/OneGateBackground"]
+          },
+          "fix": "call attemptWithErrorsApart(words, stoppingAfter: …), of Sources/OneGateSteps/Programs.swift, and judge the end, the output and the errors it answers; one that keeps what was printed as a file of its own names that file for what it holds"
+        },
+        {
           "check": "no-file-is-cut-to-be-written",
           "why": "a file cut to nothing and then written is lost where the run is killed or the disk is full between the two, and Data.write(to:) with no .atomic cuts it so. This names that one where the line, or the line that begins with its to:, holds \\(repository) alone, not a path under a variable's name. Simulator.swift writes a lock's file so, as a new file in its place would not be the one that is locked",
           "refuse-lines": {

@@ -735,7 +735,9 @@ func theFirstLineOfEachFailureIsToldBeforeTheEndOfALongOutput(waited: String) {
     let repository = try Repository(holding: app.clone)
     let run = try #require(
       try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) { _, _ in
-        GateRun(end: .signaled(SIGKILL), log: "\(app.folder)/none", gaveWay: false)
+        GateRun(
+          end: .signaled(SIGKILL), log: "\(app.folder)/none", gaveWay: false,
+          stopped: .nowhereItNames)
       })
     for ended in [1_797_000_000.2502, 1_797_000_000.2512] {
       let time = Date(timeIntervalSince1970: ended)
@@ -756,10 +758,10 @@ func theFirstLineOfEachFailureIsToldBeforeTheEndOfALongOutput(waited: String) {
     let repository = try Repository(holding: app.clone)
     try write(["log": "p: ui failed: OtherTests (/home/me/xctest.ips)\n"], in: app.folder)
     let ran =
-      try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) { _, variables in
-        try WhereAGateStopped.parts(["failed at p/ui"], isOfAnothersCrash: true)
-          .write(to: try #require(variables[whereItStoppedVariable]))
-        return GateRun(end: .exited(1), log: "\(app.folder)/log", gaveWay: false)
+      try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) { _, _ in
+        GateRun(
+          end: .exited(1), log: "\(app.folder)/log", gaveWay: false,
+          stopped: .parts(["failed at p/ui"], isOfAnothersCrash: true))
       }
     let run = try #require(ran)
     #expect(!isOfTheCommit(run.failures))
@@ -785,9 +787,8 @@ func theFirstLineOfEachFailureIsToldBeforeTheEndOfALongOutput(waited: String) {
     func noted(_ printed: String, stopped: WhereAGateStopped) throws -> String? {
       try write(["log": "\(printed)\n"], in: app.folder)
       let run = try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) {
-        _, variables in
-        try stopped.write(to: try #require(variables[whereItStoppedVariable]))
-        return GateRun(end: .exited(1), log: log, gaveWay: false)
+        _, _ in
+        GateRun(end: .exited(1), log: log, gaveWay: false, stopped: stopped)
       }
       let failures = try #require(run).failures
       #expect(try noteFailure(failures, of: try app.tip(), in: repository) { _ in } == nil)

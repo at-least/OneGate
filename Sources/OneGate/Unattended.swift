@@ -182,7 +182,7 @@ func saidInPlaceOfAMend(ofUndecided failures: [Failure]) -> String {
   return
     nothingIsWrong
     + "the run: mend nothing of it, unless the output above says that a file of it is at fault: a fault of \(containerFile) that keeps "
-    + "its image from being built or its container from starting, or that it is missing, ends so too."
+    + "its image from being built or its container from starting ends so too."
 }
 
 /// The commits since the newest before `commit` that this system noted a pass on, by origin's notes, as last fetched

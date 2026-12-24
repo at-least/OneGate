@@ -125,7 +125,14 @@ package struct Background: Sendable {
       do {
         known = try read(name)
         end = try look(at: name, &known)
-        known.fault = nil
+        if case .leftOut(.holdsBoth) = end {
+          // it stands until somebody mends it, so it takes the place of an earlier fault, as of an origin that did not
+          // answer, of which the user may have been told
+          let why = "\(LeftOutForTheFormerDescription.holdsBoth)"
+          if known.fault?.text != why { known.fault = Known.Undelivered(text: why, since: Date()) }
+        } else {
+          known.fault = nil
+        }
       } catch {
         // as it was, so that the run is begun again
         try refuseIfInterrupted()
@@ -135,18 +142,22 @@ package struct Background: Sendable {
       }
       // before what may take minutes, so that a run that ended is not run again
       try write(known, of: name)
-      try deliver(&known, of: name, messagesToo: end != .leftToTheFormerProgram)
+      try deliver(&known, of: name, messagesToo: !end.keepsItsMessages)
       try write(known, of: name)
       if end == .ran { return name }
     }
     return nil
   }
 
-  private enum EndOfALook {
+  private enum EndOfALook: Equatable {
     case ran
     case ranNothing
-    /// Its main holds the former program's description, so its session is told nothing.
-    case leftToTheFormerProgram
+    case leftOut(LeftOutForTheFormerDescription)
+
+    /// Where its main holds the former program's description its session is told nothing.
+    var keepsItsMessages: Bool {
+      if case .leftOut = self { true } else { false }
+    }
   }
 
   private func look(at name: String, _ known: inout Known) throws -> EndOfALook {
@@ -170,7 +181,7 @@ package struct Background: Sendable {
           "\(name): what its session has not taken yet is kept until \(formerDescriptionFile) is gone from its main: \(line)"
         )
       }
-      return .leftToTheFormerProgram
+      return .leftOut(why)
     }
     let isDescribed = try has(descriptionFile)
     // before the description is asked for, as a run with none fails there and is to be told. GitHub's machines run Linux

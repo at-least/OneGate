@@ -12,6 +12,22 @@ typealias SwiftVersionNumbers = (Int, Int, Int)
 /// file may be a link, as SwiftPM reads through it. One that git-crypt keeps encrypted here is refused with the words to
 /// unlock it, as a command that makes a file anew would put another in place of one that may be right.
 func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws {
+  let (read, locked) = try pinsBesideAManifest(repository: repository, frozen: frozen)
+  let stale = try read.compactMap { try stalePins($0, repository: repository) }
+  var refused = locked.map {
+    "\($0): it cannot be read, and SwiftPM stops at it, as git-crypt encrypts it and this checkout is locked: unlock it by "
+      + "git-crypt unlock, or git-crypt unlock <the key's file> where its key is in a file, and do not delete it, as what "
+      + "it holds is not known to be wrong"
+  }
+  if !stale.isEmpty { refused.append(saidOf(stale)) }
+  if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
+}
+
+/// Each `Package.resolved` that is to be of the `Package.swift` beside it, and those of them that git-crypt keeps encrypted
+/// here, of which nothing is known.
+private func pinsBesideAManifest(
+  repository: String, frozen: Set<String>
+) throws -> (read: [String], locked: [String]) {
   let looked = try files(under: ["."], endingIn: "Package.resolved", repository: repository)
     .filter {
       ($0 as NSString).lastPathComponent == "Package.resolved" && !frozen.contains($0)
@@ -20,30 +36,86 @@ func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws
           atPath: "\(folder(of: $0, in: repository))/Package.swift")
     }
   let locked = try looked.filter { try isLockedByGitCrypt("\(repository)/\($0)") }
-  let stale = try looked.filter { !locked.contains($0) }
-    .compactMap { try whyItsPinsAreNotGoneBy($0, repository: repository) }
-  var refused = locked.map {
-    "\($0): it cannot be read, and SwiftPM stops at it, as git-crypt encrypts it and this checkout is locked: unlock it by "
-      + "git-crypt unlock, or git-crypt unlock <the key's file> where its key is in a file, and do not delete it, as what "
-      + "it holds is not known to be wrong"
+  return (looked.filter { !locked.contains($0) }, locked)
+}
+
+/// A `Package.resolved` that SwiftPM does not go by.
+private struct StalePins {
+  let file: String
+  /// What is wrong with it and what mends it.
+  let line: String
+  /// Whether what mends it keeps the versions it names.
+  let keepsVersions: Bool
+}
+
+/// A line for each, with the command that mends it, and what is to be known of those commands.
+private func saidOf(_ stale: [StalePins]) -> String {
+  let ofTheVersionsKept =
+    "SwiftPM goes by the versions of a Package.resolved only while its originHash is the SHA-256 of the manifest, a "
+    + "comment's change included: with an older one or none every build whose build folder does not hold the packages "
+    + "yet, as in a clone or a container, resolves anew and asks every package's address for updates, so it fails with "
+    + "no network or key, and where the manifest no longer allows a version there it takes another and says nothing. "
+    + "The command that resolves twice mends it, whatever the build folder holds: each version stays that the manifest "
+    + "and the packages it takes still allow, only what they no longer allow or newly ask for is resolved, and where "
+    + "there is nothing to pin the file goes. "
+  let ofTheCommands =
+    (stale.contains(where: \.keepsVersions) ? ofTheVersionsKept : "")
+    + "The commands are for the repository's root. If a command is stopped or fails on its way, run it again. Read "
+    + "what changed in the file before it is committed, as a version may have moved, or the revision of one whose tag "
+    + "was moved"
+  return (stale.map(\.line) + [ofTheCommands]).joined(separator: "\n")
+}
+
+/// What the pins of a repository were before `one-gate format` moved it or laid it out, either of which may write a
+/// manifest: the `Package.resolved` beside it is then of another one.
+struct PinsBeforeALayout {
+  private let repository: String
+  private let frozen: Set<String>
+  /// The SHA-256 of the manifest beside each, by the pins' file.
+  private let manifests: [String: String]
+  private let stale: Set<String>
+
+  init(in repository: String, frozen: Set<String>) throws {
+    (self.repository, self.frozen) = (repository, frozen)
+    let read = try pinsBesideAManifest(repository: repository, frozen: frozen).read
+    manifests = try Self.hashesOfTheManifests(beside: read, in: repository)
+    stale = Set(try read.compactMap { try stalePins($0, repository: repository)?.file })
   }
-  if !stale.isEmpty {
-    let ofTheVersionsKept =
-      "SwiftPM goes by the versions of a Package.resolved only while its originHash is the SHA-256 of the manifest, a "
-      + "comment's change included: with an older one or none every build whose build folder does not hold the packages "
-      + "yet, as in a clone or a container, resolves anew and asks every package's address for updates, so it fails with "
-      + "no network or key, and where the manifest no longer allows a version there it takes another and says nothing. "
-      + "The command that resolves twice mends it, whatever the build folder holds: each version stays that the manifest "
-      + "and the packages it takes still allow, only what they no longer allow or newly ask for is resolved, and where "
-      + "there is nothing to pin the file goes. "
-    refused += stale.map(\.line)
-    refused.append(
-      (stale.contains(where: \.keepsVersions) ? ofTheVersionsKept : "")
-        + "The commands are for the repository's root. If a command is stopped or fails on its way, run it again. Read "
-        + "what changed in the file before it is committed, as a version may have moved, or the revision of one whose tag "
-        + "was moved")
+
+  private static func hashesOfTheManifests(
+    beside pins: [String], in repository: String
+  ) throws -> [String: String] {
+    try Dictionary(
+      uniqueKeysWithValues: pins.map { file in
+        let package = folder(of: file, in: repository)
+        return (file, try sha256(of: "\(package)/\(try manifestSwiftPMReads(in: package))"))
+      })
   }
-  if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
+
+  /// Says, where a manifest was written since, which pins are stale for that and which were before, each with the command
+  /// that mends it, and answers whether it said any.
+  func sayWhichAreStaleNow(say: (Line) -> Void) throws -> Bool {
+    let read = try pinsBesideAManifest(repository: repository, frozen: frozen).read
+    let now = try Self.hashesOfTheManifests(beside: read, in: repository)
+    if now == manifests { return false }
+    let staleNow = try read.compactMap { try stalePins($0, repository: repository) }
+    let made = staleNow.filter { !stale.contains($0.file) }
+    let before = staleNow.filter { stale.contains($0.file) }
+    if !made.isEmpty {
+      say(
+        .passed(
+          "gate: the manifest beside each of these changed during this run, by one-gate format or by another's save, so its "
+            + "pins are of another manifest now, which one-gate test refuses: run the command of each:\n\(saidOf(made))"
+        ))
+    }
+    if !before.isEmpty {
+      say(
+        .passed(
+          "gate: SwiftPM did not go by these before this run either, so that is not of one-gate format, and one-gate test "
+            + "refuses each: run the command of each:\n\(saidOf(before))"))
+    }
+    return !staleNow.isEmpty
+  }
 }
 
 private func folder(of pins: String, in repository: String) -> String {
@@ -56,11 +128,8 @@ private func isLockedByGitCrypt(_ file: String) throws -> Bool {
   try bytes(ofFile: file).starts(with: Data("\0GITCRYPT\0".utf8))
 }
 
-/// What is wrong with the file `pins` and what mends it, and whether that keeps the file's versions; nil where SwiftPM
-/// goes by it.
-private func whyItsPinsAreNotGoneBy(
-  _ pins: String, repository: String
-) throws -> (line: String, keepsVersions: Bool)? {
+/// The file `pins` with what is wrong with it; nil where SwiftPM goes by it.
+private func stalePins(_ pins: String, repository: String) throws -> StalePins? {
   let package = folder(of: pins, in: repository)
   let manifest = try manifestSwiftPMReads(in: package)
   let now = try sha256(of: "\(package)/\(manifest)")
@@ -91,7 +160,8 @@ private func whyItsPinsAreNotGoneBy(
       ? "the reason is not shown, as git-crypt encrypts the file and the reason may hold a value of a pin"
       : error
     let mend = wordsForPinsThatCannotBeRead(pins, linkedTo: linkedTo, raised: raised)
-    return (
+    return StalePins(
+      file: pins,
       line: "\(pins): it cannot be read, and SwiftPM stops at it (\(why)): \(mend)",
       keepsVersions: false
     )
@@ -105,7 +175,8 @@ private func whyItsPinsAreNotGoneBy(
     ? ""
     : "; it is a link, which the command makes a file of its own, and leaves the link's target as it is"
   let command = commandKeepingTheVersions(of: pins, isALink: linkedTo != nil)
-  return (
+  return StalePins(
+    file: pins,
     line: "\(pins): \(found)\(ofTheLink): \(raised)\(raised.isEmpty ? "" : "run: ")\(command)",
     keepsVersions: true
   )

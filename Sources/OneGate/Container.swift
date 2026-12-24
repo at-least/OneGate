@@ -30,13 +30,15 @@ func runInAContainer(
   if let untrusted {
     throw Refused("a full run is of files git can hold, and \(untrusted)")
   }
-  try WhereAGateStopped.look(.image).writeForTheStarter()
-  guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
-    let python = try repository.files().contains(where: isPython)
-    throw Refused(missingContainerFile(swift: try toolchain(), python: python))
+  try looking(at: .containerFile) {
+    guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
+      let python = try repository.files().contains(where: isPython)
+      throw Refused(missingContainerFile(swift: try toolchain(), python: python))
+    }
   }
-  let standing = standingOfAContainer(cgroupDriver: try dockersCgroupDriver(), user: getuid())
-  try WhereAGateStopped.nowhereItNames.writeForTheStarter()
+  let standing = try looking(at: .image) {
+    standingOfAContainer(cgroupDriver: try dockersCgroupDriver(), user: getuid())
+  }
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"
@@ -164,31 +166,24 @@ private let dockerDeletesWithin = 300
 @discardableResult
 func dockersCgroupDriver(stoppingAfter bound: Int = dockerAnswersWithin) throws -> String {
   let words = ["docker", "info", "--format", "{{.CgroupDriver}}"]
-  return try inFolder { scratch in
-    let output = "\(scratch)/output"
-    let errors = "\(scratch)/errors"
-    let end = try Running(words, output: .file(output), errors: .file(errors))
-      .wait(stoppingAfter: bound)
-    let driver = try printed(by: words, to: output, whichEndedWith: end)
-    guard end == .exited(0), !driver.isEmpty else {
-      let errorsText = try printed(by: words, to: errors, whichEndedWith: end)
-      let said = errorsText.isEmpty ? driver : errorsText
-      let how =
-        switch end {
-        case .exited(0): "ended with \(end) and answered nothing"
-        case .stopped: "gave no answer in \(bound) s and was stopped"
-        case .exited, .signaled: "ended with \(end)"
-        }
-      throw Refused(
-        failure(
-          said, why: why(said),
-          said:
-            "\(named(words)) \(how): docker does not answer, so no container is made and no step ran: install it, or "
-            + "start it anew where it is there, and where it refuses this user, this user needs to be in the group "
-            + "docker"), end: end == .exited(0) ? nil : end)
-    }
-    return driver
+  let (end, driver, errors) = try attemptWithErrorsApart(words, stoppingAfter: bound)
+  guard end == .exited(0), !driver.isEmpty else {
+    let said = errors.isEmpty ? driver : errors
+    let how =
+      switch end {
+      case .exited(0): "ended with \(end) and answered nothing"
+      case .stopped: "gave no answer in \(bound) s and was stopped"
+      case .exited, .signaled: "ended with \(end)"
+      }
+    throw Refused(
+      failure(
+        said, why: why(said),
+        said:
+          "\(named(words)) \(how): docker does not answer, so no container is made and no step ran: install it, or "
+          + "start it anew where it is there, and where it refuses this user, this user needs to be in the group "
+          + "docker"), end: end == .exited(0) ? nil : end)
   }
+  return driver
 }
 
 /// The version in what `toolchain` answers, as an image's tag has it: a first release, 6.4, is tagged 6.4.0, and 6.4
