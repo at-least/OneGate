@@ -209,6 +209,21 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
   }
 }
 
+/// Its daemon goes on after the run, and would have the run's folder for its own by what the system answers on macOS. On
+/// Linux the variable says nothing to anyone, and is given here.
+@Test func gradleIsStartedWithoutTheSystemsVariable() throws {
+  try inRepository([
+    "src/a": "1", "one-gate.json": describedGate(describedStep("unit", "true")),
+    "sdk/gradlew": "#!/bin/sh\necho \"its variable: ${DIRHELPER_USER_DIR_SUFFIX:-none}\"\n",
+  ]) { repository in
+    try makeExecutable("\(repository)/sdk/gradlew")
+    let run = try oneGate(
+      "gradle", "sdk", "tasks", in: repository, environment: ["DIRHELPER_USER_DIR_SUFFIX": "kite"])
+    #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+    #expect(run.text.asOneLog.contains("its variable: none"), "\(run.text.asOneLog)")
+  }
+}
+
 /// The lock of a killed run is let go by the kernel. The next run, of any repository, removes that one's folder, with a
 /// link in it and not what the link names, and neither one whose run goes on nor anything else of the machine's folder.
 @Test func whatAKilledRunLeftGoesWithTheNextAndNothingElse() throws {

@@ -74,11 +74,13 @@ package let whereItStoppedVariable = "ONE_GATE_STOPPED"
 /// Tells a gate that it is a second try, in JSON (`SecondTry`). No program of a step has it.
 package let secondTryVariable = "ONE_GATE_SECOND_TRY"
 
-/// What would have a program on macOS pass over the TMPDIR it is `given`, as a step names one: the system answers with the
-/// run's folder by this variable. Without it the system answers with the user's own.
-private func variablesOverATemporaryFolder(given: [String: String]) -> [String] {
-  given["TMPDIR"] != nil && given[variableOfTheSystemsFolders] == nil
-    ? [variableOfTheSystemsFolders] : []
+/// What a program on macOS is started without, as the system answers with the run's folder by this variable, and with the
+/// user's own where it is not there. One that is `given` a TMPDIR, as a step names one, would pass over that. Gradle's
+/// daemon outlives the run: Java asks the system once, as the daemon begins, so each later build in it would have the
+/// folder of a run that has ended.
+private func variablesOfTheRunsFolder(notFor words: [String], given: [String: String]) -> [String] {
+  guard given[variableOfTheSystemsFolders] == nil else { return [] }
+  return given["TMPDIR"] != nil || startsGradle(words) ? [variableOfTheSystemsFolders] : []
 }
 
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
@@ -100,7 +102,7 @@ private func started(
     return try start(
       environment.without(
         variablesOfOneGate.filter { !keepsItsFiles || given[$0] == nil }
-          + variablesOverATemporaryFolder(given: given)))
+          + variablesOfTheRunsFolder(notFor: words, given: given)))
   } catch let refused as Refused where saysWhatToInstall {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
   }

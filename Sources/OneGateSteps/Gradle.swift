@@ -231,6 +231,9 @@ package func detekt(reading input: String, classpath: String, jdkHome: String, j
   ]
 }
 
+/// Whether a gate starts Gradle by `words` (`gradle(_:)`).
+func startsGradle(_ words: [String]) -> Bool { words.contains(initScriptFile) }
+
 private func initScriptGiven(_ word: String) -> Bool {
   word == "-I" || word == "--init-script" || word.hasPrefix("--init-script=")
     || (word.hasPrefix("-I") && word.count > 2)

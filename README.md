@@ -1117,7 +1117,9 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
   own temporary folder, which goes with the device.
 - What `TMPDIR` does not reach stays as it was. A path that a program writes as `/tmp/…` itself is in the machine's
   `/tmp`, so two steps can still agree on one. Java on Linux reads no `TMPDIR`: Gradle, detekt and ktfmt have `/tmp`
-  for theirs, where no `-Djava.io.tmpdir` gives them another.
+  for theirs, where no `-Djava.io.tmpdir` gives them another. On macOS Gradle is started without
+  `DIRHELPER_USER_DIR_SUFFIX`, as its daemon goes on after the run and would keep the run's folder for its own: it and
+  the tests it runs have the user's own temporary folder.
 - In the container of a whole run the machine's temporary folder is the container's own `/tmp`, which goes with it. The
   gate there makes its folder in that, for the same count of what a step leaves.
 

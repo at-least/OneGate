@@ -46,15 +46,15 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "b5bb5fd263e97c5d217601970363ebb493aae91800c529c1bda790f98dbee298"
+package let hashOfWhatRunsAStep = "fb6e344e3dd25ac8662c6d7bfaed451b662f6368f9e078138a4fe18d2de9d0dd"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "b5bb5fd2: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the user's "
+  "fb6e344e: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the user's "
   + "cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR is started "
-  + "without the variable that names the run's folder to the system; beside the first, whoever waits for a lock is told who "
+  + "without the variable that names the run's folder to the system, as Gradle is, which so has the folder it had before; beside the first, whoever waits for a lock is told who "
   + "holds it, and is given it in the order they began to wait, the wait is told apart from the step's work in its line and "
   + "its times, as are the build, the list and the tests of Xcode's, and the variable by which the tries of an unattended "
   + "run find their checkout held is taken from what a step's program is given, as the others of OneGate's are; beside the "
