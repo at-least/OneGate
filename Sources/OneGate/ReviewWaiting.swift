@@ -41,7 +41,7 @@ func reviewWaiting(
   var run = RunOfReviews(
     given: try WhatARunIsGiven(words, from: folder, home: home), program: try ProgramOfARun(),
     home: home, times: times, say: say
-  ) { try WhatARunIsGiven(words, from: folder, home: home) }
+  ) { try WhatARunIsGiven(words, from: folder, home: home, before: $0) }
   try run.goOn()
 }
 
@@ -54,11 +54,18 @@ private struct WhatARunIsGiven {
   /// refused by then.
   let findings: String
 
-  init(_ words: [String], from folder: String, home: String) throws {
+  /// `before` is what the look before gave, nil as the run begins. The sandbox that asks what every review's holds is
+  /// started then, and again only where the file gives other reviewers or tools: one that fails to start for a moment on a
+  /// busy machine is to end no run. A review that meets a machine which starts none fails, and is due again a day later.
+  init(_ words: [String], from folder: String, home: String, before: WhatARunIsGiven? = nil) throws
+  {
     machine = try ReviewMachineFile(home: home)
     findings = try machine.findingsOrigin()
     reviewers = try machine.reviewersWithinTheMemory()
-    try refuseWhatIsMissing(for: reviewers, shown: machine.shown, home: home)
+    try refuseFilesThatAreMissing(for: reviewers, shown: machine.shown, home: home)
+    if before?.reviewers != reviewers || before?.machine.shown != machine.shown {
+      try refuseProgramsThatNoSandboxHolds(for: reviewers, shown: machine.shown)
+    }
     clones = try OneGate.clones(named: words, from: folder, command: "one-gate review waiting")
   }
 }
@@ -103,7 +110,7 @@ private struct RunOfReviews {
   private let home: String
   private let times: TimesOfARun
   private let say: @Sendable (Line) -> Void
-  private let readAnew: () throws -> WhatARunIsGiven
+  private let readAnew: (_ before: WhatARunIsGiven) throws -> WhatARunIsGiven
 
   private let began = ContinuousClock.now
   private let ends = EndsSent()
@@ -132,7 +139,8 @@ private struct RunOfReviews {
 
   init(
     given: WhatARunIsGiven, program: ProgramOfARun, home: String, times: TimesOfARun,
-    say: @escaping @Sendable (Line) -> Void, readAnew: @escaping () throws -> WhatARunIsGiven
+    say: @escaping @Sendable (Line) -> Void,
+    readAnew: @escaping (WhatARunIsGiven) throws -> WhatARunIsGiven
   ) {
     self.given = given
     self.program = program
@@ -178,7 +186,7 @@ private struct RunOfReviews {
         return say(
           .passed("one-gate review: \(why), so \(ending): the next run is the new version's"))
       }
-      given = try readAnew()
+      given = try readAnew(given)
       for reviewer in given.reviewers {
         if let at = known.firstIndex(where: { $0.name == reviewer.name }) {
           known[at] = reviewer

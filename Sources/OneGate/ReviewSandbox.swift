@@ -184,14 +184,19 @@ private func nameServers() -> String {
   return FileManager.default.fileExists(atPath: real) ? real : "/etc/resolv.conf"
 }
 
-/// What every review's sandbox on this machine shows beside the system's own: the name servers and the machine's
-/// `shown`, each of which has to stand, as systemd tells of one that does not in its journal alone.
-private func shownMounts(_ shown: [String]) throws -> [Mount] {
+/// Refuses a path of the machine's `shown` where nothing stands, as systemd tells of one in its journal alone.
+func refuseShownThatAreMissing(_ shown: [String]) throws {
   for path in shown where !FileManager.default.fileExists(atPath: path) {
     throw Refused(
       "\(path) is not on this machine, and the machine's file \(reviewFileInHome) gives it among shown, what each review's "
         + "sandbox shows of the machine's tools: take it out there, or install it")
   }
+}
+
+/// What every review's sandbox on this machine shows beside the system's own: the name servers and the machine's
+/// `shown`, each of which has to stand.
+private func shownMounts(_ shown: [String]) throws -> [Mount] {
+  try refuseShownThatAreMissing(shown)
   return [Mount(on: nameServers(), at: "/etc/resolv.conf", readOnly: true)]
     + shown.map(Mount.shown)
 }

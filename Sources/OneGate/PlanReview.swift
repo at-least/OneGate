@@ -563,7 +563,19 @@ func inTurn<Made>(
 
 /// Refuses, before any review is begun, what is wrong with the machine for every one of them.
 func refuseWhatIsMissing(for reviewers: [Reviewer], shown: [String], home: String) throws {
+  try refuseFilesThatAreMissing(for: reviewers, shown: shown, home: home)
+  try refuseProgramsThatNoSandboxHolds(for: reviewers, shown: shown)
+}
+
+/// Refuses what the machine's file names and is not on the machine as it is to be, by a look at each path alone.
+func refuseFilesThatAreMissing(for reviewers: [Reviewer], shown: [String], home: String) throws {
   for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer, home: home) }
+  try refuseShownThatAreMissing(shown)
+}
+
+/// Refuses a machine on which no sandbox starts, or whose sandbox lacks a program that a reviewer's first line names, by one
+/// sandbox that is started for it.
+func refuseProgramsThatNoSandboxHolds(for reviewers: [Reviewer], shown: [String]) throws {
   let named = reviewers.map { ($0, programsNamedToRun(theScript: $0.program)) }
   let missing = try programsNotInASandbox(Set(named.flatMap(\.1)).sorted(), shown: shown)
   // else each review by it would be noted as one that failed

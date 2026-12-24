@@ -148,6 +148,51 @@ import Testing
     }
   }
 
+  /// Whether a sandbox starts is asked as the run begins, and again only where the file gives other tools or reviewers by then:
+  /// a machine that starts none for a moment, while a review goes on, ends no run.
+  @Test(arguments: [false, true])
+  func theSandboxIsAskedOnceForEachMachinesFile(givesAnother: Bool) throws {
+    try withTwoDue { kite, reed, tips in
+      let stand = "\(kite.home)/bin/systemd-run"
+      try write(
+        [
+          "bin/systemd-run": try String(contentsOfFile: stand, encoding: .utf8).replacing(
+            #"[ "$last" != true ] || exit 0"#,
+            with: """
+              [ "$last" != true ] || { echo asked >>"$home/asked"; [ ! -f "$home/busy" ] || exit 1; exit 0; }
+              """)
+        ], in: kite.home)
+      try makeExecutable(stand)
+      let file = "\(kite.home)/\(machineFile)"
+      var other = try #require(
+        try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file)))
+          as? [String: Any])
+      other["shown"] = ["/usr/bin/env"]
+      try JSONSerialization.data(withJSONObject: other).write(
+        to: URL(fileURLWithPath: "\(kite.home)/other.json"))
+      let (end, text) = try kite.waiting(
+        by: """
+          \(givesAnother ? "cp \"$home/other.json\" \"$home/\(machineFile)\"" : "touch \"$home/busy\"")
+          echo 'Points raised: 0'
+          """)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reed.noted(on: tips.reed).last?.hasSuffix(" 0") == true, "\(text)")
+      #expect(try kite.lines(of: "asked").count == (givesAnother ? 2 : 1), "\(text)")
+    }
+  }
+
+  /// A path that the file names and that is gone by then is refused as it is at the start, though no sandbox is asked.
+  @Test func aFileOfAReviewerThatIsGoneDuringARunHasNothingMoreBegin() throws {
+    try withTwoDue { kite, reed, tips in
+      let (end, text) = try kite.waiting(
+        by: "mv \"$home/prompt.md\" \"$home/gone.md\"; echo 'Points raised: 0'")
+      #expect(end == .exited(1), "\(text)")
+      #expect(try kite.noted(on: tips.kite).last?.hasSuffix(" 0") == true, "\(text)")
+      #expect(try reed.noted(on: tips.reed) == [], "\(text)")
+      #expect(text.contains("nothing more is begun"), "\(text)")
+    }
+  }
+
   /// A machine's file that is refused by then has nothing more begin; what is under way ends as ever, and is noted, and the
   /// run is refused with it.
   @Test func aMachinesFileThatIsRefusedDuringARunHasNothingMoreBegin() throws {
