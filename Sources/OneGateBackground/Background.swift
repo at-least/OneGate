@@ -488,14 +488,16 @@ package struct Background: Sendable {
         known[keyPath: kept] = message
       }
     }
-    known.tellOfTheMaybeTaken { message in
-      guard tried([alert, alertText(textOfNotKnown(message.text, of: name, message.why))]) else {
-        return false
-      }
+    // none is tried past the first that does not go, as the next would wait for the same program, as long again
+    while let message = known.maybeTaken?.first,
+      tried([alert, alertText(textOfNotKnown(message.text, of: name, message.why))])
+    {
       log(
         "\(name): the user is told that it is not known whether its session took a message: \(message.why)"
       )
-      return true
+      known.dropTheOldestMaybeTaken()
+      // written before the next is tried, as this program may be killed while that is under way
+      try write(known, of: name)
     }
     if let fault = known.fault {
       known.fault?.alerted = alerted(

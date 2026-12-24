@@ -519,8 +519,59 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
   #expect(known.keep(message(0)) == message(1))
   #expect(known.maybeTaken?.first == message(2))
   #expect(known.maybeTaken?.last == message(0))
-  known.tellOfTheMaybeTaken { $0 != message(5) }
-  #expect(known.maybeTaken == [message(5)])
+  #expect(known.dropTheOldestMaybeTaken() == message(2))
+  #expect(known.maybeTaken?.first == message(3))
+  while known.dropTheOldestMaybeTaken() != nil {}
+  #expect(known.maybeTaken == nil)
+}
+
+/// What is known of `app` in a file that holds three messages of which it is not known whether its session has them.
+private func threeThatMayBeTaken(in background: Background) throws -> [Known.MaybeTaken] {
+  var known = try background.read("app")
+  let messages = ["first", "second", "third"].map {
+    Known.MaybeTaken(text: "the \($0) message", why: "no answer")
+  }
+  for message in messages { _ = known.keep(message) }
+  try FileManager.default.createDirectory(
+    atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+  try background.write(known, of: "app")
+  return messages
+}
+
+/// Each may take the alert's whole bound to fail, and the next would wait for the same program.
+@Test func ofTheAlertsThatWaitNoneIsTriedPastTheFirstThatDoesNotGo() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    let messages = try threeThatMayBeTaken(in: background)
+    try program(
+      "echo \"$*\" >>'\(folder)/alerted'; [ $(grep -c 'the .* message' '\(folder)/alerted') = 1 ]",
+      at: "\(folder)/alert")
+    try runLate(background)
+    let alerted = text("\(folder)/alerted")
+    #expect(alerted.contains("the second message"), "\(alerted)")
+    #expect(!alerted.contains("the third message"), "\(alerted)")
+    #expect(try background.read("app").maybeTaken == Array(messages.dropFirst()))
+  }
+}
+
+/// This program may be killed while an alert is under way: the file says by then that those before it went, and the look
+/// after makes none of them again.
+@Test func anAlertThatWentIsOutOfTheFileBeforeTheNextIsMade() throws {
+  try withApp(gate: "exit 0") { folder, background in
+    _ = try threeThatMayBeTaken(in: background)
+    try program(
+      """
+      echo "$*" >>'\(folder)/alerted'
+      cp '\(background.folder)/known/app.json' '\(folder)'/known-$(grep -c 'the .* message' '\(folder)/alerted')
+      """, at: "\(folder)/alert")
+    try runLate(background)
+    let known = (1...3).map { text("\(folder)/known-\($0)") }
+    #expect(known[0].contains("the first message"), "\(known)")
+    #expect(!known[1].contains("the first message"), "\(known)")
+    #expect(known[1].contains("the second message"), "\(known)")
+    #expect(!known[2].contains("the second message"), "\(known)")
+    #expect(known[2].contains("the third message"), "\(known)")
+    #expect(try background.read("app").maybeTaken == nil)
+  }
 }
 
 /// A message stands among them while it is under way: one that its session takes, or that is not sent, drops no other.

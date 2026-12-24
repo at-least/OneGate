@@ -152,10 +152,12 @@ struct Known: Codable, Equatable {
     return kept
   }
 
-  /// Leaves those of which `isTold` says that the user was not told.
-  mutating func tellOfTheMaybeTaken(_ isTold: (MaybeTaken) -> Bool) {
-    let left = maybeTaken?.filter { !isTold($0) } ?? []
-    maybeTaken = left.isEmpty ? nil : left
+  /// Drops the oldest of them, as the user is told of it, and answers it, or nil where there is none.
+  @discardableResult
+  mutating func dropTheOldestMaybeTaken() -> MaybeTaken? {
+    guard let all = maybeTaken, let oldest = all.first else { return nil }
+    maybeTaken = all.count > 1 ? Array(all.dropFirst()) : nil
+    return oldest
   }
 
   /// What keeps the repository from being run at all.
