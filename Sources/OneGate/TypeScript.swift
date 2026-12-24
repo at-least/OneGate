@@ -112,7 +112,7 @@ private func refuseWhatOxlintReports(_ files: [String], repository: String) thro
     let environment = ProgramEnvironment.ofThisProcess(adding: [
       "OXLINT_TSGOLINT_PATH": try PinnedTool.tsgolint.fetched()
     ])
-    let diagnostics = try portions(of: files, after: words).flatMap { files in
+    let diagnostics = try portions(of: files.map(asAPath), after: words).flatMap { files in
       let (end, output, errors) = try attemptWithErrorsApart(
         words + files, in: repository, environment: environment)
       let report = output.firstIndex(of: "{").map { Data(output[$0...].utf8) } ?? Data()
@@ -125,7 +125,7 @@ private func refuseWhatOxlintReports(_ files: [String], repository: String) thro
       guard !read.diagnostics.isEmpty || read.numberOfFiles == files.count else {
         throw Refused(
           "oxlint read \(read.numberOfFiles) of the \(files.count) files it was given, so some were not checked: it "
-            + "skips some by their names\n\(files.joined(separator: "\n"))")
+            + "skips some by their names\n\(withoutThePath(files.joined(separator: "\n")))")
       }
       return read.diagnostics
     }
@@ -135,7 +135,7 @@ private func refuseWhatOxlintReports(_ files: [String], repository: String) thro
       let rule = finding.code?.split(separator: "(").last?.dropLast() ?? "parse"
       let fix = oxlintFixes[String(rule)] ?? finding.help
       return
-        "\(finding.filename ?? "?"):\(finding.labels?.first?.span.line ?? 0): \(finding.message) [\(rule)]"
+        "\(finding.filename.map(withoutThePath) ?? "?"):\(finding.labels?.first?.span.line ?? 0): \(finding.message) [\(rule)]"
         + (fix.map { "\n  fix: \($0)" } ?? "")
     }
     throw Refused("\(findings.sorted().joined(separator: "\n"))\noxlint reports the above")

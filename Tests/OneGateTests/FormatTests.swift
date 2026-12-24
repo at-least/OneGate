@@ -323,7 +323,7 @@ struct Layout: CustomTestStringConvertible, Sendable {
 @Test(arguments: Layout.all)
 func aFileOfAnyNameIsLookedAtAndLaidOut(layout: Layout) throws {
   let twoLines = "l\nf.\(layout.suffix)"
-  let names = ["-d", "a b", "[x]"].map { "\($0).\(layout.suffix)" } + [twoLines]
+  let names = ["-A", "a b", "[x]"].map { "\($0).\(layout.suffix)" } + [twoLines]
   try inRepository(Dictionary(uniqueKeysWithValues: names.map { ($0, layout.before) })) { folder in
     let refused = try #require(throws: Refused.self) { try layout.look(names, folder) }
     for name in names where layout.suffix != "kt" || name != twoLines {
