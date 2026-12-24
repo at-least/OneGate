@@ -688,7 +688,7 @@ private func lastLine(of file: FileHandle) throws -> String {
   return text.split(whereSeparator: \.isNewline).suffix(1).joined()
 }
 
-/// Tells the time the bounds of a step's program are counted by: the system's, but in a test that makes a bound run out at
+/// Tells the time the bounds of a step's program, or of one that `reading` reads, are counted by: the system's, but in a test that makes a bound run out at
 /// a moment of its own.
 package typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
 

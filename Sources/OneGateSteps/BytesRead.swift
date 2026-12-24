@@ -14,10 +14,15 @@ package struct BytesRead: ~Copyable {
   /// Of a pipe, whose program may say nothing for as long as it runs: when a read waits no longer for it. A pipe is open
   /// with O_NONBLOCK, so that no read waits by itself. nil for a file, whose bytes are all there.
   private let limit: ContinuousClock.Instant?
+  /// What `limit` goes by.
+  private let clock: ClockOfBounds
 
   /// Takes the descriptor, which it closes once it is let go of.
-  init(from descriptor: Int32, named name: String, until limit: ContinuousClock.Instant? = nil) {
-    (self.descriptor, self.name, self.limit) = (descriptor, name, limit)
+  init(
+    from descriptor: Int32, named name: String, until limit: ContinuousClock.Instant? = nil,
+    clock: @escaping ClockOfBounds = { .now }
+  ) {
+    (self.descriptor, self.name, self.limit, self.clock) = (descriptor, name, limit, clock)
   }
 
   package init(file path: String, printedBy words: [String]) throws {
@@ -37,7 +42,7 @@ package struct BytesRead: ~Copyable {
     if !rest.isEmpty { return true }
     // by the system's own call, as a FileHandle on macOS may keep each block until the caller's work is over
     while true {
-      if let limit, isInterrupted || ContinuousClock.now > limit {
+      if let limit, isInterrupted || clock() > limit {
         throw Refused("\(name) had not ended as its reader waited no longer for it")
       }
       let count = unsafe read(descriptor, &block, block.count)
@@ -98,11 +103,12 @@ package struct BytesRead: ~Copyable {
 /// ends as it would have, and an error of `read` is thrown where that is with 0 alone: at any other end the program's refusal is, as
 /// what `read` could not read may be what that end left of a line. The program has `seconds` in all, its output read by then
 /// too: past them it is ended and refused as any other. Once a signal asks this process to end it is asked too, and is killed
-/// `grace` seconds later.
+/// `grace` seconds later. `clock` is what `seconds` go by.
 package func reading<Made>(
   whatIsPrintedBy words: [String], in folder: String, reading input: String = "/dev/null",
   stoppingAfter seconds: Int = programBound,
   endingWithin grace: Int = Running.secondsToEnd,
+  clock: @escaping ClockOfBounds = { .now },
   _ read: (inout BytesRead) throws -> Made
 ) throws -> Made {
   try inFolder { scratch in
@@ -115,7 +121,7 @@ package func reading<Made>(
         unsafe "cannot make the pipe \(pipe) for what \(named(words)) prints: \(String(cString: strerror(errno)))"
       )
     }
-    let limit = ContinuousClock.now + .seconds(seconds)
+    let limit = clock() + .seconds(seconds)
     let program: Running
     do {
       program = try Running(
@@ -126,7 +132,8 @@ package func reading<Made>(
       throw error
     }
     // the program has opened the pipe by now, so none of its bytes yet is not taken for their end
-    var bytes = BytesRead(from: descriptor, named: "what \(named(words)) prints", until: limit)
+    var bytes = BytesRead(
+      from: descriptor, named: "what \(named(words)) prints", until: limit, clock: clock)
     // open until the program has ended: closed before, it would be ended by its next write, and that told in place of its
     // bound
     defer { withExtendedLifetime(bytes) {} }
@@ -134,7 +141,7 @@ package func reading<Made>(
     do { result = .success(try read(&bytes)) } catch { result = .failure(error) }
     // where the rest cannot be read either, the program's end below or this error says enough
     try? bytes.takeTheRest()
-    let left = ContinuousClock.now.duration(to: limit)
+    let left = clock().duration(to: limit)
     var end = try program.wait(
       stoppingAfter: left > .zero ? Int(left.components.seconds) + 1 : 0)
     // by the whole of its time, and not by what its reader left of that
