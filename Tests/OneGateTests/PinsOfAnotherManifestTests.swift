@@ -69,6 +69,9 @@ private func pins(in folder: String) throws -> String {
   try String(contentsOfFile: "\(folder)/Package.resolved", encoding: .utf8)
 }
 
+/// Of either command: that of a file which cannot be read has deleted it by then, and the next look finds none to refuse.
+private let againWhereItStopped = "If a command is stopped or fails on its way, run it again. "
+
 /// Runs the command that the refusal of the one file `pins` prints, in the repository's root, as its reader would; but for
 /// its last `leftOut` parts where it is to be stopped before them.
 private func runTheMend(
@@ -109,6 +112,7 @@ func pinsOfAnOlderManifestAreRefusedUntilTheCommandPrintedIsRun(
         "\(file): its originHash is \(before)…, and the SHA-256 of the Package.swift beside it is \(now)…: \(command)\n"
       ), "\(stale)")
     #expect(stale.contains("resolves anew and asks every package's address"), "\(stale)")
+    #expect(stale.contains(againWhereItStopped), "\(stale)")
     #expect(
       stale.contains("stays that the manifest and the packages it takes still allow"), "\(stale)")
 
@@ -351,7 +355,8 @@ private func aMendAfterOthersHasTheResultOfOneInAFreshClone(
   }
 }
 
-/// The refusal says so, as the file then changes in more than its hash.
+/// The refusal says so, as the file then changes in more than its hash. This is of a package at a local address: for a
+/// remote one SwiftPM compares the revision with the one this machine recorded for the version, and refuses another.
 @Test func aVersionWhoseTagWasMovedStaysWithTheTagsNewRevision() throws {
   try inARepositoryWithNewerVersions(.none) { repository, packages in
     let a = "\(packages.folder)/a"
@@ -381,6 +386,22 @@ func theManifestsHashIsGoneByFromForm3On(form: Int) throws {
     #expect(
       refused?.hasPrefix("Package.resolved: it has no originHash that SwiftPM reads, ")
         == (form == 2 ? true : nil), "\(refused ?? "nothing is refused")")
+  }
+}
+
+/// As a merge leaves them, with a manifest that both sides had: SwiftPM stops at the file, whatever its hash.
+@Test func twoPinsOfOnePackageDoNotPassByTheManifestsHash() throws {
+  try inRepository(["Package.swift": "// swift-tools-version: 6.2\n"]) { folder in
+    let hash = try sha256(of: "\(folder)/Package.swift")
+    try write(["Package.resolved": file(pins: pin(), pin(), hash: hash)], in: folder)
+    let refused = try refusal(in: folder)
+    #expect(
+      refused?.hasPrefix("Package.resolved: it cannot be read, and SwiftPM stops at it (") == true,
+      "\(refused ?? "nothing is refused")")
+    #expect(refused?.contains("two pins have the identity a") == true)
+    try write(["Package.resolved": file(pins: pin(), hash: hash)], in: folder)
+    let whole = try refusal(in: folder)
+    #expect(whole == nil)
   }
 }
 
@@ -463,6 +484,7 @@ private func pinsThatCannotBeReadAreMendedByTheNewestVersions(held: BuildFolder)
       "\(refused)")
     #expect(!refused.contains("resolves twice"), "\(refused)")
     #expect(!refused.contains("resolves anew"), "\(refused)")
+    #expect(refused.contains(againWhereItStopped), "\(refused)")
     try runTheMend(of: "Package.resolved", printedIn: refused, in: repository)
     let mended = try refusal(in: repository)
     #expect(mended == nil)
@@ -479,8 +501,8 @@ private func pin(
   #"{"identity": "\#(identity)", "kind": "\#(kind)", "location": "\#(location)", "state": \#(state)}"#
 }
 
-private func file(pins: String...) -> String {
-  #"{"originHash": "00", "pins": [\#(pins.joined(separator: ", "))], "version": 3}"#
+private func file(pins: String..., hash: String = "00") -> String {
+  #"{"originHash": "\#(hash)", "pins": [\#(pins.joined(separator: ", "))], "version": 3}"#
 }
 
 private func fileOfForm1(_ pins: (address: String, version: String)...) -> String {
@@ -603,7 +625,7 @@ private func inRepositoryWithPinsAndNoPackageTaken(
     #expect(
       refused.contains(
         ": raise the swift-tools-version of Package.swift to 5.10 or later first, as SwiftPM writes no originHash for "
-          + "5.9, then if [ -e Package.resolved ]; then "), "\(refused)")
+          + "5.9, then run: if [ -e Package.resolved ]; then "), "\(refused)")
     let resolved = try pins(in: repository)
     try write(["Package.resolved": "<<<<<<< HEAD\n"], in: repository)
     let unreadable = try #require(try refusal(in: repository))
@@ -616,6 +638,7 @@ private func inRepositoryWithPinsAndNoPackageTaken(
     try write(["Package.swift": manifest(takingWordsIn: words, tools: "5.10")], in: repository)
     let raised = try #require(try refusal(in: repository))
     #expect(!raised.contains("raise the swift-tools-version"), "\(raised)")
+    #expect(!raised.contains("run: "), "\(raised)")
     try runTheMend(of: "Package.resolved", printedIn: raised, in: repository)
     let mended = try refusal(in: repository)
     #expect(mended == nil)
@@ -661,17 +684,36 @@ private func inRepositoryWithPinsAndNoPackageTaken(
   }
 }
 
-/// Unlocked, the file is SwiftPM's as any other is, and the refusal prints nothing of it but the start of its hash.
+/// Unlocked, the file is SwiftPM's as any other is, and the refusal prints nothing of it but the start of its hash: of a
+/// pin SwiftPM stops at neither what is wrong nor its values, whether the file is git-crypt's or the one a link leads to.
 @Test func pinsOfGitCryptsAreHeldToTheirManifestWhereTheyAreUnlocked() throws {
+  let package = "// swift-tools-version: 6.2\n"
+  let broken = file(pins: pin(identity: "a-secret", kind: "a-secret", location: "a-secret"))
   try inRepository([
     ".gitattributes": "app/** filter=git-crypt diff=git-crypt\n",
-    "app/Package.swift": "// swift-tools-version: 6.2\n",
-    "app/Package.resolved": #"{"originHash": "00", "pins": [], "version": 3}"#,
+    "app/Package.swift": package, "app/Package.resolved": file(pins: pin(identity: "a-secret")),
+    "linked/Package.swift": package,
   ]) { folder in
-    let refused = try refusal(in: folder)
-    #expect(
-      refused?.hasPrefix("app/Package.resolved: its originHash is 00…, ") == true,
-      "\(refused ?? "nothing is refused")")
+    let stale = try #require(try refusal(in: folder))
+    #expect(stale.hasPrefix("app/Package.resolved: its originHash is 00…, "), "\(stale)")
+    #expect(!stale.contains("a-secret"), "\(stale)")
+
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/linked/Package.resolved", withDestinationPath: "../app/Package.resolved")
+    try write(["app/Package.resolved": broken], in: folder)
+    let refused = try #require(try refusal(in: folder))
+    for file in ["app/Package.resolved", "linked/Package.resolved"] {
+      #expect(
+        refused.contains(
+          "\(file): it cannot be read, and SwiftPM stops at it (the reason is not shown, as git-crypt encrypts the file "
+            + "and the reason may hold a value of a pin): put back the text"), "\(refused)")
+    }
+    #expect(!refused.contains("a-secret"), "\(refused)")
+
+    // of a file that is no secret the reason is told
+    try write([".gitattributes": ""], in: folder)
+    let told = try #require(try refusal(in: folder))
+    #expect(told.contains("a-secret"), "\(told)")
   }
 }
 

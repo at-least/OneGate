@@ -452,8 +452,10 @@
   @Test func aRefusalForThePackagesReadWithAKeyIsToldAsThatLook() throws {
     // the SHA-256 of the manifest below, without which the pins are refused before the fetch
     let hash = "c7c4a4d4046d7a2e12e71d8d2e177fb971902d62522eba32f41e960dbfa0d52b"
-    let pins =
-      #"{"originHash": "\#(hash)", "pins": [{"location": "git@example.com:o/kit.git"}], "version": 3}"#
+    let state = #"{"revision": "\#(String(repeating: "0", count: 40))", "version": "1.0.0"}"#
+    let pin =
+      #"{"identity": "kit", "kind": "remoteSourceControl", "location": "git@example.com:o/kit.git", "state": \#(state)}"#
+    let pins = #"{"originHash": "\#(hash)", "pins": [\#(pin)], "version": 3}"#
     try inRepository([
       "src/a": "1", "one-gate.json": describedGate([try step("unit", "true")]),
       "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n", "Package.resolved": pins,

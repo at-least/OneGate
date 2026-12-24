@@ -35,12 +35,13 @@ func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws
       + "no network or key, and where the manifest no longer allows a version there it takes another and says nothing. "
       + "The command that resolves twice mends it, whatever the build folder holds: each version stays that the manifest "
       + "and the packages it takes still allow, only what they no longer allow or newly ask for is resolved, and where "
-      + "there is nothing to pin the file goes. If it is stopped on its way, run it again. "
+      + "there is nothing to pin the file goes. "
     refused += stale.map(\.line)
     refused.append(
       (stale.contains(where: \.keepsVersions) ? ofTheVersionsKept : "")
-        + "The commands are for the repository's root. Read what changed in the file before it is committed, as a version "
-        + "may have moved, or the revision of one whose tag was moved")
+        + "The commands are for the repository's root. If a command is stopped or fails on its way, run it again. Read "
+        + "what changed in the file before it is committed, as a version may have moved, or the revision of one whose tag "
+        + "was moved")
   }
   if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
 }
@@ -64,12 +65,14 @@ private func whyItsPinsAreNotGoneBy(
   let manifest = try manifestSwiftPMReads(in: package)
   let now = try sha256(of: "\(package)/\(manifest)")
   let text = try bytes(ofFile: "\(repository)/\(pins)")
-  // before the pins are looked at, so that a newer SwiftPM's form passes; an older form's hash SwiftPM does not read
-  if let its = try? JSONDecoder().decode(FormAndHash.self, from: text), its.version >= 3,
+  // a newer SwiftPM's form, whose pins are not known here, passes by its hash alone
+  if let its = try? JSONDecoder().decode(FormAndHash.self, from: text), its.version > 3,
     its.originHash == now
   {
     return nil
   }
+  let read = originHash(in: text)
+  if case .hash(now) = read { return nil }
   let version = try toolsVersion(ofManifest: "\(package)/\(manifest)")
   // SwiftPM writes the form a manifest's tools version had, and the one with the hash came after 5.9
   let raised =
@@ -81,8 +84,12 @@ private func whyItsPinsAreNotGoneBy(
     atPath: "\(repository)/\(pins)")
   let ofTheManifest = "and the SHA-256 of the \(manifest) beside it is \(now.prefix(12))…"
   let found: String
-  switch originHash(in: text) {
-  case .notRead(let why):
+  switch read {
+  case .notRead(let error):
+    let why =
+      try isASecretOfGitCrypts(pins, repository: repository)
+      ? "the reason is not shown, as git-crypt encrypts the file and the reason may hold a value of a pin"
+      : error
     let mend = wordsForPinsThatCannotBeRead(pins, linkedTo: linkedTo, raised: raised)
     return (
       line: "\(pins): it cannot be read, and SwiftPM stops at it (\(why)): \(mend)",
@@ -98,7 +105,21 @@ private func whyItsPinsAreNotGoneBy(
     ? ""
     : "; it is a link, which the command makes a file of its own, and leaves the link's target as it is"
   let command = commandKeepingTheVersions(of: pins, isALink: linkedTo != nil)
-  return (line: "\(pins): \(found)\(ofTheLink): \(raised)\(command)", keepsVersions: true)
+  return (
+    line: "\(pins): \(found)\(ofTheLink): \(raised)\(raised.isEmpty ? "" : "run: ")\(command)",
+    keepsVersions: true
+  )
+}
+
+/// Whether git-crypt encrypts the file `pins`, or the one it leads to where it is a link, as git gives a link itself to
+/// no filter.
+private func isASecretOfGitCrypts(_ pins: String, repository: String) throws -> Bool {
+  let root = URL(fileURLWithPath: repository).resolvingSymlinksInPath().path + "/"
+  let held = URL(fileURLWithPath: "\(repository)/\(pins)").resolvingSymlinksInPath().path
+  guard held.hasPrefix(root) else { return false }
+  return try !secretsOfGitCrypt(
+    among: [String(held.dropFirst(root.count))], repository: repository
+  ).isEmpty
 }
 
 /// The first resolve goes by the file's versions and leaves them checked out in the build folder. With the file gone the
