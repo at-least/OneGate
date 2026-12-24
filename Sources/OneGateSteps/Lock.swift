@@ -54,37 +54,45 @@ package let holdsTheCheckoutVariable = "ONE_GATE_HOLDS_THE_CHECKOUT"
 /// Holds the checkout whose root is `root` until this process ends, after waiting for another run of its gate to end: two
 /// at once would write each other's build products, and a step of the one would test what a step of the other is writing.
 /// The file is in the checkout's own git folder, a linked worktree's in that worktree's, so runs in two worktrees, or in
-/// two clones, wait for none of this. A gate that the holder started for its own run holds nothing more, and ends once the
-/// holder has, killed with no word to it, as another may work there then.
+/// two clones, wait for none of this.
+///
+/// A gate that the holder started for its own run, a try of a run nobody watches, holds a second file until it has ended,
+/// and ends once the holder has, killed with no word to it. It goes on for a while then, until it has seen that and has
+/// cleaned up, so whoever takes the first file waits for the second too before it begins.
 package func holdTheCheckout(
   _ root: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void = say
 ) throws {
-  if let holder = environmentOfTheGate[holdsTheCheckoutVariable].flatMap(Int32.init),
-    processesAbove().contains(holder)
-  {
-    endOnceItHasEnded(holder, thatHolds: "the checkout \(root)")
-    return
-  }
   let folder = try answer(git(["rev-parse", "--absolute-git-dir"]), in: root)
-  try holdToTheEnd(
+  func lock(_ file: String, _ what: String) -> Lock {
     Lock(
-      path: "\(folder)/gate-run.lock", what: "the checkout \(root)",
+      path: "\(folder)/\(file).lock", what: what,
       elsewhere: ", or have it run in a clone or a worktree of its own",
       fixOfNoFile:
         ": a run of the gate holds its checkout by this file, so that no other works in it meanwhile, and records what "
         + "passed in the same folder: where it runs in a sandbox, let it write there"
-    ), sayingEach: period, say: say)
-}
-
-/// Ends this run as a SIGTERM would once `holder`, which started it, has ended.
-private func endOnceItHasEnded(_ holder: Int32, thatHolds what: String) {
-  Thread.detachNewThread {
-    while processesAbove().contains(holder) { sleep(1) }
-    endThisRun(
-      saying:
-        "gate: process \(holder), which held \(what) for this run, has ended, so this one ends, as another may "
-        + "work there now")
+    )
   }
+  let ofATry = lock(
+    "gate-run.try", "the checkout \(root), in which a try of a run that was killed goes on")
+  if let holder = environmentOfTheGate[holdsTheCheckoutVariable].flatMap(Int32.init),
+    processesAbove().contains(holder)
+  {
+    let hasEnded =
+      "gate: process \(holder), which held the checkout \(root) for this run, has ended, so this one ends, as another "
+      + "may work there now"
+    Thread.detachNewThread {
+      while processesAbove().contains(holder) { sleep(1) }
+      endThisRun(saying: hasEnded)
+    }
+    _ = try holding(ofATry, asksOthersToGiveWay: false, sayingEach: period, say: say)
+    // one that took the checkout before this held the file found it free, and is at work
+    if !processesAbove().contains(holder) { throw Refused(hasEnded) }
+    return
+  }
+  try holdToTheEnd(
+    lock("gate-run", "the checkout \(root)"), sayingEach: period, say: say)
+  LocksHeld.ofThisProcess.letGo(
+    of: try holding(ofATry, asksOthersToGiveWay: false, sayingEach: period, say: say))
 }
 
 private func holdToTheEnd(_ lock: Lock, sayingEach period: Duration, say: (Line) -> Void) throws {
