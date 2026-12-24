@@ -207,6 +207,24 @@ func theNameInATestIsTakenOutOfWhatNoErrorLeaves(text: String) {
   #expect(found(in: text, of: "Tests/ATests/A.swift").first?.contains(told) == true)
 }
 
+/// It has no function that uses it, and may end itself.
+@Test func theNameInAProgramAmongTestsIsReadByTheFunctionThatStopsIt() throws {
+  let shape = "print(ProcessInfo.processInfo.hostName)"
+  for file in ["Tests/ServerForTests/main.swift", "Tests/kite.swift"] {
+    let mended = try mended(shape, of: file)
+    #expect(mended.text == "print(shortHostName())")
+    #expect(mended.function.hasPrefix("func shortHostName() -> String {"))
+    let program = "import Foundation\n\(mended.function)\n\(mended.text)\n"
+    #expect(swiftFindings(in: program, of: file, builtOnMacOS: true) == [])
+    let printed = try inFolder { folder in
+      try write(["main.swift": program], in: folder)
+      try buildByTheStandard(in: folder)
+      return try answer(["\(folder)/main"], in: folder)
+    }
+    #expect(printed == (try kernelsName()))
+  }
+}
+
 /// What a default names has to be as open as the function is.
 @Test func aNameThatIsAnOpenDefaultIsReadByAFunctionAsOpen() throws {
   let shapes = [

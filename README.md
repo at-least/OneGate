@@ -644,9 +644,10 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     may give another name than `hostname -s`; Linux answers them by the kernel, so its gate passes. The finding gives a
     function to copy, `shortHostName` of Sources/OneGate/HostName.swift, which asks the kernel by `gethostname` and cuts
     the name at its first dot. In a test, and in a target that tests alone depend on, the function throws where that one
-    stops the program. `addresses` stands, and `localizedName`, which asks no network and is what a Mac's app shows its
-    user as the computer's name; so does a `hostName` of anything else, as a type may have a property of that name. Not
-    seen: a `Host` or a `ProcessInfo` given a name first (`let info = ProcessInfo.processInfo`).
+    stops the program; a program in a folder of tests (a `main.swift`) stops as any other. `addresses` stands, and
+    `localizedName`, which asks no network and is what a Mac's app shows its user as the computer's name; so does a
+    `hostName` of anything else, as a type may have a property of that name. Not seen: a `Host` or a `ProcessInfo` given
+    a name first (`let info = ProcessInfo.processInfo`).
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe

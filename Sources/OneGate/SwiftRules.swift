@@ -290,8 +290,11 @@ private final class SwiftRules: SyntaxVisitor {
       foldersListedInTheSystemsOrder(in: tree, converter: converter)
     }
     find(.hostNameIsTheKernels) {
+      // a program that stands among tests is none: it has no function that uses it, and may end itself
       hostNamesAskedOfFoundation(
-        in: tree, isOfTests: isATest || targetOfTestsAlone != nil, converter: converter)
+        in: tree,
+        isOfTests: tests || isInATestsFolder && !isMain || targetOfTestsAlone != nil,
+        converter: converter)
     }
   }
 
