@@ -10,6 +10,10 @@ func mendByAnError(of stop: Stop, at node: some SyntaxProtocol) -> String {
       + (isCaughtInItsFunction(node)
         ? ", and before the first catch of each do around it there catch let wrong as WrongInATest { throw wrong }, as "
           + "the test goes on where that catch takes it" : "")
+      + (clausesAround(node).joined().contains(where: \.readsAnErrorOfNoTypeWritten)
+        ? ", and where each call of the do around it throws one type alone, as throws(KiteError), its catch that names no "
+          + "type and reads the error is written catch let error as KiteError, as error is any Error beside the new throw"
+        : "")
       + ", and once in the target struct WrongInATest: Error, CustomStringConvertible { let description: String }"
   )
 }
@@ -71,6 +75,16 @@ extension CatchClauseSyntax {
   fileprivate var takesEachError: Bool {
     catchItems.isEmpty
       || catchItems.contains { Self.namesNoTypeOfItsOwn($0) && $0.whereClause == nil }
+  }
+
+  /// Whether the body reads the error by its name where the clause writes no type of it, so that it has the one type that
+  /// all in the `do` throw, or is `any Error`.
+  fileprivate var readsAnErrorOfNoTypeWritten: Bool {
+    let bound = catchItems.first?.pattern?.as(ValueBindingPatternSyntax.self)?.pattern
+    let isNamed = catchItems.first?.pattern != nil
+    guard let name = isNamed ? bound?.as(IdentifierPatternSyntax.self)?.identifier.text : "error"
+    else { return false }
+    return body.tokens(viewMode: .sourceAccurate).contains { $0.tokenKind == .identifier(name) }
   }
 
   /// Whether no way through the body but a `throw` is seen.

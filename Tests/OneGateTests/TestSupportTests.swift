@@ -295,6 +295,42 @@ private let stopsInADo = [
   }
 }
 
+/// The error of a `catch` has the one type that all in its `do` throw, until another is thrown there.
+@Test func aCatchThatReadsAnErrorOfOneTypeIsToldToNameTheType() throws {
+  let shape =
+    "func f(_ n: Int) throws -> Int { do { STOP; return try up(n) } CATCH { return error.code } }"
+  func written(_ stop: String, _ clause: String) -> String {
+    shape.replacing("STOP", with: stop).replacing("CATCH", with: clause)
+  }
+  let stop = "precondition(n > 0, \"no kite\")"
+  let program = """
+    struct WrongInATest: Error, CustomStringConvertible { let description: String }
+    struct KiteError: Error { let code: Int }
+    func up(_ n: Int) throws(KiteError) -> Int { throw KiteError(code: n + 1) }
+    F
+    do { print(try f(1)); print(try f(0)) } catch { print(error) }
+
+    """
+  let finding = namedInTestSupport(written(stop, "catch"), by: [.noCrashInTestSupport]).first
+  let clause = try #require(
+    finding?.firstMatch(of: /reads the error is written (catch let error as KiteError), as/)?.1)
+  try inFolder { folder in
+    let mended = written(
+      "guard n > 0 else { throw WrongInATest(description: \"no kite\") }", passedOn + clause)
+    for text in [written(stop, "catch"), mended] {
+      try write(["main.swift": program.replacing("F\n", with: text + "\n")], in: folder)
+      try buildByTheStandard(in: folder)
+    }
+    #expect(try answer(["\(folder)/main"], in: folder) == "2\nno kite")
+  }
+  for other in [
+    "catch let error as KiteError", "catch is KiteError", "catch let KiteError.lost(error)",
+  ] {
+    let found = namedInTestSupport(written(stop, other), by: [.noCrashInTestSupport])
+    #expect(found.first?.contains("reads the error") == false, "\(found)")
+  }
+}
+
 /// The compiler warns of a test for what every error is, so no such clause is built here.
 @Test(arguments: [
   "is Error", "is any Error", "let error as any Swift.Error", "let error as Foundation.NSError",
