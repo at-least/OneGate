@@ -1016,7 +1016,9 @@ that is coming finds is mended before there is such a version, as `one-gate stan
 it. The way back from a version that turns out faulty is the version before, installed by the same commands with its
 number. A whole run's pass is of the version that gave it, so `one-gate test --all` runs what the faulty one passed
 again. A step's own pass stands under the version before too where its counts are the same (see "The two runs"), so
-after such a version the run of all is what tells whether each step passes.
+after such a version the run of all is what tells whether each step passes. Which program gave a step's pass, the line of
+its file in `gate-records/steps` of git's folder says, by the version and the first digits of the program's SHA-256: a
+build of a commit that has no tag yet is told by them from the tag of its version.
 
 A repository with an `onegate.json` has not moved to `one-gate` from `onegate`, the program before it, which stays
 installed beside it until each repository has moved. You move it in one commit:

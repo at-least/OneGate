@@ -92,10 +92,6 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
   return "\(on), OneGate \(oneGateVersion) (\(try hashOfTheProgram.get()))"
 }
 
-/// The start of the program's own SHA-256, read once for the process: two builds of one version, as of a commit that is
-/// not tagged yet, may hold the files to another standard and run other checks.
-private let hashOfTheProgram = Result { String(try sha256(of: try ownProgram()).prefix(12)) }
-
 /// The seconds git has to fetch or push a note.
 let networkBound = 120
 
@@ -350,6 +346,7 @@ private func runAll(
       of: parts.map(\.name), on: on, servingEach: kindsRunHere(by: parts), with: tools), to: tree)
   let passes = try StepPasses(
     of: tree, in: repository, on: systemAndSwift(of: on), asking: versions,
+    program: try hashOfTheProgram.get(),
     recordingPasses: secondTry == nil)
   let allPassed = try passed(
     parts, in: repository, named: names, since: since, passes: passes, say: say)
@@ -751,6 +748,7 @@ private func runChanged(
     unrecorded == nil
     ? try StepPasses(
       of: tree, in: repository, on: systemAndSwift(of: on), asking: versions,
+      program: try hashOfTheProgram.get(),
       recordingPasses: secondTry == nil)
     : nil
   let ran = try runParts(

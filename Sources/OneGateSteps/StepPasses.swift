@@ -5,6 +5,8 @@ import Foundation
 struct StepEnd: Equatable {
   let passed: Bool
   let version: String
+  /// The first digits of the program's SHA-256 (`hashOfTheProgram`), by which no pass is refused.
+  let program: String
   /// `Linux, Swift 6.4.3`.
   let on: String
   /// `node v22.1.0`, of what OneGate starts for it (`ToolOfAStep`).
@@ -15,11 +17,13 @@ struct StepEnd: Equatable {
   private static let marks = [(true, "passed by OneGate "), (false, "failed by OneGate ")]
 
   init(
-    passed: Bool, version: String, on: String, tools: Set<String>, counts: CountsWritten,
+    passed: Bool, version: String, program: String, on: String, tools: Set<String>,
+    counts: CountsWritten,
     what: String
   ) {
     self.passed = passed
     self.version = version
+    self.program = program
     self.on = on
     self.tools = tools
     self.counts = counts
@@ -31,20 +35,22 @@ struct StepEnd: Equatable {
     guard let (passed, mark) = Self.marks.first(where: { line.hasPrefix($1) }) else { return nil }
     // what it passed for may hold a colon too, and is the rest
     let parts = line.dropFirst(mark.count).split(separator: ": ", maxSplits: 2)
-    guard parts.count == 3, let from = parts[1].range(of: ", \(CountsWritten.beginning)"),
+    guard parts.count == 3, let build = parts[0].wholeMatch(of: /(\S+) \((\w+)\)/),
+      let from = parts[1].range(of: ", \(CountsWritten.beginning)"),
       let counts = CountsWritten(parts[1][from.lowerBound...].dropFirst(2))
     else { return nil }
     // the system, the Swift, and each tool
     let on = parts[1][..<from.lowerBound].components(separatedBy: ", ")
     self.init(
-      passed: passed, version: String(parts[0]), on: on.prefix(2).joined(separator: ", "),
+      passed: passed, version: String(build.1), program: String(build.2),
+      on: on.prefix(2).joined(separator: ", "),
       tools: Set(on.dropFirst(2)), counts: counts, what: String(parts[2]))
   }
 
   var line: String {
     let mark = passed ? Self.marks[0].1 : Self.marks[1].1
     let on = ([self.on] + tools.sorted()).joined(separator: ", ")
-    return "\(mark)\(version): \(on), \(counts): \(what)"
+    return "\(mark)\(version) (\(program)): \(on), \(counts): \(what)"
   }
 }
 
@@ -61,15 +67,17 @@ struct StepOfARecord {
 }
 
 /// How each test step ended, and for what: the ids git gives the paths it reads, and what `one-gate.json` says of it, on
-/// this system with this Swift and the tools it runs, by the counts of what every step, one of its kind and those it rests on go through (`countsOfSteps`). So a
-/// step that passed runs once for the same files, on whatever branch or worktree of the clone, after another step's
-/// failure and under a later OneGate that holds it to the same too, and one that failed runs until it passed. In git's
-/// folder, as the trees' passes are, a file for each step in a folder for each part, a line for each end, the newest last.
+/// this system with this Swift and the tools it runs, by the counts of what every step, one of its kind and those it
+/// rests on go through (`countsOfSteps`). So a step that passed runs once for the same files, on whatever branch or
+/// worktree of the clone, after another step's failure and under a later OneGate that holds it to the same too, and one
+/// that failed runs until it passed. In git's folder, as the trees' passes are, a file for each step in a folder for each
+/// part, a line for each end, the newest last.
 package final class StepPasses: ~Sendable {
   private let repository: Repository
   private let folder: String
   private let on: String
   private let version: String
+  private let program: String
   let counts: CountsOfSteps
   private let versions: VersionsOfTools
   private let ids: [String: String]
@@ -81,9 +89,11 @@ package final class StepPasses: ~Sendable {
   /// What was said of a count that was raised and of a tool that is another.
   private var saidToRunAgain: Set<String> = []
 
-  /// `on` is the system and the Swift, `Linux, Swift 6.4.3`, and `versions` answers for the other tools.
+  /// `on` is the system and the Swift, `Linux, Swift 6.4.3`, and `versions` answers for the other tools. `program` is
+  /// `hashOfTheProgram`.
   package init(
     of tree: String, in repository: Repository, on: String, asking versions: VersionsOfTools,
+    program: String,
     recordingPasses: Bool = true,
     version: String = oneGateVersion, counts: CountsOfSteps = countsOfSteps
   ) throws {
@@ -91,6 +101,7 @@ package final class StepPasses: ~Sendable {
     isRecordingPasses = recordingPasses
     self.on = on
     self.version = version
+    self.program = program
     self.counts = counts
     self.versions = versions
     folder = try repository.recordFile(of: "steps")
@@ -155,7 +166,8 @@ package final class StepPasses: ~Sendable {
   func note(_ step: StepOfARecord, passed: Bool) throws {
     guard !passed || isRecordingPasses, let what = what(step, in: ids) else { return }
     let end = StepEnd(
-      passed: passed, version: version, on: on, tools: try versions.said(of: step.tools),
+      passed: passed, version: version, program: program, on: on,
+      tools: try versions.said(of: step.tools),
       counts: counts.written(of: step.kinds), what: what)
     ended.append((step, end))
   }

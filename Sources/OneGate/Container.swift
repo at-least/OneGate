@@ -841,16 +841,6 @@ private struct Inside {
   }
 }
 
-/// The file of the program this process runs, past any link: the run in the container is by the same version.
-package func ownProgram() throws -> String {
-  guard let path = Bundle.main.executablePath else {
-    throw Refused(
-      "the system does not say which file this program runs from, and the container needs a copy of it"
-    )
-  }
-  return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-}
-
 /// The words as they are typed in a shell to run `program`, the file of this one, again: a pass is of the program that
 /// gave it, by its bytes, so where `one-gate` on the PATH is another file, as beside a build of a checkout, or none, the
 /// file is named by its whole path.

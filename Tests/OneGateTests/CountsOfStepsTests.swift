@@ -80,7 +80,7 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
 @Test func theLineOfAStepsEndIsReadAsItIsWrittenAndOneWithoutCountsIsNone() {
   for passed in [true, false] {
     let end = StepEnd(
-      passed: passed, version: "0.1.2", on: "Linux, Swift 6.4.3",
+      passed: passed, version: "0.1.2", program: "0123456789ab", on: "Linux, Swift 6.4.3",
       tools: ["java 21.0.9", "node v22.1.0"], counts: counts().written(of: [.run]),
       what: "a=1 b: c=2 by {\"run\": [\"x: y\"]}")
     #expect(StepEnd(line: end.line) == end, "\(end.line)")
@@ -89,7 +89,7 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
   for line in [
     "Linux, Swift 6.4.3, OneGate 0.1.2 (0123456789ab): \(what)",
     "failed: Linux, Swift 6.4.3, OneGate 0.1.2 (0123456789ab): \(what)",
-    "passed by OneGate 0.1.2: Linux, Swift 6.4.3: \(what)", "",
+    "passed by OneGate 0.1.2 (0123456789ab): Linux, Swift 6.4.3: \(what)", "",
   ] {
     #expect(StepEnd(line: line) == nil, "\(line)")
   }
@@ -105,12 +105,14 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
 /// The steps `names` of one part, each reading `a` and of the kind given, as a OneGate of that version and counts runs them.
 private func run(
   _ steps: [(name: String, kinds: Set<KindOfAStep>)], in folder: String, version: String,
+  program: String = "0123456789ab",
   by counts: CountsOfSteps, lastPasses: [LastPass] = [], failing: Bool = false
 ) throws -> [String] {
   let repository = try Repository(holding: folder)
   let passes = try StepPasses(
     of: try repository.writeTree().id, in: repository, on: "Linux, Swift 6.4.3",
-    asking: VersionsOfTools(root: folder), version: version,
+    asking: VersionsOfTools(root: folder),
+    program: program, version: version,
     counts: counts)
   let part = Part("p") { (run) throws(PartStopped) in
     for step in steps {
@@ -209,6 +211,21 @@ private func run(
       try run(
         [("one", [.run])], in: folder, version: "0.2.0", by: counts(run: 2), lastPasses: [changed])
         == ["p: one passed (0s)", "p: passed one"])
+  }
+}
+
+/// A build of a commit that is not tagged yet has the version of the last tag, and the passes of one that turns out faulty
+/// are found by its program.
+@Test func aStepsLineNamesTheProgramThatGaveItAndServesThatOfAnother() throws {
+  try inRepository(["a": "1"]) { (folder) throws in
+    let steps = [("one", [KindOfAStep.run] as Set)]
+    _ = try run(steps, in: folder, version: "0.1.0", program: "aaaaaaaaaaaa", by: counts())
+    #expect(
+      try run(steps, in: folder, version: "0.1.0", program: "bbbbbbbbbbbb", by: counts()).last
+        == "p: skipped one")
+    let record = try String(
+      contentsOfFile: "\(folder)/.git/gate-records/steps/p/one", encoding: .utf8)
+    #expect(record.hasPrefix("passed by OneGate 0.1.0 (aaaaaaaaaaaa): "), "\(record)")
   }
 }
 
