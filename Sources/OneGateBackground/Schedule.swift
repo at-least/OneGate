@@ -141,15 +141,16 @@ struct Known: Codable, Equatable {
 
   /// Keeps `message`, and answers the one that is dropped for it.
   mutating func keep(_ message: MaybeTaken) -> MaybeTaken? {
-    var kept = maybeTaken ?? []
-    kept.append(message)
-    let dropped = kept.count > Self.maybeTakenAtMost ? kept.removeFirst() : nil
-    maybeTaken = kept
-    return dropped
+    maybeTaken = (maybeTaken ?? []) + [message]
+    return maybeTaken.map(\.count) ?? 0 > Self.maybeTakenAtMost ? maybeTaken?.removeFirst() : nil
   }
 
-  /// Takes out the one kept last, as what became of it is known now, or known better.
-  mutating func takeTheLastMaybeTaken() { maybeTaken?.removeLast() }
+  /// This, with `message` kept beside all the others, for the file to hold while it is under way.
+  func keeping(_ message: MaybeTaken) -> Known {
+    var kept = self
+    kept.maybeTaken = (maybeTaken ?? []) + [message]
+    return kept
+  }
 
   /// Leaves those of which `isTold` says that the user was not told.
   mutating func tellOfTheMaybeTaken(_ isTold: (MaybeTaken) -> Bool) {

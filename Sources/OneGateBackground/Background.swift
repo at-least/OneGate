@@ -462,17 +462,23 @@ package struct Background: Sendable {
     sendTheUnsentAlert(&known.unsentAlert)
     for kept in Known.messages where messagesToo {
       guard var message = known[keyPath: kept] else { continue }
-      // written before it is sent, as this program may be killed, or the machine go down, while the message is under way
       known[keyPath: kept] = nil
-      keep(
-        message, as: "one-gate test-main was ended while \(tell) ran", &known, of: name)
-      try write(known, of: name)
-      let end = told(message, of: name)
-      known.takeTheLastMaybeTaken()
-      switch end {
+      // written before it is sent, as this program may be killed, or the machine go down, while the message is under way
+      let underWay = Known.MaybeTaken(
+        text: message.text, why: "one-gate test-main was ended while \(tell) ran")
+      try write(known.keeping(underWay), of: name)
+      switch told(message, of: name) {
       case .taken: break
       case .notKnown(let why):
-        keep(message, as: cutWithoutKeys(why, to: .lastCharacters(1000)).text, &known, of: name)
+        let maybeTaken = Known.MaybeTaken(
+          text: message.text, why: cutWithoutKeys(why, to: .lastCharacters(1000)).text)
+        if let dropped = known.keep(maybeTaken) {
+          let line = dropped.text.split(whereSeparator: \.isNewline).first ?? ""
+          log(
+            "\(name): the user was not told that it is not known whether its session took a message, and will not be, as "
+              + "\(Known.maybeTakenAtMost) later ones wait for \(alert): the message began: \(line)"
+          )
+        }
       case .notSent:
         message.alerted = alerted(
           message,
@@ -492,17 +498,6 @@ package struct Background: Sendable {
     if let fault = known.fault {
       known.fault?.alerted = alerted(
         fault, "\(name) 的背景完整 gate 已經 \(inChinese(alertAfter))無法執行：\n\(fault.text)")
-    }
-  }
-
-  private func keep(
-    _ message: Known.Undelivered, as why: String, _ known: inout Known, of name: String
-  ) {
-    if let dropped = known.keep(Known.MaybeTaken(text: message.text, why: why)) {
-      let line = dropped.text.split(whereSeparator: \.isNewline).first ?? ""
-      log(
-        "\(name): the user was not told that it is not known whether its session took a message, and will not be, as "
-          + "\(Known.maybeTakenAtMost) later ones wait for \(alert): the message began: \(line)")
     }
   }
 

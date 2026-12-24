@@ -523,6 +523,24 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
   #expect(known.maybeTaken == [message(5)])
 }
 
+/// A message stands among them while it is under way: one that its session takes, or that is not sent, drops no other.
+@Test(arguments: ["exit 0", "exit 3"])
+func aMessageUnderWayDropsNoneOfThoseThatMayBeTaken(tell: String) throws {
+  try withApp(gate: gateStopped("failed at p/a")) { folder, background in
+    try program(tell, at: "\(folder)/tell")
+    try program("exit 1", at: "\(folder)/alert")
+    var known = try background.read("app")
+    for number in 1...Known.maybeTakenAtMost {
+      _ = known.keep(Known.MaybeTaken(text: "\(number)", why: "no answer"))
+    }
+    try FileManager.default.createDirectory(
+      atPath: "\(background.folder)/known", withIntermediateDirectories: true)
+    try background.write(known, of: "app")
+    try runLate(background)
+    #expect(try background.read("app").maybeTaken == known.maybeTaken)
+  }
+}
+
 /// Where the alert does not go at the look that sent the message, the look after may find another failure, or a pass, which
 /// says nothing of the message that its session may never have had.
 @Test(arguments: [gateStopped("failed at p/b"), "exit 0"])
