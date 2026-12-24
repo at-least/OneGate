@@ -52,8 +52,40 @@ private func onOneLine(_ expression: some SyntaxProtocol) -> (text: String, isCu
 /// What a mend of the place alone leaves as it was: a text that is given back bare, as a look for quotes by Characters
 /// found none.
 private func conditionBefore(on text: String) -> String {
-  "; where a condition before it decides whether the text is quoted, that one is asked of \(text)unicodeScalars too, "
-    + "where $0.isWhitespace is $0.properties.isWhitespace"
+  "; where a condition before it gives the text back bare because it finds no quote in it, as "
+    + "contains(where: { $0 == \"'\" }), that one is asked of \(text)unicodeScalars too, where $0.isWhitespace is "
+    + "$0.properties.isWhitespace; one that gives it back because each Character is of a list of safe ASCII "
+    + "ones, as allSatisfy({ $0.isASCII && $0.isLetter }) or wholeMatch(of: /[a-z]+/), is right as it is, and "
+    + "isLetter alone or \\w is no such list, as a Character of theirs may hold a quote (U+0D4E before it)"
+}
+
+/// Whether what is called on the expression gives an Optional, as a `?` of its own chain stands before it.
+private func isOptionalChain(_ expression: ExprSyntax) -> Bool {
+  if expression.is(OptionalChainingExprSyntax.self) { return true }
+  let before =
+    expression.as(MemberAccessExprSyntax.self)?.base
+    ?? expression.as(FunctionCallExprSyntax.self)?.calledExpression
+    ?? expression.as(SubscriptCallExprSyntax.self)?.calledExpression
+    ?? expression.as(ForceUnwrapExprSyntax.self)?.expression
+  return before.map(isOptionalChain) ?? false
+}
+
+/// How a Substring is made of `what`, the String that a mend gives. A `.map` that follows a chain with no parentheses
+/// around it goes over the String's Characters.
+private func asASubstring(_ what: String, isOptional: Bool) -> String {
+  isOptional
+    ? "(…) around \(what) and .map { Substring($0) } after the )" : "Substring(…) around \(what)"
+}
+
+/// Whether it makes an Array, which has no `unicodeScalars`: `Array(…)`, `ContiguousArray(…)`, with the type of an
+/// element too, or `[Character](…)`.
+private func isAnArray(_ expression: ExprSyntax?) -> Bool {
+  guard let called = expression?.as(FunctionCallExprSyntax.self)?.calledExpression else {
+    return false
+  }
+  let type = called.as(GenericSpecializationExprSyntax.self)?.expression ?? called
+  return type.is(ArrayExprSyntax.self)
+    || ["Array", "ContiguousArray"].contains(type.trimmedDescription)
 }
 
 /// One call of a row of replacements.
@@ -68,8 +100,8 @@ private struct Replacement {
   private(set) var mended: String
   /// Whether it changes the text it is called on, and gives none.
   let isInPlace: Bool
-  /// Whether `written` or `mended` has `…` for what stands on more than one line.
-  let isCut: Bool
+  /// Whether `mended` has `…` for what stands on more than one line.
+  private(set) var isCut: Bool
   /// What the mend takes for granted of the types, which the syntax does not tell.
   private(set) var takenForGranted: [String] = []
 
@@ -101,7 +133,8 @@ private struct Replacement {
       let quote = OneGate.quote(in: first.expression)
     else { return }
     self.quote = quote
-    let replacement = onOneLine(last.expression).text
+    let replacement: String
+    (replacement, isCut) = onOneLine(last.expression)
     mended = dot + mend(of: quote, by: replacement).dropFirst()
     if !last.expression.is(StringLiteralExprSyntax.self) {
       takenForGranted.append("String(\(replacement)) for \(replacement) where that is a Substring")
@@ -136,7 +169,7 @@ private final class QuotesEscaped: SyntaxVisitor {
       next = replacement.base?.as(FunctionCallExprSyntax.self)
     }
     // the row from its first quote to its last: what stands between is written again, as the order matters
-    if let start = row.firstIndex(where: { $0.quote != nil }),
+    if !isAnArray(row.first?.base), let start = row.firstIndex(where: { $0.quote != nil }),
       let end = row.lastIndex(where: { $0.quote != nil })
     {
       tell(row[start...end], from: row[start])
@@ -150,12 +183,20 @@ private final class QuotesEscaped: SyntaxVisitor {
     let (text, isCut) = first.base.map(onOneLine) ?? ("self", false)
     if first.isInPlace {
       // m?.replace(…) is m = m?.…
-      let changed = text.hasSuffix("?") ? String(text.dropLast()) : text
+      let beforeTheMark = first.base?.as(OptionalChainingExprSyntax.self)?.expression
+      let changed = beforeTheMark.map { onOneLine($0).text } ?? text
+      // a?.b, with a ? before the last name, is changed inside an if let, and what is given to it there is no Optional
+      let isUnwrapped = (beforeTheMark ?? first.base).map(isOptionalChain) == true
       mended = "\(changed) = \(first.base == nil ? "" : text)\(mended)"
-      notes.append("Substring(…) around what is given to \(changed) where that is a Substring")
-      if changed.contains("?") { notes.append("the text unwrapped first, in an if let") }
+      notes.append(
+        asASubstring(
+          "what is given to \(changed)", isOptional: beforeTheMark != nil && !isUnwrapped)
+          + " where that is a Substring")
+      if isUnwrapped { notes.append("\(changed) unwrapped first, in an if let") }
     } else if row.last?.name.text == "replacing" {
-      notes.append("Substring(…) around it where a Substring is wanted")
+      notes.append(
+        asASubstring("it", isOptional: first.base.map(isOptionalChain) == true)
+          + " where a Substring is wanted")
     }
     if row.contains(where: \.isCut) || first.isInPlace && isCut {
       notes.append("what stands there now for each …")
@@ -186,7 +227,8 @@ private final class QuotesEscaped: SyntaxVisitor {
         "go over \(source).unicodeScalars in place of \(source), and append \(element) to a String named out by "
           + "out.unicodeScalars.append(\(element)); String(\(element)) stays as it is, a property of a Character is "
           + "asked of Character(\(element)) or of \(element).properties, and what counts Characters is counted apart, "
-          + "over \(source)" + conditionBefore(on: "\(source).")
+          + "over \(source); \"\\r\\n\" is one Character and two scalars, so a branch for \"\\n\" now meets it too"
+          + conditionBefore(on: "\(source).")
       ))
     return .visitChildren
   }

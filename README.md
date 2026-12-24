@@ -467,34 +467,41 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     it. Found, in a test too, as a script or a statement that a test builds breaks the same way:
     - `replacing(_:with:)`, `replace(_:with:)` and `replacingOccurrences(of:with:)` whose first argument is a literal of
       that one character, however it is written (`"\""`, `#"""#`, `"\u{27}"`), and whatever stands in its place;
-    - a `for` over a text, with an `if` or a `switch` that compares the Character with such a quote (`==`, a `case`,
-      `"'\"".contains(c)`) and writes a literal of quotes and backslashes alone there (`+=`, `append`, the branch's
-      value). The text is `self` in an extension of String, Substring or StringProtocol, or a name that the function
-      declares once, as one of these or by a literal.
+    - a `for` over a text, with an `if` or a `switch` that compares the Character with such a quote (`==`, a `case`
+      of the `switch`, `"'\"".contains(c)`) and writes a literal of quotes and backslashes alone there (`+=`, `append`,
+      the branch's value). The text is `self` in an extension of String, Substring or StringProtocol, or a name that
+      the function declares once, as one of these or by a literal.
 
     The finding of a call writes its mend, `text.unicodeScalars.split(…).map(String.init).joined(…)`, as
     `quotedForTheShell` in Sources/OneGate/Shell.swift has it. It looks for the quote among the scalars, needs no
     Foundation and gives a String, so that one stands after another, the `\` first; where a Substring is wanted,
-    `Substring(…)` goes around it. Why the scalars' own `replacing` is no mend is said at `quotesEscapedByCharacters` in
+    `Substring(…)` goes around it, and where it is an optional chain, `(…)` around it and `.map { Substring($0) }` after
+    the `)`. Why the scalars' own `replacing` is no mend is said at `quotesEscapedByCharacters` in
     Sources/OneGate/EscapeByScalars.swift. A loop is mended by going over `text.unicodeScalars`. A scalar is no
     Character there: a property of a Character is asked of `Character(c)` or of `c.properties`, and what counts
-    Characters is counted apart.
+    Characters is counted apart. `"\r\n"` is one Character and two scalars, so a branch for `"\n"` now meets it too.
 
     Passed over as right: a literal of several characters, which escapes nothing, and `replacingOccurrences` with
     `.literal` or `.regularExpression` among its `options:`, which find the quote. Not seen, though it may have the
     fault:
-    - a text that is returned as it is, as a `contains` by Characters found no quote in it (`guard text.contains(where:
+    - a text that is given back bare, as a `contains` by Characters found no quote in it (`guard text.contains(where:
       { $0 == "'" }) else { return text }`): the mend of the call after it is not reached, so that condition is asked of
-      `text.unicodeScalars` too, which the finding of the call says;
-    - a replacement with a bound or a range (`maxReplacements:`, `subrange:`, `range:`), or with any `options:` but
-      `[]`;
+      `text.unicodeScalars` too, which the finding of the call says. One that gives it back because each Character is of
+      a list of safe ASCII ones (`text.allSatisfy { $0.isASCII && $0.isLetter }`, `text.wholeMatch(of: /[a-z]+/)`) is
+      right as it is, as a `'` with a mark is not of the list. `isLetter` alone or `\w` is no such list: U+0D4E and a
+      `'` after it are one Character, and a letter;
+    - `replacing` on a call of `Array`, `ContiguousArray` or `[Character]` (`Array(text).replacing("'", with: "")`),
+      which has no `unicodeScalars`;
+    - a replacement with a bound or a range (`maxReplacements:`, `subrange:`, `range:`), or with any other `options:`
+      but `[]`;
     - a quote given by a name (`replacing(quote, with: x)`), in a list (`replacing(["'"], with: x)`) or in a pattern
       (`/'/`, `/['"]/`);
     - a text cut at the quote and joined again (`components(separatedBy: "'")` or `split(separator: "'")`, then
       `joined`);
     - a closure that escapes (`map`, `flatMap`, `compactMap`, `reduce`), a `? :` in a loop, and one that compares by
-      `["'"].contains(c)` or `!=`;
-    - a quote that a closure takes out (`filter { $0 != "`" }`, `removeAll { $0 == "'" }`);
+      `["'"].contains(c)`, `!=`, `if case` or `guard`;
+    - a loop that takes the Characters itself (`while let c = rest.popFirst()`);
+    - a quote that a closure takes out (``filter { $0 != "`" }``, `removeAll { $0 == "'" }`);
     - a loop over anything else, as a property, a call's result, an index or a closure's parameter with no type written,
       as the syntax does not tell its type;
     - any other escape (`&quot;`, `%27`) that a loop writes, and any other character that is escaped (`$`, a line's end,

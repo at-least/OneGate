@@ -68,15 +68,6 @@ func aQuoteReplacedByCharactersIsFoundWithItsMend(call: String, mend: String) th
   #"text.replacingOccurrences(of: "'", with: "''", options: .literal)"#,
   #"text.replacingOccurrences(of: "'", with: "''", options: [.regularExpression])"#,
   #"text.replacing(/'/.matchingSemantics(.unicodeScalar), with: "''")"#,
-  // what README.md says is not seen
-  #"text.replacingOccurrences(of: "'", with: "''", options: .backwards)"#,
-  #"text.replacingOccurrences(of: "'", with: x, range: r)"#,
-  #"text.replacing("'", with: x, maxReplacements: 2)"#,
-  #"text.replacing("'", with: x, subrange: r)"#, #"text.replacing(/'/, with: x)"#,
-  #"text.components(separatedBy: "'").joined(separator: "''")"#,
-  #"text.split(separator: "'", omittingEmptySubsequences: false).joined(separator: "''")"#,
-  #"text.map { $0 == "'" ? "'\\''" : String($0) }.joined()"#, #"text.contains("'")"#,
-  #"text.replacing(["'"], with: ["'", "'"])"#,
 ])
 func whatEscapesNoQuoteByCharactersIsPassedOver(expression: String) {
   #expect(found(in: "let a = \(expression)\n") == [])
@@ -104,9 +95,15 @@ func whatEscapesNoQuoteByCharactersIsPassedOver(expression: String) {
 private let aSubstringIsWanted = "Substring(…) around it where a Substring is wanted"
 
 private func conditionBefore(on text: String) -> String {
-  "; where a condition before it decides whether the text is quoted, that one is asked of \(text)unicodeScalars too, "
-    + "where $0.isWhitespace is $0.properties.isWhitespace"
+  "; where a condition before it gives the text back bare because it finds no quote in it, as "
+    + "contains(where: { $0 == \"'\" }), that one is asked of \(text)unicodeScalars too, where $0.isWhitespace is "
+    + "$0.properties.isWhitespace; one that gives it back because each Character is of a list of safe ASCII "
+    + "ones, as allSatisfy({ $0.isASCII && $0.isLetter }) or wholeMatch(of: /[a-z]+/), is right as it is, and "
+    + "isLetter alone or \\w is no such list, as a Character of theirs may hold a quote (U+0D4E before it)"
 }
+
+private let aSubstringOfAChain =
+  "(…) around it and .map { Substring($0) } after the ) where a Substring is wanted"
 
 private let ofASubstring = "with Substring(…) around what is given to"
 
@@ -118,7 +115,32 @@ private let ofASubstring = "with Substring(…) around what is given to"
   (#"self.a[0].replace("'", with: "")"#, "write self.a[0] = self.a[0]\(split(#""'""#, "")) in its"),
   (#"replace("'", with: "")"#, "write self = \(split(#""'""#, "").dropFirst()) in its place"),
   (#"text?.replace("'", with: "")"#, "write text = text?\(split(#""'""#, "")) in its place"),
-  (#"a?.b.replace("'", with: "")"#, "and the text unwrapped first, in an if let"),
+  (
+    #"a?.b.replace("'", with: "")"#,
+    "\(ofASubstring) a?.b where that is a Substring, and a?.b unwrapped first, in an if let;"
+  ),
+  (
+    #"a?.b?.replace("'", with: "")"#,
+    "\(ofASubstring) a?.b where that is a Substring, and a?.b unwrapped first, in an if let;"
+  ),
+  ("text\n  .b?.replace(\"'\", with: \"\")", "write … = ….unicodeScalars.split("),
+  // a ? that is no chain's leaves the text what it was
+  (
+    #"a[b ?? c].replace("'", with: "")"#,
+    "\(ofASubstring) a[b ?? c] where that is a Substring; where"
+  ),
+  (
+    #"_ = (a ?? b).replacing("'", with: "")"#, "in its place, with \(aSubstringIsWanted); where"
+  ),
+  // Substring(…) takes no Optional
+  (
+    #"text?.replace("'", with: "")"#,
+    "with (…) around what is given to text and .map { Substring($0) } after the ) where that is a Substring; where"
+  ),
+  (#"_ = rest?.replacing("'", with: "")"#, "in its place, with \(aSubstringOfAChain); where"),
+  (
+    #"_ = a?[0]!.b().c.replacing("'", with: "")"#, "in its place, with \(aSubstringOfAChain); where"
+  ),
   (#"_ = replacing("'", with: "")"#, "write \(split(#""'""#, "").dropFirst()) in its place"),
   (#"_ = text.replacing("'", with: x)"#, "in its place, with String(x) for x where that is a Sub"),
   (#"_ = text.replacing("'", with: "")"#, "in its place, with \(aSubstringIsWanted); where a cond"),
@@ -131,8 +153,7 @@ private let ofASubstring = "with Substring(…) around what is given to"
     "text\n  .b.replace(\"'\", with: \"\")",
     "write … = ….unicodeScalars.split(separator: \"'\", omittingEmptySubsequences: false).map(String.init).joined() in "
       + "its place, with Substring(…) around what is given to … where that is a Substring, and what stands there now for "
-      + "each …; where a condition before it decides whether the text is quoted, that one is asked of the text's "
-      + "unicodeScalars too"
+      + "each …" + conditionBefore(on: "the text's ")
   ),
   // the condition that is asked before the call is not reached
   (#"_ = a.b.replacing("'", with: "")"#, conditionBefore(on: "a.b.")),
@@ -144,6 +165,39 @@ private let ofASubstring = "with Substring(…) around what is given to"
 ])
 func theMendIsWrittenForWhereTheCallStands(line: String, fix: String) throws {
   #expect(try #require(found(in: "\(line)\n").first).fix.contains(fix))
+}
+
+/// The whole of a call's finding, as a word too many in it is no fault that a part of it shows.
+@Test(arguments: [
+  // of several lines is what is not in the mend: the quote, or what the call is called on
+  (
+    ".replacing(\"\"\"\n'\n\"\"\", with: x)", "text", ".replacing(…, with: x)",
+    split(#""'""#, "x"),
+    ", with String(x) for x where that is a Substring, and \(aSubstringIsWanted)", "text."
+  ),
+  (
+    #".replacing("'", with: "")"#, "text\n  .b", #".replacing("'", with: "")"#, split(#""'""#, ""),
+    ", with \(aSubstringIsWanted)", "the text's "
+  ),
+  // it gives a String, and so does its mend
+  (
+    #".replacingOccurrences(of: "'", with: "")"#, "text",
+    #".replacingOccurrences(of: "'", with: "")"#, split(#""'""#, ""), "", "text."
+  ),
+])
+func theFindingOfACallSaysNoMoreThanIsToBeWritten(
+  call: String, base: String, told: String, mend: String, notes: String, asked: String
+) {
+  #expect(
+    found(in: "_ = \(base)\(call)\n") == [
+      Finding(
+        line: base.contains("\n") ? "2" : "1",
+        what:
+          "A.swift:\(base.contains("\n") ? "2" : "1"): \(told) looks for ' by Characters, and one with a "
+          + "combining mark after it (U+0301) is another Character: it is passed over, and what reads the text by "
+          + "bytes, a shell or a database, takes it for a quote or a backslash of its own [escape-by-scalars]",
+        fix: "  fix: write \(mend) in its place\(notes)" + conditionBefore(on: asked))
+    ])
 }
 
 private func function(_ body: String, of type: String = "String") -> String {
@@ -197,12 +251,13 @@ func aLoopThatEscapesAQuoteByCharactersIsFound(body: String, quotes: String) thr
         fix:
           "  fix: go over text.unicodeScalars in place of text, and append c to a String named out by "
           + "out.unicodeScalars.append(c); String(c) stays as it is, a property of a Character is asked of Character(c) "
-          + "or of c.properties, and what counts Characters is counted apart, over text"
+          + "or of c.properties, and what counts Characters is counted apart, over text; \"\\r\\n\" is one Character and "
+          + "two scalars, so a branch for \"\\n\" now meets it too"
           + conditionBefore(on: "text."))
     ])
 }
 
-/// Each reads quotes, or escapes them by scalars.
+/// Each reads quotes, escapes them by scalars, or escapes no quote.
 @Test(arguments: [
   #"for c in text.unicodeScalars { if c == "'" { out += "'\\''" } }"#,
   #"for c in text { if c == "'" { open.toggle() } }"#,
@@ -215,14 +270,56 @@ func aLoopThatEscapesAQuoteByCharactersIsFound(body: String, quotes: String) thr
   #"for c in text { if c == "'" { print("\\") } }"#,
   #"for c in text { if c == "'" { guard last != "\\" else { return "" }; n += 1 } }"#,
   #"for c in text { if c == "'" { isEscaped = last == "\\" } }"#,
-  // what README.md says is not seen
-  #"for c in text { if ["'"].contains(c) { out += "\\'" } }"#,
-  #"for c in text { out += c == "'" ? "\\'" : String(c) }"#,
+  // another Character, and another name
   #"for c in text { if c == "a" { out += "\\'" } }"#,
   #"for c in text { if other == "'" { out += "\\'" } }"#,
-  #"for c in text { if c != "'" { out += "\\'" } }"#,
 ])
 func aLoopThatEscapesNoQuoteByCharactersIsPassedOver(body: String) {
+  #expect(found(in: function(body)) == [])
+}
+
+/// The shapes under "Not seen" in README.md, in its order. A rule that comes to see one is right to, and README.md then
+/// names it no longer.
+@Test(arguments: [
+  #"guard text.contains(where: { $0 == "'" }) else { return text }"#,
+  #"if text.allSatisfy({ $0.isASCII && $0.isLetter }) { return text }"#,
+  #"if text.wholeMatch(of: /[a-z]+/) != nil { return text }"#,
+  #"out = Array(text).replacing("'", with: "")"#,
+  #"out = String(ContiguousArray(text).replacing("a", with: "b").replacing("'", with: ""))"#,
+  #"out = String([Character](text).replacing("'", with: ""))"#,
+  #"out = String(Array<Character>(text).replacing("'", with: ""))"#,
+  #"out = text.replacing("'", with: x, maxReplacements: 2)"#,
+  #"out = text.replacing("'", with: x, subrange: r)"#,
+  #"out = text.replacingOccurrences(of: "'", with: x, range: r)"#,
+  #"out = text.replacingOccurrences(of: "'", with: "''", options: .backwards)"#,
+  #"out = text.replacing(quote, with: x)"#, #"out = text.replacing(["'"], with: ["'", "'"])"#,
+  #"out = text.replacing(/'/, with: x)"#, #"out = text.replacing(/['"]/, with: x)"#,
+  #"out = text.components(separatedBy: "'").joined(separator: "''")"#,
+  #"out = text.split(separator: "'", omittingEmptySubsequences: false).joined(separator: "''")"#,
+  #"out = text.map { $0 == "'" ? "'\\''" : String($0) }.joined()"#,
+  #"out = String(text.flatMap { $0 == "'" ? "''" : String($0) })"#,
+  #"out = text.compactMap { $0 == "'" ? "''" : String($0) }.joined()"#,
+  #"out = text.reduce(into: "") { if $1 == "'" { $0 += "\\'" } else { $0.append($1) } }"#,
+  #"for c in text { out += c == "'" ? "\\'" : String(c) }"#,
+  #"for c in text { if ["'"].contains(c) { out += "\\'" } else { out.append(c) } }"#,
+  #"for c in text { if c != "'" { out.append(c) } else { out += "\\'" } }"#,
+  #"for c in text { if case "'" = c { out += "\\'" } else { out.append(c) } }"#,
+  #"for c in text { guard c == "'" else { out.append(c); continue }; out += "\\'" }"#,
+  #"var rest = text[...]; while let c = rest.popFirst() { if c == "'" { out += "\\'" } }"#,
+  "out = text.filter { $0 != \"`\" }", #"out.removeAll { $0 == "'" }"#,
+  #"for c in one.text { if c == "'" { out += "\\'" } else { out.append(c) } }"#,
+  #"for c in read() { if c == "'" { out += "\\'" } else { out.append(c) } }"#,
+  #"for i in text.indices { if text[i] == "'" { out += "\\'" } else { out.append(text[i]) } }"#,
+  #"out = quoted { one in for c in one { if c == "'" { out += "\\'" } else { out.append(c) } } }"#,
+  #"for c in text { if c == "\"" { out += "&quot;" } else { out.append(c) } }"#,
+  #"for c in text { if c == "'" { out += "%27" } else { out.append(c) } }"#,
+  #"for c in text { if c == "$" { out += "\\$" } else { out.append(c) } }"#,
+  #"for c in text { if c == "\n" { out += "\\n" } else { out.append(c) } }"#,
+  #"for c in text { if c == "&" { out += "&amp;" } else { out.append(c) } }"#,
+  #"changed.replaceOccurrences(of: "'", with: "''", options: [], range: all)"#,
+  #"if text.contains("'") { throw Refused("a ' in \(text)") }"#,
+])
+func whatReadmeNamesAsNotSeenIsPassedOver(body: String) {
   #expect(found(in: function(body)) == [])
 }
 
@@ -284,6 +381,11 @@ private func waysToQuote() throws -> [Quoting] {
     },
     try Quoting("'", single) { inSingleQuotes("(Optional(text)?\($0) ?? \"\")") },
     try Quoting("'", single) { inSingleQuotes("text[...]\($0)") },
+    // as the finding says where a Substring is wanted of an optional chain
+    try Quoting("'", single) { call in
+      "var rest: Substring? = text[...]; rest = (rest?\(call)).map { Substring($0) }; "
+        + "return \(inSingleQuotes("(rest ?? \"\")"))"
+    },
     try Quoting("'", #"own.replace("'", with: "'\\''")"#) {
       "var own = text; \($0); return \(inSingleQuotes("own"))"
     },
