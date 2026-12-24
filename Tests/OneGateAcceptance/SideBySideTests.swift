@@ -178,6 +178,54 @@ import Testing
     }
   }
 
+  /// The run's reviews wait each for a lock of its own, and none of those waits is where the run is: a signal's lines name what
+  /// the thread does that runs the command, though one review waited last, and one goes on.
+  @Test func aSignalsLastLineNamesNoWaitOfOneReview() throws {
+    try withAReviewedRepository { kite in
+      try kite.add(reviewer: "other", atOnce: 1)
+      try #require(try kite.review("range").end == .exited(0))
+      _ = try kite.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      let (_, text) = try kite.started(
+        [
+          "bash", "-c",
+          """
+          locks="$HOME/.cache/onegate/locks"; mkdir -p "$locks"
+          exec 9>"$locks/review-fake@kite.lock" && flock 9 || exit
+          "$@" >"$HOME/said" 2>&1 9>&- & pid=$!
+          until [ -f "$HOME/begun" ] && grep -q "waiting for the reviews of kite by fake" "$HOME/said"; do
+            kill -0 $pid && [ $SECONDS -lt 60 ] || break; sleep 0.05
+          done
+          kill -TERM $pid; wait $pid; cat "$HOME/said"
+          """, "bash", try besideTheTests("one-gate"), "review", "waiting", "--each", kite.folder,
+        ], by: "touch \"$home/begun\"; sleep 900")
+      let last = try #require(text.split(separator: "\n").last, "\(text)")
+      #expect(last.contains("gate: ended by SIGTERM, exit status 143, "), "\(text)")
+      #expect(last.contains(" s into the reviews of what waits. Ended: "), "\(last)")
+    }
+  }
+
+  /// The temporary folder of a run is one for all its reviews, stands until the last has ended, and is gone with the run and
+  /// all that they made in it.
+  @Test func theTemporaryFolderOfARunStandsForEachReviewAndIsGoneAfter() throws {
+    try withAReviewedRepository { kite in
+      try #require(try kite.review("range").end == .exited(0))
+      let reed = try kite.another("reed")
+      _ = try kite.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      _ = try reed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 2)
+      let (end, text) = try kite.waiting(
+        by: """
+          cd "$TMPDIR" && pwd -P >>"$home/folders" && touch "left-by-$of"
+          echo 'Points raised: 0'
+          """)
+      #expect(end == .exited(0), "\(text)")
+      let folders = try kite.lines(of: "folders")
+      try #require(folders.count == 2, "\(text)")
+      #expect(folders[0] == folders[1])
+      #expect(folders[0].contains("/og-"), "\(folders)")
+      #expect(!FileManager.default.fileExists(atPath: folders[0]), "\(text)")
+    }
+  }
+
   /// A stop of the run (SIGTERM, as a service's) with two reviews under way, one of which heeds no signal: both sandboxes are
   /// stopped, no note and no finding is written, no folder stays, nothing more begins, and the run has ended within a minute.
   @Test func aStopEndsEveryReviewUnderWayAndLeavesNothing() throws {

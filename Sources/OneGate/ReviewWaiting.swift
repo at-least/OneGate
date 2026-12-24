@@ -45,7 +45,8 @@ func reviewWaiting(
     program: try ProgramOfARun(),
     home: home, times: times, say: say
   ) { try WhatARunIsGiven(words, from: folder, by: $0, home: home, before: $1) }
-  try run.goOn()
+  // the one place of the run but what this thread does in it: the threads it starts say none of their own
+  try during("the reviews of what waits") { try run.goOn() }
 }
 
 /// What the machine gives a run, by its file and the command's words, as it stands at one look.
@@ -277,9 +278,13 @@ private struct RunOfReviews {
     let (machine, reviewers, home, isTheFirst, now) = (
       given.machine, given.reviewers, home, looks == 1, Date()
     )
-    let looked = eachOnAThread(given.clones, atMost: clonesLookedAtAtOnce) { clone in
-      OneGate.look(
-        at: clone, for: reviewers, of: machine, home: home, now: now, isTheFirst: isTheFirst)
+    let looked = during("the look at the clones") {
+      eachOnAThread(given.clones, atMost: clonesLookedAtAtOnce) { clone in
+        besideTheThreadThatSaysThePlace {
+          OneGate.look(
+            at: clone, for: reviewers, of: machine, home: home, now: now, isTheFirst: isTheFirst)
+        }
+      }
     }
     // what a signal ended says nothing of the clones
     if isInterrupted { return nil }
@@ -309,10 +314,15 @@ private struct RunOfReviews {
     turnsHad[reviewer.name, default: [:]][turn.kind.counted, default: 0] += 1
     let (shown, findings, home) = (given.machine.shown, given.findings, home)
     let (times, ends, say) = (times, ends, naming(turn.pair, say))
+    let carried = CarriedToAThread()
     let thread = Thread {
-      let end = turn.made(
-        by: reviewer, shown: shown, findings: findings, home: home, times: times, dueAt: now,
-        say: say)
+      let end = carried.given {
+        besideTheThreadThatSaysThePlace {
+          turn.made(
+            by: reviewer, shown: shown, findings: findings, home: home, times: times, dueAt: now,
+            say: say)
+        }
+      }
       ends.send(EndSent(turn: turn, end: end))
     }
     // the main thread's, on which a call by hand reviews, and macOS gives others 512 KB

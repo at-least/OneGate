@@ -112,11 +112,12 @@ private func copy(_ text: String) -> UnsafePointer<CChar> {
 }
 
 /// Runs the work as `what` ("the step app/ui"), which a signal's lines name. What runs inside another names both. After
-/// a signal nothing changes it: the cleanup is no place of its own.
+/// a signal nothing changes it: the cleanup is no place of its own. Nor does what runs beside the thread that says it
+/// (`besideTheThreadThatSaysThePlace`).
 package func during<Made, Failure: Error>(
   _ what: String, inside file: String? = nil, _ work: () throws(Failure) -> Made
 ) throws(Failure) -> Made {
-  if isInterrupted { return try work() }
+  if isInterrupted || PlaceOfAThread.isSaidByAnother { return try work() }
   let text = PlaceOfAThread.current.map { "\(what) in \($0)" } ?? what
   let its = kept(Place(text: text, since: milliseconds(), isOver: false, inside: file))
   placesUnderWay.withLock {
@@ -143,6 +144,13 @@ package func during<Made, Failure: Error>(
 /// of their own (`CarriedToAThread`).
 enum PlaceOfAThread {
   @TaskLocal static var current: String?
+  @TaskLocal static var isSaidByAnother = false
+}
+
+/// `work`'s answer, on a thread of a run in which another says where the run is, by a place that goes on as long as the
+/// threads beside it do: what this one does, as each wait for a lock, is no place of the run, which many such are in at once.
+package func besideTheThreadThatSaysThePlace<Made>(_ work: () -> Made) -> Made {
+  PlaceOfAThread.$isSaidByAnother.withValue(true, operation: work)
 }
 
 /// The addresses of the places that work is under way in, the newest last, which is the one the gate says it is in: where

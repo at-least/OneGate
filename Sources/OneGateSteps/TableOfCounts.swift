@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "76f1a8cf3f8114e7091eedc5c94e53c53604b495b0221306f3914b35e6db85de"
+package let hashOfWhatRunsAStep = "bcabf186a943f65442babaf7246f680dcbc98e551a8b4ad7a2f34db01bd94830"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "76f1a8cf: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "bcabf186: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -76,7 +76,8 @@ package let whyNoOtherCountIsRaised =
   + "run is refused is as the raised count says; a check has reads and passes of its own beside the steps, a part "
   + "that every check and step of has passed is left out whole, the refuse-lines that stand together run at once, on "
   + "threads of their own, each of which has the run's folder, the time of its step and the place a signal names as "
-  + "the thread that began it has them, on the files listed after the check before them, the list of a package's "
+  + "the thread that began it has them, but that a thread of a review names no place, and no step runs on one, on the "
+  + "files listed after the check before them, the list of a package's "
   + "tests is kept by all that a step reads, and what they read is asked in a build folder of the call's own; an "
   + "entry that runs on a build which a step it does not need, one after it or another part makes, and may not have "
   + "made of these files, by the words of each, those of what it runs under and of what it is given, and the folder "
