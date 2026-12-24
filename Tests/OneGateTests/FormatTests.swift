@@ -620,6 +620,15 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
 
 // MARK: what a run did
 
+/// Another may save a file once it is laid out, so a run that passes does not say of the files it names how they are laid
+/// out.
+@Test func aRunThatPassesNamesWhatChangedAsOneThatIsRefusedDoes() throws {
+  let ended = try format(["a.css": "a{}\n"], by: ["biome": "echo 'a {}' >a.css"]) { $1 }
+  #expect(ended.end == .exited(0), "\(ended.text)")
+  #expect(
+    ended.text == "gate: changed during this run, by the layout or by another's save: a.css")
+}
+
 /// The files of the other languages are laid out then, which nothing else of the run says.
 @Test func aRunThatRefusesAFileNamesFirstThoseItChanged() throws {
   let ended = try format(

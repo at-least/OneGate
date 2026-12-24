@@ -297,7 +297,7 @@ private func root(of folder: String) throws -> String {
       docs/onegate-notes.md
       gate: one-gate stood in it already, so a line of it that named onegate alone was written too, and may have been about the program before: read its diff whole:
       AGENTS.md
-      gate: laid out as the standard has them: app/a.swift one-gate.json
+      gate: changed during this run, by the layout or by another's save: app/a.swift one-gate.json
       gate: the repository has moved to one-gate: mend what is left above where it is to say one-gate, then run one-gate test, then git add -A and one commit of it all
       """
     #expect(ran.text == whole)

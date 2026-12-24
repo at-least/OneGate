@@ -621,8 +621,8 @@ package func rewriteToTheStandard(
   return changed()
 }
 
-/// What a run of `one-gate format` that is refused says of the files that changed: another may save a file once it is laid
-/// out, so not that they are laid out.
+/// What a run of `one-gate format` says of the files that changed, one that is refused and one that passes: another may
+/// save a file once it is laid out, so not that they are laid out.
 func whatChanged(_ files: [String]) -> String {
   "gate: changed during this run, by the layout or by another's save: \(files.joined(separator: " "))"
 }

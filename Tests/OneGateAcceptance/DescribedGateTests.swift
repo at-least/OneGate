@@ -248,7 +248,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     )
     #expect(
       try oneGate("format", in: folder).text
-        == "gate: laid out as the standard has them: one-gate.json")
+        == "gate: changed during this run, by the layout or by another's save: one-gate.json")
     #expect(try String(contentsOfFile: "\(folder)/one-gate.json", encoding: .utf8) == right)
     #expect(try oneGate("standard", in: folder).end == .exited(0))
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/ran"))
@@ -436,7 +436,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
         Many such messages say what holds, as they stood beside a condition. A crash now prints each, so each has to say \
         what was found broken: read each, and reword one that says what holds, as "a bitmap context makes its image" \
         becomes "Core Graphics made no image of a bitmap context"
-        gate: laid out as the standard has them: src/a.swift src/b.swift
+        gate: changed during this run, by the layout or by another's save: src/a.swift src/b.swift
         """)
     let left = try String(contentsOfFile: "\(folder)/src/a.swift", encoding: .utf8)
       .split(separator: "\n", omittingEmptySubsequences: false)
@@ -445,7 +445,9 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
 
     try write(["src/b.swift": "let  b = 2\n"], in: folder)
     let again = try oneGate("format", in: folder)
-    #expect(again.text == "gate: laid out as the standard has them: src/b.swift")
+    #expect(
+      again.text == "gate: changed during this run, by the layout or by another's save: src/b.swift"
+    )
   }
 }
 

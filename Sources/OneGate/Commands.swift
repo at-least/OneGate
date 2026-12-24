@@ -340,7 +340,7 @@ private func gateAnswer(
         .passed(
           changed.isEmpty
             ? "gate: the layout changed no file, as every one was laid out as the standard has it already"
-            : "gate: laid out as the standard has them: \(changed.joined(separator: " "))"))
+            : whatChanged(changed)))
       return 0
     }
     if name == "gradle" {

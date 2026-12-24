@@ -112,7 +112,7 @@ system does not let it.
   is given copies, or prints what it makes of a file, and OneGate writes a file only where that changed it and it still
   holds what was read, whole or not at all, as a new file put in its place (`writeWhole` in
   Sources/OneGate/FilesWritten.swift says what that changes of it). One saved or taken away meanwhile is left so and
-  refused. One language's refusal leaves the others laid out. A run that is refused names first which files
+  refused. One language's refusal leaves the others laid out. A run says at its end, before what it refuses, which files
   changed during it, by the layout or by another's save. One that is killed may leave its new file beside a file, under
   a name that begins as `beginningOfANewFile` there says: the next `one-gate format` removes and names each that git does
   not hold and that stands in a folder with a file git lists, unless another run goes on in the clone, and `one-gate test` refuses one that git lists. `one-gate standard` holds the files to the
