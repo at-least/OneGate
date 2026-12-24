@@ -14,6 +14,29 @@ func keep(_ folder: String) -> String {
     "; it goes as the run ends, as it cannot be marked as one that stays: \(wordsOfTheSystem())"
 }
 
+/// Which folder one is, whatever its name: no other on the machine has both while it is there.
+struct IdentityOfAFolder: Equatable, Sendable, CustomStringConvertible {
+  private let device: UInt64
+  private let inode: UInt64
+
+  init(_ its: stat) {
+    device = UInt64(truncatingIfNeeded: its.st_dev)
+    inode = UInt64(its.st_ino)
+  }
+
+  /// Read back from its `description`, with a line's end; nil where that is not whole.
+  init?(_ text: String) {
+    let numbers = text.split(whereSeparator: \.isWhitespace).map { UInt64($0) }
+    guard text.last?.isNewline == true, numbers.count == 2, let device = numbers[0],
+      let inode = numbers[1]
+    else { return nil }
+    self.device = device
+    self.inode = inode
+  }
+
+  var description: String { "\(device) \(inode)" }
+}
+
 /// Removes `folder` with all it holds, and refuses, naming the first of them, where anything of it is left. One that is
 /// gone is removed. `leavingWhatIsKept` is for the folder of a run: what `keep` marked stays, with the folders around it,
 /// and is no refusal. A folder of one call or one part goes with what is marked in it, as whoever made it read what was told.
@@ -24,12 +47,15 @@ func keep(_ folder: String) -> String {
 /// user's own right to a folder away, as Go's modules are and as a reviewer may: of a folder of its own, no mount and no
 /// link, it gives that back.
 ///
+/// With `only` it is removed where it is that one, and else the one that is meant is gone.
+///
 /// It starts no program and waits for none, so a signal neither ends it nor keeps it from its start. `beforeTheFirst` is
 /// called as it comes to the first thing it removes. Answers whether the folder is gone, which it is but where something was
 /// kept.
 @discardableResult
-package func removeFolder(
-  _ folder: String, givingRightsBack: Bool = false, leavingWhatIsKept: Bool = false,
+func removeFolder(
+  _ folder: String, only identity: IdentityOfAFolder? = nil, givingRightsBack: Bool = false,
+  leavingWhatIsKept: Bool = false,
   beforeTheFirst: @escaping () -> Void = {}
 ) throws -> Bool {
   let holding = folderHolding(folder)
@@ -43,7 +69,7 @@ package func removeFolder(
     givesRightsBack: givingRightsBack, leavesWhatIsKept: leavingWhatIsKept,
     mount: try mount(of: parent), beforeTheFirst: beforeTheFirst)
   let name = Array(URL(fileURLWithPath: folder).lastPathComponent.utf8CString)
-  let isGone = removal.remove(name, in: parent, at: folder)
+  let isGone = removal.remove(name, only: identity, in: parent, at: folder)
   if isGone || removal.countOfLeft == 0 { return isGone }
   let more = removal.countOfLeft - removal.left.count
   throw Refused(removal.left.joined(separator: "; ") + (more > 0 ? "; and \(more) more" : ""))
@@ -167,11 +193,14 @@ private struct Removal {
   }
 
   /// Whether `name`, in the folder that `parent` is of, is gone after it. What stays by its mark is none that is left.
-  mutating func remove(_ name: [CChar], in parent: Int32, at path: String) -> Bool {
+  mutating func remove(
+    _ name: [CChar], only identity: IdentityOfAFolder? = nil, in parent: Int32, at path: String
+  ) -> Bool {
     var its = stat()
     guard unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0 else {
       return errno == ENOENT ? true : leave(path, wordsOfTheSystem())
     }
+    if let identity, identity != IdentityOfAFolder(its) { return true }
     guard its.st_mode & S_IFMT == S_IFDIR else {
       return unlink(name, its, in: parent, at: path, flags: 0)
     }

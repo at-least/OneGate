@@ -150,7 +150,7 @@ package final class Steps: ~Sendable {
   /// The names in the run's temporary folder now, none where this process has none (`FolderOfTheRun.current`).
   private func namesLeft(by entry: String) -> NamesInAFolder {
     guard let folder = FolderOfTheRun.current else { return NamesInAFolder() }
-    do { return try NamesInAFolder(in: folder) } catch {
+    do { return try NamesInAFolder(in: folder.path) } catch {
       saidOfWhatWasLeft.append(
         "what \(entry) left in the run's temporary folder is not counted: \(error)")
       return NamesInAFolder()
@@ -159,7 +159,7 @@ package final class Steps: ~Sendable {
 
   private func note(whatIsLeftBy entry: String, since before: NamesInAFolder) {
     guard let folder = FolderOfTheRun.current,
-      let said = namesLeft(by: entry).saidOfThoseLeft(since: before, in: folder)
+      let said = namesLeft(by: entry).saidOfThoseLeft(since: before, in: folder.path)
     else { return }
     saidOfWhatWasLeft.append("\(entry) \(said)")
   }

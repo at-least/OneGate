@@ -15,20 +15,24 @@
     try inRepository(["a": "a"]) { repository in
       let beside = "\(repository)/.."
       try write(
-        ["machines/in/file": "kept", "temporary/og0/killed/deep/a": "a"], in: beside)
+        [
+          "machines/in/file": "kept", "temporary/og+killed/deep/a": "a",
+          "temporary/og0/og+killed": "",
+        ], in: beside)
       // what is left of the killed run's folder is told in brackets, by its paths from there
       let script = """
-        mkdir -p "$2/bound" "$2/deep/memory" && chmod 700 "$2/.." && chmod 500 "$1/in" || exit 9
+        mkdir -p "$2/bound" "$2/deep/memory" && chmod 700 "$3/og0" && chmod 500 "$1/in" || exit 9
+        stat -c "%d %i" "$2" >"$3/og0/og+killed"
         mount --bind "$1" "$2/bound" && mount -t tmpfs none "$2/deep/memory" || exit 9
         echo kept >"$2/deep/memory/file"
-        TMPDIR="$3" "$4" trailers HEAD
+        TMPDIR="$3" "$4" test
         echo "left [$(cd "$2" && find . | LC_ALL=C sort | tr '\\n' ' ')]"
         echo "rights [$(stat -c %a "$1/in")] file [$(cat "$1/in/file")]"
-        umount "$2/bound" "$2/deep/memory" && TMPDIR="$3" "$4" trailers HEAD
-        echo "then [$(ls -A "$3"/og0)]"
+        umount "$2/bound" "$2/deep/memory" && TMPDIR="$3" "$4" test
+        echo "then [$(ls -A "$3" "$3/og0" | tr '\\n' ' ')]"
         """
       let folder = try answer(["realpath", beside], in: repository)
-      let its = "\(folder)/temporary/og0/killed"
+      let its = "\(folder)/temporary/og+killed"
       let ran = try attempt(
         [
           "unshare", "--user", "--map-root-user", "--mount", "sh", "-c", script, "sh",
@@ -40,7 +44,7 @@
         "\(its)/deep/memory: a mount, of which nothing is removed: umount it",
         "left [. ./bound ./bound/in ./bound/in/file ./deep ./deep/memory ./deep/memory/file ]",
         "rights [500] file [kept]", "removed 1 temporary folder of runs that were killed",
-        "then []",
+        "then [\(folder)/temporary: og0  \(folder)/temporary/og0: ]",
       ] {
         #expect(ran.text.contains(said), "\(said): \(ran.text)")
       }

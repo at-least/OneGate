@@ -1054,14 +1054,15 @@ machine's (each start of `swiftc` leaves a folder `TemporaryDirectory.*` there, 
 lock files). A gate that a step starts makes its own inside that of the gate around it. `inAFolderOfTheRun` in
 Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 
-- Its path is `<temporary folder>/og/<six letters>`, on Linux with the user's number after `og`, as all users have one
-  `/tmp`. It is that short for the sockets that tests make below it, whose paths the system bounds;
-  `aSocketsPathHasRoomBelowTheFolderOfARunAndOfARunInsideIt` holds how many bytes are left.
+- Its path is `<temporary folder>/og+<six letters>`. It is that short for the sockets that tests make below it, whose paths
+  the system bounds; `aSocketsPathHasRoomBelowTheFolderOfARun` holds how many bytes are left.
 - On macOS Foundation asks the system for the temporary folder and reads `TMPDIR` only where the system has no answer, so
   a run also sets `DIRHELPER_USER_DIR_SUFFIX`, by which the system answers with the run's folder. It is in no manual.
-- A run that was killed leaves its folder. The next run of any repository removes it and says how many it removed: a run
-  holds its folder by a lock that the kernel lets go as the run ends, so one that goes on keeps its own. Nothing else in
-  the machine's temporary folder is looked at.
+- A run that was killed leaves its folder. The next run of any repository removes it, and `one-gate test` says how many it
+  removed. What runs there are is told by a folder beside theirs, `og`, on Linux with the user's number after it, as all
+  users have one `/tmp`: it has a file for each run, which the run holds by a lock that the kernel lets go as the run
+  ends, with the device and the inode of the folder that the run made. That folder alone is removed, so another
+  program's of the same name stands, and nothing else of the machine's temporary folder is looked at.
 - What is removed is the folder's own: a link in it goes and what it names stays, a mount in it is left with all it holds
   and named, and a folder whose rights a program took away is given them back first (`removeFolder` in
   Sources/OneGateSteps/RemovedFolders.swift).

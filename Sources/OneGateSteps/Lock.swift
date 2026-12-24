@@ -52,7 +52,7 @@ package func whileHolding<Made>(
 
 /// Takes `lock` of what is at `path`, which guards `what`. Where another process holds it, the wait is said as it begins,
 /// each `period` it lasts, and as it ends.
-func takeAndSayTheWait(
+private func takeAndSayTheWait(
   _ descriptor: Int32, _ lock: Int32, _ path: String, of what: String,
   sayingEach period: Duration, say: (Line) -> Void
 ) throws {

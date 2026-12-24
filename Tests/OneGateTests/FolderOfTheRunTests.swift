@@ -4,18 +4,21 @@ import Testing
 @testable import OneGateSteps
 
 /// A test makes a socket in its temporary folder, and the system takes no longer path for one. macOS's temporary folder is
-/// `/var/folders/<2>/<30>/T`, and a gate that a step starts has its folder in that of the gate it is in.
-@Test func aSocketsPathHasRoomBelowTheFolderOfARunAndOfARunInsideIt() {
-  let machines = FolderOfTheRun.nameOfAll == "og" ? String(repeating: "t", count: 48) : "/tmp"
-  let run = FolderOfTheRun.path(in: machines)
-  let inside = FolderOfTheRun.path(in: run)
-  let left = [run, inside].map { FolderOfTheRun.bytesOfASocketsPath - $0.utf8.count - 1 }
+/// `/var/folders/<2>/<30>/T`.
+@Test func aSocketsPathHasRoomBelowTheFolderOfARun() {
   #if os(macOS)
-    #expect(FolderOfTheRun.bytesOfASocketsPath == 103)
-    #expect(left == [44, 34])
+    let (machines, bytes, left) = (String(repeating: "t", count: 48), 103, 44)
   #else
-    #expect(FolderOfTheRun.bytesOfASocketsPath == 107)
-    // of a user whose number has four digits, as the first of a machine
-    #expect(left.allSatisfy { $0 >= 70 }, "\(left)")
+    let (machines, bytes, left) = ("/tmp", 107, 92)
   #endif
+  #expect(FolderOfTheRun.bytesOfASocketsPath == bytes)
+  #expect(bytes - "\(machines)/\(FolderOfTheRun.newName())/".utf8.count == left)
+}
+
+@Test func aRunsNameIsToldFromEveryOther() {
+  let name = FolderOfTheRun.newName()
+  #expect(FolderOfTheRun.isAName(name))
+  for other in ["", "og", "og+", "og+abcde", "og+abcdefg", "og+abc.ef", "og-abcdef", "x\(name)"] {
+    #expect(!FolderOfTheRun.isAName(other), "\(other)")
+  }
 }

@@ -174,7 +174,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   }
 #endif
 
-/// What a run left in the temporary folder it was given, but for the folder that holds the runs' own.
+/// What a run left in the temporary folder it was given, but for the folder of the files that tell what runs there are.
 private func filesLeft(in temporary: String) throws -> [String] {
   try FileManager.default.subpathsOfDirectory(atPath: temporary)
     .filter { $0.wholeMatch(of: /og[0-9]*/) == nil }
