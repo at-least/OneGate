@@ -131,17 +131,10 @@ struct FormatterStoodInFor: CustomTestStringConvertible, Sendable {
     let every: [Self] = [
       inPlace("swift-format", "swift", "swift", line: "// laid out"),
       inPlace("Biome", "biome", "css", line: "/* laid out */"),
-      // ruff is given each file by its standard input, and sorts its imports first
-      Self(
-        name: "ruff", program: "ruff", suffix: "py", line: "# laid out",
-        pass: { first in
-          """
-          case "$*" in check*) cat; exit 0 ;; esac
-          case "$*" in *b.py*) \(first) ;; esac
-          cat
-          echo '# laid out'
-          """
-        }, killed: "printf half; kill -KILL $$"),
+      // it is asked first which files' imports are to be sorted, and names none
+      inPlace(
+        "ruff", "ruff", "py", line: "# laid out",
+        alone: #"case "$*" in *--output-format=json*) echo '[]'; exit ;; esac"#),
       inPlace("shfmt", "shfmt", "sh", line: "# laid out"),
     ]
     #if os(Linux)
@@ -219,9 +212,7 @@ func aFormatterThatIsKilledLeavesEveryFileAsItWas(formatter: FormatterStoodInFor
   ) { (try texts(formatter.files.keys.sorted(), in: $0), $1) }
   #expect(left == [formatter.before, formatter.before])
   #expect(ended.end == .exited(1), "\(ended.text)")
-  // ruff is run on one file at a time, which is named
-  #expect(ended.text.contains("gate: \(formatter.name)"), "\(ended.text)")
-  #expect(ended.text.contains(" crashed, and ended with "), "\(ended.text)")
+  #expect(ended.text.contains("\(formatter.name) crashed, and ended with "), "\(ended.text)")
 }
 
 /// ktfmt and Biome cut their file and then write it: where the disk is full between the two, the empty copy is no layout.
@@ -354,7 +345,7 @@ func aFileOfAnyNameIsLookedAtAndLaidOut(layout: Layout) throws {
 
 /// The system starts no command whose words are longer than its bound, which on Linux is a quarter of the stack's, and
 /// says so with no file named. The files are given in portions then, each for a command of its own.
-@Test(arguments: Layout.all.filter { $0.suffix != "py" })
+@Test(arguments: Layout.all)
 func moreFilesThanOneCommandTakesAreLookedAtAndLaidOut(layout: Layout) throws {
   let long = String(repeating: "x", count: 200)
   let names = (100..<800).map { "\(long)/\(long)/f\($0).\(layout.suffix)" }
@@ -451,17 +442,106 @@ func moreFilesThanOneCommandTakesAreLookedAtAndLaidOut(layout: Layout) throws {
   }
 }
 
+/// What a stand-in for ruff answers as it is asked which files' imports are to be sorted: each of `files`, by its whole
+/// path.
+private func toBeSorted(_ files: [String]) -> String {
+  let findings = files.map {
+    #"{"filename": "'"$repository/\#($0)"'", "location": {"row": 1}, "code": "I001", "message": "", "fix": {}}"#
+  }
+  return """
+    case "$*" in *--output-format=json*) cd "$repository"; repository=$(pwd -P); echo '[\(findings.joined(separator: ","))]'; exit \(files.isEmpty ? 0 : 1) ;; esac
+    """
+}
+
 /// ruff keeps a last line with no end until it exits, and exits with 0 though it could not write it: where the disk was
 /// full, what it printed lacks that line, or holds nothing. The stand-in loses such a line always.
 @Test func aLastLineWithNoEndIsNotLostWhereRuffLosesIt() throws {
   let (left, ended) = try format(
     ["a.py": "x = 1\ny = 2", "b.py": "x = 1"],
     by: [
-      "ruff": "perl -0777 -ne 's/[^\\n]+\\z//; print'"
+      "ruff": """
+      \(toBeSorted(["a.py", "b.py"]))
+      case "$*" in check*) perl -0777 -ne 's/[^\\n]+\\z//; print' ;; esac
+      """
     ]
   ) { (try texts(["a.py", "b.py"], in: $0), $1) }
   #expect(left == ["x = 1\ny = 2\n", "x = 1\n"], "\(ended.text)")
   #expect(ended.end == .exited(0), "\(ended.text)")
+}
+
+/// ruff is asked once which files are to be sorted, and lays all out in one run: a process for each file is time that
+/// grows with the repository.
+@Test func pythonIsLaidOutByNoProcessForEachFile() throws {
+  let names = (100..<200).map { "f\($0).py" }
+  let (left, runs) = try format(
+    Dictionary(uniqueKeysWithValues: names.map { ($0, "a\n") }),
+    by: [
+      "ruff": """
+      echo "$1" >>"$repository/.git/runs"
+      \(toBeSorted(["f150.py"]))
+      case "$1" in check) sed 's/a/sorted/' ;; *) for word; do case $word in *.py) echo b >>"$word" ;; esac; done ;; esac
+      """
+    ]
+  ) { folder, ended in
+    #expect(ended.end == .exited(0), "\(ended.text)")
+    return (try texts(names, in: folder), try texts([".git/runs"], in: folder))
+  }
+  #expect(left == names.map { $0 == "f150.py" ? "sorted\nb\n" : "a\nb\n" })
+  #expect(runs == ["check\ncheck\nformat\n"])
+}
+
+/// A file that ruff cannot parse, or that is no text it can read, is refused alone, wherever it stands among the others:
+/// their imports are sorted and they are laid out.
+@Test func aPythonFileThatRuffCannotReadLeavesTheOthersSortedAndLaidOut() throws {
+  let source = "import sys\nimport os\n\nprint( os, sys )\n"
+  let laidOut = "import os\nimport sys\n\nprint(os, sys)\n"
+  let bytes = Data("# caf".utf8) + [0xe9, 0x0a]
+  try inRepository(["a.py": source, "b.py": "def b(:\n", "src/b.py": source]) { folder in
+    try bytes.write(to: URL(fileURLWithPath: "\(folder)/c.py"))
+    let refused = try #require(throws: Refused.self) {
+      try rewriteToTheStandard(repository: folder)
+    }.description
+    #expect(refused.contains("Failed to parse b.py:1:"), "\(refused)")
+    #expect(refused.contains("Failed to read c.py: "), "\(refused)")
+    #expect(!refused.contains("a.py"), "\(refused)")
+    #expect(
+      try texts(["a.py", "b.py", "src/b.py"], in: folder) == [laidOut, "def b(:\n", laidOut])
+    #expect(try Data(contentsOf: URL(fileURLWithPath: "\(folder)/c.py")) == bytes)
+  }
+}
+
+/// ruff may be told to colour what it says, and a script's name may go on as another's error does: neither keeps the other
+/// files from their layout.
+@Test func whatRuffSaysOfOneFileIsNotTakenForAllOfThem() throws {
+  let python = "#!/usr/bin/env python3\n"
+  try inRepository([
+    "tool": "\(python)# a\ndef b(:\n", "tool:3": "\(python)x  = 1\n", "a.py": "x  = 1\n",
+    "src/a": "", "one-gate.json": describedGate(describedStep("unit", "true")),
+  ]) { folder in
+    let ended = try oneGate("format", in: folder, environment: ["FORCE_COLOR": "1"])
+    #expect(ended.end == .exited(1), "\(ended.text)")
+    #expect(ended.text.contains("Failed to parse tool:3:"), "\(ended.text)")
+    #expect(ended.text.contains("ruff laid out the other files"), "\(ended.text)")
+    #expect(try texts(["a.py"], in: folder) == ["x = 1\n"], "\(ended.text)")
+  }
+}
+
+/// ruff names every file whose copy it did not lay out. Where it fails and says something else, any may be cut short.
+@Test func aRuffThatFailsAndNamesNoFileLeavesEachAsItWas() throws {
+  let (left, ended) = try format(
+    ["a.py": "a\n", "b.py": "b\n"],
+    by: [
+      "ruff": """
+      \(toBeSorted([]))
+      for word; do case $word in *.py) printf half >"$word" ;; esac; done
+      echo 'error: Failed to parse a.py:1:1: no' >&2; echo 'error: something else' >&2; exit 2
+      """
+    ]
+  ) { (try texts(["a.py", "b.py"], in: $0), $1) }
+  #expect(left == ["a\n", "b\n"], "\(ended.text)")
+  #expect(ended.end == .exited(1), "\(ended.text)")
+  #expect(ended.text.contains("something else"), "\(ended.text)")
+  #expect(ended.text.contains("no Python file was laid out"), "\(ended.text)")
 }
 
 /// It ends with 2 where it fails itself: a layout of imports not sorted would say nothing of that.
@@ -470,12 +550,13 @@ func moreFilesThanOneCommandTakesAreLookedAtAndLaidOut(layout: Layout) throws {
     ["a.py": "a\n", "b.py": "b\n"],
     by: [
       "ruff": """
-      case "$*" in check*b.py*) echo "ruff failed: No space left" >&2; exit 2 ;; esac
-      cat; echo '# laid out'
+      \(toBeSorted(["a.py", "b.py"]))
+      case "$*" in check*b.py*) echo "ruff failed: No space left" >&2; exit 2 ;; check*) cat; echo '# sorted'; exit ;; esac
+      for word; do case $word in *.py) echo '# laid out' >>"$word" ;; esac; done
       """
     ]
   ) { (try texts(["a.py", "b.py"], in: $0), $1) }
-  #expect(left == ["a\n# laid out\n# laid out\n", "b\n"])
+  #expect(left == ["a\n# sorted\n# laid out\n", "b\n"])
   #expect(ended.end == .exited(1), "\(ended.text)")
   #expect(ended.text.contains("ruff failed: No space left"), "\(ended.text)")
   #expect(ended.text.contains("ruff on b.py ended with "), "\(ended.text)")
