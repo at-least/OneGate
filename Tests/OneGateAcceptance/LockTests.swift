@@ -68,10 +68,12 @@ private let notSaid = "what holds it has not said who it is, "
   }
 }
 
-@Test func aKeyInTheCommandOfWhatHoldsALockIsToldByItsKind() throws {
+@Test func aKeyInTheCommandOrTheFolderOfWhatHoldsALockIsToldByItsKind() throws {
   let name = "test-\(UUID().uuidString)"
   defer { removeTheLock(ofTheGate: name) }
-  try inFolder { folder in
+  try inFolder { beside in
+    let folder = "\(beside)/\(madeUpToken)"
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: false)
     let holder = try aHolder(of: name, in: folder, words: ["KEY=\(madeUpToken)"])
     let process = holder.process
     var lines: [String] = []
@@ -80,7 +82,10 @@ private let notSaid = "what holds it has not said who it is, "
       lines.append(text($0))
     }
     #expect(try holder.program.wait() == .signaled(SIGKILL))
-    #expect(lines.first?.contains("<a GitHub token>") == true, "\(lines)")
+    #expect(
+      lines.first?.contains(#/ by [^,]*<a GitHub token>.* in \/[^ ]*\/<a GitHub token>, process /#)
+        == true,
+      "\(lines)")
     #expect(!lines.joined().contains(madeUpToken), "\(lines)")
   }
 }

@@ -68,8 +68,8 @@ package func holdTheCheckout(
       path: "\(folder)/\(file).lock", what: what,
       elsewhere: ", or have it run in a clone or a worktree of its own",
       fixOfNoFile:
-        ": a run of the gate holds its checkout by this file, so that no other works in it meanwhile, and records what "
-        + "passed in the same folder: where it runs in a sandbox, let it write there"
+        ": a run of the gate holds its checkout by this file, so that no other works in it meanwhile: where it runs in a "
+        + "sandbox, let it write there"
     )
   }
   let ofATry = lock(

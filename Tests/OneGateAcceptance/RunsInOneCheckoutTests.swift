@@ -211,14 +211,17 @@ func runsInTwoWorktreesOrTwoClonesOfOneRepositoryGoSideBySide(other kind: String
 
 /// As in a sandbox that may read the git folder and not write there. A folder in the file's place is refused to everyone,
 /// where a mark that forbids to write is none for a container's root.
-@Test func aRunThatCannotHoldItsCheckoutSaysByWhichFile() throws {
+@Test(arguments: [[], ["src"], ["--step", "src/unit"]])
+func aRunThatCannotHoldItsCheckoutSaysByWhichFile(words: [String]) throws {
   try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
     try write(["gate-run.lock/.keep": ""], in: "\(folder)/.git")
-    let ran = try oneGate("test", in: folder)
+    let ran = try attempt(
+      [try besideTheTests("one-gate"), "test"] + words, in: folder,
+      stoppingAfter: secondsUntilATestGivesUp)
     #expect(ran.end == .exited(1))
     #expect(
       ran.text.asOneLog.contains(
-        #/gate: cannot open \/[^\n]*\/\.git\/gate-run\.lock, by which the checkout \/[^\n]* is held: [^\n]*let it write there/#
+        #/gate: cannot open \/[^\n]*\/\.git\/gate-run\.lock, by which the checkout \/[^\n]* is held: [^\n]*so that no other works in it meanwhile: where it runs in a sandbox, let it write there/#
       ),
       "\(ran.text.asOneLog)")
   }

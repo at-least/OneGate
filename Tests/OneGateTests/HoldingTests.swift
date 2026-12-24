@@ -227,6 +227,19 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   #expect(!own.said(at: at).contains("; for"))
 }
 
+/// Another program may have written the file, and a folder be named by whoever made it.
+@Test func aHolderTellsNoKeyOfAGateInsideItNorOfItsFolder() throws {
+  try inFolder { folder in
+    try write(
+      ["place": "in the step app/\(madeUpToken)", "further": "in \(madeUpToken)"], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: placeFurtherIn(than: "\(folder)/place"), withDestinationPath: "\(folder)/further")
+    let work = HolderOfALock.Work(text: "in a try", since: Date(), inside: "\(folder)/place")
+    #expect(
+      work.saidInside == " (there, in the step app/<a GitHub token> (there, in <a GitHub token>))")
+  }
+}
+
 @Test func theProcessesAboveThisOneAreTheOnesThatStartedIt() throws {
   let above = processesAbove()
   #expect(above.first == getppid())

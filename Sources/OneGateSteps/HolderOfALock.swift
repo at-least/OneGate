@@ -15,8 +15,9 @@ struct HolderOfALock: Codable, Equatable, Sendable {
     /// it: ` (there, in the run in the container gate-7-a (there, in the step app/unit))`.
     var saidInside: String {
       guard let inside else { return "" }
-      return [inside, placeFurtherIn(than: inside)].compactMap { firstLines(ofFile: $0).first }
-        .reversed().reduce("") { " (there, \($1)\($0))" }
+      return [inside, placeFurtherIn(than: inside)].compactMap {
+        firstLines(ofFile: $0).first.map { onOneLineWithoutKeys(String($0)) }
+      }.reversed().reduce("") { " (there, \($1)\($0))" }
     }
   }
 
@@ -25,6 +26,7 @@ struct HolderOfALock: Codable, Equatable, Sendable {
   let process: Int32
   /// The set of numbers that `process` is one of (`numbersOfProcesses`).
   let numbers: String
+  /// The one it is in, each key in its path told by its kind too.
   let folder: String
   /// When it took the lock.
   let since: Date
@@ -36,7 +38,8 @@ struct HolderOfALock: Codable, Equatable, Sendable {
       onOneLineWithoutKeys(typedInAShell(CommandLine.arguments)), to: .firstCharacters(300))
     return HolderOfALock(
       command: leavesOut ? "\(command) …" : command, process: getpid(),
-      numbers: numbersOfProcesses(), folder: folderOfTheGate, since: since, work: work)
+      numbers: numbersOfProcesses(), folder: onOneLineWithoutKeys(folderOfTheGate), since: since,
+      work: work)
   }
 
   /// Whether its process's number names it here too.

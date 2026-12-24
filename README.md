@@ -279,7 +279,11 @@ is `true` is left out where it is not so.
   second waits until the first has ended, by the file `gate-run.lock` of the checkout's own git folder. Two worktrees or
   two clones wait for none of that. A step whose program starts `one-gate test` in the same checkout would wait for
   itself, and is refused at once. Only `one-gate test` is held off so: a build started by hand beside a run, or a
-  `one-gate format`, writes in the checkout all the same. `"lock"` is for what several checkouts of a machine share: a
+  `one-gate format`, writes in the checkout all the same. So do the programs of a run that was killed by SIGKILL, which
+  go on beside the next run until they end or are ended by hand, and an older `one-gate`, which holds no checkout. A step
+  whose `one-gate test` has process numbers of its own, as in a container or in a sandbox, or no `/proc`, does not see
+  that the run around it started it: it is not refused, waits for that run for ever, and shows it by the line of its wait
+  alone, which says that the holder's number is none of its own. `"lock"` is for what several checkouts of a machine share: a
   port, a server, the cores. It names the one run at a time of all the gates that give that name, by the file
   `~/.cache/onegate/locks/<name>.lock`, for `onegate` and `one-gate` alike, and is taken after the checkout. A run that
   waits, for either, for its turn at a Mac's simulators or for another lock of OneGate's, is told at once, each minute,
