@@ -192,6 +192,44 @@ func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) thro
   }
 }
 
+/// Unlocked, the file is SwiftPM's as any other is, and the refusal prints nothing of it but the start of its hash.
+@Test func pinsOfGitCryptsAreHeldToTheirManifestWhereTheyAreUnlocked() throws {
+  try inRepository([
+    ".gitattributes": "app/** filter=git-crypt diff=git-crypt\n",
+    "app/Package.swift": "// swift-tools-version: 6.2\n",
+    "app/Package.resolved": #"{"originHash": "00", "pins": [], "version": 3}"#,
+  ]) { folder in
+    let refused = try refusal(in: folder)
+    #expect(
+      refused?.hasPrefix("app/Package.resolved: its originHash is 00…, ") == true,
+      "\(refused ?? "nothing is refused")")
+  }
+}
+
+/// What a locked checkout holds may be right once it is unlocked, so nothing tells its reader to delete it, while another
+/// file keeps its command.
+@Test func pinsThatGitCryptKeepsLockedAreToBeUnlockedAndNotDeleted() throws {
+  let package = "// swift-tools-version: 6.2\n"
+  let encrypted = "\0GITCRYPT\0 as git-crypt begins each file it encrypts"
+  try inRepository([
+    ".gitattributes": "app/Package.resolved filter=git-crypt diff=git-crypt\n",
+    "app/Package.swift": package, "app/Package.resolved": encrypted,
+    "App.xcworkspace/xcshareddata/swiftpm/Package.resolved": encrypted,
+  ]) { folder in
+    let locked =
+      "app/Package.resolved: it cannot be read, and SwiftPM stops at it, as git-crypt encrypts it and this checkout is "
+      + "locked: unlock it by git-crypt unlock, or git-crypt unlock <the key's file> where its key is in a file, and do "
+      + "not delete it, as what it holds is not known to be wrong"
+    let alone = try refusal(in: folder)
+    #expect(alone == locked)
+    let stale = #"{"originHash": "00", "pins": [], "version": 3}"#
+    try write(["b/Package.swift": package, "b/Package.resolved": stale], in: folder)
+    let both = try #require(try refusal(in: folder))
+    #expect(both.hasPrefix("\(locked)\nb/Package.resolved: its originHash is 00…, "), "\(both)")
+    #expect(both.contains(": rm b/Package.resolved && swift package"), "\(both)")
+  }
+}
+
 /// SwiftPM reads through both, so the command that is printed ends the refusal only where its hash is of the same text.
 @Test func pinsAndAManifestThatAreLinksAreReadThroughThem() throws {
   try inAResolvedRepository(packageIn: "app") { repository, words in
@@ -209,9 +247,21 @@ func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) thro
       ["shared/Package.swift.held": manifest(takingWordsIn: words, note: "why")], in: repository)
     let stale = try #require(try refusal(in: repository))
     #expect(stale.hasPrefix("app/Package.resolved: its originHash is "), "\(stale)")
+    #expect(
+      stale.contains(
+        "…; it is a link, which the command makes a file of its own, and leaves the link's target as it is: rm "
+      ),
+      "\(stale)")
+    let target = "\(repository)/shared/Package.resolved.held"
+    let before = try sha256(of: target)
     try runTheMend(of: "app/Package.resolved", printedIn: stale, in: repository)
     let mended = try refusal(in: repository)
     #expect(mended == nil)
+    let after = try sha256(of: target)
+    #expect(after == before)
+    let made = try FileManager.default.attributesOfItem(
+      atPath: "\(repository)/app/Package.resolved")
+    #expect(made[.type] as? FileAttributeType == .typeRegular)
   }
 }
 
@@ -223,8 +273,9 @@ func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) thro
   (isOfThisSwift: false, tools: "6.3", isRead: true),
 ])
 func theHashIsOfTheManifestSwiftPMReads(isOfThisSwift: Bool, tools: String, isRead: Bool) throws {
-  let printed = try #require(try swiftVersion(in: try answer(["swift", "--version"])))
-  let this = printed.split(separator: ".").prefix(2).joined(separator: ".")
+  // by its numbers, as a snapshot's version, `6.5-dev-<commit>`, is in no manifest's name
+  let running = try versionOfTheSwift(printing: try answer(["swift", "--version"]))
+  let this = "\(running.0).\(running.1)"
   let name = "Package@swift-\(isOfThisSwift ? this : "6.1").swift"
   try inAResolvedRepository(packageIn: ".", manifests: ["Package.swift": "6.2", name: tools]) {
     repository, words in

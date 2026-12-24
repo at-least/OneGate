@@ -625,7 +625,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   changed in the file before it is committed. `one-gate test --all` on Linux looks at this before it begins the
   container too, as the packages read by ssh are fetched by these files. One with no `Package.swift` beside it, as an
   Xcode workspace's, is passed over; one in a hidden folder and one that is a link, or whose manifest is, are held to
-  this too, as SwiftPM reads them.
+  this too, as SwiftPM reads them. One that git-crypt keeps encrypted, as the checkout is locked, is refused with the
+  words to unlock it.
 - A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
   system older than `lowestSystems` in Sources/OneGate/Standard.swift names, or no iOS where a file of its targets has
   `#if os(iOS)` or imports UIKit, and a target of an Xcode project for an older one: `Mutex` is from those two on. Any
@@ -680,9 +681,11 @@ The files checked are every file git lists, tracked or not ignored, but those no
 EDIT.`, read by `isGenerated` in Sources/OneGate/Standard.swift), one published minified (`.min.js`, `.min.css`), a
 submodule or a clone within, whose files are its own gate's, a symbolic link, one whose `filter` attribute is
 `git-crypt`, as a refusal would print a line of the secret where the checkout is unlocked, one in a hidden folder (but
-for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. `one-gate format` lays
-out none of these, so a record a program writes keeps the form it was written in by that first line. The standard's pass
-is recorded for the tree, so a run on files that met it checks nothing again.
+for a simulator, and who decided a thing, looked for there too) and one in a `testdata` folder. A `Package.resolved`
+with a `Package.swift` beside it is looked at all the same where it is a link, in a hidden folder or git-crypt's, as
+SwiftPM reads it there; one in a `testdata` folder or a frozen one is not. `one-gate format` lays out none of the files
+left out, so a record a program writes keeps the form it was written in by that first line. The standard's pass is
+recorded for the tree, so a run on files that met it checks nothing again.
 
 ### The two runs
 

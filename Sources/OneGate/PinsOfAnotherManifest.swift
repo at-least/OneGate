@@ -9,30 +9,50 @@ typealias SwiftVersionNumbers = (Int, Int, Int)
 /// key.
 ///
 /// One with no `Package.swift` beside it is an Xcode project's or workspace's, whose `originHash` is of no manifest. Either
-/// file may be a link, as SwiftPM reads through it.
+/// file may be a link, as SwiftPM reads through it. One that git-crypt keeps encrypted here is refused with the words to
+/// unlock it, as the command that makes a file anew would put another in place of one that may be right.
 func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws {
-  let refused = try files(under: ["."], endingIn: "Package.resolved", repository: repository)
+  let looked = try files(under: ["."], endingIn: "Package.resolved", repository: repository)
     .filter {
       ($0 as NSString).lastPathComponent == "Package.resolved" && !frozen.contains($0)
         && !isInAFolderLeftOut($0, hiddenFoldersRead: true)
-    }.compactMap { try whyItsPinsAreNotGoneBy($0, repository: repository) }
-  if !refused.isEmpty {
-    throw Refused(
-      "\(refused.joined(separator: "\n"))\nSwiftPM writes the SHA-256 of the manifest a Package.resolved was made from "
+        && FileManager.default.fileExists(
+          atPath: "\(folder(of: $0, in: repository))/Package.swift")
+    }
+  let locked = try looked.filter { try isLockedByGitCrypt("\(repository)/\($0)") }
+  let stale = try looked.filter { !locked.contains($0) }
+    .compactMap { try whyItsPinsAreNotGoneBy($0, repository: repository) }
+  var refused = locked.map {
+    "\($0): it cannot be read, and SwiftPM stops at it, as git-crypt encrypts it and this checkout is locked: unlock it by "
+      + "git-crypt unlock, or git-crypt unlock <the key's file> where its key is in a file, and do not delete it, as what "
+      + "it holds is not known to be wrong"
+  }
+  if !stale.isEmpty {
+    refused.append(
+      "\(stale.joined(separator: "\n"))\nSwiftPM writes the SHA-256 of the manifest a Package.resolved was made from "
         + "into it as originHash, and goes by its versions only while that is the manifest's own, a comment's change "
-        + "included: with each file above every build whose build folder does not hold the packages yet, as in a clone or a "
+        + "included: with each such file every build whose build folder does not hold the packages yet, as in a clone or a "
         + "container, resolves anew and asks every package's address for updates, so it fails with no network or key, and "
-        + "where the manifest no longer allows a version there it takes another and says nothing. Run its command above in the repository's root: the file goes first, as swift "
+        + "where the manifest no longer allows a version there it takes another and says nothing. Run the command its line gives in the repository's root: the file goes first, as swift "
         + "package resolve alone leaves the old hash where the versions stay. A version of a range may be newer after "
         + "it, so read what changed in the file before it is committed")
   }
+  if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
+}
+
+private func folder(of pins: String, in repository: String) -> String {
+  let folder = (pins as NSString).deletingLastPathComponent
+  return folder.isEmpty ? repository : "\(repository)/\(folder)"
+}
+
+/// Each file git-crypt encrypts begins with these bytes.
+private func isLockedByGitCrypt(_ file: String) throws -> Bool {
+  try bytes(ofFile: file).starts(with: Data("\0GITCRYPT\0".utf8))
 }
 
 /// What is wrong with the file `pins` and the command that mends it, nil where SwiftPM goes by it.
 private func whyItsPinsAreNotGoneBy(_ pins: String, repository: String) throws -> String? {
-  let folder = (pins as NSString).deletingLastPathComponent
-  let package = folder.isEmpty ? repository : "\(repository)/\(folder)"
-  guard FileManager.default.fileExists(atPath: "\(package)/Package.swift") else { return nil }
+  let package = folder(of: pins, in: repository)
   let manifest = try manifestSwiftPMReads(in: package)
   let now = try sha256(of: "\(package)/\(manifest)")
   let found: String
@@ -56,12 +76,19 @@ private func whyItsPinsAreNotGoneBy(_ pins: String, repository: String) throws -
     ? ""
     : "raise the swift-tools-version of \(manifest) to 5.10 or later first, as SwiftPM writes no originHash for "
       + "\(version.0).\(version.1), then "
+  let isALink =
+    (try? FileManager.default.destinationOfSymbolicLink(atPath: "\(repository)/\(pins)")) != nil
+  let ofTheLink =
+    isALink
+    ? "; it is a link, which the command makes a file of its own, and leaves the link's target as it is"
+    : ""
+  let folder = (pins as NSString).deletingLastPathComponent
   let command =
     typedInAShell(["rm", pins]) + " && "
     + typedInAShell([
       "swift", "package", "--package-path", folder.isEmpty ? "." : folder, "resolve",
     ])
-  return "\(pins): \(found): \(raised)\(command)"
+  return "\(pins): \(found)\(ofTheLink): \(raised)\(command)"
 }
 
 private enum OriginHash {
