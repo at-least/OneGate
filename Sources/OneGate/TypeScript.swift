@@ -287,17 +287,18 @@ private struct CopiesForBiome {
 
   /// Writes the file of `repository` anew where Biome changed its copy.
   func putBack(_ file: String, in repository: String) throws {
-    let laidOut = FileManager.default.contents(atPath: "\(folder)/\(file)")
+    let laidOut: Data
+    do { laidOut = try bytes(ofFile: "\(folder)/\(file)") } catch {
+      throw Refused(
+        "\(file): its copy, which Biome laid out, was not read back, as the system answered \(error.why): the file is left "
+          + "as it was, so run one-gate format again")
+    }
     // the last before the write, as what is saved after it is lost
     try refuseOneSavedMeanwhile(file, in: repository, while: "Biome") {
       HashOfBytes($0) == asCopied[file]
     }
-    guard let laidOut, HashOfBytes(laidOut) != asCopied[file] else { return }
-    // written through, so the file keeps its mode
-    let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: "\(repository)/\(file)"))
-    defer { try? handle.close() }
-    try handle.truncate(atOffset: 0)
-    try handle.write(contentsOf: laidOut)
+    if HashOfBytes(laidOut) == asCopied[file] { return }
+    try writeWhole(laidOut, as: file, in: repository)
   }
 }
 

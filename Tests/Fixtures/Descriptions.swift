@@ -59,13 +59,13 @@ private func shell(_ script: String) -> String {
 
 /// Runs the program `one-gate` these tests were built with, by its name, as it is called: it then has no path of its own
 /// among its words. It takes itself to be on the machine, whatever runs the tests, unless `environment` says otherwise.
-/// `openFiles` are the words of the shell's `ulimit` it is started under, `-Sn 128`.
+/// `first` is a command of the shell that starts it, run before it: `ulimit -Sn 128`.
 public func oneGate(
   _ words: String..., in folder: String, environment: [String: String] = [:],
-  openFiles: String? = nil
+  first: String? = nil
 ) throws -> (end: End, text: String) {
   let path = environment["PATH"] ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
-  let limited = openFiles.map { ["sh", "-c", "ulimit \($0) && exec \"$@\"", "sh"] } ?? []
+  let limited = first.map { ["sh", "-c", "\($0) && exec \"$@\"", "sh"] } ?? []
   return try attempt(
     limited + ["env"] + onThisMachine(environment) + [
       "PATH=\(try folderOfOneGate()):\(path)", "one-gate",

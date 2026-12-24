@@ -644,26 +644,16 @@ private func layOutSwift(_ files: [String], repository: String, say: (Line) -> V
     }
     var isAStopNamed = false
     defer { if isAStopNamed { say(.passed(whatToDoWithTheStopsNamed)) } }
+    let rest =
+      ", as each precondition and preconditionFailure in it, and in the files after it, is not written yet"
     for (file, stops) in written {
       try refuseIfInterrupted()
-      let path = "\(repository)/\(file)"
       let laidOut = String(decoding: try bytes(ofFile: "\(folder)/\(file)"), as: UTF8.self)
       let places = try stops.places(in: laidOut, of: file)
       try refuseOneSavedMeanwhile(
-        file, in: repository, while: "swift-format",
-        rest:
-          ", as each precondition and preconditionFailure in it, and in the files after it, is not written yet"
+        file, in: repository, while: "swift-format", rest: rest
       ) { String(data: $0, encoding: .utf8)?.utf8.elementsEqual(stops.source.utf8) == true }
-      do {
-        // in one go, so that no end of this run leaves half a file
-        try Data(stops.withoutMarks(laidOut).utf8).write(
-          to: URL(fileURLWithPath: path), options: .atomic)
-      } catch {
-        throw Refused(
-          "\(file) cannot be written: \(systemsWords(of: error)): mend that (a new file is put in its place, so this user "
-            + "has to be allowed to write in its folder) and run one-gate format again, as each precondition and "
-            + "preconditionFailure in it, and in the files after it, is as it was")
-      }
+      try writeWhole(Data(stops.withoutMarks(laidOut).utf8), as: file, in: repository, rest: rest)
       // before the next file, as no later run finds a stop that is written
       for (line, message) in places {
         say(

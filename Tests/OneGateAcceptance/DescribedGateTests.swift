@@ -581,9 +581,9 @@ private func inARepositoryOfManySwiftFiles(
 
 @Test func aRepositoryOfMoreSwiftFilesThanTheSoftLimitOfOpenFilesMeetsTheStandard() throws {
   try inARepositoryOfManySwiftFiles { folder in
-    let format = try oneGate("format", in: folder, openFiles: "-Sn 128")
+    let format = try oneGate("format", in: folder, first: "ulimit -Sn 128")
     #expect(format.end == .exited(0), "\(format.text)")
-    let ran = try oneGate("test", in: folder, openFiles: "-Sn 128")
+    let ran = try oneGate("test", in: folder, first: "ulimit -Sn 128")
     #expect(ran.end == .exited(0), "\(ran.text)")
     #expect(ran.text.hasPrefix("gate: one-gate "), "a limit raised is not told: \(ran.text)")
     // what one-gate starts inherits what it raised
@@ -598,7 +598,7 @@ private func inARepositoryOfManySwiftFiles(
     uniqueKeysWithValues: (1...90).map { ("src/Value\($0).swift", "precondition(a, \"x\")\n") })
   files["one-gate.json"] = describedGate(describedStep("unit", "true"))
   try inRepository(files) { folder in
-    let format = try oneGate("format", in: folder, openFiles: "-n 128")
+    let format = try oneGate("format", in: folder, first: "ulimit -n 128")
     #expect(format.end == .exited(0), "\(format.text)")
     #expect(format.text.components(separatedBy: ":1: written as a fatalError").count == 91)
   }
@@ -608,7 +608,7 @@ private func inARepositoryOfManySwiftFiles(
   try inARepositoryOfManySwiftFiles { folder in
     for command in ["standard", "format"] {
       // the hard limit too, so there is nothing to raise the soft one to
-      let refused = try oneGate(command, in: folder, openFiles: "-n 128")
+      let refused = try oneGate(command, in: folder, first: "ulimit -n 128")
       #expect(refused.end == .exited(1))
       #expect(refused.text.contains("error: Unable to open src/Value"), "\(refused.text)")
       #expect(refused.text.contains("swift-format could not open a file"), "\(refused.text)")
@@ -625,7 +625,7 @@ private func inARepositoryOfManySwiftFiles(
 /// swift-format is given the copy of a file with a stop, in a folder that is gone once format ends.
 @Test func whatSwiftFormatSaysOfAFileWithAStopNamesTheFileAndNoCopy() throws {
   try inARepositoryOfManySwiftFiles(endingWith: "precondition(a, \"x\")\n") { folder in
-    let refused = try oneGate("format", in: folder, openFiles: "-n 128")
+    let refused = try oneGate("format", in: folder, first: "ulimit -n 128")
     #expect(refused.end == .exited(1))
     #expect(refused.text.contains("error: Unable to open src/Value"), "\(refused.text)")
     let kept = try #require(refused.text.firstMatch(of: /all it printed: (.+)/)?.1)

@@ -71,7 +71,7 @@ func layOutTheDescription(repository: String) throws -> Bool {
   try refuseOneSavedMeanwhile(descriptionFile, in: repository, while: "one-gate format") {
     $0 == text
   }
-  try wanted.write(to: URL(fileURLWithPath: "\(repository)/\(descriptionFile)"))
+  try writeWhole(wanted, as: descriptionFile, in: repository)
   return true
 }
 

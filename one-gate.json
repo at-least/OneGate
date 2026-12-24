@@ -38,6 +38,16 @@
           "fix": "cut a text by cutWithoutKeys(_:to:), and join its lines by onOneLineWithoutKeys(_:), both of Sources/OneGate/KeysOfServices.swift, which mask its keys first; cut a list in the expression that joins or maps it: list.prefix(20).joined(separator: \", \")"
         },
         {
+          "check": "no-file-is-cut-to-be-written",
+          "why": "a file cut to nothing and then written is lost where the run is killed or the disk is full between the two, and Data.write(to:) with no .atomic cuts it so. This names that one where the line holds \\(repository)/ alone, not a path under a variable's name. Simulator.swift writes a lock's file so, as a new file in its place would not be the one that is locked",
+          "refuse-lines": {
+            "pattern": "truncate\\(atOffset:|\\.write\\(to: .*\\\\\\(repository\\)",
+            "among": ["Sources"],
+            "except": ["Sources/OneGate/Simulator.swift"]
+          },
+          "fix": "write it by writeWhole(_:as:in:rest:), of Sources/OneGate/FilesWritten.swift"
+        },
+        {
           "check": "machine-tests-are-apart",
           "why": "a run of the gate by itself runs none of MachineTests, and says so",
           "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],
