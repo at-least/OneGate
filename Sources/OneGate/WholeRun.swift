@@ -113,7 +113,7 @@ package struct WholeRun {
 
 /// Runs a whole gate by `run`, which is given the words and the variables the gate is started with beside them, and after
 /// a failure the failed steps once more; nil where a run gave way. The variables name a file in which the gate says
-/// where it stopped, and tell the second try that it is one (`SecondTry`). `oneGate` is the
+/// where it stopped, and tell the second try that it is one (`SecondTry`), which records no pass. `oneGate` is the
 /// program's file, and `recordBefore` what the record held before the run. `firstEnded` is told, before a second run begins, whether the first passed and has no note: the
 /// second may give way or not come to an end.
 package func wholeRun(

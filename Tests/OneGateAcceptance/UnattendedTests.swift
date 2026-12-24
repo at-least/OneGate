@@ -577,6 +577,38 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
 
 private let undecided = "gate-undecided/\(system.lowercased())"
 
+/// Another worktree of the clone runs the whole gate of the same files while this one's second try is under way, and
+/// passes: its pass is its own, and stays, so that its `--note` runs no step again. The check that fails first begins that
+/// run itself, so the order is the same each time.
+@Test func aPassThatAnotherWorktreeRecordsDuringTheSecondTryStays() throws {
+  let flaky = describedCheck(
+    "build",
+    """
+    case $PWD in */other) exit 0 ;; esac
+    [ -e ../again ] || { touch ../again; exit 1; }
+    cd ../other && one-gate test --all
+    """)
+  try withAGate("echo ran >>\"$HOME\"/ran", checks: [flaky]) { sent in
+    let other = try sent.anotherWorktree()
+    let ran = try sent.oneGate(
+      beside: ["one-gate": "exec '\(try folderOfOneGate())/one-gate' \"$@\""], "test", "--all",
+      "--note", "--unattended")
+    #expect(ran.end == .exited(76), "\(ran.text)")
+    #expect(
+      ran.text.hasSuffix(", and passed when it ran once more (exit status 76)"), "\(ran.text)")
+    let second = try sent.outputOfTheSecondTry(in: ran.text)
+    #expect(
+      second.contains("gate: no pass is recorded, as this run is the second try of a gate that"),
+      "\(second)")
+    #expect(sent.timesRan() == 2, "one by each: \(ran.text)")
+    let noted = try other.oneGate("test", "--all", "--note")
+    #expect(noted.end == .exited(0), "\(noted.text)")
+    #expect(noted.text.contains(" already passed on "), "\(noted.text)")
+    #expect(sent.timesRan() == 2, "\(noted.text)")
+    #expect(sent.note("gate/\(system.lowercased())")?.hasPrefix("\(system), Swift ") == true)
+  }
+}
+
 /// The other run passes between the two tries: the second finds its pass and runs nothing, which is said and noted as
 /// that. A step failed here all the same, so the run gives the commit no pass, and the next `--note` finds the other's.
 @Test(arguments: [true, false])
@@ -1110,6 +1142,24 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       #expect(sent.timesRan() == 2, "\(ran.text)")
       #expect(try sent.failure() == ["gate: failed at src/unit"], "\(ran.text)")
       #expect(sent.note(undecided) == nil)
+    }
+  }
+
+  /// A second try of every step is in a container too, whose pass this clone does not record.
+  @Test func aCheckThatPassesTheSecondTimeInAContainerLeavesNoPass() throws {
+    let flaky = describedCheck(
+      "build", "[ -e \"$RAN\" ] && exit 0; echo ran >>\"$RAN\"; exit 1")
+    try withAGate("true", checks: [flaky], files: ofAnImage) { sent in
+      let ran = try sent.unattendedInAContainer(passesInside: true)
+      #expect(ran.end == .exited(76), "\(ran.text)")
+      let second = try sent.outputOfTheSecondTry(in: ran.text)
+      #expect(
+        second.contains("and the pass is not recorded in this clone, nor what its steps shipped"),
+        "\(second)")
+      let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: sent.clone)
+      let record = try? String(
+        contentsOfFile: "\(sent.clone)/.git/gate-records/\(tree)", encoding: .utf8)
+      #expect(record == nil, "\(record ?? "")")
     }
   }
 

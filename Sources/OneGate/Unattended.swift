@@ -21,9 +21,6 @@ private struct Ready {
   let name: String
   let commit: String
   let logs: String
-  /// The record of the commit's tree, and its lines before the run.
-  let record: String
-  let recorded: [String]
 }
 
 /// `one-gate test --all --note --unattended`: the whole gate of HEAD, whose end is told by a note on the commit, an exit
@@ -79,16 +76,9 @@ private func ready(
   }
   try deleteOldLogs(in: logs, say: say)
   // asked again, as a file may have changed in the wait for memory
-  let commit = try commitToNoteOn(in: repository)
-  guard let tree = try repository.tree(of: commit) else {
-    throw Refused("git gives no tree of the commit \(commit)")
-  }
-  let record = try repository.recordFile(of: tree)
   return Ready(
     program: program, repository: repository, name: try reviewedName(of: repository.root),
-    commit: commit, logs: logs,
-    record: record,
-    recorded: try linesOfARecord(record))
+    commit: try commitToNoteOn(in: repository), logs: logs)
 }
 
 private let notedAsUndecided =
@@ -134,10 +124,6 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
       run.end == .foundAPass(failed: failed)
       ? (said: run.failures[0].whosePass, inShort: "the files have a pass")
       : (said: "passed when it ran once more", inShort: "the second passed")
-    if run.end == .passedAtTheSecondRun(failed: failed) {
-      // after a check the second run was of every step, whose pass the next --note would tell of as that of a first run
-      try forgetPasses(in: ready.record, notIn: ready.recorded)
-    }
     refusal = try noteUndecided(run, of: commit, in: repository, at: Date(), say: say)
     noted = notedAsUndecided
     ended = "\(failed), and \(then.said)"

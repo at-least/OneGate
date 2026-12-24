@@ -31,7 +31,8 @@ private let gateInTheContainer = "/usr/local/bin/one-gate"
 /// so a path printed there is one here. What it downloads of Swift packages and what a failed step printed stay on the
 /// machine. A pass is recorded in this clone, as that of a run on the machine is. Where the files fix no Swift
 /// (`whatFixesNoSwift`), a pass recorded of the Swift in the image it built ends the run with no container and no times.
-/// `program` is the file the container is given as this program.
+/// `program` is the file the container is given as this program. Of a second try no pass is recorded in this clone; the
+/// container's copy has one, by which it is known that every part passed, and which is gone with it.
 func runInAContainer(
   repository: Repository, names: [String], secondTry: SecondTry? = nil,
   program: () throws -> String = { try ownProgramForTheContainer() }, say: @escaping (Line) -> Void
@@ -139,6 +140,13 @@ func runInAContainer(
     throw Refused(
       "the run in the container passed, and it recorded no pass of \(wanted) for the tree \(tree): its lines above say why"
     )
+  }
+  if secondTry != nil {
+    say(
+      .passed(
+        "gate: every part passed in the container, and the pass is not recorded in this clone, nor what its steps shipped "
+          + "kept, as \(SecondTry.whyNoPassIsRecorded)"))
+    return (0, on, times)
   }
   // before the record, so that a take that fails leaves the tree to run again
   do {

@@ -1024,12 +1024,13 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
   waits for the gate's `"lock"`. It is begun again at a later look. A gate that takes no lock runs beside an agent's, at
   the priority the timer's job gives the background.
 - After a failure each step that failed runs once more, whatever its `"reads"` and `"only-in-all"` say, or every step
-  when the first run does not tell which are to (`stepsToRunAgain` in Sources/OneGate/WhereAGateStopped.swift). The
-  second try runs nothing where a pass of every step for the same files was recorded since the first try began, as by a
-  run in another worktree of the clone, and that is told as what it is. What failed (with the end of the output, where
-  the gate ended by itself and named no step), whether it passed then, the commits since the last full pass and the
-  files all was printed to go to the repository's session by `<tell> linux|macos --from one-gate <repository> <text>`,
-  the system whose gate it is about, once for the same steps in `toldAgainAfter` in
+  when the first run does not tell which are to (`stepsToRunAgain` in Sources/OneGate/WhereAGateStopped.swift). This
+  second try records no pass, as one that comes after a failure is left to chance, and says so
+  (Sources/OneGate/SecondTry.swift). It runs nothing where a pass of every step for the same files was recorded since
+  the first try began, as by a run in another worktree of the clone, and that is told as what it is. What failed (with
+  the end of the output, where the gate ended by itself and named no step), whether it passed then, the commits since
+  the last full pass and the files all was printed to go to the repository's session by `<tell> linux|macos --from
+  one-gate <repository> <text>`, the system whose gate it is about, once for the same steps in `toldAgainAfter` in
   Sources/OneGateBackground/Schedule.swift. What `<tell>` did not deliver (an exit status but 0) is sent again at each
   look, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift goes to the user by `<alert> <text>`, cut to
   `charactersOfAnAlert` there, as does a repository that could not be run for as long.
@@ -1180,11 +1181,12 @@ lacking is no failure of the commit:
 
 With no Swift on the `PATH` none of this is come to, and it ends the same way. All that the gate prints goes into files
 of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift, named as each run begins. After a failure the failed
-steps run once more, as after `one-gate test-main`'s. The end of what each run printed comes first, so that a program
-that keeps the last lines alone has all that is to be known: what failed each time, what is wanted, where it is noted,
-the commits since the last pass noted, and the files with the whole output. That line begins with `All it printed: `,
-and stands at every end once a run began, a pass too; the output before it may hold a line that begins so as well, so
-the last such line is the one. The very last line says how it ended. Its exit status says the same:
+steps run once more, as after `one-gate test-main`'s, and that second try records no pass either. The end of what each
+run printed comes first, so that a program that keeps the last lines alone has all that is to be known: what failed each
+time, what is wanted, where it is noted, the commits since the last pass noted, and the files with the whole output.
+That line begins with `All it printed: `, and stands at every end once a run began, a pass too; the output before it may
+hold a line that begins so as well, so the last such line is the one. The very last line says how it ended. Its exit
+status says the same:
 
 | exit status | how it ended | noted on the commit |
 | --- | --- | --- |

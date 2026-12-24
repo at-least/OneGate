@@ -569,7 +569,7 @@ private func runAll(
     )
   }
   let passes = try StepPasses(
-    of: tree, in: repository, on: on)
+    of: tree, in: repository, on: on, recordingPasses: secondTry == nil)
   let allPassed = try passed(
     parts, in: repository, named: names, since: since, passes: passes, say: say)
   keep(passes, say: say)
@@ -593,6 +593,22 @@ private func runAll(
         .passed(
           "gate: the pass is recorded for no tree\(keptNone), as files changed while it ran: "
             + files.joined(separator: " ")))
+      return 0
+    }
+    if secondTry != nil {
+      // looked at though none is kept, as else a commit whose shipped files a later part writes would pass here
+      if try haveChanged(shipped, in: repository, say: say) {
+        sayToTheStarter(.afterItsLastPart(.shippedFilesChanged), say: say)
+        say(
+          .failed(
+            "gate: every part passed, and that is no pass, as \(StopAfterTheParts.shippedFilesChanged.rawValue): let no "
+              + "later part write what a step ships"))
+        return 1
+      }
+      say(
+        .passed(
+          "gate: every part passed, and the pass is not recorded\(keptNone), as \(SecondTry.whyNoPassIsRecorded)"
+        ))
       return 0
     }
     // before the record, so that a keep that fails leaves the tree to run again
@@ -800,15 +816,6 @@ func standardEntry(on toolchain: String, version: String = oneGateVersion) -> St
   "\(toolchain): \(theStandard)\(version)"
 }
 
-/// Takes from a tree's record the passes of a whole run that `before`, the record's lines then, does not hold.
-func forgetPasses(in record: String, notIn before: [String]) throws {
-  let kept = try linesOfARecord(record).filter {
-    before.contains($0) || $0.contains(": \(theStandard)")
-  }
-  try Data(kept.map { "\($0)\n" }.joined().utf8).write(
-    to: URL(fileURLWithPath: record), options: .atomic)
-}
-
 private let theStandard = "the standard of OneGate "
 
 /// A note's or an entry's line without the program's own SHA-256. The programs of two machines differ in their bytes,
@@ -973,7 +980,7 @@ private func runChanged(
   }
   let passes =
     unrecorded == nil
-    ? try StepPasses(of: tree, in: repository, on: on) : nil
+    ? try StepPasses(of: tree, in: repository, on: on, recordingPasses: secondTry == nil) : nil
   let ran = try runParts(
     parts,
     running: unrecorded == nil

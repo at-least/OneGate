@@ -2,7 +2,8 @@ import Foundation
 
 /// The second try of a whole gate that failed (`wholeRun`), as the gate that is one is told of it: what failed in the
 /// first. Each step named runs, whatever its `reads`, `only-in-all` and the record say of it. The first may have run in a
-/// container, whose record of the steps is gone with it and is of its own Swift.
+/// container, whose record of the steps is gone with it and is of its own Swift. No pass is recorded, of a step or of the
+/// whole: one that comes after a failure is left to chance, and another run's, recorded meanwhile, is none of this one's.
 struct SecondTry: Codable, Equatable {
   /// Those that failed, each as `<part>/<step>`, which `one-gate test` runs. Nil for `one-gate test --all`, where the
   /// first try named no step, or not each step that is to run.
@@ -45,13 +46,16 @@ struct SecondTry: Codable, Equatable {
     return notCounted.tree == tree ? notCounted.lines : .max
   }
 
+  static let whyNoPassIsRecorded =
+    "this run is the second try of a gate that failed, and a pass that comes after a failure is left to chance"
+
   func sayWhatItIs(_ say: (Line) -> Void) {
     let runs =
       steps.map {
         "these steps failed in the first try and run in this one, whatever their reads say: "
           + "\($0.joined(separator: " ")); the others run as one-gate test runs them"
       } ?? "every step runs"
-    say(.passed("gate: this run is the second try of a gate that failed; \(runs)"))
+    say(.passed("gate: no pass is recorded, as \(Self.whyNoPassIsRecorded); \(runs)"))
   }
 }
 
