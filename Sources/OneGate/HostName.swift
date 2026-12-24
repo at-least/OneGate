@@ -27,8 +27,8 @@ private func shortHostNameWritten(_ access: String, throwing: Bool) -> String {
 }
 
 /// Each place that asks Foundation for the machine's name. `ProcessInfo`'s `hostName` and `Host`'s `name` and `names` are
-/// looked up by its addresses on macOS, and `localizedName` is the name its user gave it in the settings there. Linux
-/// answers the first three from the kernel, so a gate that runs there alone never tells. `isOfTests` where the file is a
+/// looked up by its addresses on macOS. Linux answers them from the kernel, so a gate that runs there alone never tells.
+/// `localizedName` asks no network, and is what a Mac's app shows its user as the computer's name. `isOfTests` where the file is a
 /// test's, or of a target that tests alone are built of.
 func hostNamesAskedOfFoundation(
   in tree: SourceFileSyntax, isOfTests: Bool, converter: SourceLocationConverter
@@ -36,14 +36,10 @@ func hostNamesAskedOfFoundation(
   let reader = HostNames(viewMode: .sourceAccurate)
   reader.walk(tree)
   return reader.found.map { node in
-    let isTheUsers = node.declName.baseName.text == "localizedName"
-    return (
+    (
       converter.location(for: node.declName.positionAfterSkippingLeadingTrivia).line,
-      "\(onOneLine(node).text) "
-        + (isTheUsers
-          ? "is on macOS the name that its user gave the machine, and nil on Linux: it is not what hostname -s prints"
-          : "asks the network for the machine's name on macOS, so it waits for that and may give another than hostname -s "
-            + "prints, by the network it is in"),
+      "\(onOneLine(node).text) asks the network for the machine's name on macOS, so it waits for that and may give another "
+        + "than hostname -s prints, by the network it is in",
       isOfTests ? mendInATest(of: node) : mendInAProgram(of: node)
     )
   }
@@ -146,7 +142,7 @@ private final class HostNames: SyntaxVisitor {
     let asked =
       switch node.declName.baseName.text {
       case "hostName": base.contains(/^(?:Foundation\.)?ProcessInfo(?:\.processInfo|\(\))$/)
-      case "name", "names", "localizedName":
+      case "name", "names":
         base.contains(/^(?:Foundation\.)?Host\.current\(\)$/)
       default: false
       }

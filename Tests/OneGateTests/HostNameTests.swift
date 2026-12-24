@@ -12,19 +12,19 @@ private func found(in text: String, of file: String = "Sources/A/A.swift") -> [S
 @Test(arguments: [
   "ProcessInfo.processInfo.hostName", "ProcessInfo().hostName",
   "Foundation.ProcessInfo.processInfo.hostName", "Host.current().name", "Host.current().names",
-  "Foundation.Host.current().name", "Host.current().localizedName",
+  "Foundation.Host.current().name",
   "ProcessInfo\n  .processInfo\n  .hostName",
 ])
 func theMachinesNameAskedOfFoundationIsFound(read: String) throws {
   let one = try #require(found(in: "let a = \(read)").first)
   #expect(one.contains(":\(read.contains("\n") ? 3 : 1): "))
-  #expect(one.contains("nil on Linux") == read.hasSuffix("localizedName"))
   #expect(one.contains("write [shortHostName()] in") == read.hasSuffix("names"))
 }
 
 @Test(arguments: [
   "server.hostName", "request.processInfo.hostName", "Host.current().addresses",
-  "Host.current().address",
+  "Host.current().address", "Host.current().localizedName",
+  "Host.current().localizedName?.lowercased() ?? \"mac\"",
   "Kite.Host.current().name", "Host(name: \"a\").name", "shortHostName()", "url.host()",
 ])
 func anotherHostNameIsPassedOver(read: String) {

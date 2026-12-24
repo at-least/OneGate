@@ -397,7 +397,10 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     function that can throw any error, as a setter, a `deinit`, a `defer` or one that `rethrows`. Not seen: a stop in a
     closure or in the value of a stored variable (`let kites: URL = { … fatalError("…") }()`), as the syntax does not
     tell where an error may leave a closure, and none leaves the other; test support in an Xcode project, a target that
-    no other depends on, and a trap that is no call (`list[9]`).
+    no other depends on, and a trap that is no call (`list[9]`). A function made to end
+    the process, which a test calls in `#expect(processExitsWith:)`, is named too, as nothing in its own file tells it
+    from another. Its stop is written in the closure of that `#expect` instead, where `no-crash-in-tests` lets it stand;
+    where several tests need the function, it ends by `exit(1)`, or by `abort()` where the test is of a signal.
   - `error-is-named`, which is coming, as `one-owner` is (below): an expectation that any error meets, a misspelt file
     name's among them, so that the test passes for another reason than its own. Found are `#expect` and `#require`
     with `throws: (any Error).self` or `Error.self`, `Swift.` before the name or not; with `throws: { _ in true }`;
@@ -427,17 +430,18 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     place for a check too slow for a release; so does one in a file that declares a function, a parameter or a
     variable of that name. Not seen: one given as a value (`let check = assert`).
   - `entry-catches`, which is coming, as `one-owner` is: an error that leaves the program's entry, in a test's program
-    too. That is a `main()` that throws, of a type that is `@main` in the file, and in a `main.swift`, or in a script
-    that begins with `#!`, a `try`, a `throw` or a `for try` at the top level. Swift then ends the program as a crash:
+    too. That is a `main()` that throws, of a type that is `@main` in the file, and a `try`, a `throw` or a `for try` at
+    the top level of a program: a `main.swift`, a script that begins with `#!`, and any file whose top level holds a
+    statement or an expression, as a script of any name. Swift then ends the program as a crash:
     its user reads `Fatal error: Error raised at top level` and a stack around what the error says, which is a refusal
     with its fix. The mend prints the error to the errors and ends with 1. The finding writes it: for a `main()` that
     throws, a second one that catches; for an expression, a function to copy once, as its value is still needed after
     a `do`. What stands in a `do` with a `catch`, in a function, a type or a closure is passed over, and so is an
     `async let`, whose error is thrown where it is awaited. Not seen: an error that no `catch` of its `do` takes
     (`catch let error as KiteError`), as the syntax does not tell which errors there are; a `main()` that throws in
-    another file than the `@main`; and a script of another name with no `#!`.
+    another file than the `@main`; and a script of another name with no `#!` whose top level is declarations alone.
   - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
-    `main.swift`, the file of the `@main` type, a script that begins with `#!`, a `Package.swift`, a test and a file
+    `main.swift`, the file of the `@main` type, a script (as above), a `Package.swift`, a test and a file
     named `Environment.swift`, which a target that starts programs has.
   - `arguments-at-entry`, which is coming, as `one-owner` is (below): `CommandLine.arguments`,
     `ProcessInfo.processInfo.arguments` and `FileManager.default.currentDirectoryPath` outside the same files, as the
@@ -592,7 +596,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
 
     Passed over as right: a list that is counted, asked whether it is empty (`first == nil` too), searched
     (`contains`, `first { … }`, a `filter` or a loop that compares by `==`) or put into a Set; one compared with one
-    name or none; one by a name whose `count` is looked at too; one in the message of an `#expect`; and a loop that
+    name or none; one by a name whose `count` is looked at too; one in the message of an `#expect` or an `Issue.record`; one
+    joined to a text that is only asked what it `contains`; and a loop that
     hashes or writes to what each turn makes for itself. Not seen, though it may have the fault:
     - a list that leaves the function, by `return` or as a parameter, or that a `var` or a property holds;
     - a list compared with a name (`== before`), or added to another;
@@ -600,13 +605,13 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       then printed;
     - an `enumerator` gone over by `nextObject()`, or asked for `skipDescendants()` too, which no array answers;
     - `glob`, `readdir` and the output of `ls`, `find` or another program.
-  - `host-name-is-the-kernels`, which is coming, as `one-owner` is: `ProcessInfo.processInfo.hostName`, and `name`,
-    `names` and `localizedName` of `Host.current()`, in a test too. On macOS the first three ask the network, which may
-    keep the program waiting and may give another name than `hostname -s`; Linux answers them by the kernel, so its gate
-    passes. The last is the name that the user of a Mac gave it, and nil on Linux. The finding gives a function to
+  - `host-name-is-the-kernels`, which is coming, as `one-owner` is: `ProcessInfo.processInfo.hostName`, and `name` and
+    `names` of `Host.current()`, in a test too. On macOS they ask the network, which may keep the program waiting and may
+    give another name than `hostname -s`; Linux answers them by the kernel, so its gate passes. The finding gives a function to
     copy, `shortHostName` of Sources/OneGate/HostName.swift, which asks the kernel by `gethostname` and cuts the name at
     its first dot. In a test, and in a target that tests alone depend on, the function throws where that one stops the
-    program. `addresses` stands, and so does a `hostName` of anything else, as a type may have a property of that
+    program. `addresses` stands, and `localizedName`, which asks no network and is what a Mac's app shows its
+    user as the computer's name; so does a `hostName` of anything else, as a type may have a property of that
     name. Not seen: a `Host` or a `ProcessInfo` given a name first (`let info = ProcessInfo.processInfo`).
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,

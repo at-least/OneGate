@@ -23,8 +23,10 @@ private func lines(_ found: [String]) -> [String] {
 func whatThrowsAtTheTopLevelIsFound(statement: String) {
   let one = statement.contains("#if") ? "\(statement)\n" : "// a comment\n\(statement)\n"
   #expect(lines(found(in: one)) == ["2"])
-  // another file has no top level, and what a function holds is its caller's to catch
-  #expect(found(in: one, of: "Sources/kite/Kite.swift") == [])
+  // a file of declarations alone is no program's top level, whatever its name, and any other is
+  let isDeclared = statement.hasPrefix("let")
+  #expect(lines(found(in: one, of: "scripts/kite.swift")) == (isDeclared ? [] : ["2"]))
+  // what a function holds is its caller's to catch
   #expect(found(in: "func h() throws {\n\(one)}\n") == [])
 }
 

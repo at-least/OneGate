@@ -84,6 +84,7 @@ func aTestDoesNotEndItsProcess(line: String, refused: Bool) {
   ("Sources/A/A.swift", "", true), ("Sources/A/main.swift", "", false),
   ("Sources/A/A.swift", "@main struct A {}\n", false), ("Sources/A/Environment.swift", "", false),
   ("Tests/ATests/Support.swift", "", false), ("Package.swift", "", false),
+  ("scripts/a.swift", "print(1)\n", false), ("Sources/A/A.swift", "func f() {}\n", true),
 ])
 func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) {
   for read in [
@@ -102,6 +103,8 @@ func theEnvironmentIsReadAtTheEntry(file: String, entry: String, refused: Bool) 
   ("Sources/A/A.swift", "@main struct A {}\n", false), ("Sources/A/Environment.swift", "", false),
   ("Tests/ATests/Support.swift", "", false), ("Sources/A/A.swift", "import Testing\n", false),
   ("scripts/a.swift", "#!/usr/bin/env swift\n", false),
+  ("scripts/a.swift", "if true {}\n", false), ("scripts/a.swift", "#Preview { Kite() }\n", true),
+  ("scripts/a.swift", "#if os(Linux)\nprint(1)\n#endif\n", false),
   ("Package.swift", "", false),
 ])
 func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, refused: Bool) {
@@ -113,7 +116,7 @@ func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, r
   ] {
     let found = swiftFindings(
       in: "\(entry)func f(_ a: \(type) = \(read)) {}\n", of: file, builtOnMacOS: true)
-    let line = entry.isEmpty ? 1 : 2
+    let line = entry.count { $0 == "\n" } + 1
     let then =
       read.hasSuffix("arguments")
       ? ""

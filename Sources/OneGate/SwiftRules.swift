@@ -157,7 +157,8 @@ private final class SwiftRules: SyntaxVisitor {
   private let isInATestsFolder: Bool
   /// The file's target, where only test targets depend on that.
   private let targetOfTestsAlone: String?
-  /// Whether the file's statements are the program: a main.swift, or a script that a `#!` starts.
+  /// Whether the file's statements are the program: a main.swift, a script that a `#!` starts, or any other whose top level
+  /// holds a statement or an expression, which the compiler takes of no other file.
   private let isMain: Bool
   private let xcTest: Bool
   private let readsTheEnvironment: Bool
@@ -178,13 +179,24 @@ private final class SwiftRules: SyntaxVisitor {
     tests = importsATestFramework(tree)
     let folders = file.split(separator: "/").map(String.init)
     let name = folders.last ?? file
-    isMain = name == "main.swift" || tree.shebang != nil
+    isMain = name == "main.swift" || tree.shebang != nil || Self.holdsAStatement(tree)
     isInATestsFolder = folders.dropLast().contains { $0.hasSuffix("Tests") }
     readsTheEnvironment =
       tests || isInATestsFolder || isMain
       || ["Environment.swift", "Package.swift"].contains(name)
       || Self.holdsAnEntry(tree)
     super.init(viewMode: .sourceAccurate)
+  }
+
+  private static func holdsAStatement(_ tree: SourceFileSyntax) -> Bool {
+    itemsOfTheFile(tree.statements).contains { item in
+      switch item {
+      case .decl: false
+      case .stmt: true
+      // #Preview { … } declares something, which the parser cannot tell
+      case .expr(let expression): !expression.is(MacroExpansionExprSyntax.self)
+      }
+    }
   }
 
   private static func holdsAnEntry(_ tree: SourceFileSyntax) -> Bool {

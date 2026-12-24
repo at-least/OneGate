@@ -110,7 +110,9 @@ private func use(of node: Syntax, wasCast: Bool) -> Use? {
       case "first" where called == nil: return told("the first of the list is taken")
       case "last" where called == nil: return told("the last of the list is taken")
       case "description": return told("the list is printed")
-      case "joined": return told("its names are joined to one text")
+      case "joined":
+        return called.map { isOnlySearched(Syntax($0)) } == true
+          ? nil : told("its names are joined to one text")
       case "elementsEqual": return told("the list is compared name by name")
       case _ where takesAPart.contains(name) && called != nil:
         // how many there are has no order
@@ -180,6 +182,38 @@ private func use(of node: Syntax, wasCast: Bool) -> Use? {
   return nil
 }
 
+/// Whether all that is asked of a text joined of the names is what it holds, or how much, there or by the name that a `let`
+/// gives it: in what order they stand then changes nothing. What a failed expectation prints of it is no other use.
+private func isOnlySearched(_ joined: Syntax) -> Bool {
+  var here = joined
+  while let above = here.parent {
+    if let member = above.as(MemberAccessExprSyntax.self) {
+      return ["contains", "count", "isEmpty"].contains(member.declName.baseName.text)
+    }
+    if above.is(InitializerClauseSyntax.self) {
+      guard let (name, scope) = nameGiven(to: above) else { return false }
+      let reader = NamesRead(of: name)
+      for each in scope { reader.walk(each) }
+      return !reader.isDeclaredAgain && !reader.found.isEmpty
+        && reader.found.allSatisfy(isOnlySearched)
+    }
+    if above.is(ExpressionSegmentSyntax.self) { return isInAnExpectation(above) }
+    let isAround =
+      above.is(TryExprSyntax.self) || above.is(OptionalChainingExprSyntax.self)
+      || above.is(ForceUnwrapExprSyntax.self) || above.is(LabeledExprSyntax.self)
+      || above.is(LabeledExprListSyntax.self) || above.is(TupleExprSyntax.self)
+    let isBeforeADefault =
+      above.is(SequenceExprSyntax.self)
+      || above.as(ExprListSyntax.self).map { row in
+        row.count == 3 && row.first?.id == here.id
+          && row.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text == "??"
+      } == true
+    guard isAround || isBeforeADefault else { return false }
+    here = above
+  }
+  return false
+}
+
 /// `== nil` and `!= nil`, which ask whether there is one, whichever it is.
 private func isComparedWithNil(_ node: Syntax) -> Bool {
   var here = node
@@ -230,6 +264,9 @@ private func isInAnExpectation(_ node: Syntax) -> Bool {
   var above = node.parent
   while let here = above, !here.is(CodeBlockItemSyntax.self) {
     if here.is(MacroExpansionExprSyntax.self) { return true }
+    if here.as(FunctionCallExprSyntax.self)?.calledExpression.trimmedDescription == "Issue.record" {
+      return true
+    }
     above = here.parent
   }
   return false
@@ -360,6 +397,24 @@ private final class WhatALoopDoes: SyntaxVisitor {
 /// binds it. None is told where that name is given to something else there too, as the syntax would have to tell which is
 /// meant, nor where the count of the list is looked at, as one that holds one name has no order.
 private func use(byTheNameGivenTo value: Syntax, isCast: Bool) -> Use? {
+  guard let (name, scope) = nameGiven(to: value) else { return nil }
+  let reader = NamesRead(of: name)
+  for each in scope { reader.walk(each) }
+  // what else is asked of an enumerator (skipDescendants) an array does not answer
+  guard !reader.isDeclaredAgain, isCast || reader.found.count == 1 else { return nil }
+  let isCounted = reader.found.contains {
+    let member = $0.parent?.as(MemberAccessExprSyntax.self)
+    return member?.base?.id == $0.id
+      && (member?.declName.baseName.text == "count"
+        || member?.parent?.parent?.trimmedDescription.hasSuffix(".dropFirst().isEmpty") == true)
+  }
+  if isCounted { return nil }
+  return reader.found.lazy.compactMap { use(of: $0, wasCast: isCast) }.first
+}
+
+/// The name that a `let` gives the value, and where it is meant: the statements after it, or the body of the `if` that
+/// binds it.
+private func nameGiven(to value: Syntax) -> (name: String, scope: [Syntax])? {
   let name: String?
   let scope: [Syntax]
   if let binding = value.parent?.as(PatternBindingSyntax.self),
@@ -379,19 +434,7 @@ private func use(byTheNameGivenTo value: Syntax, isCast: Bool) -> Use? {
   } else {
     return nil
   }
-  guard let name else { return nil }
-  let reader = NamesRead(of: name)
-  for each in scope { reader.walk(each) }
-  // what else is asked of an enumerator (skipDescendants) an array does not answer
-  guard !reader.isDeclaredAgain, isCast || reader.found.count == 1 else { return nil }
-  let isCounted = reader.found.contains {
-    let member = $0.parent?.as(MemberAccessExprSyntax.self)
-    return member?.base?.id == $0.id
-      && (member?.declName.baseName.text == "count"
-        || member?.parent?.parent?.trimmedDescription.hasSuffix(".dropFirst().isEmpty") == true)
-  }
-  if isCounted { return nil }
-  return reader.found.lazy.compactMap { use(of: $0, wasCast: isCast) }.first
+  return name.map { ($0, scope) }
 }
 
 /// The statements after the one that `declaration` is, in its block. A type's own has none, as another file may read it.

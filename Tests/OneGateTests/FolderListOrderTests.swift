@@ -28,6 +28,12 @@ private let urls = "files.contentsOfDirectory(at: u, includingPropertiesForKeys:
     "its names are joined to one text"
   ),
   ("let a = ((try? \(names)) ?? []).joined()", "its names are joined to one text"),
+  (
+    "let all = try \(names).joined()\nif all.contains(\"a\") { print(all) }",
+    "its names are joined to one text"
+  ),
+  ("#expect(try \(names).joined() == all)", "its names are joined to one text"),
+  ("Kite.record(\"left: \\(try \(names))\")", "the list is written into a text"),
   ("for name in try \(names) { if name != \".a\" { print(name) } }", "a loop prints its names"),
   ("throw Torn(\"\\(try \(names)) are left\")", "the list is written into a text"),
   ("#expect(try \(names) == [\"a\", \"b\"])", "the list is compared name by name"),
@@ -65,7 +71,11 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "let a = try \(names).first { $0.hasSuffix(\".a\") }", "let a = try \(names).isEmpty",
   "let a = try \(names).filter { $0 == \"a\" }.first", "#expect(try \(names) == [\"a\"])",
   "#expect(try \(names) == [])", "#expect(try Set(\(names)) == [\"a\", \"b\"])",
-  "#expect(a, \"\\(try \(names))\")",
+  "#expect(a, \"\\(try \(names))\")", "Issue.record(\"left: \\(try \(names))\")",
+  "let all = try \(names).joined()\n#expect(all.contains(\"a\"))\n#expect(!all.contains(\"b\"), \"\\(all)\")",
+  "let files = try \(names)\nlet all = try files.map(text).joined()\nif all.contains(\"a\") { g() }",
+  "if (try? \(names))?.joined().contains(\"a\") == true { g() }",
+  "let all = ((try? \(names)) ?? []).joined()\nlet a = all.isEmpty",
   "for name in try \(names) { try files.removeItem(atPath: name) }",
   "for name in try \(names) { size += sizes[name] ?? 0 }",
   "for name in try \(names) { print(\".\") }",

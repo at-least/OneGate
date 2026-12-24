@@ -16,8 +16,7 @@ private let whatAUserSees =
   "ends the program as a crash: its user is shown \"Fatal error: Error raised at top level\" and a stack for what "
   + "the error says"
 
-/// Each error that leaves the program's entry: the `main` of an `@main` type that throws, and in a main.swift, or a script that begins with `#!`, a `try` or
-/// a `throw` that no function, no closure and no `do` with a `catch` holds.
+/// Each error that leaves the program's entry: the `main` of an `@main` type that throws, and where `isMain`, as the file's statements are the program, a `try` or a `throw` that no function, no closure and no `do` with a `catch` holds.
 func errorsThatLeaveTheEntry(
   in tree: SourceFileSyntax, isMain: Bool, converter: SourceLocationConverter
 ) -> [FoundInSwift] {
