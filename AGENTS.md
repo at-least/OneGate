@@ -24,5 +24,5 @@ What the Mac alone can do, each started from the Linux machine's main checkout b
 the Mac that `ONE_GATE_MAC` names, as ssh takes it, and runs `make test` there (the Makefile names the copy's folder):
 
 - the macOS branches of the code (`#if os(macOS)`, `#if canImport(Darwin)`) built and tested;
-- the tests of Xcode projects and of iOS simulators (`#if os(macOS)` in Tests/OneGateAcceptance), which Linux does not
-  build.
+- the tests of Xcode projects and of iOS simulators (`#if os(macOS)` in Tests/OneGateAcceptance and
+  Tests/OneGateOnASimulator), which Linux does not build.
