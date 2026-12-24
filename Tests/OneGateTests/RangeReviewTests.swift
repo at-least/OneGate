@@ -195,6 +195,53 @@ private func noted(_ line: String, on commit: String, in clone: String) throws {
   }
 }
 
+/// What is left of a range that was due: none, as another run reviewed it or no noted line is reached any more, or one that
+/// is not due any more, as one that failed waits for a day.
+@Test func aRangeLeftToNoReviewIsSaidToBeReviewedOrNotDueYet() throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    let home = "\(clone)/../home"
+    let ref = "refs/notes/commit-review/fake"
+    let reviewer = Reviewer(
+      name: "fake", model: "m", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
+      environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null", quotaSpent: "q",
+      tell: ["true", "{repository}", "{message}"])
+    func said(after line: String?, on commit: String) throws -> String {
+      if let line {
+        try git(["notes", "--ref", ref, "append", "--message", line, commit], in: clone)
+        try git(["push", "--quiet", "origin", ref], in: clone)
+      }
+      var said: [String] = []
+      let end = try reviewRange(
+        of: clone, by: reviewer, shown: [], home: home, dueAt: Date(timeIntervalSince1970: 0)
+      ) { said.append("\($0)") }
+      #expect(end == nil)
+      return said.joined(separator: "\n")
+    }
+    let unknown = try said(after: nil, on: commits[0])
+    #expect(
+      unknown.contains(
+        "has no range to review now, as no line of fake is noted that \(commits[1].prefix(12)) reaches any more"
+      ), "\(unknown)")
+    _ = try said(after: "fake m start \(commits[0])", on: commits[0])
+    let failed = try said(
+      after:
+        "fake m range \(commits[0])..\(commits[1]) failed at 2026-12-22T07:00:00+0000: it broke",
+      on: commits[1])
+    let due = reviewTimeFormat().string(
+      from: try #require(rangeLineTime("2026-12-23T07:00:00+0000")))
+    #expect(
+      failed.contains(
+        "has no range to review now, as the one up to \(commits[1].prefix(12)) is not due before \(due)"
+      ), "\(failed)")
+    #expect(!failed.contains("another run"), "\(failed)")
+    let reviewed = try said(
+      after: "fake m range \(commits[0])..\(commits[1]) 0", on: commits[1])
+    #expect(
+      reviewed.contains("has no range to review now, as another run reviewed it meanwhile"),
+      "\(reviewed)")
+  }
+}
+
 /// Every byte the reviewer is given of a copy: each object of its repository, and each file under `folders`, its
 /// repository's folder among them.
 private func everythingGiven(copy: String, folders: [String]) throws -> String {

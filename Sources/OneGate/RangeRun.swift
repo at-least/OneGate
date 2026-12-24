@@ -46,15 +46,15 @@ func rangePrompt(
     """
 }
 
-/// The range of a clone reviewed by one of the machine's reviewers, under its lock, and the end noted on origin as R2's line on
-/// the range's tip: its points written as findings first, in one commit with their proofs, and a failure as the range's
-/// failed finding; a spent quota is noted and writes no finding. The range is looked for once the lock is held, as
-/// another run may have reviewed it meanwhile: nil, and said, where none is left, or none due at `dueAt` where that is
-/// given. A review that finished closes the failed findings of the reviewer whose tip it holds, as reviewed. Where
-/// findings of the tip and the reviewer stand with no note (a run ended between its two pushes), the note is written from
-/// them and nothing is reviewed. What is wrong with the machine, for any range, is refused before the range is begun;
-/// any error past that is the range's failure, noted as one, as a range with no note would be the one due longest at
-/// each run, and hold back every other.
+/// The range of a clone reviewed by one of the machine's reviewers, under its lock, and the end noted on origin as R2's
+/// line on the range's tip: its points written as findings first, in one commit with their proofs, and a failure as the
+/// range's failed finding; a spent quota is noted and writes no finding. The range is looked for once the lock is held,
+/// as another run may have had it meanwhile: nil, and said, where none is left, or where the one that is left is not
+/// due at `dueAt`, where that is given, as one that failed meanwhile. A review that finished closes the failed findings
+/// of the reviewer whose tip it holds, as reviewed. Where findings of the tip and the reviewer stand with no note (a
+/// run ended between its two pushes), the note is written from them and nothing is reviewed. What is wrong with the
+/// machine, for any range, is refused before the range is begun; any error past that is the range's failure, noted as
+/// one, as a range with no note would be the one due longest at each run, and hold back every other.
 func reviewRange(
   of clone: String, by reviewer: Reviewer, shown: [String], home: String, dueAt: Date? = nil,
   say: (Line) -> Void
@@ -63,14 +63,21 @@ func reviewRange(
   let repository = try reviewedName(of: clone)
   return try inTurn(of: reviewer, home: home, say: say) {
     try fetchForReviews(clone)
-    guard case .range(let range) = try rangeToReview(in: clone, by: reviewer.name).found,
-      dueAt.map({ range.due <= $0 }) ?? true
-    else {
-      say(
-        .passed(
-          "one-gate review: \(clone) has no range to review now, as another run reviewed it meanwhile"
-        ))
+    func none(as why: String) -> RangeReviewEnd? {
+      say(.passed("one-gate review: \(clone) has no range to review now, as \(why)"))
       return nil
+    }
+    let range: ReviewRange
+    switch try rangeToReview(in: clone, by: reviewer.name).found {
+    case .range(let found): range = found
+    case .reviewed: return none(as: "another run reviewed it meanwhile")
+    case .start(let tip):
+      return none(
+        as: "no line of \(reviewer.name) is noted that \(tip.prefix(12)) reaches any more")
+    }
+    if let dueAt, range.due > dueAt {
+      let due = reviewTimeFormat().string(from: range.due)
+      return none(as: "the one up to \(range.tip.prefix(12)) is not due before \(due)")
     }
     let reviewed = "\(range.excluded.joined(separator: ","))..\(range.tip)"
     say(
@@ -393,6 +400,7 @@ func reviewWaiting(
       do {
         let end = try reviewRange(
           of: next.clone, by: reviewer, shown: machine.shown, home: home, dueAt: now, say: say)
+        if end == nil { range = "the range of \(next.clone), due longest, was left, as said above" }
         if case .failed(_, let why)? = end { throw Refused(refusal(ofAFailureAs: why)) }
       } catch {
         try said(error, of: "\(next.clone) by \(name)")
