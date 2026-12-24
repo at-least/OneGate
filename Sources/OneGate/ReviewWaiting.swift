@@ -42,7 +42,7 @@ func reviewWaiting(
   var run = RunOfReviews(
     given: try WhatARunIsGiven(
       words, from: folder, by: ReviewMachineFile(home: home), home: home),
-    program: try ProgramOfARun(),
+    program: try ProgramOfARun(startedAs: wordsOfTheGate.first ?? ""),
     home: home, times: times, say: say
   ) { try WhatARunIsGiven(words, from: folder, by: $0, home: home, before: $1) }
   // the one place of the run but what this thread does in it: the threads it starts say none of their own
@@ -81,7 +81,9 @@ private struct WhatARunIsGiven {
 /// append or one taking out: a thread that runs no task can await no stream or actor. It holds the end of each review under
 /// way at the most.
 private final class EndsSent: Sendable {
+  // one-owner: synchronous-caller: a review ends in the block of a Thread, which the system calls and which can await nothing
   private let sent = Mutex<[EndSent]>([])
+  // one-owner: synchronous-caller: the thread that runs the command waits by it for those blocks, and can await nothing either
   private let came = DispatchSemaphore(value: 0)
 
   func send(_ one: EndSent) {

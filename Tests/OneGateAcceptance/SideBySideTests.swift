@@ -8,13 +8,15 @@ import Testing
 #if os(Linux)
   /// Shell that goes on once `condition` holds, and has the review fail where it does not within a minute.
   func until(_ condition: String) -> String {
-    """
-    tries=0
-    until \(condition); do
-      tries=$((tries + 1)); [ $tries -lt 1200 ] || { echo "waited a minute for: \(condition.replacing("\"", with: "'"))"; exit 7; }
-      sleep 0.05
-    done
-    """
+    let told = condition.unicodeScalars.split(separator: "\"", omittingEmptySubsequences: false)
+      .map(String.init).joined(separator: "'")
+    return """
+      tries=0
+      until \(condition); do
+        tries=$((tries + 1)); [ $tries -lt 1200 ] || { echo "waited a minute for: \(told)"; exit 7; }
+        sleep 0.05
+      done
+      """
   }
 
   /// `fake` has two reviews at once and `other` one: both repositories are with `fake` while one is with `other` too, which

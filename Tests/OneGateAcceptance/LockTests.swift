@@ -189,7 +189,8 @@ private let notSaid = "what holds it has not said who it is, "
     }
     let first = try begin("first")
     let line = lockPath(of: name).replacing(".lock", with: ".line")
-    let place = try #require(try FileManager.default.contentsOfDirectory(atPath: line).first)
+    let place = try #require(
+      try FileManager.default.contentsOfDirectory(atPath: line).sorted().first)
     let process = try #require(Int32(place.split(separator: "-")[1]))
     #expect(kill(process, SIGSTOP) == 0)
     // else it is left stopped where the test fails

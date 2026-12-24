@@ -124,11 +124,9 @@ package func atOnce<Item: Sendable, Answer: Sendable, Failure: Error>(
   let taken = Mutex(ItemsTaken<Result<Answer, Failure>>())
   let carried = CarriedToAThread()
   DispatchQueue.concurrentPerform(iterations: min(most, items.count)) { _ in
-    carried.given {
-      while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
-        let answer = Result { () throws(Failure) in try work(items[index]) }
-        taken.withLock { $0.answers[index] = answer }
-      }
+    while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
+      let answer = carried.given { Result { () throws(Failure) in try work(items[index]) } }
+      taken.withLock { $0.answers[index] = answer }
     }
   }
   let all = taken.withLock { $0.answers }

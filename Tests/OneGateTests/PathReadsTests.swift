@@ -182,6 +182,6 @@ private let day: TimeInterval = 24 * 60 * 60
     let tree = try answer(git(["rev-parse", "HEAD^{tree}"]), in: folder)
     try FileManager.default.removeItem(
       atPath: "\(folder)/.git/objects/\(tree.prefix(2))/\(tree.dropFirst(2))")
-    #expect(throws: (any Error).self) { try pathsNotReviewed(at: head, in: folder) }
+    #expect(throws: Refused.self) { try pathsNotReviewed(at: head, in: folder) }
   }
 }

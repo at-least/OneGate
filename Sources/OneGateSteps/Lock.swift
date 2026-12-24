@@ -428,6 +428,7 @@ private func heldWithOthers(_ path: String) throws -> Int32 {
 }
 
 /// Set by the first of the threads that end this run by themselves: one watches the checkout, one the gate's lock.
+// one-owner: synchronous-caller: each of the two sets it in the block of a Thread, which the system calls and which can await nothing
 private let endsByItself = Atomic(false)
 
 /// Ends this run as a SIGTERM would, its programs and its cleanup with it, so it answers 143 and records no pass. It is

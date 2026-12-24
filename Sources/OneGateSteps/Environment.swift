@@ -8,6 +8,9 @@ package var environmentOfTheGate: [String: String] { ProcessInfo.processInfo.env
 /// that root.
 package var folderOfTheGate: String { FileManager.default.currentDirectoryPath }
 
+/// The words this process was started with, the name it was called by first.
+package var wordsOfTheGate: [String] { CommandLine.arguments }
+
 /// Whether the gate runs on a machine of GitHub's, which has no file git ignores and keeps nothing after the run.
 package var isOnGitHub: Bool { environmentOfTheGate["GITHUB_ACTIONS"] == "true" }
 

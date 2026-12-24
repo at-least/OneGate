@@ -31,7 +31,7 @@ struct ProgramOfARun {
 
   /// `name` is the first word the program was started with, which a shell looks up on the PATH where it holds no /; one that
   /// leads to another file than the process runs from, as a program that starts another may give any, is not gone by.
-  init(startedAs name: String = CommandLine.arguments.first ?? "") throws {
+  init(startedAs name: String) throws {
     let own = try ownProgram()
     let named = name.contains("/") ? name : (try? programOnPath(name)) ?? own
     let isOwn = URL(fileURLWithPath: named).resolvingSymlinksInPath().path == own

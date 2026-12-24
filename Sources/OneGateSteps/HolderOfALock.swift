@@ -35,7 +35,7 @@ struct HolderOfALock: Codable, Equatable, Sendable {
   /// This process, which took the lock at `since`.
   static func thisProcess(since: Date, work: Work?) -> HolderOfALock {
     let (command, leavesOut) = cutWithoutKeys(
-      onOneLineWithoutKeys(typedInAShell(CommandLine.arguments)), to: .firstCharacters(300))
+      onOneLineWithoutKeys(typedInAShell(wordsOfTheGate)), to: .firstCharacters(300))
     return HolderOfALock(
       command: leavesOut ? "\(command) …" : command, process: getpid(),
       numbers: numbersOfProcesses(), folder: onOneLineWithoutKeys(folderOfTheGate), since: since,
