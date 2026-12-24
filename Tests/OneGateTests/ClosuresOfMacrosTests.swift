@@ -487,3 +487,26 @@ func aBodyThatTheMacroTakesIsWrittenAsAFunction(
       "func isExpected(_ error: any Error) throws -> Bool { … }, under any name the body does not use yet, and give "
         + "#expect the function's name in the closure's place, throws: isExpected; or "))
 }
+
+/// `swift test` whose --filter matches no test runs none and passes, so a test renamed would leave the gate's step green
+/// with the compiler not looked at.
+@Test func theStepThatLooksAtTheCompilerNamesATest() throws {
+  let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../..")
+  let gate = try description(
+    reading: Data(contentsOf: root.appending(path: descriptionFile)),
+    files: Repository(holding: root.path).files())
+  let step = try #require(
+    gate.parts.flatMap(\.steps).first { $0.name == "closure-beside-a-macro" },
+    "one-gate.json has no step closure-beside-a-macro: put it back, or delete this test with the rule"
+  )
+  let filter = try #require(
+    step.run.drop { $0 != "--filter" }.dropFirst().first,
+    "one-gate.json's step closure-beside-a-macro runs \(step.run): add \"--filter\" and the name of the test that looks at the compiler"
+  )
+  let file = "Tests/OneGateAcceptance/ClosuresOfMacrosTests.swift"
+  let tests = try String(contentsOf: root.appending(path: file), encoding: .utf8)
+    .matches(of: /@Test func (\w+)\(/).map { String($0.output.1) }
+  let named =
+    "one-gate.json's step closure-beside-a-macro filters by \(filter), and the tests of \(file) are \(tests)"
+  #expect(tests.contains(filter), "\(named): write the name of the one that looks at the compiler")
+}

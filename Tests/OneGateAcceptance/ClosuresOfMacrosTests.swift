@@ -18,8 +18,23 @@ private enum FaultOfTheCompiler {
     self = wrong == 0 ? .isGone(bodies: answers.count) : .isThere(wrong: wrong, of: answers.count)
   }
 
-  /// What is to be done, on one line. No gate goes red by it, as a machine may get a newer Swift on any day, and another
-  /// repository be built by the older one for long after.
+  /// Whether the Swift that calls itself this is of a branch the fault was seen in. It was mended on 6.5's, a snapshot of
+  /// which, 6.5-dev, may be from before the mend or after it.
+  static func isKnown(in swift: String) -> Bool {
+    guard let version = swift.firstMatch(of: /Swift version (\d+)\.(\d+)/),
+      let major = Int(version.output.1), let minor = Int(version.output.2)
+    else { return false }
+    return major == 6 && (2...4).contains(minor)
+  }
+
+  /// No gate goes red by what a Swift answers, as a machine may get a newer one on any day, and another repository be built
+  /// by the older one for long after. Only a look that could not be made fails, and only where the fault was seen in that
+  /// branch, as there it can be made.
+  func lookIsBroken(for swift: String) -> Bool {
+    if case .wasNotLookedAt = self { Self.isKnown(in: swift) } else { false }
+  }
+
+  /// What is to be done, on one line.
   func said(by swift: String) -> String {
     let stays =
       "Now nothing is to be done: the rule stays, as a repository that OneGate holds may still be built by a Swift that "
@@ -38,6 +53,12 @@ private enum FaultOfTheCompiler {
         + "has it, delete the rule: ClosuresOfMacros.swift and MendsOfMacrosClosures.swift of Sources/OneGate, its case "
         + "in SwiftRules.swift, its place in README.md, the tests in files of those names, and the step "
         + "closure-beside-a-macro of one-gate.json"
+    case .wasNotLookedAt(let why) where Self.isKnown(in: swift):
+      return Self.mark
+        + "is taken to be needed for \(swift), as the fault was seen in Swift 6.2.4, 6.3.3 and 6.4.3, but the look that shows "
+        + "it could not be made: "
+        + "\(why). Mend the look, in Tests/OneGateAcceptance/ClosuresOfMacrosTests.swift, as it is what says of a later "
+        + "Swift that the rule is needed no more"
     case .wasNotLookedAt(let why):
       return Self.mark
         + "may be needed for \(swift) or not, which was not looked at: \(why). \(stays). Mend the look, "
@@ -50,29 +71,18 @@ private enum FaultOfTheCompiler {
 /// 3 variables of one name before it, with the macro first and last: whether two closures meet in a name hangs on both.
 @Test func theRuleStaysWhileThisSwiftMistakesAMacrosClosure() throws {
   let about = try answer(["swiftc", "-print-target-info"])
-  let info = try JSONDecoder().decode(TargetInfo.self, from: Data(about.utf8))
-  let host = "\(info.paths.runtimeResourcePath)/host"
-  let fault: FaultOfTheCompiler =
-    FileManager.default.fileExists(atPath: "\(host)/SwiftSyntaxMacros.swiftmodule")
-    ? try inFolder { try faultFound(in: $0, withTheMacrosOf: host) }
-    : .wasNotLookedAt(why: "\(host) holds no SwiftSyntaxMacros, which the look builds a macro with")
-  print(fault.said(by: info.compilerVersion))
+  let swift = try JSONDecoder().decode(TargetInfo.self, from: Data(about.utf8)).compilerVersion
+  let fault = try inFolder(faultFound)
+  let said = fault.said(by: swift)
+  print(said)
+  #expect(!fault.lookIsBroken(for: swift), "\(said)")
 }
 
-private struct TargetInfo: Decodable {
-  struct Paths: Decodable { let runtimeResourcePath: String }
-  let compilerVersion: String
-  let paths: Paths
-}
+private struct TargetInfo: Decodable { let compilerVersion: String }
 
-private func faultFound(in folder: String, withTheMacrosOf host: String) throws
-  -> FaultOfTheCompiler
-{
-  #if os(macOS)
-    let library = "libKept.dylib"
-  #else
-    let library = "libKept.so"
-  #endif
+/// The macro is a program that answers the compiler's messages itself, each a length of 8 bytes and JSON, as a toolchain
+/// need not hold the SwiftSyntax that macros are written with.
+private func faultFound(in folder: String) throws -> FaultOfTheCompiler {
   let orders = [
     "macroFirst": "let kept = #kept(ask { $0 == 1 })\n\(others)",
     "macroLast": "\(others)\nlet kept = #kept(ask { $0 == 1 })",
@@ -91,13 +101,33 @@ private func faultFound(in folder: String, withTheMacrosOf host: String) throws
   try write(
     [
       "Kept.swift": """
-      import SwiftSyntax
-      import SwiftSyntaxMacros
+      import Foundation
 
-      public struct Kept: ExpressionMacro {
-        public static func expansion(
-          of node: some FreestandingMacroExpansionSyntax, in context: some MacroExpansionContext
-        ) -> ExprSyntax { "\\(node.arguments)" }
+      struct Asked: Decodable {
+        struct Expansion: Decodable { let syntax: Syntax }
+        struct Syntax: Decodable { let source: String }
+        let expandFreestandingMacro: Expansion?
+      }
+
+      // a pipe may give less than is asked for: fewer than `count` bytes are its end
+      func read(_ count: Int) throws -> Data {
+        var held = Data()
+        while held.count < count,
+          let more = try FileHandle.standardInput.read(upToCount: count - held.count), !more.isEmpty
+        { held += more }
+        return held
+      }
+
+      while case let head = try read(8), head.count == 8 {
+        let length = head.reversed().reduce(0) { $0 << 8 | Int($1) }
+        let asked = try JSONDecoder().decode(Asked.self, from: read(length))
+        var said = Data(#"{"getCapabilityResult": {"capability": {"protocolVersion": 1}}}"#.utf8)
+        if let source = asked.expandFreestandingMacro?.syntax.source {
+          let kept = try JSONEncoder().encode(String(source.dropFirst("#kept(".count).dropLast()))
+          said = Data(#"{"expandMacroResult": {"diagnostics": [], "expandedSource": "#.utf8) + kept + Data("}}".utf8)
+        }
+        let size = withUnsafeBytes(of: UInt64(said.count).littleEndian) { Data($0) }
+        try FileHandle.standardOutput.write(contentsOf: size + said)
       }
       """,
       "main.swift": """
@@ -109,14 +139,9 @@ private func faultFound(in folder: String, withTheMacrosOf host: String) throws
       """,
     ], in: folder)
   do {
+    _ = try answer(["swiftc", "Kept.swift", "-o", "kept"], in: folder)
     _ = try answer(
-      [
-        "swiftc", "-emit-library", "-parse-as-library", "-module-name", "Kept", "-I", host, "-L",
-        host, "-lSwiftSyntax", "-lSwiftSyntaxMacros", "-lSwiftSyntaxBuilder", "-Xlinker", "-rpath",
-        "-Xlinker", host, "Kept.swift", "-o", library,
-      ], in: folder)
-    _ = try answer(
-      ["swiftc", "-load-plugin-library", "\(folder)/\(library)", "main.swift", "-o", "asked"],
+      ["swiftc", "-load-plugin-executable", "\(folder)/kept#Kept", "main.swift", "-o", "asked"],
       in: folder)
     let answers = try answer(["\(folder)/asked"]).split(whereSeparator: \.isNewline).map(
       String.init)
@@ -148,4 +173,24 @@ private let others = """
   #expect(said.hasPrefix("closure-beside-a-macro is not needed for Swift 6.5"))
   #expect(said.contains("Now nothing is to be done: the rule stays"))
   #expect(!said.contains("\n"))
+}
+
+/// Else the gate would stay green while nothing looks at the compiler.
+@Test func aLookThatCannotBeMadeIsBrokenOnlyForASwiftKnownToHaveTheFault() {
+  let look = FaultOfTheCompiler.wasNotLookedAt(why: "its macro does not build")
+  for swift in ["Swift version 6.4.3 (swift-6.4.3-RELEASE)", "Apple Swift version 6.2 (swiftlang)"]
+  {
+    #expect(look.lookIsBroken(for: swift))
+    #expect(
+      look.said(by: swift).hasPrefix(
+        "closure-beside-a-macro is taken to be needed for \(swift), as"))
+  }
+  for swift in [
+    "Swift version 6.5-dev (LLVM 2a9d, Swift 8e1c)", "Swift version 6.10", "Swift version 7.0",
+  ] {
+    #expect(!look.lookIsBroken(for: swift))
+    #expect(
+      look.said(by: swift).hasPrefix("closure-beside-a-macro may be needed for \(swift) or not"))
+  }
+  #expect(!FaultOfTheCompiler.isGone(bodies: 8).lookIsBroken(for: "Swift version 6.4.9"))
 }

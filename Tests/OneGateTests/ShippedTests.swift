@@ -74,12 +74,12 @@ private func text(_ lines: [Line]) -> [String] {
       #expect(said.contains(.passed("p: passed build uses")), "\(said)")
       let commit = try gitAnswer(["rev-parse", "HEAD"], in: folder)
       let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
-      let isKept = text(said).firstIndex {
+      let lineKept = text(said).firstIndex {
         $0.hasPrefix("gate: kept out/app for the tree \(tree) in ")
       }
-      let isRecorded = text(said).firstIndex { $0.hasPrefix("gate: recorded for the tree") }
-      let kept = try #require(isKept, "\(said)")
-      let recorded = try #require(isRecorded, "\(said)")
+      let lineRecorded = text(said).firstIndex { $0.hasPrefix("gate: recorded for the tree") }
+      let kept = try #require(lineKept, "\(said)")
+      let recorded = try #require(lineRecorded, "\(said)")
       // kept before the pass is recorded
       #expect(kept < recorded, "\(said)")
       // the checkout's own is not what is given

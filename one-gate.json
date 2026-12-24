@@ -80,11 +80,12 @@
         },
         {
           "step": "closure-beside-a-macro",
-          "why": "the acceptance step runs this test too, but no gate says again what a test prints: here it says whether this machine's Swift still needs the rule, and fails for no Swift",
+          "why": "the acceptance step runs this test too, but no gate says again what a test prints: here it says whether this machine's Swift still needs the rule, and fails where a Swift known to have the fault could not be looked at",
           "run": ["swift", "test", "--skip-build", "--filter", "theRuleStaysWhileThisSwiftMistakesAMacrosClosure"],
+          "prints": ["closure-beside-a-macro "],
           "says": "closure-beside-a-macro ",
           "reads": ["Package.resolved", "Package.swift", "Sources", "Tests/Fixtures", "Tests/OneGateAcceptance"],
-          "fix": "mend the look, in Tests/OneGateAcceptance/ClosuresOfMacrosTests.swift, by the error above"
+          "fix": "mend the look, in Tests/OneGateAcceptance/ClosuresOfMacrosTests.swift, by the error above; with no error above, --filter names no test of that file: write the name of the one that looks at the compiler"
         }
       ]
     }
