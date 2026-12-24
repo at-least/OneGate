@@ -8,18 +8,22 @@ import Testing
 
 /// Runs `one-gate format` in a repository of `files` and a gate's description, with a stand-in for Biome, by its path
 /// under a home of the run's own. The stand-in runs `script` in the folder of the copies, `$repository` the repository,
-/// and reports no finding. `first` is a command of the shell that starts the run, run before it in the repository.
+/// and reports no finding; one for shfmt, where `shfmt` is given, runs that in the repository, once Biome's files are
+/// written. `first` is a command of the shell that starts the run, run before it in the repository.
 private func format<Seen>(
-  _ files: [String: String], withBiomeAs script: String, first: String? = nil,
+  _ files: [String: String], withBiomeAs script: String, shfmt: String? = nil, first: String? = nil,
   _ look: (_ folder: String, _ ended: (end: End, text: String)) throws -> Seen
 ) throws -> Seen {
   let gate = ["src/a": "", "one-gate.json": describedGate(describedStep("unit", "true"))]
   return try inRepository(gate.merging(files) { $1 }) { folder in
     let home = "\(folder)/../home"
-    let biome = PinnedTool.biome
-    let program =
-      "\(home)/\(toolsFolderInHome)/\(biome.name)-\(biome.version)/unpacked/\(biome.program)"
-    let text = """
+    func stand(inFor tool: PinnedTool, by text: String) throws {
+      let program =
+        "\(home)/\(toolsFolderInHome)/\(tool.name)-\(tool.version)/unpacked/\(tool.program)"
+      try write([program: text], in: "")
+      try makeExecutable(program)
+    }
+    let biome = """
       #!/bin/sh
       for word; do case $word in --reporter-file=*) report=${word#*=} ;; esac; done
       repository=\(quotedForTheShell(folder))
@@ -27,8 +31,8 @@ private func format<Seen>(
       echo '{"diagnostics": []}' >"$report"
 
       """
-    try write([program: text], in: "")
-    try makeExecutable(program)
+    try stand(inFor: .biome, by: biome)
+    if let shfmt { try stand(inFor: .shfmt, by: "#!/bin/sh\n\(shfmt)\n") }
     let ended = try oneGate(
       "format", in: folder, environment: ["HOME": home, "CFFIXED_USER_HOME": home], first: first)
     return try look(folder, ended)
@@ -174,3 +178,25 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
     "\(ended.text)")
   #expect(ended.text.contains("c.swift:"), "\(ended.text)")
 }
+
+#if os(Linux)
+  /// The bytes of every file held to the end would grow with the repository.
+  @Test func theFilesLaidOutAreNotHeldInMemory() throws {
+    let (count, megabytes) = (64, 2)
+    let sheet = String(repeating: "\n", count: megabytes << 20)
+    var files = Dictionary(uniqueKeysWithValues: (1...count).map { ("a\($0).css", sheet) })
+    files["a.sh"] = "#!/bin/sh\n"
+    let peak = try format(
+      files, withBiomeAs: "for file in *.css; do echo >>\"$file\"; done",
+      shfmt: "grep VmHWM /proc/$PPID/status >.git/peak"
+    ) { folder, ended in
+      #expect(ended.end == .exited(0), "\(ended.text)")
+      #expect(ended.text.contains(" a\(count).css"), "\(ended.text)")
+      return try String(contentsOfFile: "\(folder)/.git/peak", encoding: .utf8)
+    }
+    let kilobytes = try #require(
+      peak.split(whereSeparator: \.isWhitespace).compactMap { Int($0) }.first)
+    #expect(
+      kilobytes < count * megabytes << 10, "\(kilobytes) kB, of files of \(count * megabytes) MB")
+  }
+#endif

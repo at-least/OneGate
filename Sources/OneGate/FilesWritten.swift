@@ -10,6 +10,8 @@ struct HashOfBytes: Equatable {
     unsafe bytes.withUnsafeBytes { unsafe hasher.combine(bytes: $0) }
     hash = hasher.finalize()
   }
+
+  init(_ text: String) { self.init(Data(text.utf8)) }
 }
 
 /// Refuses to write over `file` of `repository` where an editor or another agent saved it, or took it away, while `tool`

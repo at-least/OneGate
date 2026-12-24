@@ -579,17 +579,17 @@ package func rewriteToTheStandard(
   let swift = try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
   let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
   let web = try scriptsAndStylesheets(repository: repository, frozen: frozen)
-  func bytes(_ file: String) -> Data? {
-    FileManager.default.contents(atPath: "\(repository)/\(file)")
+  func held(_ file: String) -> HashOfBytes? {
+    FileManager.default.contents(atPath: "\(repository)/\(file)").map { HashOfBytes($0) }
   }
   let python = try pythonWrittenByHand(repository: repository, frozen: frozen)
   let shell = try shellWrittenByHand(repository: repository, frozen: frozen)
   let all = swift + kotlin + web + python + shell
   let before = Dictionary(
-    all.map { ($0, bytes($0)) }, uniquingKeysWith: { first, _ in first })
+    all.map { ($0, held($0)) }, uniquingKeysWith: { first, _ in first })
   var describedAnew = false
   func changed() -> [String] {
-    all.filter { before[$0] != bytes($0) } + (describedAnew ? [descriptionFile] : [])
+    all.filter { before[$0] != held($0) } + (describedAnew ? [descriptionFile] : [])
   }
   // a file one tool cannot parse leaves the other languages laid out
   do {
@@ -667,7 +667,7 @@ private func layOutSwift(_ files: [String], repository: String, say: (Line) -> V
       let places = try stops.places(in: laidOut, of: file)
       try refuseOneSavedMeanwhile(
         file, in: repository, while: "swift-format", rest: rest
-      ) { String(data: $0, encoding: .utf8)?.utf8.elementsEqual(stops.source.utf8) == true }
+      ) { String(data: $0, encoding: .utf8).map { HashOfBytes($0) } == stops.source }
       try writeWhole(Data(stops.withoutMarks(laidOut).utf8), as: file, in: repository, rest: rest)
       // before the next file, as no later run finds a stop that is written
       for (line, message) in places {

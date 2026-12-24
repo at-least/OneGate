@@ -194,8 +194,8 @@ private struct Written {
 /// puts an `else` that returns before the block it followed, with the stops of both, so to count them would name
 /// another's line. A mark is as wide as `fatalError`, so the lines break where they would with that.
 struct StopsWritten {
-  /// The text as the file had it.
-  let source: String
+  /// The text as the file had it, to tell whether it still is.
+  let source: HashOfBytes
   fileprivate(set) var marked: String
   /// The mark of each stop written and its message's source, which has the marks of the stops in it.
   fileprivate(set) var stops: [(mark: String, message: String)] = []
@@ -226,7 +226,7 @@ struct StopsWritten {
 /// (`isWrittenByTheFormat`), as the rule wants it. It is nil where there is none: a test's are left, as there no stop is
 /// to be, and so are those of a file that does not parse.
 func withStopsThatSayWhy(_ text: String) -> StopsWritten? {
-  var written = StopsWritten(source: text, marked: text)
+  var written = StopsWritten(source: HashOfBytes(text), marked: text)
   var number = 9_999
   func nextMark() -> String {
     // a name the text has already is no mark, as it would be written back as fatalError
