@@ -57,7 +57,8 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
   func thisMachinesPassSaysWhereTheImageMayHaveAnotherSwiftByNow(image: String) throws {
     try inRepository([containerFile: "FROM \(image)\n"]) { folder in
       let part = Part("src") { (steps) throws(PartStopped) in try steps.step("unit") {} }
-      #expect(runGate([part], repository: folder, run: .all) { _ in } == 0)
+      let ended = runGate([part], repository: folder, run: .all) { _ in }
+      #expect(ended == 0)
       var said: [Line] = []
       let status = try refuseUnlessPassedHere(["src"], in: folder) { said.append($0) }
       #expect(status == 0)

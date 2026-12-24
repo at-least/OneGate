@@ -77,9 +77,10 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     let lines = hung.text.split(separator: "\n")
     #if os(Linux)
       // the last of them swift test holds until the process of the tests has ended
-      let stacks = try #require(
-        lines.first { $0.hasPrefix("the stacks of every thread as it hung: ") })
-      let file = try #require(stacks.split(separator: " ").last { $0.hasPrefix("/") })
+      let told = lines.first { $0.hasPrefix("the stacks of every thread as it hung: ") }
+      let stacks = try #require(told)
+      let path = stacks.split(separator: " ").last { $0.hasPrefix("/") }
+      let file = try #require(path)
       let whole = try String(contentsOfFile: String(file), encoding: .utf8)
       #expect(whole.contains("\nBacktrace took "), "\(whole)")
     #endif

@@ -147,13 +147,15 @@ private func shortOfHead(in folder: String) throws -> String {
     let read = ended(["--commit", "HEAD"], in: folder)
     #expect(read.status == keyFound)
     let places = read.said.split(separator: "\n").prefix { $0.contains("commit \(short), ") }
+    let toldAt = places.map { $0.replacing("one-gate private-names: ", with: "") }
     #expect(
-      places.map { $0.replacing("one-gate private-names: ", with: "") }
+      toldAt
         == (madeUpKeys.map(\.kind) + [inPEM]).enumerated().map {
           "commit \(short), src/a.swift:\($0.offset + 1): \($0.element)"
         })
     let pem = MadeUpKey(kind: inPEM, beginning: line("BEGIN"), body: body(40))
-    #expect((madeUpKeys + [pem]).filter { tells(read.said, of: $0) }.map(\.beginning) == [])
+    let told = (madeUpKeys + [pem]).filter { tells(read.said, of: $0) }
+    #expect(told.map(\.beginning) == [])
   }
 }
 
@@ -740,10 +742,9 @@ private func commitAKey(in folder: String) throws {
           + "given to --replaced-by make one with what stands beside them: give words that no key begins with ("
       ),
       "\(refused)")
-    #expect(
-      ended(
-        ["--text", "../text.md", "--replaced-by", "X"], in: folder, print: { printed.append($0) }
-      ).status == 0)
+    let short = ended(
+      ["--text", "../text.md", "--replaced-by", "X"], in: folder, print: { printed.append($0) })
+    #expect(short.status == 0)
     #expect(printed == ["of X.Ab\(made.body)\n"])
   }
 }
@@ -759,8 +760,10 @@ private func commitAKey(in folder: String) throws {
       ["--text", "\(anthropic.whole).md", "--replaced-by", "X"],
     ].map { ended($0, in: folder) }
     #expect(given.map(\.status) == [1, 1, 1, 1, privateNameFound, 0])
-    #expect(given.filter { tells($0.said, of: anthropic) }.map(\.said) == [])
-    #expect(given.filter { !$0.said.contains("an Anthropic key") }.map(\.said) == [])
+    let telling = given.filter { tells($0.said, of: anthropic) }
+    #expect(telling.map(\.said) == [])
+    let namingNoKind = given.filter { !$0.said.contains("an Anthropic key") }
+    #expect(namingNoKind.map(\.said) == [])
   }
 }
 

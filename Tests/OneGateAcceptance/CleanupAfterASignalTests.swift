@@ -137,8 +137,10 @@ private func names(in folder: String) throws -> [String] {
       #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
       let calls = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
         .split(separator: "\n")
-      #expect(calls.count { $0.hasPrefix(deletion) } == 1, "\(calls)")
-      #expect(calls.count { $0 == "went on" } == 1, "\(calls)")
+      let deletions = calls.count { $0.hasPrefix(deletion) }
+      #expect(deletions == 1, "\(calls)")
+      let endsOfTheWait = calls.count { $0 == "went on" }
+      #expect(endsOfTheWait == 1, "\(calls)")
       let left = try names(in: home).filter { $0 == "image" || $0.hasPrefix("container-") }
       #expect(left == [], "\(ran.text)")
       #expect(try names(in: "\(home)/.cache/one-gate/containers") == [], "\(ran.text)")

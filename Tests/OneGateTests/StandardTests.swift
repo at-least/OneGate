@@ -412,7 +412,8 @@ private let renamedFromApp = PrivateRepository(
           + "whose full gate runs") == true,
       "\(renamed?.description ?? "")")
     try check { ["owner/other"] }
-    try check { throw Refused("no gh") }
+    func unanswered() throws -> [PrivateRepository] { throw Refused("no gh") }
+    try check(unanswered)
     #expect(said.count == 2)
     #expect(
       said.first?.contains(
@@ -468,7 +469,8 @@ private let renamedFromApp = PrivateRepository(
     #expect(
       said.last?.contains("owner/app is private itself, as the former name of owner/heron") == true,
       "\(said)")
-    try check { throw Refused("no gh") }
+    func unanswered() throws -> [PrivateRepository] { throw Refused("no gh") }
+    try check(unanswered)
     #expect(
       said.last?.contains("is not known, as GitHub did not say: no gh") == true, "\(said)")
 

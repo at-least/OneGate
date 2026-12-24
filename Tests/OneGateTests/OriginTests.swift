@@ -95,12 +95,17 @@ private let gateWorkflowPath = ".github/workflows/gate.yml"
             == "\(clone) is the repository of findings that /home/me/review.json names, whose commits one-gate writes "
             + "itself, so nothing of it is reviewed", "\(findings)")
       }
-      #expect(try (others + [away]).filter { try passedOver($0, findings) != nil } == [])
+      let withFindings = try (others + [away]).filter { try passedOver($0, findings) != nil }
+      #expect(withFindings == [])
     }
     #expect(try passedOver(away, elsewhere) != nil)
-    #expect(try (others + clones).filter { try passedOver($0, elsewhere) != nil } == [])
+    let withFindingsElsewhere = try (others + clones).filter {
+      try passedOver($0, elsewhere) != nil
+    }
+    #expect(withFindingsElsewhere == [])
     // a machine's file that names no findings
-    #expect(try (others + clones + [away]).filter { try passedOver($0, nil) != nil } == [])
+    let withNone = try (others + clones + [away]).filter { try passedOver($0, nil) != nil }
+    #expect(withNone == [])
     let without = try clone("without", from: nil)
     #expect(
       try passedOver(without, elsewhere)

@@ -93,7 +93,8 @@ func aMessageWhoseTrailersGitDoesNotReadIsRefused(message: String) throws {
   try withUnpushed(["Title\n\nGate: swift test\nUntested: none"]) { folder in
     var said: [Line] = []
     try refuseMessagesWithoutTheirTrailers(repository: folder) { said.append($0) }
-    let line = try #require(said.first)
+    let first = said.first
+    let line = try #require(first)
     guard case .passed(let text) = line else {
       Issue.record("\(line) is no pass")
       return

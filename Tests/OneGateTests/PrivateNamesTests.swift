@@ -712,7 +712,8 @@ private func messageChecked(
     #expect(ending(["--commit", "HEAD"]) == 0, "none found")
     #expect(ending(["--commit", "nowhere"]) == 1, "no commit")
     #expect(ending(["HEAD"]) == 1, "other words")
-    #expect(try inFolder { ending(["--commit", "HEAD"], in: $0) } == 1, "no checkout")
+    let withNoCheckout = try inFolder { ending(["--commit", "HEAD"], in: $0) }
+    #expect(withNoCheckout == 1, "no checkout")
     let outside = try inFolder { nowhere in
       var said: [Line] = []
       _ = privateNamesMain(["--commit", "HEAD"], in: nowhere, say: { said.append($0) })

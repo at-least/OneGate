@@ -412,7 +412,7 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
       { _ = try plansToReview(in: folder, by: ["one"]) },
       { _ = try rangeToReview(in: folder, by: "one") },
     ] {
-      let refused = #expect(throws: Refused.self) { try look() }
+      let refused = #expect(throws: Refused.self, performing: look)
       let text = refused?.description ?? ""
       #expect(text.contains("refs/remotes/origin/old, which is gone there"), "\(text)")
       #expect(text.contains("git remote set-head origin --auto"), "\(text)")
@@ -489,7 +489,7 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
       { _ = try hasBegunItsRanges("one", lines: lines, in: folder) },
       { _ = try startsNoted(by: "one", lines: lines, in: folder) },
     ] {
-      let refused = #expect(throws: Refused.self) { try look() }
+      let refused = #expect(throws: Refused.self, performing: look)
       let text = refused?.description ?? ""
       #expect(text.contains("whether \(started.prefix(12)) of a "), "\(text)")
       #expect(text.contains(" is a commit is not known in "), "\(text)")

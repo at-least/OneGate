@@ -64,21 +64,22 @@ private func text(_ lines: [Line]) -> [String] {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     try inFolder { target in
       // nothing ran yet
+      let unrun = refusal { try giveShipped(into: target, repository: folder) { _ in } }
       #expect(
-        refusal { try giveShipped(into: target, repository: folder) { _ in } }.hasPrefix(
+        unrun.hasPrefix(
           "no run of one-gate test --all passed on this machine for the tree "))
       var said: [Line] = []
-      #expect(runGate([shipping(folder)], repository: folder, run: .all) { said.append($0) } == 0)
+      let ended = runGate([shipping(folder)], repository: folder, run: .all) { said.append($0) }
+      #expect(ended == 0)
       #expect(said.contains(.passed("p: passed build uses")), "\(said)")
       let commit = try gitAnswer(["rev-parse", "HEAD"], in: folder)
       let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
-      #expect(
-        text(said).contains { $0.hasPrefix("gate: kept out/app for the tree \(tree) in ") },
-        "\(said)")
+      let kept = text(said).firstIndex {
+        $0.hasPrefix("gate: kept out/app for the tree \(tree) in ")
+      }
+      let recorded = text(said).firstIndex { $0.hasPrefix("gate: recorded for the tree") }
       // kept before the pass is recorded
-      #expect(
-        text(said).firstIndex { $0.hasPrefix("gate: kept out/app") }
-          ?? .max < text(said).firstIndex { $0.hasPrefix("gate: recorded for the tree") } ?? .min)
+      #expect(try #require(kept, "\(said)") < #require(recorded, "\(said)"))
       // the checkout's own is not what is given
       try "changed after".write(toFile: "\(folder)/out/app", atomically: true, encoding: .utf8)
       var given: [Line] = []
@@ -93,8 +94,9 @@ private func text(_ lines: [Line]) -> [String] {
       let place = "\(folder)/.git/gate-shipped/\(tree)-\(GateSystem.current.rawValue)"
       try "tampered".write(
         toFile: "\(place)/files/out/app", atomically: true, encoding: .utf8)
+      let changed = refusal { try giveShipped(into: target, repository: folder) { _ in } }
       #expect(
-        refusal { try giveShipped(into: target, repository: folder) { _ in } }.contains(
+        changed.contains(
           "is not the file its run kept, as its sha256 differs"))
 
       // nor one whose run's pass is not recorded
@@ -140,7 +142,7 @@ private func text(_ lines: [Line]) -> [String] {
       [part], running: .changed(sinceLastPass: nil), files: [], root: folder
     ) { said.append($0) }
     #expect(ran.ends == ["failed at p/build"])
-    #expect(ran.shipped.isEmpty)
+    #expect(ran.shipped == [])
     #expect(
       said.contains(
         .failed(
@@ -157,8 +159,8 @@ private func text(_ lines: [Line]) -> [String] {
     let ran = try runParts(
       [shipping(folder)], running: .changed(sinceLastPass: nil), files: [], root: folder
     ) { said.append($0) }
-    #expect(ran.ends.isEmpty, "\(said)")
-    #expect(ran.shipped.isEmpty)
+    #expect(ran.ends == [], "\(said)")
+    #expect(ran.shipped == [])
   }
 }
 
@@ -208,20 +210,24 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
       try steps.step("overwrites") { try write(["out/app": "another"], in: folder) }
     }
     var said: [Line] = []
-    #expect(
-      runGate([shipping(folder), later], repository: folder, run: .all) { said.append($0) } == 1)
-    #expect(
-      text(said).contains {
-        $0.hasPrefix(
-          "gate: every part passed, and the pass is not recorded, as out/app cannot be kept for one-gate shipped: "
-            + "\(root)/out/app is not the file that passed")
-      }, "\(said)")
+    let ended = runGate([shipping(folder), later], repository: folder, run: .all) {
+      said.append($0)
+    }
+    #expect(ended == 1)
+    let saysWhy = text(said).contains {
+      $0.hasPrefix(
+        "gate: every part passed, and the pass is not recorded, as out/app cannot be kept for one-gate shipped: "
+          + "\(root)/out/app is not the file that passed")
+    }
+    #expect(saysWhy, "\(said)")
     // the copy refused leaves no half-made folder behind
     let left = try FileManager.default.contentsOfDirectory(atPath: "\(folder)/.git/gate-shipped")
-    #expect(!left.contains { $0.contains(".making-") }, "\(left)")
+    let isLeft = left.contains { $0.contains(".making-") }
+    #expect(!isLeft, "\(left)")
     var again: [Line] = []
     _ = runGate([shipping(folder), later], repository: folder, run: .all) { again.append($0) }
-    #expect(!text(again).contains { $0.contains("already passed") }, "\(again)")
+    let hadPassed = text(again).contains { $0.contains("already passed") }
+    #expect(!hadPassed, "\(again)")
   }
 }
 
@@ -312,15 +318,17 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
         shipping(folder, path: "out/a", text: "a 1"),
         shipping(folder, part: "q", path: "out/b", text: "b 1"),
       ]
-      #expect(runGate(parts, repository: folder, run: .all) { _ in } == 0)
+      let whole = runGate(parts, repository: folder, run: .all) { _ in }
+      #expect(whole == 0)
       var said: [Line] = []
-      #expect(
-        runGate([shipping(folder, path: "out/a", text: "a 2")], repository: folder, run: .all) {
-          said.append($0)
-        } == 0)
-      #expect(
-        text(said).contains { $0.contains(", beside what the runs of other parts kept for it") },
-        "\(said)")
+      let ofOne = runGate(
+        [shipping(folder, path: "out/a", text: "a 2")], repository: folder, run: .all
+      ) { said.append($0) }
+      #expect(ofOne == 0)
+      let areBeside = text(said).contains {
+        $0.contains(", beside what the runs of other parts kept for it")
+      }
+      #expect(areBeside, "\(said)")
       try giveShipped(into: target, repository: folder) { _ in }
       #expect(try String(contentsOfFile: "\(target)/out/a", encoding: .utf8) == "a 2")
       #expect(try String(contentsOfFile: "\(target)/out/b", encoding: .utf8) == "b 1")
@@ -334,9 +342,11 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     try inFolder { target in
       try "2".write(toFile: "\(folder)/a", atomically: true, encoding: .utf8)
-      #expect(runGate([shipping(folder)], repository: folder, run: .all) { _ in } == 0)
+      let uncommitted = runGate([shipping(folder)], repository: folder, run: .all) { _ in }
+      #expect(uncommitted == 0)
+      let unlikeHead = refusal { try giveShipped(into: target, repository: folder) { _ in } }
       #expect(
-        refusal { try giveShipped(into: target, repository: folder) { _ in } }.hasPrefix(
+        unlikeHead.hasPrefix(
           "the checkout's files are not HEAD's commit's"))
       try commit("second", in: folder)
       let head = try gitAnswer(["rev-parse", "HEAD"], in: folder)
@@ -345,11 +355,12 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
         refused.contains("were built from files no commit held, and HEAD is \(head.prefix(12))"),
         "\(refused)")
       var said: [Line] = []
-      #expect(
-        runGate([shipping(folder, text: "app 2")], repository: folder, run: .all) {
-          said.append($0)
-        } == 0)
-      #expect(!text(said).contains { $0.contains("already passed") }, "\(said)")
+      let committed = runGate([shipping(folder, text: "app 2")], repository: folder, run: .all) {
+        said.append($0)
+      }
+      #expect(committed == 0)
+      let hadPassed = text(said).contains { $0.contains("already passed") }
+      #expect(!hadPassed, "\(said)")
       try giveShipped(into: target, repository: folder) { _ in }
       #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app 2")
     }
@@ -370,7 +381,8 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
           _ = try String(contentsOfFile: "\(folder)/out/app", encoding: .utf8)
         }
       }
-      #expect(runGate([naming], repository: folder, run: .all) { _ in } == 0)
+      let ended = runGate([naming], repository: folder, run: .all) { _ in }
+      #expect(ended == 0)
       let first = try gitAnswer(["rev-parse", "HEAD"], in: folder)
       try git(["commit", "--quiet", "--amend", "--message", "reworded"], in: folder)
       let second = try gitAnswer(["rev-parse", "HEAD"], in: folder)
@@ -380,19 +392,22 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
           "were built from commit \(first.prefix(12)), and HEAD is \(second.prefix(12))"),
         "\(refused)")
       var said: [Line] = []
-      #expect(runGate([naming], repository: folder, run: .all) { said.append($0) } == 0)
-      #expect(
-        text(said).contains {
-          $0.hasSuffix(
-            "what its run shipped was built from commit \(first.prefix(12)), and the files are commit "
-              + "\(second.prefix(12))'s, so it runs again to build them from it")
-        }, "\(said)")
+      let reworded = runGate([naming], repository: folder, run: .all) { said.append($0) }
+      #expect(reworded == 0)
+      let saysWhy = text(said).contains {
+        $0.hasSuffix(
+          "what its run shipped was built from commit \(first.prefix(12)), and the files are commit "
+            + "\(second.prefix(12))'s, so it runs again to build them from it")
+      }
+      #expect(saysWhy, "\(said)")
       try giveShipped(into: target, repository: folder) { _ in }
       #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == second)
       // and a third run has nothing to build again
       var third: [Line] = []
-      #expect(runGate([naming], repository: folder, run: .all) { third.append($0) } == 0)
-      #expect(text(third).contains { $0.contains("already passed") }, "\(third)")
+      let endedAgain = runGate([naming], repository: folder, run: .all) { third.append($0) }
+      #expect(endedAgain == 0)
+      let hadPassed = text(third).contains { $0.contains("already passed") }
+      #expect(hadPassed, "\(third)")
     }
   }
 }
@@ -412,7 +427,8 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
           }
           try steps.step("uses") {}
         }
-        try #require(runGate([shipping], repository: folder, run: .all) { _ in } == 0)
+        let ended = runGate([shipping], repository: folder, run: .all) { _ in }
+        try #require(ended == 0)
         try git(["commit", "--quiet", "--amend", "--message", "reworded"], in: folder)
         var said: [Line] = []
         _ = gateRun(
@@ -515,14 +531,14 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
     let left = try FileManager.default.contentsOfDirectory(atPath: shipped)
     #expect(left.sorted() == ["t0-\(other)", "t1-\(system)", "t2-\(system)", "t3-\(system)"])
     let root = try gitAnswer(["rev-parse", "--show-toplevel"], in: folder)
-    #expect(
-      text(said).contains {
-        $0.hasSuffix(
-          "gate-shipped/t4-\(system), the shipped files of the tree t4, older than the newest 3 trees' that "
-            + "\(root) kept: to deploy that tree, delete "
-            + "\(records)/t4 and run one-gate test --all on a commit of it"
-        )
-      }, "\(said)")
+    let isTold = text(said).contains {
+      $0.hasSuffix(
+        "gate-shipped/t4-\(system), the shipped files of the tree t4, older than the newest 3 trees' that "
+          + "\(root) kept: to deploy that tree, delete "
+          + "\(records)/t4 and run one-gate test --all on a commit of it"
+      )
+    }
+    #expect(isTold, "\(said)")
   }
 }
 
@@ -647,9 +663,11 @@ func aManifestThatLacksALineIsRefused(_ lacking: [String]) throws {
 @Test func gateShippedNamesEachFileGivenAndWhatTheRunLeftToTheOtherSystem() throws {
   try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
     try inFolder { target in
-      let other = try #require(GateSystem.allCases.first { $0 != .current })
+      let another = GateSystem.allCases.first { $0 != .current }
+      let other = try #require(another)
       let app = Part("app", on: other) { _ in }
-      #expect(runGate([shipping(folder), app], repository: folder, run: .all) { _ in } == 0)
+      let ended = runGate([shipping(folder), app], repository: folder, run: .all) { _ in }
+      #expect(ended == 0)
       var said: [Line] = []
       let given = try giveShipped(into: target, repository: folder) { said.append($0) }
       #expect(given == ["\(target)/out/app"])

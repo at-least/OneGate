@@ -22,8 +22,9 @@ import Testing
       return flock(other, LOCK_EX | LOCK_NB)
     }
     #expect(answer != 0, "the file was not held for the work")
+    let withNoTime = said.map { $0.replacing(/[0-9]+s/, with: "0s") }
     #expect(
-      said.map { $0.replacing(/[0-9]+s/, with: "0s") } == [
+      withNoTime == [
         "one-gate: waiting for the other process that holds the kite (\(path))",
         "one-gate: still waiting, for 0s now, for the other process that holds the kite",
         "one-gate: still waiting, for 0s now, for the other process that holds the kite",

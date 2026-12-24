@@ -68,8 +68,10 @@ private func refusal(_ work: () throws -> Void) -> String? {
     // a commit after it has none
     try write(["a": "2"], in: clone.root)
     try commit("second", in: clone.root)
-    #expect(refusal { try refuseUnlessPassed("HEAD", on: systems, in: clone) { _ in } } != nil)
-    #expect(refusal { try refuseUnlessPassed("HEAD~1", on: systems, in: clone) { _ in } } == nil)
+    let atTheTip = refusal { try refuseUnlessPassed("HEAD", on: systems, in: clone) { _ in } }
+    #expect(atTheTip != nil)
+    let before = refusal { try refuseUnlessPassed("HEAD~1", on: systems, in: clone) { _ in } }
+    #expect(before == nil)
   }
 }
 
@@ -81,14 +83,16 @@ private func refusal(_ work: () throws -> Void) -> String? {
     let first = try gitAnswer(["rev-parse", "HEAD"], in: anew.root)
     try write(["a": "2"], in: anew.root)
     try commit("second", in: anew.root)
-    #expect(runGate([server], repository: anew.root, run: .all) { _ in } == 0)
+    let ended = runGate([server], repository: anew.root, run: .all) { _ in }
+    #expect(ended == 0)
     try notePass(of: ["server"], on: try toolchain(), for: [.current], in: anew) { _ in }
     for name in [first, "HEAD"] {
       try refuseUnlessPassed(name, on: [.current], in: anew) { _ in }
     }
     var said: [Line] = []
     try notePass(of: ["server"], on: try toolchain(), for: [.current], in: anew) { said.append($0) }
-    #expect(said.map { "\($0)".contains("origin has the note") } == [true])
+    let told = said.map { "\($0)".contains("origin has the note") }
+    #expect(told == [true])
   }
 }
 
@@ -152,7 +156,8 @@ private final class Ran: Sendable {
     let noted = test("--all", "--note")
     #expect(noted.status == 0, "\(noted.said)")
     try refuseUnlessPassed("HEAD", on: [.current], in: clone) { _ in }
-    #expect(ran.times.withLock { $0 } == 1)
+    let times = ran.times.withLock { $0 }
+    #expect(times == 1)
     let after = test("--all")
     #expect(!after.said.contains(told), "\(after.said)")
     // one-gate passed takes the note of another machine's Swift or OneGate too
@@ -165,7 +170,8 @@ private final class Ran: Sendable {
     #expect(!byAnother.said.contains(told), "\(byAnother.said)")
 
     try write(["a": "2"], in: clone.root)
-    #expect(runGate([counted], repository: clone.root, run: .all, say: { _ in }) == 0)
+    let ended = runGate([counted], repository: clone.root, run: .all, say: { _ in })
+    #expect(ended == 0)
     let notCommitted = test("--all")
     #expect(
       notCommitted.said.last
@@ -249,7 +255,8 @@ func theCommandThatNotesAPassSaysWhatItRunsWhereTheSwiftIsOpen(image: String) th
     }
     #expect(
       why?.hasPrefix("every step passed and is recorded here, but origin has no note") == true)
-    #expect(refusal { try refuseUnlessPassed("HEAD", on: [.current], in: clone) { _ in } } != nil)
+    let unnoted = refusal { try refuseUnlessPassed("HEAD", on: [.current], in: clone) { _ in } }
+    #expect(unnoted != nil)
     // and nothing of the tries is left in the clone
     #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: clone.root).isEmpty)
   }
@@ -354,17 +361,21 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     try commit("a gate", in: clone.root)
     try git(["config", "receive.denyCurrentBranch", "ignore"], in: "\(folder)/repository")
     try git(["push", "--quiet", "origin", "HEAD:refs/heads/main"], in: clone.root)
-    #expect(runGate([steps], repository: clone.root, run: .all) { _ in } == 0)
+    let ended = runGate([steps], repository: clone.root, run: .all) { _ in }
+    #expect(ended == 0)
     let there = try cloned("\(folder)/repository", as: "there", in: folder)
     try notePass(of: ["server"], on: try toolchain(), for: [.current], in: clone) { _ in }
     try write(["c": "1"], in: there.root)
     var said: [Line] = []
-    #expect(
-      runGate([steps], repository: there.root, run: .changed) { said.append($0) } == 0
-    )
+    let endedThere = runGate([steps], repository: there.root, run: .changed) { said.append($0) }
+    #expect(endedThere == 0)
     let lines = said.map { "\($0)" }
-    #expect(lines.contains { $0.contains("server: a skipped: nothing it reads changed since") })
-    #expect(lines.contains { $0.contains("server: any passed") })
+    let isSkipped = lines.contains {
+      $0.contains("server: a skipped: nothing it reads changed since")
+    }
+    #expect(isSkipped)
+    let isRun = lines.contains { $0.contains("server: any passed") }
+    #expect(isRun)
 
     // the program of another machine, or of GitHub's run, is of other bytes, though of one version
     let own = try toolchain()

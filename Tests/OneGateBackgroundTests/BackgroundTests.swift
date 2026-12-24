@@ -492,11 +492,13 @@ func aRepositoryWithTheFormerDescriptionIsLeftOutAndWhatIsNotToldYetIsKept(
     #expect(text("\(folder)/ran").isEmpty)
     #expect(text("\(folder)/told").isEmpty)
     let lines = said.lines.withLock { $0 }
-    #expect(lines.contains { $0.contains(why) }, "\(lines)")
+    let saysWhy = lines.contains { $0.contains(why) }
+    #expect(saysWhy, "\(lines)")
     let kept =
       "app: what its session has not taken yet is kept until onegate.json is gone from its main: "
+    let saidToBeKept = lines.filter { $0.contains(" is kept until ") }
     #expect(
-      lines.filter { $0.contains(" is kept until ") }
+      saidToBeKept
         == ["The gate failed", "GitHub ended no run", "The reads miss a file"].map {
           "\(Line.passed(kept + $0))"
         })
@@ -1314,7 +1316,8 @@ func anAlertThatWentIsWrittenAsGoneBeforeTheSignIsRead(file: String) throws {
     let logs = try FileManager.default.contentsOfDirectory(atPath: "\(background.folder)/logs")
       .filter { $0.hasPrefix("app-") }
     #expect(logs.count == 2, "\(logs)")
-    #expect(Set(logs.map { text("\(background.folder)/logs/\($0)") }).count == 2, "\(logs)")
+    let kept = logs.map { text("\(background.folder)/logs/\($0)") }
+    #expect(Set(kept).count == 2, "\(logs)")
   }
 }
 
