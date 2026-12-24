@@ -5,7 +5,7 @@ import Foundation
 let failuresRef = "refs/notes/gate-failed"
 
 /// The commits with a whole gate that ended as neither a pass nor surely a failure of theirs: its failed steps passed when
-/// they ran once more, or the cause may be the machine's or the network's (`isOfTheCommit`). A ref for each system, a
+/// they ran once more, a pass of every step was recorded meanwhile, or the cause may be the machine's or the network's (`isOfTheCommit`). A ref for each system, a
 /// line for each such run.
 let undecidedFolder = "refs/notes/gate-undecided/"
 
@@ -108,13 +108,13 @@ package func whatFailedOnCI(_ note: String) -> String {
 /// printed may be a step's that reads like one of its last.
 private func published(_ failure: Failure) -> String {
   guard let status = failure.run.ownStatus else { return failure.told }
-  if case .look(let look) = failure.run.stopped {
+  if case .look(let look) = failure.stopped {
     return "stopped at \(look.rawValue), before its first part, with exit status \(status)"
   }
-  if case .afterItsLastPart(let why) = failure.run.stopped {
+  if case .afterItsLastPart(let why) = failure.stopped {
     return "\(why.said), with exit status \(status)"
   }
-  return failure.run.stopped?.steps
+  return failure.stopped.steps
     ?? "stopped at \(noStepNamed), with exit status \(status), and why is in the run's output alone, on the machine that "
     + "ran it"
 }
@@ -127,10 +127,10 @@ private func published(_ failure: Failure) -> String {
 func isOfTheCommit(_ failures: [Failure]) -> Bool {
   failures.allSatisfy { failure in
     guard failure.run.ownStatus != nil else { return false }
-    return switch failure.run.stopped {
-    case .parts?, .afterItsLastPart?: true
-    case .look(let look)?: !look.mayStopForTheMachine
-    case .nowhereItNames?, nil: false
+    return switch failure.stopped {
+    case .parts, .afterItsLastPart: true
+    case .look(let look): !look.mayStopForTheMachine
+    case .atARecordedPass, .onceItsPassWasRecorded, .nowhereItNames: false
     }
   }
 }
@@ -160,7 +160,11 @@ func noteUndecided(
 ) throws -> String? {
   var ends: [String] = []
   for end in run.failures.map(published) where !ends.contains(end) { ends.append(end) }
-  if case .passedAtTheSecondRun = run.end { ends.append("passed when it ran once more") }
+  switch run.end {
+  case .passedAtTheSecondRun: ends.append("passed when it ran once more")
+  case .foundAPass: ends.append(run.failures[0].whosePass)
+  case .passed, .notForThisSystem, .failed: break
+  }
   // to the thousandth, as a line that is there already is added once: of two runs that end in one second each counts
   let ended = time.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
   return try pushed(

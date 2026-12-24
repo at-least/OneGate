@@ -82,11 +82,18 @@ private struct Sent {
 
     /// Of a gate that begins a container for each of its runs, by a docker that runs the container's program here, in the
     /// folders the container is given as its home and its checkout. The gate is the one beside the tests, as the program
-    /// that is given to a container is refused where it reads Swift's libraries from the machine.
+    /// that is given to a container is refused where it reads Swift's libraries from the machine. Its second try for the
+    /// steps that failed is in no container, by the program one-gate. A step that adds a line to the file `$RAN` each time it
+    /// runs is counted by `timesRan`. A pass is recorded for the program that gave it, so where the run in the container is
+    /// to pass, that is the program that began it (`passesInside`).
     /// `afterwards` is run in the checkout the container was given, once its program has ended.
-    func unattendedInAContainer(afterwards: String = "true") throws -> (
-      end: End, text: OutputAndErrors
-    ) {
+    func unattendedInAContainer(
+      passesInside: Bool = false, afterwards: String = "true"
+    ) throws -> (end: End, text: OutputAndErrors) {
+      let inside =
+        passesInside
+        ? "'\(try besideTheTests("interrupted-gate"))' as-one-gate"
+        : "'\(try folderOfOneGate())/one-gate'"
       let docker = """
         #!/bin/sh
         home=${0%/bin/*}
@@ -113,7 +120,7 @@ private struct Sent {
             done
             shift 2
             cd "$checkout" || exit 1
-            CFFIXED_USER_HOME=$inner '\(try folderOfOneGate())/one-gate' "$@"
+            CFFIXED_USER_HOME=$inner \(inside) "$@"
             ended=$?
             \(afterwards)
             exit $ended ;;
@@ -127,10 +134,31 @@ private struct Sent {
         [try besideTheTests("interrupted-gate"), "unattended"], in: clone,
         environment: .ofThisProcess(adding: [
           "ONE_GATE_CONTAINER": "a test", "HOME": home, "CFFIXED_USER_HOME": home,
-          "PATH": "\(home)/bin:\(path)",
+          "PATH": "\(home)/bin:\(path)", "RAN": "\(home)/ran",
         ]))
     }
   #endif
+
+  /// All that the second try printed of the unattended run that printed `text`.
+  func outputOfTheSecondTry(in text: String) throws -> String {
+    let files = try filesOfAllItPrinted(in: text)
+    try #require(files.count == 2, "\(text)")
+    return try String(contentsOfFile: files[1], encoding: .utf8)
+  }
+
+  /// The lines of the file `ran` of the home folder.
+  func timesRan() -> Int {
+    let lines = try? String(contentsOfFile: "\(home)/ran", encoding: .utf8)
+    return (lines ?? "").split(separator: "\n").count
+  }
+
+  /// A commit of the files, checked out here and main on origin.
+  func push(_ files: [String: String]) throws {
+    try write(files, in: clone)
+    try commit("a later commit", in: clone)
+    try git(["checkout", "--quiet", "--detach"], in: origin)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: clone)
+  }
 
   /// Why the commit failed, by the note's section of this system: its lines but the first, which holds a time.
   func failure() throws -> [String] {
@@ -145,6 +173,15 @@ private struct Sent {
 
   func note(_ ref: String) -> String? {
     try? gitAnswer(["notes", "--ref=\(ref)", "show", "main"], in: origin)
+  }
+}
+
+extension Sent {
+  /// Beside the clone's own checkout, of the same commit and named `other`.
+  fileprivate func anotherWorktree() throws -> Sent {
+    let other = "\(URL(fileURLWithPath: clone).deletingLastPathComponent().path)/other"
+    try git(["worktree", "add", "--quiet", "--detach", other], in: clone)
+    return Sent(origin: origin, clone: other, home: home)
   }
 }
 
@@ -506,7 +543,6 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
       "\(ran.last)")
     #expect(sent.note("gate-failed") == nil)
     #expect(sent.note("gate/\(system.lowercased())") == nil)
-    let undecided = "gate-undecided/\(system.lowercased())"
     let once = " failed at src/unit; then passed when it ran once more"
     #expect(sent.note(undecided)?.hasSuffix(once) == true)
     let asked = try sent.oneGate("passed")
@@ -536,9 +572,192 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     #expect(!ran.text.contains("left to chance"), "\(ran.text)")
     #expect(sent.note("gate-failed") == nil)
     #expect(sent.note("gate/\(system.lowercased())") == nil)
-    let undecided = sent.note("gate-undecided/\(system.lowercased())")
+    let note = sent.note(undecided)
+    #expect(note?.hasSuffix("; then passed when it ran once more") == true, "\(note ?? "")")
+  }
+}
+
+private let undecided = "gate-undecided/\(system.lowercased())"
+
+/// Another worktree of the clone runs the whole gate of the same files while this one's second try is under way, and
+/// passes: its pass is its own, and stays, so that its `--note` runs no step again. The check that fails first begins that
+/// run itself, so the order is the same each time.
+@Test func aPassThatAnotherWorktreeRecordsDuringTheSecondTryStays() throws {
+  let flaky = describedCheck(
+    "build",
+    """
+    case $PWD in */other) exit 0 ;; esac
+    [ -e ../again ] || { touch ../again; exit 1; }
+    cd ../other && one-gate test --all
+    """)
+  try withAGate("echo ran >>\"$HOME\"/ran", checks: [flaky]) { sent in
+    let other = try sent.anotherWorktree()
+    let ran = try sent.oneGate(
+      beside: ["one-gate": "exec '\(try folderOfOneGate())/one-gate' \"$@\""], "test", "--all",
+      "--note", "--unattended")
+    #expect(ran.end == .exited(76), "\(ran.text)")
     #expect(
-      undecided?.hasSuffix("; then passed when it ran once more") == true, "\(undecided ?? "")")
+      ran.text.asOneLog.hasSuffix(", and passed when it ran once more (exit status 76)"),
+      "\(ran.text)")
+    let second = try sent.outputOfTheSecondTry(in: ran.text.asOneLog)
+    #expect(
+      second.contains("gate: no pass is recorded, as this run is the second try of a gate that"),
+      "\(second)")
+    #expect(sent.timesRan() == 2, "one by each: \(ran.text)")
+    let noted = try other.oneGate("test", "--all", "--note")
+    #expect(noted.end == .exited(0), "\(noted.text)")
+    #expect(noted.text.contains(" already passed on "), "\(noted.text)")
+    #expect(sent.timesRan() == 2, "\(noted.text)")
+    #expect(sent.note("gate/\(system.lowercased())")?.hasPrefix("\(system), Swift ") == true)
+  }
+}
+
+/// The other run passes between the two tries: the second finds its pass and runs nothing, which is said and noted as
+/// that. A step failed here all the same, so the run gives the commit no pass, and the next `--note` finds the other's.
+@Test(arguments: [true, false])
+func aSecondTryThatFindsAnotherRunsPassSaysThatNothingRanOnceMore(afterACheck: Bool) throws {
+  let begins = """
+    case $PWD in */other) exit 0 ;; esac
+    cd ../other && one-gate test --all && exit 1
+    """
+  let check = describedCheck("build", afterACheck ? begins : "true")
+  let step = afterACheck ? "true" : begins
+  try withAGate("echo ran >>\"$HOME\"/ran\n\(step)", checks: [check]) { sent in
+    _ = try sent.anotherWorktree()
+    let ran = try sent.oneGate(
+      beside: ["one-gate": "exec '\(try folderOfOneGate())/one-gate' \"$@\""], "test", "--all",
+      "--note", "--unattended")
+    let failed = afterACheck ? "stopped at src/build" : "failed at src/unit"
+    #expect(ran.end == .exited(76), "\(ran.text)")
+    #expect(
+      ran.text.asOneLog.hasSuffix(
+        ": \(failed), and another run passed every step (exit status 76)"),
+      "\(ran.text)")
+    #expect(!ran.text.contains("when it ran once more"), "\(ran.text)")
+    #expect(
+      ran.text.contains(
+        " did not pass: \(failed), and nothing ran once more, as another run passed every step.\n"),
+      "\(ran.text)")
+    let note = try #require(sent.note(undecided), "\(ran.text)")
+    #expect(note.hasSuffix(" \(failed); then another run passed every step"), "\(note)")
+    #expect(sent.note("gate-failed") == nil)
+    #expect(sent.note("gate/\(system.lowercased())") == nil)
+    let times = sent.timesRan()
+    #expect(times == (afterACheck ? 1 : 2), "\(ran.text)")
+    let next = try sent.unattended()
+    #expect(next.end == .exited(0), "\(next.text)")
+    #expect(sent.timesRan() == times, "\(next.text)")
+    #expect(sent.note("gate/\(system.lowercased())")?.hasPrefix("\(system), Swift ") == true)
+  }
+}
+
+/// The files passed as another commit's, whose files that ship are not this one's, so the first try runs every step all the
+/// same, and one fails: the pass from before it is no reason to run nothing once more, at each run of the commit.
+@Test func aPassFromBeforeTheFirstTryDoesNotKeepAStepThatFailedFromRunningOnceMore() throws {
+  let gate = describedGate(
+    describedStep(
+      "build", "echo ran >>\"$HOME\"/ran; mkdir -p out; echo 1 >out/one; [ ! -e ../broken ]"
+    )
+    .replacingOccurrences(
+      of: #""fix""#,
+      with: #""ships": { "files": ["out/one"], "tested-by": ["uses"] },"# + "\n          \"fix\""),
+    describedStep("uses", "true"))
+  try withAGate("true", files: ["one-gate.json": gate, ".gitignore": "/out/\n"]) { sent in
+    let passed = try sent.oneGate("test", "--all")
+    #expect(passed.end == .exited(0), "\(passed.text)")
+    try git(["commit", "--quiet", "--allow-empty", "--message", "the same files"], in: sent.clone)
+    try git(["checkout", "--quiet", "--detach"], in: sent.origin)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: sent.clone)
+    try write(["broken": ""], in: "\(sent.clone)/..")
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(sent.timesRan() == 3, "\(ran.text)")
+    #expect(try sent.failure().first?.hasPrefix("gate: failed at src/build") == true, "\(ran.text)")
+    #expect(sent.note(undecided) == nil)
+  }
+}
+
+/// The gate records its pass and ends by a signal before it has noted it: the second try finds that pass, which is told
+/// as its own, and not as another run's.
+@Test func aPassThatTheFirstTryRecordedBeforeItWasEndedIsNotToldAsAnotherRuns() throws {
+  // the push of the notes comes after the record; its git ends the gate that began it, once
+  let git = """
+    case " $* " in *" push "*) [ -e "$HOME"/ended ] || { touch "$HOME"/ended; kill -KILL $PPID; } ;; esac
+    PATH=${PATH#*:} exec git "$@"
+    """
+  try withAGate("echo ran >>\"$HOME\"/ran") { sent in
+    let ran = try sent.oneGate(beside: ["git": git], "test", "--all", "--note", "--unattended")
+    #expect(ran.end == .exited(78), "\(ran.text)")
+    #expect(sent.timesRan() == 1, "\(ran.text)")
+    let note = try #require(sent.note(undecided), "\(ran.text)")
+    let whose = "every step had passed before that, by the pass recorded"
+    #expect(note.hasSuffix("; then \(whose)"), "\(note)")
+    #expect(ran.text.asOneLog.hasSuffix(", and \(whose) (exit status 78)"), "\(ran.text)")
+    #expect(!ran.text.contains("another run"), "\(ran.text)")
+  }
+}
+
+/// One step fails by chance and another leaves a folder that cannot be removed, each time, though it passes itself: the
+/// second try is of every step, as one of the step that failed would skip the other.
+@Test func aFolderLeftBesideAStepThatFailedByChanceIsMetOnceMore() throws {
+  let gate = describedGate(
+    describedStep("flaky", "[ -e ../again ] || { touch ../again; exit 1; }"),
+    describedStep("leaves", "mkdir -p {folder}/locked/inside && chmod 555 {folder}/locked"))
+  try withAGate("true", files: ["one-gate.json": gate]) { sent in
+    let ran = try sent.unattended()
+    try run(
+      ["chmod", "-R", "u+rwX", sent.home], output: .ofThisProcess, errors: .ofThisProcess)
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(
+      try sent.failure()
+        == ["gate: failed at src/flaky"]
+        + atTheEnd(as: "a step left a folder that cannot be removed"),
+      "\(ran.text)")
+    #expect(sent.note(undecided) == nil)
+  }
+}
+
+/// A suite that failed itself is a step that failed, and with it the step it tests: those two run once more, and no other.
+@Test func aSuiteThatFailsRunsOnceMoreWithTheStepItTestsAlone() throws {
+  let gate = describedGate(
+    describedStep("build", "mkdir -p out; echo 1 >out/one").replacingOccurrences(
+      of: #""fix""#,
+      with: #""ships": { "files": ["out/one"], "tested-by": ["uses"] },"# + "\n          \"fix\""),
+    describedStep("uses", "exit 1"))
+  try withAGate("true", files: ["one-gate.json": gate, ".gitignore": "/out/\n"]) { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(
+      try sent.outputOfTheSecondTry(in: ran.text).contains(
+        "these steps failed in the first try and run in this one, whatever their reads say: src/uses src/build; "
+      ),
+      "\(ran.text)")
+  }
+}
+
+/// What ships is looked at in a run of every step alone: the build passes by itself at each try, and leaves no file where
+/// it ships one, or a later step writes the file, so a second try of the steps that failed would pass.
+@Test(arguments: [
+  ("rm -f out/one", "true"), ("mkdir -p out && echo 1 >out/one", "echo 3 >out/one"),
+  // a suite that failed by chance hides no change of what ships, met each time
+  (
+    "mkdir -p out && echo 1 >out/one",
+    "echo 3 >out/one; [ -e ../again ] || { touch ../again; exit 1; }"
+  ),
+])
+func aStepThatFailsForWhatItShipsIsNotedAsTheCommitsFailure(build: String, uses: String) throws {
+  let gate = describedGate(
+    describedStep("build", "echo ran >>\"$HOME\"/ran; \(build)").replacingOccurrences(
+      of: #""fix""#,
+      with: #""ships": { "files": ["out/one"], "tested-by": ["uses"] },"# + "\n          \"fix\""),
+    describedStep("uses", uses))
+  try withAGate("true", files: ["one-gate.json": gate, ".gitignore": "/out/\n"]) { sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(try sent.failure().last == "gate: failed at src/build", "\(ran.text)")
+    #expect(ran.text.contains("one-gate test --all alone is sure to show it again"), "\(ran.text)")
+    #expect(sent.note(undecided) == nil)
+    #expect(sent.timesRan() == 2, "\(ran.text)")
   }
 }
 
@@ -897,15 +1116,65 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
 #if os(Linux)
   private let ofAnImage = ["one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n"]
 
+  /// The first try runs in a container, on a copy, and the clone knows nothing of its steps: each that failed there runs
+  /// once more all the same, here where `one-gate test` by itself would skip it, as it is of a run of all alone. It fails
+  /// at every run of the commit, which is noted as that.
+  @Test func aStepOfARunOfAllAloneThatFailsInTheContainerRunsOnceMore() throws {
+    let step = describedStep("slow", "echo ran >>\"$RAN\"; exit 1").replacingOccurrences(
+      of: #""fix""#, with: "\"only-in-all\": true,\n          \"fix\"")
+    try withAGate(
+      "true", files: ofAnImage.merging(["one-gate.json": describedGate(step)]) { $1 }
+    ) { sent in
+      let ran = try sent.unattendedInAContainer()
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(sent.timesRan() == 2, "\(ran.text)")
+      #expect(try sent.failure() == ["gate: failed at src/slow"], "\(ran.text)")
+      #expect(sent.note(undecided) == nil)
+    }
+  }
+
+  /// A file that no step's reads name breaks the step, and the clone has a pass of the commit before: `one-gate test` by
+  /// itself would skip the step, as nothing it reads changed since.
+  @Test func aStepWhoseReadsMissWhatBrokeItRunsOnceMoreAfterItFailedInTheContainer() throws {
+    try withAGate("echo ran >>\"$RAN\"; [ ! -e other ]", files: ofAnImage) { sent in
+      let passed = try sent.oneGate(
+        beside: ["none": "exit 0"], "test", "--all")
+      #expect(passed.end == .exited(0), "\(passed.text)")
+      try sent.push(["other": "1"])
+      let ran = try sent.unattendedInAContainer()
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(sent.timesRan() == 2, "\(ran.text)")
+      #expect(try sent.failure() == ["gate: failed at src/unit"], "\(ran.text)")
+      #expect(sent.note(undecided) == nil)
+    }
+  }
+
+  /// A second try of every step is in a container too, whose pass this clone does not record.
+  @Test func aCheckThatPassesTheSecondTimeInAContainerLeavesNoPass() throws {
+    let flaky = describedCheck(
+      "build", "[ -e \"$RAN\" ] && exit 0; echo ran >>\"$RAN\"; exit 1")
+    try withAGate("true", checks: [flaky], files: ofAnImage) { sent in
+      let ran = try sent.unattendedInAContainer(passesInside: true)
+      #expect(ran.end == .exited(76), "\(ran.text)")
+      let second = try sent.outputOfTheSecondTry(in: ran.text.asOneLog)
+      #expect(
+        second.contains("and the pass is not recorded in this clone, nor what its steps shipped"),
+        "\(second)")
+      let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: sent.clone)
+      let record = try? String(
+        contentsOfFile: "\(sent.clone)/.git/gate-records/\(tree)", encoding: .utf8)
+      #expect(record == nil, "\(record ?? "")")
+    }
+  }
+
   /// The gate it starts is of the same checkout and traced with it, and is no test's, whose gate records its passes under
   /// a tracer too.
   @Test(.startsAStrace) func anUnattendedRunThatIsTracedRecordsNoPassOfAStep() throws {
-    // fails the first time, so that the second run is `one-gate test`, which records each step's pass
-    let script = #"echo ran >>"$HOME"/ran; [ "$(wc -l <"$HOME"/ran)" -gt 1 ]"#
-    try withAGate(script) { sent in
-      func ran() throws -> Int {
-        try String(contentsOfFile: "\(sent.home)/ran", encoding: .utf8).split(separator: "\n").count
-      }
+    // one that passes at the first run, which records each step's pass, beside one that fails there and has a second run
+    let gate = describedGate(
+      describedStep("counted", "echo ran >>\"$HOME\"/ran"),
+      describedStep("again", "[ -e ../again ] || { touch ../again; exit 1; }"))
+    try withAGate("true", files: ["one-gate.json": gate]) { sent in
       let traced = try attempt(
         [
           "strace", "-f", "-o", "/dev/null", "\(try folderOfOneGate())/one-gate", "test", "--all",
@@ -916,10 +1185,10 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       #expect(sent.note("gate/linux") == nil, "\(traced.text)")
       #expect(sent.note("gate-failed") == nil, "\(traced.text)")
       #expect(traced.end == .exited(76), "\(traced.text)")
-      #expect(try ran() == 2, "\(traced.text)")
+      #expect(sent.timesRan() == 2, "\(traced.text)")
       let untraced = try sent.oneGate("test")
       #expect(untraced.end == .exited(0), "\(untraced.text)")
-      #expect(try ran() == 3, "\(untraced.text)")
+      #expect(sent.timesRan() == 3, "\(untraced.text)")
     }
   }
 

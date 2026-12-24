@@ -98,6 +98,8 @@ package final class Steps: ~Sendable {
   /// Each step that shipped files in a run of all, and how many steps had passed when it did.
   fileprivate private(set) var shipping: [(shipped: ShippedFiles, suites: [String], after: Int)] =
     []
+  /// A step's program passed, and the step failed for a file it ships.
+  fileprivate private(set) var failedForWhatShips = false
 
   fileprivate init(
     of part: Part, running: StepsRun, files: [String], root: String, passes: StepPasses?,
@@ -232,7 +234,9 @@ package final class Steps: ~Sendable {
     let read = reads.map { paths in
       paths.filter { path in files.contains { isInside($0, folder: path) } }
     }
-    if case .changed(let since) = running, let read {
+    if case .changed(let since, let runningAgain) = running, let read,
+      !runningAgain.contains("\(part)/\(name)")
+    {
       let why: String? =
         switch passes?.passed(name, of: part, reading: read, saying: says) {
         case true?: "it passed for the files it reads"
@@ -272,8 +276,13 @@ package final class Steps: ~Sendable {
       try refuseIfInterrupted()
       let made = try during("the step \(part)/\(name)", work)
       try refuseIfInterrupted()
-      let shipped: [ShippedFile]? =
-        if let ships, case .all = running { try hashShipped(ships) } else { nil }
+      var shipped: [ShippedFile]?
+      if let ships, case .all = running {
+        do { shipped = try hashShipped(ships) } catch {
+          failedForWhatShips = true
+          throw error
+        }
+      }
       RunTimer.current?.step("\(part)/\(name)", since: began, passed: true)
       sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
       if let shipped, let ships {
@@ -447,7 +456,8 @@ typealias LastPass = (commit: String, paths: [String])?
 
 enum StepsRun: Sendable {
   case all(sinceLastPass: LastPass)
-  case changed(sinceLastPass: LastPass)
+  /// With `runningAgain` each step named there, as `<part>/<step>`, whatever changed.
+  case changed(sinceLastPass: LastPass, runningAgain: Set<String> = [])
   /// Every step, its time noted for `one-gate reads`.
   case traced(StepsNoted)
   /// Every step, for work under way: nothing is recorded.
@@ -459,16 +469,20 @@ private func readsHold(_ reads: [String], _ path: String) -> Bool {
 }
 
 /// `ends` says how the parts that did not pass ended, and `named` those of its words that name a check or a step.
+/// `passed` are the steps and the checks that ran and passed, each as `<part>/<name>`; `needARunOfAll` is as
+/// `WhereAGateStopped.parts` has it.
 func runParts(
   _ parts: [Part], running: StepsRun, files: [String], root: String = "",
   passes: StepPasses? = nil, say: @escaping (Line) -> Void
 ) throws -> (
-  ends: [String], named: [String], skipped: [String],
+  ends: [String], named: [String], passed: [String], skipped: [String],
   elsewhere: [(name: String, system: GateSystem)],
-  shipped: [ShippedFiles]
+  shipped: [ShippedFiles], needARunOfAll: Bool
 ) {
   var shipped: [ShippedFiles] = []
   var failed: [String] = []
+  var passed: [String] = []
+  var needARunOfAll = false
   var skipped: [String] = []
   var elsewhere: [(name: String, system: GateSystem)] = []
   var left: [String] = []
@@ -497,14 +511,17 @@ func runParts(
     // a signal after the part's last step, in a check or a defer, ends the run before the next part
     try refuseIfInterrupted()
     failed += steps.failed
+    passed += steps.passed.map { "\(part.name)/\($0)" }
+    if steps.failedForWhatShips || unremoved != nil { needARunOfAll = true }
     if let stopped {
       say(.failed("\(part.name): \(stopped)"))
       ends.append("stopped at \(stopped.at.map { "\(part.name)/\($0)" }.joined(separator: " "))")
       break
     }
-    let untested = try shippedUntested(
+    let (untested, isForWhatShips) = try shippedUntested(
       by: steps, of: part.name, root: root, into: &shipped, say: say)
     failed += untested
+    if isForWhatShips { needARunOfAll = true }
     skipped += steps.skipped.map { "\(part.name)/\($0)" }
     elsewhere += steps.elsewhere.map { ("\(part.name)/\($0.step)", $0.system) }
     if steps.failed.isEmpty, untested.isEmpty, unremoved == nil {
@@ -512,21 +529,23 @@ func runParts(
     }
   }
   if !failed.isEmpty {
-    ends.append("failed at \(failed.joined(separator: " "))")
+    ends.append("\(WhereAGateStopped.failedAt) \(failed.joined(separator: " "))")
   }
   let named = ends
   ends += left.map { "left \($0), which cannot be removed: delete it" }
-  return (ends, named, skipped, elsewhere, shipped)
+  return (ends, named, passed, skipped, elsewhere, shipped, needARunOfAll)
 }
 
 /// The steps of the part whose shipped files no suite of theirs tested as they ship, each said; what the others shipped
 /// goes into `shipped`. A suite is a test step of the part, in every run; in a run of all it passed after the step,
-/// and the files are as the step left them, and no other step ships the same path.
+/// and the files are as the step left them, and no other step ships the same path. `isForWhatShips` is false where each
+/// is told for a suite alone that failed itself, which a run of the steps that failed shows again.
 private func shippedUntested(
   by steps: Steps, of part: String, root: String, into shipped: inout [ShippedFiles],
   say: (Line) -> Void
-) throws -> [String] {
+) throws -> (steps: [String], isForWhatShips: Bool) {
   var untested: [String] = []
+  var isForWhatShips = false
   for (step, suites) in steps.shipsDeclared {
     let named = suites.filter { !steps.steps.contains($0) }
     if !named.isEmpty {
@@ -564,8 +583,13 @@ private func shippedUntested(
     }
     say(.failed("\(part): \(made.step) ships \(paths) \(why)"))
     untested.append("\(part)/\(made.step)")
+    if !changed.isEmpty || !twice.isEmpty
+      || !notAfter.allSatisfy({ steps.failed.contains("\(part)/\($0)") })
+    {
+      isForWhatShips = true
+    }
   }
-  return untested
+  return (untested, isForWhatShips)
 }
 
 let leftMark = "; left to "

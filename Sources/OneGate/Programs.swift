@@ -60,11 +60,14 @@ extension ProgramEnvironment {
   }
 }
 
+/// What a gate is told by the program that started it, of that one run alone: the files it says its place and where it
+/// stopped in, which a gate among its programs would write over, and that it is a second try, which such a gate is not.
+let variablesOfOneGate = [placeVariable, WhereAGateStopped.variable, SecondTry.variable]
+
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
-/// its simctl. `start` is given the variables without the files this gate says its place and where it stopped in, which a
-/// gate among its programs would write over; with `keepsItsFiles` those that `environment` gives are the program's own, and
-/// stay.
+/// its simctl. `start` is given the variables without those of `variablesOfOneGate`; with `keepsItsFiles` those that
+/// `environment` gives are the program's own, and stay.
 private func started(
   _ words: [String], environment: ProgramEnvironment = .ofThisProcess(), isOwn: Bool = false,
   keepsItsFiles: Bool = false,
@@ -78,7 +81,7 @@ private func started(
     // one that is both added and left out would be left out
     return try start(
       environment.without(
-        [placeVariable, WhereAGateStopped.variable].filter { !keepsItsFiles || given[$0] == nil }))
+        variablesOfOneGate.filter { !keepsItsFiles || given[$0] == nil }))
   } catch let refused as Refused {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
   }
@@ -117,7 +120,7 @@ package struct Running: ~Copyable, Sendable {
   }
 
   /// For a program that is a gate itself, which needs longer than its own programs to end: once asked to end it has `grace`
-  /// seconds. It is given the files to say its place and its look in that `environment` names, which are its own.
+  /// seconds. It is given those of `variablesOfOneGate` that `environment` names, which are its own.
   package init(
     _ words: [String], in folder: String, environment: ProgramEnvironment,
     output: OutputDestination, errors: OutputDestination, endingWithin grace: Int
@@ -235,13 +238,65 @@ func answer(
 ) throws -> String {
   let (end, output, errors) = try attemptWithErrorsApart(
     words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: atASignal)
-  guard end == .exited(0) else {
-    // a program that writes its errors to its output is read there
-    let lines = why(errors.isEmpty ? output : errors)
-    let said = "\(named(words)) ended with \(end)"
-    throw Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
-  }
+  guard end == .exited(0) else { throw refusal(of: words, end, saying: errors, output) }
   return output
+}
+
+/// Why a program gave no answer. One that writes its errors to its output is read there.
+private func refusal(
+  of words: [String], _ end: End, saying errors: String, _ output: @autoclosure () -> String
+) -> Refused {
+  let lines = why(errors.isEmpty ? output() : errors)
+  let said = "\(named(words)) ended with \(end)"
+  return Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
+}
+
+/// How much of a program's output `eachLine` holds at once, beside the line it is in the midst of.
+private let bytesOfLinesRead = 64 * 1024
+
+/// Gives `look` the lines the program prints, for a list that nothing bounds, until it answers true: the rest is then not
+/// read. The program runs to its end first, its output in a file, of which `bytesOfLinesRead` are in memory at once;
+/// past them the next are read over them. It is for git's lists alone, whose errors are never on its output, so of a refusal
+/// the errors are read and not the output, which nothing bounds.
+func eachLine(
+  printedBy words: [String], in folder: String, until look: (_ line: String) throws -> Bool
+) throws {
+  try inFolder { scratch in
+    let (output, errors) = ("\(scratch)/output", "\(scratch)/errors")
+    let end = try Running(words, in: folder, output: .file(output), errors: .file(errors)).wait()
+    guard end == .exited(0) else {
+      throw refusal(
+        of: words, end, saying: try printed(by: words, to: errors, whichEndedWith: end), "")
+    }
+    let descriptor = unsafe open(output, O_RDONLY | O_CLOEXEC)
+    guard descriptor >= 0 else {
+      throw Refused(
+        unsafe "cannot open what \(named(words)) printed, \(output): \(String(cString: strerror(errno)))"
+      )
+    }
+    defer { close(descriptor) }
+    var block = [UInt8](repeating: 0, count: bytesOfLinesRead)
+    var begun: [UInt8] = []
+    while true {
+      // by the system's own call, as a FileHandle on macOS may keep each block until the caller's work is over
+      let count = unsafe read(descriptor, &block, block.count)
+      guard count >= 0 else {
+        throw Refused(
+          unsafe "cannot read what \(named(words)) printed, \(output): \(String(cString: strerror(errno)))"
+        )
+      }
+      if count == 0 { break }
+      var rest = block[..<count]
+      while let at = rest.firstIndex(of: UInt8(ascii: "\n")) {
+        begun += rest[..<at]
+        if try look(String(decoding: begun, as: UTF8.self)) { return }
+        begun.removeAll(keepingCapacity: true)
+        rest = rest[(at + 1)...]
+      }
+      begun += rest
+    }
+    if !begun.isEmpty { _ = try look(String(decoding: begun, as: UTF8.self)) }
+  }
 }
 
 /// As `attempt`, with what the program wrote on standard error apart from its output, each in a file of a folder of this

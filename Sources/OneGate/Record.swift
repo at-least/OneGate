@@ -478,7 +478,8 @@ struct FilesAsARunBegan {
 }
 
 func runGate(
-  _ parts: [Part], repository: String, run: Run, since began: FilesAsARunBegan? = nil,
+  _ parts: [Part], repository: String, run: Run, secondTry: SecondTry? = nil,
+  since began: FilesAsARunBegan? = nil,
   say: @escaping (Line) -> Void = say
 ) -> Int32 {
   do {
@@ -488,8 +489,9 @@ func runGate(
     let repository = try Repository(holding: repository)
     let status =
       switch run {
-      case .all: try runAll(parts, in: repository, say: say)
-      case .changed: try runChanged(parts, in: repository, since: began, say: say)
+      case .all: try runAll(parts, in: repository, secondTry: secondTry, say: say)
+      case .changed:
+        try runChanged(parts, in: repository, secondTry: secondTry, since: began, say: say)
       case .traced(let file): try runTraced(parts, in: repository, notedIn: file, say: say)
       }
     // a signal while the pass was recorded is an end of the run too
@@ -534,7 +536,7 @@ private func whyNoPassIsRecorded(
 }
 
 private func runAll(
-  _ parts: [Part], in repository: Repository, say: @escaping (Line) -> Void
+  _ parts: [Part], in repository: Repository, secondTry: SecondTry?, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let names = parts.map(\.name).joined(separator: " ")
   let (tree, untrusted) = try repository.writeTree()
@@ -554,17 +556,20 @@ private func runAll(
   let record = try repository.recordFile(of: tree)
   let again = try shippedFromAnotherCommit(in: repository, tree: tree)
   if try alreadyPassed(
-    names, on: on, tree: tree, record: record, entry: entry, again: again, say: say)
+    names, on: on, tree: tree, record: record, entry: entry, again: again, secondTry: secondTry,
+    say: say)
   {
     return 0
   }
+  secondTry?.sayWhatItIs(say)
   let since = try repository.lastPass(entry: entry).pass.map { pass in
     (
       commit: String(pass.commit.prefix(12)),
       paths: try repository.changed(from: pass.tree, to: tree)
     )
   }
-  let passes = try StepPasses(of: tree, in: repository, on: on)
+  let passes = try StepPasses(
+    of: tree, in: repository, on: on, recordingPasses: secondTry == nil)
   let allPassed = try passed(
     parts, in: repository, named: names, since: since, passes: passes, say: say)
   keep(passes, say: say)
@@ -590,6 +595,22 @@ private func runAll(
             + files.joined(separator: " ")))
       return 0
     }
+    if secondTry != nil {
+      // looked at though none is kept, as else a commit whose shipped files a later part writes would pass here
+      if try haveChanged(shipped, in: repository, say: say) {
+        sayToTheStarter(.afterItsLastPart(.shippedFilesChanged), say: say)
+        say(
+          .failed(
+            "gate: every part passed, and that is no pass, as \(StopAfterTheParts.shippedFilesChanged.rawValue): let no "
+              + "later part write what a step ships"))
+        return 1
+      }
+      say(
+        .passed(
+          "gate: every part passed, and the pass is not recorded\(keptNone), as \(SecondTry.whyNoPassIsRecorded)"
+        ))
+      return 0
+    }
     // before the record, so that a keep that fails leaves the tree to run again
     if !shipped.isEmpty {
       do {
@@ -608,6 +629,7 @@ private func runAll(
       }
     }
     try add(entry + leftToAnother(elsewhere), toRecord: record)
+    sayToTheStarter(.onceItsPassWasRecorded, say: say)
     tellOfTheRecord("every part, for the tree \(tree)")
   } catch {
     // a signal is no failure to record: the gate ends with it
@@ -632,12 +654,14 @@ func notKept(_ shipped: [ShippedFiles]) -> String {
 }
 
 /// Whether nothing is to run, as `record` holds `entry`, a pass of every step for the files as they are, and no other
-/// commit's shipped files are to be built again (`again` says why they are, and the steps run); each said.
+/// commit's shipped files are to be built again (`again` says why they are, and the steps run); each said, and the first
+/// to the program that started this gate too. In a second try a pass from before the first is none (`SecondTry`).
 func alreadyPassed(
   _ names: String, on: String, tree: String, record: String, entry: String, again: String?,
-  say: (Line) -> Void
+  secondTry: SecondTry?, say: (Line) -> Void
 ) throws -> Bool {
-  guard try passRecorded(in: record, for: entry) != nil else { return false }
+  let before = secondTry?.linesNotCounted(of: tree) ?? 0
+  guard try passRecorded(in: record, for: entry, after: before) != nil else { return false }
   if let again {
     say(.passed("gate: \(names) passed on \(on) for the tree \(tree), and \(again)"))
     return false
@@ -646,6 +670,7 @@ func alreadyPassed(
     .passed(
       "gate: \(names) already passed on \(on) for the tree \(tree), so nothing ran: delete \(record) to run "
         + "them again"))
+  sayToTheStarter(.atARecordedPass, say: say)
   return true
 }
 
@@ -655,13 +680,13 @@ func alreadyPassed(
 /// which is among the files, fixes the Swift. Where it does not (`whatFixesNoSwift`), that is said, and `runInAContainer`
 /// looks for a pass of the image's own Swift once it is built.
 func passedInAnEarlierRun(
-  _ names: [String], in repository: Repository, say: (Line) -> Void
+  _ names: [String], in repository: Repository, secondTry: SecondTry? = nil, say: (Line) -> Void
 ) throws -> String? {
   let (tree, untrusted) = try repository.writeTree()
   // with no such file the run is refused with the one to write
   guard untrusted == nil,
     FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)"),
-    let pass = try recordedPass(of: names, repository: repository.root)
+    let pass = try recordedPass(of: names, repository: repository.root, secondTry: secondTry)
   else { return nil }
   let again = try shippedFromAnotherCommit(in: repository, tree: tree)
   // where the steps run again for what they ship, they do so whatever Swift the image has
@@ -676,14 +701,20 @@ func passedInAnEarlierRun(
   let passed = try alreadyPassed(
     names.joined(separator: " "), on: pass.on, tree: tree,
     record: try repository.recordFile(of: tree), entry: entry(of: names, on: pass.on),
-    again: again, say: say)
+    again: again, secondTry: secondTry, say: say)
   return passed ? pass.on : nil
 }
 
 /// The last line of a run whose parts did not pass, and before it the same for the program that started it. Of `ends`
-/// those that name no check and no step, which `stopped` lacks, are the folders the parts left.
-private func sayTheEnds(_ ends: [String], naming stopped: [String], say: (Line) -> Void) {
-  sayToTheStarter(stopped.isEmpty ? .afterItsLastPart(.folderLeft) : .parts(stopped), say: say)
+/// those that name no check and no step, which `stopped` lacks, are the folders the parts left. `needARunOfAll` is as
+/// `WhereAGateStopped.parts` has it.
+private func sayTheEnds(
+  _ ends: [String], naming stopped: [String], needARunOfAll: Bool, say: (Line) -> Void
+) {
+  sayToTheStarter(
+    stopped.isEmpty
+      ? .afterItsLastPart(.folderLeft) : .parts(stopped, needARunOfAll: needARunOfAll), say: say
+  )
   say(.failed("gate: \(ends.joined(separator: "; "))"))
 }
 
@@ -730,7 +761,7 @@ private func passed(
     root: repository.root,
     passes: passes, say: say)
   guard ran.ends.isEmpty else {
-    sayTheEnds(ran.ends, naming: ran.named, say: say)
+    sayTheEnds(ran.ends, naming: ran.named, needARunOfAll: ran.needARunOfAll, say: say)
     return nil
   }
   let here = parts.filter { part in !ran.elsewhere.contains { $0.name == part.name } }.map(\.name)
@@ -763,38 +794,26 @@ func add(_ line: String, toRecord file: String) throws {
   try append(line, to: file)
 }
 
-func recordHolds(_ record: String, entry: String) throws -> Bool {
-  guard FileManager.default.fileExists(atPath: record) else { return false }
-  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").contains(
-    Substring(entry))
+/// The lines of a tree's record, none where it has none: what each run that passed added at its end.
+func linesOfARecord(_ record: String) throws -> [String] {
+  guard FileManager.default.fileExists(atPath: record) else { return [] }
+  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").map(String.init)
 }
 
-/// The newest line of a run of all for `entry`, which ends with what that run left to the other system; nil when there is
-/// none.
-func passRecorded(in record: String, for entry: String) throws -> String? {
-  guard FileManager.default.fileExists(atPath: record) else { return nil }
-  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n")
-    .map(String.init).last { isPass($0, of: entry) }
+func recordHolds(_ record: String, entry: String) throws -> Bool {
+  try linesOfARecord(record).contains(entry)
+}
+
+/// The newest line of a run of all for `entry` after the first `lines` of the record, which ends with what that run left
+/// to the other system; nil when there is none.
+func passRecorded(in record: String, for entry: String, after lines: Int = 0) throws -> String? {
+  try linesOfARecord(record).dropFirst(lines).last { isPass($0, of: entry) }
 }
 
 /// The line of a tree's record that says its files met the standard of OneGate's `version` with the toolchain: one of
 /// another version is no pass, as a new OneGate may hold the files to more.
 func standardEntry(on toolchain: String, version: String = oneGateVersion) -> String {
   "\(toolchain): \(theStandard)\(version)"
-}
-
-/// Takes from a tree's record the passes of a whole run that `before`, the record's lines then, does not hold.
-func forgetPasses(in record: String, notIn before: [String]) throws {
-  let kept = try linesRecorded(in: record).filter {
-    before.contains($0) || $0.contains(": \(theStandard)")
-  }
-  try Data(kept.map { "\($0)\n" }.joined().utf8).write(
-    to: URL(fileURLWithPath: record), options: .atomic)
-}
-
-func linesRecorded(in record: String) throws -> [String] {
-  guard FileManager.default.fileExists(atPath: record) else { return [] }
-  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").map(String.init)
 }
 
 private let theStandard = "the standard of OneGate "
@@ -814,10 +833,9 @@ func ofAWholeRunHere(_ line: String) -> String {
 }
 
 /// The lines of a tree's record that are passes of a whole run here (`ofAWholeRunHere`) with the toolchain, the
-/// standard's pass left out.
-func runsOfAll(in record: String, on toolchain: String) throws -> [String] {
-  guard FileManager.default.fileExists(atPath: record) else { return [] }
-  return try String(contentsOfFile: record, encoding: .utf8).split(separator: "\n").map(String.init)
+/// standard's pass left out, and the first `lines` too.
+func runsOfAll(in record: String, on toolchain: String, after lines: Int = 0) throws -> [String] {
+  try linesOfARecord(record).dropFirst(lines)
     .filter { line in
       let (line, toolchain) = (ofAWholeRunHere(line), ofAWholeRunHere(toolchain))
       return line.hasPrefix("\(toolchain): ")
@@ -845,6 +863,13 @@ package struct RecordedPass: Equatable, Sendable {
 package func recordedPass(
   of names: [String], repository: String
 ) throws -> RecordedPass? {
+  try recordedPass(of: names, repository: repository, secondTry: nil)
+}
+
+/// The same, where in a second try a pass from before the first is none.
+private func recordedPass(
+  of names: [String], repository: String, secondTry: SecondTry?
+) throws -> RecordedPass? {
   if let why = names.lazy.compactMap({ nameRefusal($0, of: "part") }).first { throw Refused(why) }
   let repository = try Repository(holding: repository)
   let (tree, untrusted) = try repository.writeTree()
@@ -855,7 +880,9 @@ package func recordedPass(
   }
   let on = try toolchain()
   let entry = ofAWholeRunHere(entry(of: names, on: on))
-  let passes = try runsOfAll(in: try repository.recordFile(of: tree), on: on)
+  let passes = try runsOfAll(
+    in: try repository.recordFile(of: tree), on: on,
+    after: secondTry?.linesNotCounted(of: tree) ?? 0)
   guard let pass = passes.last(where: { isPass(ofAWholeRunHere($0), of: entry) }) else {
     return nil
   }
@@ -914,8 +941,8 @@ private func lastPass(
 }
 
 private func runChanged(
-  _ parts: [Part], in repository: Repository, since began: FilesAsARunBegan?,
-  say: @escaping (Line) -> Void
+  _ parts: [Part], in repository: Repository, secondTry: SecondTry?,
+  since began: FilesAsARunBegan?, say: @escaping (Line) -> Void
 ) throws -> Int32 {
   let files = try repository.files()
   let (tree, untrusted) = try repository.writeTree()
@@ -934,11 +961,13 @@ private func runChanged(
       parts.map(\.name).joined(separator: " "), on: on, tree: tree,
       record: try repository.recordFile(of: tree), entry: entry,
       // one-gate test keeps no shipped files
-      again: nil, say: say)
+      again: nil, secondTry: secondTry, say: say)
   {
     began?.sayWhichChanged(say)
     return 0
   }
+  secondTry?.sayWhatItIs(say)
+  let failed = secondTry?.steps ?? []
   // of files git cannot be trusted with, one may have changed unseen, and under a tracer a pass is asked for anew
   if let (why, fix) = unrecorded {
     say(.passed("gate: no pass is recorded, as \(why), so every test step runs\(fix)"))
@@ -950,16 +979,27 @@ private func runChanged(
       ))
   }
   let passes =
-    unrecorded == nil ? try StepPasses(of: tree, in: repository, on: on) : nil
+    unrecorded == nil
+    ? try StepPasses(of: tree, in: repository, on: on, recordingPasses: secondTry == nil) : nil
   let ran = try runParts(
     parts,
-    running: unrecorded == nil ? .changed(sinceLastPass: since) : .all(sinceLastPass: nil),
+    running: unrecorded == nil
+      ? .changed(sinceLastPass: since, runningAgain: Set(failed)) : .all(sinceLastPass: nil),
     files: files, root: repository.root, passes: passes, say: say)
   let lookAtTheFiles = passes.flatMap { keep($0, say: say) }
   // before the last line, which names the steps that failed
   began?.sayWhichChanged(asOf: lookAtTheFiles, say)
   guard ran.ends.isEmpty else {
-    sayTheEnds(ran.ends, naming: ran.named, say: say)
+    sayTheEnds(ran.ends, naming: ran.named, needARunOfAll: ran.needARunOfAll, say: say)
+    return 1
+  }
+  // as of a description that a step wrote anew: that is an error of the run's, which says nothing of the commit
+  let notRun = failed.filter { !ran.passed.contains($0) }
+  guard notRun.isEmpty else {
+    say(
+      .failed(
+        "gate: \(notRun.joined(separator: " ")) failed in the first try and did not run in this one, as no part has such "
+          + "a step now, so whether it passes is not known"))
     return 1
   }
   let last: String
