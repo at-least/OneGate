@@ -3,31 +3,7 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-/// What is read of a reviewer's two streams, by stand-ins of systemd-run and systemctl: the sandbox they stand for is
-/// MachineTests' to run. A systemd-run whose last word is true is the look at whether a sandbox starts.
-private let systemdRun = """
-  #!/bin/sh
-  home=${0%/bin/*}
-  for last; do :; done
-  [ "$last" != true ] || exit 0
-  . "$home/reviewer"
-  """
-
-private func besideTheStandIns(
-  _ files: [String: String] = ["README.md": "kite\n"],
-  _ work: (_ checkout: String, _ home: String, _ environment: [String: String]) throws -> Void
-) throws {
-  try inRepository(files) { checkout in
-    let home = "\((checkout as NSString).deletingLastPathComponent)/home"
-    try write(["bin/systemd-run": systemdRun, "bin/systemctl": "#!/bin/sh\n"], in: home)
-    for program in ["systemd-run", "systemctl"] { try makeExecutable("\(home)/bin/\(program)") }
-    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-    try work(
-      checkout, home,
-      // by which Foundation finds the home on macOS, and by no HOME
-      ["PATH": "\(home)/bin:\(path)", "HOME": home, "CFFIXED_USER_HOME": home])
-  }
-}
+// What is read of a reviewer's two streams, by the stand-ins of `besideTheStandIns`.
 
 /// A file of either stream's name in a folder the reviewer writes in is not what is read of it.
 @Test(arguments: [
@@ -150,35 +126,10 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
 
   /// `work` is given a commit that waits for its review, of a plan or of a range, on an origin beside the checkout.
   private func withWhatWaits(for kind: String, _ work: (Reviewed) throws -> Void) throws {
-    try besideTheStandIns { checkout, home, environment in
+    try withAReviewedRepository { repository in
+      let (checkout, home) = (repository.checkout, repository.home)
       let reviewed = Reviewed(
-        checkout: checkout, home: home, environment: environment, kind: kind)
-      let folder = reviewed.folder
-      for (name, seed) in [("kite.git", checkout), ("findings.git", "\(folder)/findings")] {
-        try git(
-          ["init", "--quiet", "--bare", "--initial-branch=main", "\(folder)/\(name)"], in: folder)
-        if seed != checkout {
-          try write(["README.md": "findings\n"], in: seed)
-          try git(["init", "--quiet", "--initial-branch=main"], in: seed)
-          try commit("first", in: seed)
-        }
-        try git(["remote", "add", "origin", "\(folder)/\(name)"], in: seed)
-        try git(["push", "--quiet", "origin", "main"], in: seed)
-      }
-      try git(["fetch", "--quiet", "origin"], in: checkout)
-      try git(["remote", "set-head", "origin", "main"], in: checkout)
-      try write(
-        [
-          "prompt.md": "Review it.\n", "tell": "#!/bin/sh\necho \"$2\" >\"${0%/*}/told\"\n",
-          ".config/one-gate/review.json": """
-          {"findings": "\(folder)/findings.git", "shown": [],
-           "reviewers": [{"name": "fake", "model": "a-model", "program": "/bin/sh", "words": ["{prompt}"],
-             "copied": [], "marks": [], "environment": {}, "plan-prompt": "\(home)/prompt.md",
-             "range-prompt": "\(home)/prompt.md", "quota-spent": "QUOTA SPENT",
-             "tell": ["\(home)/tell", "{repository}", "{message}"]}]}
-          """,
-        ], in: home)
-      try makeExecutable("\(home)/tell")
+        checkout: checkout, home: home, environment: repository.environment, kind: kind)
       if kind == "range" {
         // the first look notes where the reviewer's ranges begin, and reviews nothing
         let start = try reviewed.run("exit 9")

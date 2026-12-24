@@ -66,6 +66,9 @@ package enum Closing: Equatable, Sendable {
   case mended(commit: String)
   /// It did not hold, and why.
   case noFault(why: String)
+  /// Nobody weighed it, as one of a part that stands still, and why: whether it holds is not known, so whoever counts a
+  /// reviewer's points that held counts it as neither.
+  case notTakenUp(why: String)
   /// A failed review's, closed by OneGate once the same reviewer reviewed a range holding its tip: that range,
   /// `<A>[,<A>…]..<B>`.
   case reviewed(range: String)
@@ -74,6 +77,7 @@ package enum Closing: Equatable, Sendable {
     switch self {
     case .mended(let commit): "mended \(commit)"
     case .noFault: "no-fault"
+    case .notTakenUp: "not-taken-up"
     case .reviewed(let range): "reviewed \(range)"
     }
   }
@@ -82,6 +86,7 @@ package enum Closing: Equatable, Sendable {
     switch self {
     case .mended(let commit): "Held, and mended in commit \(commit)."
     case .noFault(let why): "Did not hold: \(why)"
+    case .notTakenUp(let why): "Not weighed, so not known to hold or not: \(why)"
     case .reviewed(let range):
       "Its commits were reviewed in the range \(range), by the same reviewer."
     }
@@ -91,7 +96,8 @@ package enum Closing: Equatable, Sendable {
 /// How a finding is closed, as a session is told it.
 func closingCommands(_ id: String) -> String {
   "`one-gate review close \(id) mended <commit>`, the commit of this checkout that mends it, pushed, or "
-    + "`one-gate review close \(id) no-fault \"<why>\"`"
+    + "`one-gate review close \(id) no-fault \"<why>\"` where it does not hold, or `one-gate review close \(id) "
+    + "not-taken-up \"<why>\"` where nobody weighs it, as of a part that stands still"
 }
 
 /// The open findings in the order a session is shown them: the points, the newest first, then the reviews that failed,
@@ -142,8 +148,8 @@ private func refuse(failed: [String]) throws {
   }
 }
 
-/// `one-gate review findings [--newest <n>]` and `one-gate review close <id> mended <commit>|no-fault <why>`, run in
-/// `folder`, which a checkout holds, with `home` the user's home folder.
+/// `one-gate review findings [--newest <n>]` and `one-gate review close <id> mended <commit>|no-fault <why>|not-taken-up
+/// <why>`, run in `folder`, which a checkout holds, with `home` the user's home folder.
 package func review(
   _ words: [String], in folder: String, home: String, say: (Line) -> Void
 ) throws {
@@ -269,10 +275,11 @@ private func findingId(_ given: String, of repository: String) throws -> String 
   return parts.joined(separator: "/")
 }
 
-/// `mended <commit>`, the commit looked up in `root` and given whole, or `no-fault <why>`.
+/// `mended <commit>`, the commit looked up in `root` and given whole, `no-fault <why>` or `not-taken-up <why>`.
 private func closingRead(_ words: [String], in root: String) throws -> Closing {
   let wanted =
-    "write `mended <commit>` for one that held, or `no-fault \"<why>\"` for one that did not"
+    "write `mended <commit>` for one that held, `no-fault \"<why>\"` for one that did not, or `not-taken-up "
+    + "\"<why>\"` for one that nobody weighed"
   switch words.first {
   case "mended" where words.count == 2:
     let asked = "nothing closed: whether \(words[1]) is a commit"
@@ -299,8 +306,12 @@ private func closingRead(_ words: [String], in root: String) throws -> Closing {
     return .mended(commit: commit)
   case "no-fault" where words.dropFirst().contains(where: { !$0.allSatisfy(\.isWhitespace) }):
     return .noFault(why: words.dropFirst().joined(separator: " "))
+  case "not-taken-up" where words.dropFirst().contains(where: { !$0.allSatisfy(\.isWhitespace) }):
+    return .notTakenUp(why: words.dropFirst().joined(separator: " "))
   case "mended": throw Refused("nothing closed: mended takes one commit: \(wanted)")
   case "no-fault": throw Refused("nothing closed: no-fault takes why it is none: \(wanted)")
+  case "not-taken-up":
+    throw Refused("nothing closed: not-taken-up takes why nobody weighed it: \(wanted)")
   default:
     throw Refused(
       "nothing closed: \(words.first.map { "`\($0)`" } ?? "nothing") says no outcome: \(wanted)")
