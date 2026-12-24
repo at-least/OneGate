@@ -213,7 +213,9 @@ is `true` is left out where it is not so.
 | the file | `"lock": "example"` |
 | the file | `"frozen": { "server/migrations/0001.sql": "<its SHA-256>" }` |
 | the file | `"simulator-keepers": ["scripts/simulators.sh"]` |
+| the file | `"not-reviewed": [{ "path": "Sources/Renderer/", "why": "the port stands still until the user opens it" }]` |
 | the file | `"parts": [{ "part": "server", "steps": [ … ] }]` |
+| an entry of "not-reviewed" | `"path": "Sources/Renderer/"` |
 | a part | `"part": "server"` |
 | a part | `"checks": [{ "check": "build", "run": ["swift", "build"], "fix": "mend the errors above" }]` |
 | a part | `"steps": [{ "step": "unit", "run": ["scripts/test.sh"], "reads": ["server"], "fix": "mend the test" }]` |
@@ -245,7 +247,7 @@ is `true` is left out where it is not so.
 | a check, a step | `"prints": ["error: no such member"]` |
 | a check, a step | `"leaves-unchanged": ["server/API.generated.swift"]` |
 | a check, a step | `"says": "news: "` |
-| a part, a check, a step | `"why": "its tests read README.md's example"` |
+| an entry of "not-reviewed", a part, a check, a step | `"why": "its tests read README.md's example"` |
 | a check, a step | `"fix": "mend what the compiler says above"` |
 | a check, a step | `"prints-its-fix": true` |
 | "ships" | `"files": ["server/.build/release/server"]` |
@@ -290,6 +292,9 @@ is `true` is left out where it is not so.
   nothing else of the standard, as the mend of a finding would change it.
 - `"simulator-keepers"` names the files of the one repository that keeps a Mac's own simulators, which the rule on
   simulators, below, leaves; a file in which that rule finds nothing is refused there.
+- `"not-reviewed"` names each path that `one-gate review` asks no reviewer about, as of a part that stands still until
+  its owner opens it, and why: a file, a folder with a / behind it, or `./`, the whole repository. A path that names no
+  file git lists, one inside another entry's and `one-gate.json` itself, which is always reviewed, are refused.
 - A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`: a step names in its
   `"reads"` the file that pins the version of a tool it starts, as nobody else knows which that is ("The two runs",
   below). The others know a tool's tests, and refuse a run that passed with fewer than there are:

@@ -38,7 +38,7 @@ private func file(
     """
     {
       "systems": ["linux", "macOS"], "lock": "example",
-      "frozen": { "README.md": "00" }, "simulator-keepers": ["scripts/fuzz.sh"],
+      "frozen": { "README.md": "00" }, "simulator-keepers": ["scripts/fuzz.sh"], "not-reviewed": [{ "path": "scripts/", "why": "they stand still" }],
       "parts": [
         {
           "part": "server", "why": "it ships",
@@ -71,6 +71,7 @@ private func file(
   #expect(made.lock == "example")
   #expect(made.frozen == ["README.md": "00"])
   #expect(made.simulatorKeepers == ["scripts/fuzz.sh"])
+  #expect(made.notReviewed == [PathNotReviewed(path: "scripts/", why: "they stand still")])
   let part = try #require(made.parts.first)
   #expect(part.why == "it ships")
   #expect(
@@ -510,7 +511,7 @@ func aProgramRunByTheFolderThatSwiftPrintsIsOfTheBuildThatTheLineOrItsPartMakes(
       #"{"systems": ["linux"], "owner": "x", "parts": [{"part": "a", "steps": [{"step": "b", "run": ["c"], "always-runs": true, "fix": "d"}]}]}"#
     )
       == "one-gate.json:1: the file has the key \"owner\", which the file does not take in OneGate \(oneGateVersion): "
-      + "delete it, or write one that the file takes: systems, lock, frozen, simulator-keepers, parts"
+      + "delete it, or write one that the file takes: systems, lock, frozen, simulator-keepers, not-reviewed, parts"
       + "; a key of a later OneGate needs that version installed here"
   )
 }
