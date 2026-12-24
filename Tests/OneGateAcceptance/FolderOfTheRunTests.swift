@@ -190,13 +190,18 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
   }
 }
 
+/// The step beside it has the run's.
 @Test func aStepThatNamesTMPDIRKeepsItsOwn() throws {
-  let step = describedStep("says", "echo $TMPDIR >../its").replacing(
+  let script = "echo $TMPDIR >>../its"
+  let names = describedStep("names", script).replacing(
     #""fix""#, with: #""environment": { "TMPDIR": "/kite" }, "fix""#)
-  try onAMachine(describedGate(step)) { machine, repository in
+  try onAMachine(describedGate(describedStep("has", script), names)) { machine, repository in
     let run = try oneGate("test", "src", in: repository, environment: machine.environment)
     #expect(run.end == .exited(0), "\(run.text.asOneLog)")
-    #expect(try said("its", beside: repository) == "/kite")
+    let its = try said("its", beside: repository).split(separator: "\n").sorted()
+    try #require(its.count == 2, "\(its)")
+    #expect(its[0] == "/kite")
+    #expect(its[1].contains("/og+"), "\(its)")
   }
 }
 

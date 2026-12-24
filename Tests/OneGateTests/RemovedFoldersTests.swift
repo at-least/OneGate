@@ -123,3 +123,36 @@ private func rights(of path: String) throws -> Int? {
     )
   }
 }
+
+#if os(macOS)
+  /// A disk image is mounted there by a user who is no administrator. On Linux a mount needs rights of its own, and the
+  /// tests of MachineTests and of a review's folder hold it.
+  @Test func aMountInTheFolderIsLeftWithAllItHoldsAndNamed() throws {
+    try inFolder { folder in
+      let (removed, image) = ("\(folder)/removed", "\(folder)/kite.dmg")
+      let mounted = "\(removed)/deep/mounted"
+      func hdiutil(_ words: String...) throws {
+        try run(["hdiutil"] + words, output: .ofThisProcess, errors: .ofThisProcess)
+      }
+      try write(["deep/mounted/under": "", "beside/a": "a"], in: removed)
+      try hdiutil("create", "-size", "4m", "-fs", "HFS+", "-volname", "kite", image)
+      try hdiutil("attach", "-nobrowse", "-mountpoint", mounted, image)
+      do {
+        // else the test's own folder could not be deleted
+        defer { try? hdiutil("detach", "-force", mounted) }
+        try write(["kept/a": "kept"], in: mounted)
+        let refused = #expect(throws: Refused.self) {
+          try removeFolder(removed, givingRightsBack: true)
+        }
+        #expect(
+          refused?.description
+            == "\(mounted): a mount, of which nothing is removed: umount \(quotedForTheShell(mounted))"
+        )
+        #expect(try String(contentsOfFile: "\(mounted)/kept/a", encoding: .utf8) == "kept")
+        #expect(!isThere("\(removed)/beside"), "what may go is gone")
+      }
+      try removeFolder(removed, givingRightsBack: true)
+      #expect(!isThere(removed))
+    }
+  }
+#endif

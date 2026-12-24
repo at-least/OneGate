@@ -289,7 +289,8 @@ private func names(in folder: String) throws -> [String] {
 
   /// The reviewer mounted a folder of the machine's in the review's, which is no part of it: the folder is left with that
   /// alone, the last line names it, and what is mounted there is as it was, its rights too. A signal keeps no deletion from
-  /// its start, nor a folder of no rights from having them back.
+  /// its start. That a folder of no rights is deleted too, `aSignalLeavesNoUnitAndNoFolderOfAReview` holds: this one runs as
+  /// root of a namespace, whom no rights stop.
   @Test(.enabled(if: mayMount))
   func aReviewsFolderWithAMountIsLeftWithTheMountAloneAndSaid() throws {
     let systemdRun = """
@@ -298,7 +299,7 @@ private func names(in folder: String) throws -> [String] {
           BindPaths=*:/tmp)
             place=${word#BindPaths=}
             place=${place%:/tmp}
-            mkdir -p "$place/mounted" "$place/locked/inside" && chmod 0 "$place/locked"
+            mkdir -p "$place/mounted" "$place/beside/inside"
             mount --bind "$home/machines" "$place/mounted" || echo "no mount" ;;
         esac
       done
