@@ -863,6 +863,37 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
   }
 }
 
+/// A volume of the network's may lock no folder: nothing tells then whether another run goes on, and the files are laid out
+/// all the same.
+@Test func whereNoLockIsGivenNothingIsRemovedAndTheWorkIsDone() throws {
+  let new = aNewFile(1)
+  try inRepository(["src/a": ""]) { folder in
+    var said: [Line] = []
+    func clearing() throws -> String {
+      try clearingWhatAKilledRunLeft(
+        in: folder,
+        lock: { _, _ in
+          errno = EOPNOTSUPP
+          return -1
+        }, say: { said.append($0) }
+      ) { "worked" }
+    }
+    #expect(try clearing() == "worked")
+    let why = "gate: the system gives no lock on the folder \(folder), Operation not supported, "
+    #expect(
+      said == [
+        .passed(
+          why
+            + "so nothing tells whether another one-gate format runs in it, and what a killed one left there is not "
+            + "looked for")
+      ])
+    said = []
+    try write([new: "half"], in: folder)
+    #expect(try clearing() == "worked")
+    #expect(try texts([new], in: folder) == ["half"])
+  }
+}
+
 /// One that is committed is no longer format's to remove, and the gate passes no tree with one.
 @Test func whatAKilledRunLeftIsRefusedByTheTestWhereGitListsIt() throws {
   let description = describedGate(describedStep("unit", "true"))

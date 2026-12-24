@@ -115,7 +115,8 @@ system does not let it.
   refused. One language's refusal leaves the others laid out. A run says at its end, before what it refuses, which files
   changed during it, by the layout or by another's save. One that is killed may leave its new file beside a file, under
   a name that begins as `beginningOfANewFile` there says: the next `one-gate format` removes and names each that git does
-  not hold and that stands in a folder with a file git lists, unless another run goes on in the clone, and `one-gate test` refuses one that git lists. `one-gate standard` holds the files to the
+  not hold and that stands in a folder with a file git lists, unless another run goes on in the clone or the system gives
+  no lock on the clone's folder, by which it would tell, and says so; `one-gate test` refuses one that git lists. `one-gate standard` holds the files to the
   standard as `one-gate test` does first, for a mend's next look in seconds, and runs no step; each check of it that
   took longer than `checkToldOver` in Sources/OneGate/Standard.swift is said with its time. Each file that changed, was
   deleted or was added while it ran, or while `one-gate test` did, is named at the end, as what was said is then of no one tree; nothing is refused for it. Where

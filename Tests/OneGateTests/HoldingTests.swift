@@ -36,6 +36,34 @@ import Testing
   }
 }
 
+/// Another run that looks for what a killed one left holds the folder alone for that time, which a clone with many folders
+/// makes long.
+@Test func whatWaitsForTheFolderThatFormatWritesInSaysSo() throws {
+  try inFolder { folder in
+    let other = unsafe open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    defer { close(other) }
+    #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
+    var said: [String] = []
+    try whileWriting(in: folder, sayingEach: .milliseconds(1)) { line in
+      if case .passed(let text) = line { said.append(text) }
+      if said.count == 3 { flock(other, LOCK_UN) }
+    } first: { alone in
+      said.append("\(alone)")
+    } work: {
+      said.append("worked")
+    }
+    let what = "the folder one-gate format writes in"
+    #expect(
+      said.map { $0.replacing(/[0-9]+s/, with: "0s") } == [
+        "one-gate: waiting for the other process that holds \(what) (\(folder))",
+        "one-gate: still waiting, for 0s now, for the other process that holds \(what)",
+        "one-gate: still waiting, for 0s now, for the other process that holds \(what)",
+        "one-gate: waited 0s for \(what), and holds it now",
+        "\(FolderHeld.withOthers)", "worked",
+      ])
+  }
+}
+
 private func descriptorsOfThisProcess(onTheFileOf descriptor: Int32) throws -> Int {
   /// Nil where the descriptor is closed, as another test may close one of its own meanwhile.
   func file(of descriptor: Int32) throws -> stat? {

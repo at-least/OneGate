@@ -145,13 +145,22 @@ private let whoseANewFileIs =
 
 /// `work`'s answer, with `repository` held as one that a run may be writing in. Before it, each new file that a killed run
 /// left there is removed and said, but one git holds, which `one-gate test` refuses; where another run holds the
-/// repository so, what stands there may be what that one writes, and is left and said.
+/// repository so, what stands there may be what that one writes, and is left and said. Where the system gives no lock,
+/// nothing tells whether one does: none is removed, and that is said. `lock` is as `whileWriting` takes it.
 func clearingWhatAKilledRunLeft<Made>(
-  in repository: String, say: (Line) -> Void, _ work: () throws -> Made
+  in repository: String, lock: (Int32, Int32) -> Int32 = flock, say: (Line) -> Void,
+  _ work: () throws -> Made
 ) throws -> Made {
-  try whileWriting(in: repository) { isAlone in
+  try whileWriting(in: repository, lock: lock, say: say) { held in
+    if case .notAtAll(let why) = held {
+      say(
+        .passed(
+          "gate: the system gives no lock on the folder \(repository), \(why), so nothing tells whether another one-gate "
+            + "format runs in it, and what a killed one left there is not looked for"))
+      return
+    }
     for file in try newFilesNotHeldByGit(in: repository) {
-      if !isAlone {
+      if held == .withOthers {
         say(
           .passed(
             "gate: \(file) is left, as another one-gate format runs in this clone and may be writing it"

@@ -37,50 +37,78 @@ package func holdTheGateLock(named name: String, in folder: String, say: (Line) 
   if gives { try endOnceAnotherWaits(for: name, at: waitingPath) }
 }
 
-/// `work`'s answer, with the file `path` held for it, after waiting for another that holds it; `what` names what the
-/// file guards. The wait is said as it begins, each `period` it lasts, and as it ends. The kernel lets the file go once
-/// this process has ended, however it ended.
+/// `work`'s answer, with the file `path` held for it, after waiting for another that holds it, which is said
+/// (`takeAndSayTheWait`); `what` names what the file guards. The kernel lets the file go once this process has ended,
+/// however it ended.
 func whileHolding<Made>(
   _ path: String, what: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void,
   _ work: () throws -> Made
 ) throws -> Made {
-  let named = "the lock of \(what)"
-  let descriptor = try opened(path, what: named)
+  let descriptor = try opened(path, what: "the lock of \(what)")
   defer { close(descriptor) }
-  if try !takesAtOnce(descriptor, LOCK_EX, path, what: named) {
-    let began = ContinuousClock.now
-    say(.passed("one-gate: waiting for the other process that holds \(what) (\(path))"))
-    try during("the wait for \(what)") {
-      var next = began + period
-      try take(descriptor, LOCK_EX, path, what: named) {
-        guard ContinuousClock.now >= next else { return }
-        say(
-          .passed(
-            "one-gate: still waiting, for \(seconds(since: began))s now, for the other process that holds \(what)"
-          ))
-        next = .now + period
-      }
-    }
-    say(.passed("one-gate: waited \(seconds(since: began))s for \(what), and holds it now"))
-  }
+  try takeAndSayTheWait(descriptor, LOCK_EX, path, of: what, sayingEach: period, say: say)
   return try work()
 }
 
+/// Takes `lock` of what is at `path`, which guards `what`. Where another process holds it, the wait is said as it begins,
+/// each `period` it lasts, and as it ends.
+private func takeAndSayTheWait(
+  _ descriptor: Int32, _ lock: Int32, _ path: String, of what: String,
+  sayingEach period: Duration, say: (Line) -> Void
+) throws {
+  let named = "the lock of \(what)"
+  if try takesAtOnce(descriptor, lock, path, what: named) { return }
+  let began = ContinuousClock.now
+  say(.passed("one-gate: waiting for the other process that holds \(what) (\(path))"))
+  try during("the wait for \(what)") {
+    var next = began + period
+    try take(descriptor, lock, path, what: named) {
+      guard ContinuousClock.now >= next else { return }
+      say(
+        .passed(
+          "one-gate: still waiting, for \(seconds(since: began))s now, for the other process that holds \(what)"
+        ))
+      next = .now + period
+    }
+  }
+  say(.passed("one-gate: waited \(seconds(since: began))s for \(what), and holds it now"))
+}
+
+/// How a run of one-gate format holds the folder it writes in, as it comes to it.
+enum FolderHeld: Equatable {
+  /// No other run holds it, and none can begin to until the look that is told so has ended.
+  case alone
+  /// Together with another run, or with one that ended a moment ago.
+  case withOthers
+  /// Not at all, as the system gives no lock on it, in its words: another run may go on there or not.
+  case notAtAll(why: String)
+}
+
 /// `work`'s answer, with the folder `repository` held, together with each other run that holds it so. `first` runs before
-/// it, told whether no other run holds the folder: none can begin to until `first` has ended then. The folder itself is
-/// held, so that no file is added to it, and the kernel lets it go once this process has ended, however it ended.
+/// it, told how the folder is held; the wait for another that is in its own `first` is said (`takeAndSayTheWait`). The folder
+/// itself is held, so that no file is added to it, and the kernel lets it go once this process has ended, however it ended.
+/// `lock` is `flock`, which a test gives another of.
 func whileWriting<Made>(
-  in repository: String, first: (_ isAlone: Bool) throws -> Void, work: () throws -> Made
+  in repository: String, sayingEach period: Duration = .seconds(60),
+  lock: (Int32, Int32) -> Int32 = flock, say: (Line) -> Void,
+  first: (FolderHeld) throws -> Void, work: () throws -> Made
 ) throws -> Made {
-  let named = "the folder that a run of one-gate format writes in,"
+  let what = "the folder one-gate format writes in"
   let descriptor = unsafe open(repository, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
   guard descriptor >= 0 else {
-    throw Refused(unsafe "cannot open \(named) \(repository): \(String(cString: strerror(errno)))")
+    throw Refused(unsafe "cannot open \(what), \(repository): \(String(cString: strerror(errno)))")
   }
   defer { close(descriptor) }
-  try first(takesAtOnce(descriptor, LOCK_EX, repository, what: named))
-  // taken from the one that looks first, it waits for that look alone
-  try take(descriptor, LOCK_SH, repository, what: named)
+  let isAlone = lock(descriptor, LOCK_EX | LOCK_NB) == 0
+  if !isAlone && errno != EWOULDBLOCK {
+    try first(.notAtAll(why: unsafe String(cString: strerror(errno))))
+    return try work()
+  }
+  if isAlone { try first(.alone) }
+  // where another looks first, this waits for that look alone
+  try takeAndSayTheWait(
+    descriptor, LOCK_SH, repository, of: what, sayingEach: period, say: say)
+  if !isAlone { try first(.withOthers) }
   return try work()
 }
 
