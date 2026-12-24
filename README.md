@@ -630,10 +630,12 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     its `.sorted()`, of URLs by their path.
 
     Passed over as right: a list that is counted, asked whether it is empty (`first == nil` too), searched (`contains`,
-    `first { … }`, a `filter` or a loop that compares by `==` the name itself, its `lastPathComponent` or its `path`) or
-    put into a Set; one compared with one name or none; one by a name whose `count` is looked at too; one in the message
-    of an `#expect` or an `Issue.record`; one joined to a text that is only asked what it `contains`; and a loop that
-    hashes or writes to what each turn makes for itself. Not seen, though it may have the fault:
+    `first { … }`, a `filter` or a loop that compares by `==` the name itself, its `lastPathComponent` or its `path`, or
+    the URL by `standardizedFileURL` or `resolvingSymlinksInPath()`) or put into a Set; one compared with one name or
+    none; one by a name whose `count` is looked at too; one in the message of an `#expect` or an `Issue.record`; one
+    joined to a text, or added to one by a loop, that is only asked what it `contains`, or whether `range(of:)` or
+    `firstMatch(of:)` is nil; and a loop that hashes or writes to what each turn makes for itself. Not seen, though it
+    may have the fault:
     - a list that leaves the function, by `return` or as a parameter, or that a `var` or a property holds;
     - a list compared with a name (`== before`), or added to another;
     - the first of several that `first { $0.pathExtension == "json" }` chooses;
