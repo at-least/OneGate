@@ -72,17 +72,21 @@ private func pins(in folder: String) throws -> String {
 /// Runs the command that the refusal of the one file `pins` prints, in the repository's root, as its reader would.
 private func runTheMend(of pins: String, printedIn refusal: String, in repository: String) throws {
   let line = try #require(refusal.split(separator: "\n").first { $0.hasPrefix("\(pins): ") })
-  let start = try #require(line.range(of: ": rm ")).lowerBound
-  _ = try answer(["sh", "-c", String(line[start...].dropFirst(2))], in: repository)
+  let command = try #require(
+    line.firstMatch(of: /(if \[ -L|swift package --package-path|rm -f) .*/))
+  _ = try answer(["sh", "-c", String(command.0)], in: repository)
 }
 
 /// SwiftPM is asked itself, so a version of it that makes the hash otherwise, or whose `resolve` alone writes it anew,
 /// fails here. The folder with a space holds that the command is typed as a shell reads it.
 @Test(arguments: [
-  (".", "Package.resolved", "rm Package.resolved && swift package --package-path . resolve"),
+  (
+    ".", "Package.resolved",
+    "swift package --package-path . --scratch-path .build/mend resolve && rm -f Package.resolved && swift package --package-path . --scratch-path .build/mend resolve"
+  ),
   (
     "a server", "a server/Package.resolved",
-    "rm 'a server/Package.resolved' && swift package --package-path 'a server' resolve"
+    "swift package --package-path 'a server' --scratch-path 'a server/.build/mend' resolve && rm -f 'a server/Package.resolved' && swift package --package-path 'a server' --scratch-path 'a server/.build/mend' resolve"
   ),
 ])
 func pinsOfAnOlderManifestAreRefusedUntilTheCommandPrintedIsRun(
@@ -103,7 +107,7 @@ func pinsOfAnOlderManifestAreRefusedUntilTheCommandPrintedIsRun(
       ), "\(stale)")
     #expect(stale.contains("resolves anew and asks every package's address"), "\(stale)")
     #expect(stale.contains("resolve alone leaves the old hash"), "\(stale)")
-    #expect(stale.contains("A version of a range may be newer after it"), "\(stale)")
+    #expect(stale.contains("stays where the manifest still allows it"), "\(stale)")
 
     _ = try answer(["swift", "package", "resolve"], in: package)
     let afterResolveAlone = try refusal(in: repository)
@@ -116,18 +120,272 @@ func pinsOfAnOlderManifestAreRefusedUntilTheCommandPrintedIsRun(
   }
 }
 
-/// The forms SwiftPM wrote before the hash, and a file two branches' changes were left in, at which it stops.
-@Test(arguments: [
-  (#"{"pins": [], "version": 2}"#, "it has no originHash"),
-  (#"{"object": {"pins": []}, "version": 1}"#, "it has no originHash"),
-  ("<<<<<<< HEAD\n{}\n", "it cannot be read, and SwiftPM stops at it ("),
-])
-func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) throws {
-  try inAResolvedRepository(packageIn: "server") { repository, _ in
-    try write(["server/Package.resolved": text], in: repository)
+/// What the build folder of whoever runs the mend holds: nothing, as in a clone; the versions of the file; newer ones, as
+/// after work on another branch; or the file's with `b` taken by `swift package edit`.
+private enum BuildFolder: CaseIterable {
+  case none, ofTheFile, newer, edited
+}
+
+/// What a manifest asks of each package: the lowest version, or `main`, the branch.
+private typealias Asked = [String: String]
+
+/// Runs `work` in a repository whose package takes `a` and `b`, resolved at 1.0.0 when there was no other version, and
+/// `b` takes `under`, which the manifest does not name, and `moving` by its branch. Each, and `c`, has a 1.1.0 and a 2.0.0
+/// since. `asking` writes the package's manifest anew.
+private func inARepositoryWithNewerVersions(
+  _ held: BuildFolder,
+  _ work: (_ repository: String, _ asking: (Asked) throws -> Void) throws -> Void
+) throws {
+  try inFolder { folder in
+    func text(_ name: String, taking others: Asked) -> String {
+      let sorted = others.sorted { $0.key < $1.key }
+      let packages = sorted.map {
+        ".package(url: \"\(folder)/\($0)\", \($1 == "main" ? "branch" : "from"): \"\($1)\")"
+      }
+      let products = sorted.map { ".product(name: \"\($0.key)\", package: \"\($0.key)\")" }
+      return """
+        // swift-tools-version: 6.2
+        import PackageDescription
+
+        let package = Package(
+          name: "\(name)", products: [.library(name: "\(name)", targets: ["\(name)"])],
+          dependencies: [\(packages.joined(separator: ", "))],
+          targets: [.target(name: "\(name)", dependencies: [\(products.joined(separator: ", "))])])
+
+        """
+    }
+    func release(_ version: String, of name: String) throws {
+      try write(["Sources/\(name)/a.swift": "// \(version)\n"], in: "\(folder)/\(name)")
+      try commit(version, in: "\(folder)/\(name)")
+      try git(["tag", version], in: "\(folder)/\(name)")
+    }
+    let names = ["a", "b", "c", "moving", "under"]
+    for name in names {
+      let others = name == "b" ? ["under": "1.0.0"] : [:]
+      try write(["\(name)/Package.swift": text(name, taking: others)], in: folder)
+      try git(["init", "--quiet", "--initial-branch=main"], in: "\(folder)/\(name)")
+      try release("1.0.0", of: name)
+    }
+    try inRepository([
+      "Package.swift": text("P", taking: ["a": "1.0.0", "b": "1.0.0", "moving": "main"]),
+      "Sources/P/a.swift": "", ".gitignore": ".build/\n",
+    ]) { repository in
+      _ = try answer(["swift", "package", "resolve"], in: repository)
+      let resolved = try pins(in: repository)
+      for name in names {
+        for version in ["1.1.0", "2.0.0"] { try release(version, of: name) }
+      }
+      switch held {
+      case .none: try FileManager.default.removeItem(atPath: "\(repository)/.build")
+      case .ofTheFile: break
+      case .newer:
+        _ = try answer(["swift", "package", "update"], in: repository)
+        try #require(try versions(in: repository) == theNewest)
+        try write(["Package.resolved": resolved], in: repository)
+      case .edited: _ = try answer(["swift", "package", "edit", "b"], in: repository)
+      }
+      try work(repository) { asked in
+        try write(["Package.swift": text("P", taking: asked) + "// changed\n"], in: repository)
+      }
+    }
+  }
+}
+
+private let asResolved = ["a": "1.0.0", "b": "1.0.0", "moving": "1.0.0", "under": "1.0.0"]
+private let theNewest = ["a": "1.1.0", "b": "1.1.0", "moving": "2.0.0", "under": "1.1.0"]
+
+/// The version of each package that the file in `folder` names, of a branch's the one its commit is tagged by.
+private func versions(in folder: String) throws -> [String: String] {
+  struct File: Decodable {
+    struct Pin: Decodable {
+      struct State: Decodable {
+        let revision: String
+        let version: String?
+      }
+      let identity: String
+      let location: String
+      let state: State
+    }
+    let pins: [Pin]
+  }
+  let file = try JSONDecoder().decode(File.self, from: Data(pins(in: folder).utf8))
+  return Dictionary(
+    uniqueKeysWithValues: try file.pins.map { pin in
+      let tag = try gitAnswer(["tag", "--points-at", pin.state.revision], in: pin.location)
+      return (
+        pin.identity, pin.state.version ?? tag.trimmingCharacters(in: .whitespacesAndNewlines)
+      )
+    })
+}
+
+/// A manifest's change, by what it asks of each package, and what the file holds after the mend.
+private struct ChangeOfAManifest: CustomTestStringConvertible {
+  let testDescription: String
+  let asked: Asked
+  let after: [String: String]
+}
+
+private let changesOfAManifest = [
+  ChangeOfAManifest(
+    testDescription: "a comment changed", asked: ["a": "1.0.0", "b": "1.0.0", "moving": "main"],
+    after: asResolved),
+  ChangeOfAManifest(
+    testDescription: "a range that no longer allows the version",
+    asked: ["a": "2.0.0", "b": "1.0.0", "moving": "main"],
+    after: ["a": "2.0.0", "b": "1.0.0", "moving": "1.0.0", "under": "1.0.0"]),
+  ChangeOfAManifest(
+    testDescription: "a package added",
+    asked: ["a": "1.0.0", "b": "1.0.0", "c": "1.0.0", "moving": "main"],
+    after: ["a": "1.0.0", "b": "1.0.0", "c": "1.1.0", "moving": "1.0.0", "under": "1.0.0"]),
+  ChangeOfAManifest(
+    testDescription: "a package removed", asked: ["b": "1.0.0", "moving": "main"],
+    after: ["b": "1.0.0", "moving": "1.0.0", "under": "1.0.0"]),
+]
+
+/// Newer versions within each range wait at the packages' addresses, and nobody who mends a hash asked for them.
+@Test(arguments: changesOfAManifest, BuildFolder.allCases)
+private func theMendMovesNoVersionTheManifestAllows(
+  change: ChangeOfAManifest, held: BuildFolder
+) throws {
+  try inARepositoryWithNewerVersions(held) { repository, asking in
+    try asking(change.asked)
+    let stale = try #require(try refusal(in: repository))
+    try runTheMend(of: "Package.resolved", printedIn: stale, in: repository)
+    let mended = try refusal(in: repository)
+    #expect(mended == nil)
+    #expect(try versions(in: repository) == change.after)
+
+    let once = try pins(in: repository)
+    try runTheMend(of: "Package.resolved", printedIn: stale, in: repository)
+    #expect(try pins(in: repository) == once)
+  }
+}
+
+/// The hash is found when the command runs, so one printed before a later change of the manifest is still right.
+@Test func theMendPrintedBeforeAnotherChangeOfTheManifestIsStillRight() throws {
+  try inARepositoryWithNewerVersions(.none) { repository, asking in
+    try asking(["a": "1.0.0"])
+    let stale = try #require(try refusal(in: repository))
+    try asking(["a": "2.0.0", "b": "1.0.0"])
+    try runTheMend(of: "Package.resolved", printedIn: stale, in: repository)
+    let mended = try refusal(in: repository)
+    #expect(mended == nil)
+    #expect(try versions(in: repository) == ["a": "2.0.0", "b": "1.0.0", "under": "1.0.0"])
+  }
+}
+
+/// A file with the manifest's hash and versions it does not allow would pass the next look.
+@Test func aMendThatCannotResolveLeavesTheFileAsItWas() throws {
+  try inARepositoryWithNewerVersions(.ofTheFile) { repository, asking in
+    try asking(["a": "9.0.0", "b": "1.0.0"])
+    let before = try pins(in: repository)
+    let stale = try #require(try refusal(in: repository))
+    #expect(throws: (any Error).self) {
+      try runTheMend(of: "Package.resolved", printedIn: stale, in: repository)
+    }
+    #expect(try pins(in: repository) == before)
+  }
+}
+
+/// The forms SwiftPM wrote before the hash, whose versions it reads and the mend keeps.
+@Test(arguments: [1, 2], BuildFolder.allCases)
+private func pinsOfAFormWithNoHashKeepTheirVersions(form: Int, held: BuildFolder) throws {
+  try inARepositoryWithNewerVersions(held) { repository, _ in
+    let file = try #require(
+      try JSONSerialization.jsonObject(with: Data(pins(in: repository).utf8)) as? [String: Any])
+    let itsPins = try #require(file["pins"] as? [[String: Any]])
+    let older: [String: Any] =
+      form == 2
+      ? ["pins": itsPins, "version": 2]
+      : [
+        "object": [
+          "pins": itsPins.map {
+            ["package": $0["identity"], "repositoryURL": $0["location"], "state": $0["state"]]
+          }
+        ], "version": 1,
+      ]
+    let text = String(decoding: try JSONSerialization.data(withJSONObject: older), as: UTF8.self)
+    try write(["Package.resolved": text], in: repository)
     let refused = try #require(try refusal(in: repository))
-    #expect(refused.hasPrefix("server/Package.resolved: \(says)"), "\(refused)")
-    try runTheMend(of: "server/Package.resolved", printedIn: refused, in: repository)
+    #expect(refused.hasPrefix("Package.resolved: it has no originHash"), "\(refused)")
+    try runTheMend(of: "Package.resolved", printedIn: refused, in: repository)
+    let mended = try refusal(in: repository)
+    #expect(mended == nil)
+    #expect(try versions(in: repository) == asResolved)
+  }
+}
+
+/// A file SwiftPM stops at: no version in it is known to be right, so the command takes the newest of each, and not what
+/// the build folder happens to hold.
+@Test(arguments: BuildFolder.allCases)
+private func pinsThatCannotBeReadAreMendedByTheNewestVersions(held: BuildFolder) throws {
+  try inARepositoryWithNewerVersions(held) { repository, asking in
+    // a mend before leaves the older versions in the build folder of its own
+    try asking(["a": "1.0.0", "b": "1.0.0", "moving": "main"])
+    let stale = try #require(try refusal(in: repository))
+    try runTheMend(of: "Package.resolved", printedIn: stale, in: repository)
+    // as two branches' changes leave it
+    try write(["Package.resolved": "<<<<<<< HEAD\n{}\n"], in: repository)
+    let refused = try #require(try refusal(in: repository))
+    #expect(
+      refused.hasPrefix("Package.resolved: it cannot be read, and SwiftPM stops at it ("),
+      "\(refused)")
+    #expect(
+      refused.contains(
+        ": put back the text of a commit in which it can be read, and look again: git log --oneline -- Package.resolved "
+          + "names the commits, and git checkout <commit> -- Package.resolved puts back one's; where there is none, take "
+          + "the newest version of each package that the manifest allows by rm -f Package.resolved && "
+      ),
+      "\(refused)")
+    #expect(!refused.contains("resolves twice"), "\(refused)")
+    try runTheMend(of: "Package.resolved", printedIn: refused, in: repository)
+    let mended = try refusal(in: repository)
+    #expect(mended == nil)
+    #expect(try versions(in: repository) == theNewest)
+  }
+}
+
+/// SwiftPM stops at each, so a command that resolves by the file would never mend it.
+@Test(arguments: [
+  "{}", #"{"originHash": "00", "version": 3}"#,
+  #"{"originHash": "00", "pins": [], "version": 4}"#,
+  #"{"originHash": "00", "pins": [{"identity": "a", "location": "/a", "state": {}}], "version": 3}"#,
+  #"{"pins": [], "version": 1}"#,
+])
+func pinsOfNoFormOfSwiftPMsCannotBeRead(text: String) throws {
+  try inRepository(["Package.swift": "// swift-tools-version: 6.2\n", "Package.resolved": text]) {
+    folder in
+    let refused = try refusal(in: folder)
+    #expect(
+      refused?.hasPrefix("Package.resolved: it cannot be read, and SwiftPM stops at it (") == true,
+      "\(refused ?? "nothing is refused")")
+    #expect(throws: (any Error).self) {
+      try answer(["swift", "package", "resolve"], in: folder)
+    }
+  }
+}
+
+/// Putting back the link itself would leave the text that cannot be read where it is.
+@Test func pinsThatCannotBeReadThroughALinkArePutBackWhereTheLinkLeads() throws {
+  try inRepository([
+    "app/Package.swift": "// swift-tools-version: 6.2\n", "shared/held": "<<<<<<< HEAD\n",
+  ]) { folder in
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/app/Package.resolved", withDestinationPath: "../shared/held")
+    let refused = try refusal(in: folder)
+    #expect(
+      refused?.contains("git checkout <commit> -- app/../shared/held puts back one's") == true,
+      "\(refused ?? "nothing is refused")")
+  }
+}
+
+/// SwiftPM deletes the file itself where nothing is left to pin.
+@Test func theMendOfAPackageThatTakesNoOtherAnyMoreLeavesNoFile() throws {
+  try inARepositoryWithNewerVersions(.none) { repository, asking in
+    try asking([:])
+    let stale = try #require(try refusal(in: repository))
+    try runTheMend(of: "Package.resolved", printedIn: stale, in: repository)
+    #expect(!FileManager.default.fileExists(atPath: "\(repository)/Package.resolved"))
     let mended = try refusal(in: repository)
     #expect(mended == nil)
   }
@@ -143,7 +401,7 @@ func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) thro
     #expect(
       refused.contains(
         ": raise the swift-tools-version of Package.swift to 5.10 or later first, as SwiftPM writes no originHash for "
-          + "5.9, then rm Package.resolved && "), "\(refused)")
+          + "5.9, then swift package --package-path . "), "\(refused)")
     try write(["Package.swift": manifest(takingWordsIn: words, tools: "5.10")], in: repository)
     let raised = try #require(try refusal(in: repository))
     #expect(!raised.contains("raise the swift-tools-version"), "\(raised)")
@@ -226,7 +484,9 @@ func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) thro
     try write(["b/Package.swift": package, "b/Package.resolved": stale], in: folder)
     let both = try #require(try refusal(in: folder))
     #expect(both.hasPrefix("\(locked)\nb/Package.resolved: its originHash is 00…, "), "\(both)")
-    #expect(both.contains(": rm b/Package.resolved && swift package"), "\(both)")
+    #expect(
+      both.contains(": swift package --package-path b "),
+      "\(both)")
   }
 }
 
@@ -249,7 +509,7 @@ func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) thro
     #expect(stale.hasPrefix("app/Package.resolved: its originHash is "), "\(stale)")
     #expect(
       stale.contains(
-        "…; it is a link, which the command makes a file of its own, and leaves the link's target as it is: rm "
+        "…; it is a link, which the command makes a file of its own, and leaves the link's target as it is: if [ -L app/Package.resolved ]; then "
       ),
       "\(stale)")
     let target = "\(repository)/shared/Package.resolved.held"
@@ -262,6 +522,37 @@ func pinsWithNoHashAreRefusedWithTheSameCommand(text: String, says: String) thro
     let made = try FileManager.default.attributesOfItem(
       atPath: "\(repository)/app/Package.resolved")
     #expect(made[.type] as? FileAttributeType == .typeRegular)
+  }
+}
+
+/// SwiftPM writes a version that moves through the link, into a file that another package may share. A package that takes
+/// no other any more is left with no file, at which a second run of the command stops no more than at a file.
+@Test(arguments: [
+  ["a": "2.0.0", "b": "1.0.0", "moving": "main"], [:],
+])
+func theMendOfALinkLeavesItsTargetAsItIsWhereAVersionMovesToo(asked: [String: String]) throws {
+  try inARepositoryWithNewerVersions(.none) { repository, asking in
+    let file = "\(repository)/Package.resolved"
+    let target = "\(repository)/shared.held"
+    try FileManager.default.moveItem(atPath: file, toPath: target)
+    try FileManager.default.createSymbolicLink(atPath: file, withDestinationPath: "shared.held")
+    let before = try sha256(of: target)
+    try asking(asked)
+    let stale = try #require(try refusal(in: repository))
+    for _ in 1...2 {
+      try runTheMend(of: "Package.resolved", printedIn: stale, in: repository)
+      let mended = try refusal(in: repository)
+      #expect(mended == nil)
+      #expect(try sha256(of: target) == before)
+      #expect(!FileManager.default.fileExists(atPath: "\(file).own"))
+      let made = try? FileManager.default.attributesOfItem(atPath: file)
+      #expect(made?[.type] as? FileAttributeType == (asked.isEmpty ? nil : .typeRegular))
+    }
+    if !asked.isEmpty {
+      #expect(
+        try versions(in: repository)
+          == ["a": "2.0.0", "b": "1.0.0", "moving": "1.0.0", "under": "1.0.0"])
+    }
   }
 }
 

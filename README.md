@@ -620,9 +620,12 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   for updates: it fails with no network or key, and where the manifest no longer allows a version in the file it takes
   another. A comment changed in the manifest is enough. Of a package with a `Package@swift-….swift` the hash is of the
   manifest that the machine's Swift reads, as `manifestSwiftPMReads` in Sources/OneGate/PinsOfAnotherManifest.swift
-  chooses it. The refusal gives the command that makes the file anew, which deletes it first, as `swift package resolve`
-  alone leaves the old hash where the versions stay; a range may have moved to a newer version by it, so read what
-  changed in the file before it is committed. `one-gate test --all` on Linux looks at this before it begins the
+  chooses it. The refusal gives the command that mends the file, whose result does not hang on what the build folder
+  holds: the hash is the manifest's, each version that the manifest still allows stays, and only what it no longer allows
+  or newly asks for is resolved. It resolves in a build folder of its own, `.build/mend` of the package. Of a file
+  that SwiftPM cannot read no version can be kept, so the refusal asks for the text of a commit first, and gives a command
+  that takes the newest versions where there is none.
+  `one-gate test --all` on Linux looks at this before it begins the
   container too, as the packages read by ssh are fetched by these files. One with no `Package.swift` beside it, as an
   Xcode workspace's, is passed over; one in a hidden folder and one that is a link, or whose manifest is, are held to
   this too, as SwiftPM reads them. One that git-crypt keeps encrypted, as the checkout is locked, is refused with the

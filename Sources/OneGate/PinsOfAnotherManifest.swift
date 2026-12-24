@@ -10,7 +10,7 @@ typealias SwiftVersionNumbers = (Int, Int, Int)
 ///
 /// One with no `Package.swift` beside it is an Xcode project's or workspace's, whose `originHash` is of no manifest. Either
 /// file may be a link, as SwiftPM reads through it. One that git-crypt keeps encrypted here is refused with the words to
-/// unlock it, as the command that makes a file anew would put another in place of one that may be right.
+/// unlock it, as a command that makes a file anew would put another in place of one that may be right.
 func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws {
   let looked = try files(under: ["."], endingIn: "Package.resolved", repository: repository)
     .filter {
@@ -28,14 +28,21 @@ func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws
       + "it holds is not known to be wrong"
   }
   if !stale.isEmpty {
+    let ofTheVersionsKept =
+      stale.contains(where: \.keepsVersions)
+      ? ". The command that resolves twice has the same result whatever the build folder holds: the hash is the "
+        + "manifest's as it is then, each version in the file stays where the manifest still allows it, and only what the "
+        + "manifest no longer allows or newly asks for is resolved. The first resolve takes the file's versions into a "
+        + "build folder of the command's own, .build/mend of the package, and the second writes the file from there, as "
+        + "swift package resolve alone leaves the old hash where the versions stay"
+      : ""
     refused.append(
-      "\(stale.joined(separator: "\n"))\nSwiftPM writes the SHA-256 of the manifest a Package.resolved was made from "
-        + "into it as originHash, and goes by its versions only while that is the manifest's own, a comment's change "
-        + "included: with each such file every build whose build folder does not hold the packages yet, as in a clone or a "
-        + "container, resolves anew and asks every package's address for updates, so it fails with no network or key, and "
-        + "where the manifest no longer allows a version there it takes another and says nothing. Run the command its line gives in the repository's root: the file goes first, as swift "
-        + "package resolve alone leaves the old hash where the versions stay. A version of a range may be newer after "
-        + "it, so read what changed in the file before it is committed")
+      "\(stale.map(\.line).joined(separator: "\n"))\nSwiftPM writes the SHA-256 of the manifest a Package.resolved was "
+        + "made from into it as originHash, and goes by its versions only while that is the manifest's own, a comment's "
+        + "change included: with each such file every build whose build folder does not hold the packages yet, as in a "
+        + "clone or a container, resolves anew and asks every package's address for updates, so it fails with no network "
+        + "or key, and where the manifest no longer allows a version there it takes another and says nothing. Run each "
+        + "command in the repository's root" + ofTheVersionsKept)
   }
   if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
 }
@@ -50,14 +57,20 @@ private func isLockedByGitCrypt(_ file: String) throws -> Bool {
   try bytes(ofFile: file).starts(with: Data("\0GITCRYPT\0".utf8))
 }
 
-/// What is wrong with the file `pins` and the command that mends it, nil where SwiftPM goes by it.
-private func whyItsPinsAreNotGoneBy(_ pins: String, repository: String) throws -> String? {
+/// What is wrong with the file `pins` and what mends it, and whether that keeps the file's versions; nil where SwiftPM
+/// goes by it.
+private func whyItsPinsAreNotGoneBy(
+  _ pins: String, repository: String
+) throws -> (line: String, keepsVersions: Bool)? {
   let package = folder(of: pins, in: repository)
   let manifest = try manifestSwiftPMReads(in: package)
   let now = try sha256(of: "\(package)/\(manifest)")
+  let text = try bytes(ofFile: "\(repository)/\(pins)")
+  // before its form is looked at, so that a newer SwiftPM's form passes
+  if (try? JSONDecoder().decode(OriginHashAlone.self, from: text))?.originHash == now { return nil }
   let found: String
-  switch originHash(in: try bytes(ofFile: "\(repository)/\(pins)")) {
-  case .hash(now): return nil
+  var canBeRead = true
+  switch originHash(in: text) {
   case .hash(let hash):
     found =
       "its originHash is \(hash.prefix(12))…, and the SHA-256 of the \(manifest) beside it is \(now.prefix(12))…"
@@ -66,6 +79,7 @@ private func whyItsPinsAreNotGoneBy(_ pins: String, repository: String) throws -
       "it has no originHash, as SwiftPM wrote it in an older form, and the SHA-256 of the \(manifest) beside it is "
       + "\(now.prefix(12))…"
   case .notRead(let why):
+    canBeRead = false
     found =
       "it cannot be read, and SwiftPM stops at it (\(why)), and the SHA-256 of the \(manifest) beside it is \(now.prefix(12))…"
   }
@@ -76,19 +90,56 @@ private func whyItsPinsAreNotGoneBy(_ pins: String, repository: String) throws -
     ? ""
     : "raise the swift-tools-version of \(manifest) to 5.10 or later first, as SwiftPM writes no originHash for "
       + "\(version.0).\(version.1), then "
-  let isALink =
-    (try? FileManager.default.destinationOfSymbolicLink(atPath: "\(repository)/\(pins)")) != nil
+  let linkedTo = try? FileManager.default.destinationOfSymbolicLink(
+    atPath: "\(repository)/\(pins)")
   let ofTheLink =
-    isALink
-    ? "; it is a link, which the command makes a file of its own, and leaves the link's target as it is"
-    : ""
+    linkedTo == nil
+    ? ""
+    : "; it is a link, which the command makes a file of its own, and leaves the link's target as it is"
+  let mend =
+    canBeRead
+    ? commandKeepingTheVersions(of: pins, isALink: linkedTo != nil)
+    : wordsForPinsThatCannotBeRead(pins, linkedTo: linkedTo)
+  return (line: "\(pins): \(found)\(ofTheLink): \(raised)\(mend)", keepsVersions: canBeRead)
+}
+
+/// The first resolve goes by the file's versions and leaves them checked out in the build folder. With the file gone the
+/// second finds nothing to choose and writes what is checked out, in the form with the hash and with no package that is
+/// no longer taken. Where the first fails, the file's text stays as it was. `rm -f`, as SwiftPM itself deletes the file
+/// of a package that takes no other any more.
+///
+/// SwiftPM writes through a link where a version changes, so a link is made a file first: `mv` puts it in the link's
+/// place. The command asks whether it is one still, as by a second run it is a file, or gone.
+private func commandKeepingTheVersions(of pins: String, isALink: Bool) -> String {
+  let resolve = typedInAShell(swiftPackage(of: pins) + ["resolve"])
+  let own = "\(pins).own"
+  let madeAFile =
+    "if [ -L \(typedInAShell([pins])) ]; then \(typedInAShell(["cp", "-L", pins, own])) && "
+    + "\(typedInAShell(["mv", "-f", own, pins])); fi"
+  return ((isALink ? [madeAFile] : []) + [resolve, typedInAShell(["rm", "-f", pins]), resolve])
+    .joined(separator: " && ")
+}
+
+/// The command takes `update` and not `resolve`, which with no file keeps the versions its build folder happens to hold.
+private func wordsForPinsThatCannotBeRead(_ pins: String, linkedTo: String?) -> String {
   let folder = (pins as NSString).deletingLastPathComponent
-  let command =
-    typedInAShell(["rm", pins]) + " && "
-    + typedInAShell([
-      "swift", "package", "--package-path", folder.isEmpty ? "." : folder, "resolve",
-    ])
-  return "\(pins): \(found)\(ofTheLink): \(raised)\(command)"
+  let held =
+    linkedTo.map { $0.hasPrefix("/") || folder.isEmpty ? $0 : "\(folder)/\($0)" } ?? pins
+  return "put back the text of a commit in which it can be read, and look again: "
+    + typedInAShell(["git", "log", "--oneline", "--", held]) + " names the commits, and "
+    + "git checkout <commit> -- \(typedInAShell([held])) puts back one's; where there is none, take the newest version "
+    + "of each package that the manifest allows by \(typedInAShell(["rm", "-f", pins])) && "
+    + typedInAShell(swiftPackage(of: pins) + ["update"])
+}
+
+/// In a build folder of the mend's own, as the package's may hold what changes the result: `swift package edit` leaves a
+/// package there that SwiftPM then keeps out of the file.
+private func swiftPackage(of pins: String) -> [String] {
+  let folder = (pins as NSString).deletingLastPathComponent
+  return [
+    "swift", "package", "--package-path", folder.isEmpty ? "." : folder,
+    "--scratch-path", folder.isEmpty ? ".build/mend" : "\(folder)/.build/mend",
+  ]
 }
 
 private enum OriginHash {
@@ -97,13 +148,50 @@ private enum OriginHash {
   case notRead(String)
 }
 
+private struct OriginHashAlone: Decodable { let originHash: String? }
+
 private func originHash(in pins: Data) -> OriginHash {
-  struct Pins: Decodable { let originHash: String? }
   do {
-    return try JSONDecoder().decode(Pins.self, from: pins).originHash.map(OriginHash.hash)
-      ?? .missing
+    return try JSONDecoder().decode(PinsSwiftPMReads.self, from: pins).originHash
+      .map(OriginHash.hash) ?? .missing
   } catch {
     return .notRead("\(error)")
+  }
+}
+
+/// What `ResolvedPackagesStorage` of SwiftPM 6.4.3 asks of a file's three forms; at any other it stops.
+private struct PinsSwiftPMReads: Decodable {
+  let originHash: String?
+
+  private enum Key: CodingKey { case version, object, pins, originHash }
+  private struct OfTheFirstForm: Decodable {
+    struct Pin: Decodable {
+      struct State: Decodable { let revision: String }
+      let repositoryURL: String
+      let state: State
+    }
+    let pins: [Pin]
+  }
+  private struct Pin: Decodable {
+    enum Kind: String, Decodable { case localSourceControl, remoteSourceControl, registry }
+    struct State: Decodable { let version, branch, revision: String? }
+    let identity: String
+    let kind: Kind
+    let location: String
+    let state: State
+  }
+
+  init(from decoder: any Decoder) throws {
+    let file = try decoder.container(keyedBy: Key.self)
+    let form = try file.decode(Int.self, forKey: .version)
+    switch form {
+    case 1: _ = try file.decode(OfTheFirstForm.self, forKey: .object)
+    case 2, 3: _ = try file.decode([Pin].self, forKey: .pins)
+    default:
+      throw DecodingError.dataCorruptedError(
+        forKey: .version, in: file, debugDescription: "SwiftPM has no form \(form)")
+    }
+    originHash = form == 3 ? try file.decodeIfPresent(String.self, forKey: .originHash) : nil
   }
 }
 
