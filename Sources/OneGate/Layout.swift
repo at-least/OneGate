@@ -176,7 +176,7 @@ func attemptLayout(
     let text = log.asOneLog
     let run = (
       end: end,
-      text: copies.map { text.replacing("\($0)/", with: "") } ?? withoutThePath(text)
+      text: copies.map { withoutTheFolder("\($0)/", in: text) } ?? withoutThePath(text)
     )
     try refuseARunThatDidNotRead(
       formatter, run, files: some.count, openAtOnce: try openFilesAllowed())

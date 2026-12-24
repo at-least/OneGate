@@ -602,15 +602,26 @@ func removeTemporary(_ folder: String) throws {
   try FileManager.default.removeItem(atPath: folder)
   let temporary = FileManager.default.temporaryDirectory.path
   for build in builds {
-    // macOS's temporary folder is a link, and SwiftPM names a build by both its paths
-    let bare = build.hasPrefix("/private/") ? String(build.dropFirst("/private".count)) : build
-    for path in Set([bare, "/private\(bare)"]) {
+    for path in bothPaths(of: build) {
       let mangled = path.replacingOccurrences(of: "/", with: "_")
       for lock in ["\(mangled).lock", "\(mangled)_workspace-state.json.lock"] {
         try? FileManager.default.removeItem(atPath: "\(temporary)/\(lock)")
       }
     }
   }
+}
+
+/// The two paths by which a program may name `path`, of a folder of the temporary folder, whichever of them it is: macOS's
+/// temporary folder is a link, `/var/…` to `/private/var/…`. The longer is first, as the other stands in it.
+private func bothPaths(of path: String) -> [String] {
+  let bare = path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+  return ["/private\(bare)", bare]
+}
+
+/// `said`, what a program that was given copies says, with `folder`, that of the copies, taken off each path in it, by
+/// whichever of its two paths the program names it: the folder is gone once this is read.
+func withoutTheFolder(_ folder: String, in said: String) -> String {
+  bothPaths(of: folder).reduce(said) { $0.replacingOccurrences(of: $1, with: "") }
 }
 
 func newFolder(for part: String) -> URL {

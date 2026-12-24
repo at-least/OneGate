@@ -612,11 +612,6 @@ private func inACopy<Result>(
   ofPackage folder: String, resolvedAs why: String, _ work: (_ copy: String) throws -> Result
 ) throws -> Result {
   try inFolder { scratch in
-    func withoutTheCopy(_ text: String) -> String {
-      // macOS's temporary folder is a link, and SwiftPM names it by both its paths
-      text.replacingOccurrences(of: "/private\(scratch)", with: "")
-        .replacingOccurrences(of: scratch, with: "")
-    }
     func link(_ names: [String], in original: String) throws {
       for name in names {
         try FileManager.default.createSymbolicLink(
@@ -656,7 +651,7 @@ private func inACopy<Result>(
       try refuseIfInterrupted()
       throw Refused(
         "\(why), so SwiftPM was asked to resolve the packages it takes, which tells the modules of their products: "
-          + withoutTheCopy(refused.description))
+          + withoutTheFolder(scratch, in: refused.description))
     }
   }
 }
