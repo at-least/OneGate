@@ -1021,7 +1021,8 @@ private func stepOnASimulator(
   }
 }
 
-/// The turn is held for longer than either bound of the step, which runs for a moment.
+/// By the clock of the step's bounds a minute goes by while the turn is held, and none while its program runs, however long
+/// the machine takes to start that.
 @Test func theWaitForASimulatorIsNotTakenFromTheStepsBounds() throws {
   let files = stepOnASimulator(
     "echo \"ran on $1\"", #""stops-after": 2, "stops-when-silent": 2, "says": "ran on ", "#)
@@ -1029,13 +1030,16 @@ private func stepOnASimulator(
     let turn = try turnHeld(in: state)
     let output = "\(state)/said"
     let gate = try Running(
-      [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds"],
+      [
+        try besideTheTests("interrupted-gate"), "steps-on-simulators-a-minute-later",
+        "\(state)/holds", "\(state)/a-minute-later",
+      ],
       in: folder, environment: .ofThisProcess(adding: environment(of: state)),
       output: .file(output), errors: .file(output))
     do {
       defer { close(turn) }
       try wait { said(in: output).contains(waits) }
-      sleep(3)
+      try write(["a-minute-later": ""], in: state)
     }
     #expect(try gate.wait() == .exited(0), "\(said(in: output))")
     #expect(said(in: output).contains("ran on id-"), "\(said(in: output))")

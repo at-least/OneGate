@@ -23,6 +23,18 @@ func simulators(heldIn holds: String) -> SimulatorPlaces {
     pause: 0, onlyOn: nil)
 }
 
+/// A clock for a step's bounds that stands still until each of `files` is there, however long the machine takes to come
+/// there. From then on it is a minute later, so that a bound of a few seconds that began before runs out at the next look
+/// and one of `programBound` does not, and it goes on as the system's does or, where it `standsStillAgain`, no further.
+func clock(until files: [String], standsStillAgain: Bool = false) -> ClockOfBounds {
+  let start = ContinuousClock.now
+  return {
+    guard files.allSatisfy(FileManager.default.fileExists(atPath:)) else { return start }
+    let later = start + .seconds(60)
+    return standsStillAgain ? later : later + (ContinuousClock.now - start)
+  }
+}
+
 // Nothing here asks for the signals to be handled: the gate does.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "holds-lock" {
@@ -135,17 +147,39 @@ if place == "steps-on-simulators" {
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
-if place == "steps-of-xcodebuild" {
-  // every step of the folder's one-gate.json, macOS's reports of crashes in the folder given, and each question after the
-  // tests given the seconds that follow
+if place == "steps-that-hang" {
+  // every step of the folder's one-gate.json, its bounds running out once each file named after it is there and no sooner
+  let files = Array(CommandLine.arguments.dropFirst(2))
+  let repository = FileManager.default.currentDirectoryPath
+  let parts = exitOnError {
+    try descriptionOfTheGate(in: repository, asked: ["test"])
+      .gateParts(clock: clock(until: files))
+  }
+  exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
+}
+if place == "steps-on-simulators-a-minute-later" {
+  // every step of the folder's one-gate.json, their simulators held in the folder given, a minute going by on the clock
+  // of their bounds as the file after it comes to be there
   let words = Array(CommandLine.arguments.dropFirst(2))
   let repository = FileManager.default.currentDirectoryPath
-  let seconds = Int(words.last ?? "") ?? 0
+  let parts = exitOnError {
+    try descriptionOfTheGate(in: repository, asked: ["test"]).gateParts(
+      simulators: simulators(heldIn: words[0]),
+      clock: clock(until: [words[1]], standsStillAgain: true))
+  }
+  exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
+}
+if place == "steps-of-xcodebuild" {
+  // every step of the folder's one-gate.json, macOS's reports of crashes in the folder given, and after it the seconds
+  // xcresulttool is given to print the record, those each question of a crash is, and those a report being written is
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  let repository = FileManager.default.currentDirectoryPath
+  let seconds = words.dropFirst().map { Int($0) ?? 0 }
   let parts = exitOnError {
     try descriptionOfTheGate(in: repository, asked: ["test"]).gateParts(
       afterXcodesTests: QuestionsAfterXcodesTests(
-        reports: words[0], secondsForTheRecord: seconds, secondsForAnAnswer: seconds,
-        secondsForAReport: seconds))
+        reports: words[0], secondsForTheRecord: seconds[0], secondsForAnAnswer: seconds[1],
+        secondsForAReport: seconds[2]))
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
@@ -163,8 +197,8 @@ if place == "steps-of-xcodebuild" {
     exit(0)
   }
   if place == "ends-a-silent-run" {
-    // runs the script given for as long as it prints, with no file left to open from where it has made `<file>.opened`,
-    // the file being the word after, and it is told of that by the first byte of `<file>.none`
+    // runs the script given, which is taken for silent once it has made `<file>.hangs`, the file being the word after, with
+    // no file left to open from where it has made `<file>.opened`, and it is told of that by the first byte of `<file>.none`
     let words = Array(CommandLine.arguments.dropFirst(2))
     Thread.detachNewThread {
       while !FileManager.default.fileExists(atPath: "\(words[1]).opened") { usleep(10_000) }
@@ -175,8 +209,9 @@ if place == "steps-of-xcodebuild" {
     let ran = exitOnError {
       try attempt(
         words, in: "/", environment: [:], stoppingAfter: programBound, orSilentFor: 5,
-        fix: "mend it"
-      ) { try endOfHungSwiftTests($0, printingTo: $1, root: "/") }
+        fix: "mend it",
+        asItHangs: { try endOfHungSwiftTests($0, printingTo: $1, root: "/") },
+        clock: clock(until: ["\(words[1]).hangs"]))
     }
     print("it ended with \(ran.end)")
     exit(0)
