@@ -490,7 +490,7 @@ package struct Background: Sendable {
     }
     // two one after the other: its program fails whatever the text is, as with no network, and may take long for each
     var refusedInARow = 0
-    trying: for message in known.maybeTaken ?? [] {
+    trying: for message in known.maybeTakenInTurn {
       switch tried([alert, alertText(textOfNotKnown(message.text, of: name, message.why))]) {
       case .went:
         log(
@@ -500,8 +500,10 @@ package struct Background: Sendable {
         refusedInARow = 0
         // written before the next is tried, as this program may be killed while that is under way
         try write(known, of: name)
-      // for what this text holds, it may be, so that the next may go
+      // for what this text holds, it may be, so that the next may go, and the next look begins with another
       case .refused:
+        known.putBehindTheOthers(message)
+        try write(known, of: name)
         refusedInARow += 1
         if refusedInARow == 2 { break trying }
       // the next would wait for the same program, as long again, or not start it either
