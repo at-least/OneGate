@@ -110,7 +110,7 @@ struct FormatterStoodInFor: CustomTestStringConvertible, Sendable {
         \(first)
         \(each(suffix, "echo '\(line)' >>\"$word\"; \(after.isEmpty ? ":" : after)"))
         """
-      }, killed: "\(each(suffix, "printf half >\"$word\"")); kill -KILL $$")
+      }, killed: "\(alone)\n\(each(suffix, "printf half >\"$word\"")); kill -KILL $$")
   }
 
   static let all: [Self] = {
@@ -279,6 +279,145 @@ func aFileThatDoesNotParseIsNamedByItsPathAndNotByItsCopys(
     let said = try #require(line, "\(ended.text)")
     #expect(!said.contains("/\(named)"), "\(ended.text)")
     #expect(!said.contains("./"), "\(ended.text)")
+  }
+}
+
+/// What a formatter is given and makes of it, which every check of the standard passes then.
+struct Layout: CustomTestStringConvertible, Sendable {
+  let suffix: String
+  let before: String
+  let laidOut: String
+  /// What the files of its language are held to, its formatter's look among it.
+  let look: @Sendable (_ files: [String], _ repository: String) throws -> Void
+
+  var testDescription: String { suffix }
+
+  static let all: [Self] = {
+    let every = [
+      Self(suffix: "swift", before: "let  a = 1\n", laidOut: "let a = 1\n") {
+        try refuseWhatSwiftFormatReports($0, repository: $1)
+      },
+      Self(suffix: "css", before: "a{color:red}\n", laidOut: "a {\n  color: red;\n}\n") {
+        try refuseTypeScriptAndCSSOffTheStandard(repository: $1, frozen: [])
+      },
+      Self(suffix: "js", before: "export const a  = 1\n", laidOut: "export const a = 1;\n") {
+        try refuseTypeScriptAndCSSOffTheStandard(repository: $1, frozen: [])
+      },
+      Self(suffix: "py", before: "print( 1 )\n", laidOut: "print(1)\n") {
+        try refuseWhatRuffReports($0, repository: $1)
+      },
+      Self(
+        suffix: "sh", before: "#!/bin/sh\nset -eu\necho  a\n",
+        laidOut: "#!/bin/sh\nset -eu\necho a\n"
+      ) { try refuseShellOffTheStandard(repository: $1, frozen: []) },
+    ]
+    #if os(Linux)
+      return every + [
+        Self(suffix: "kt", before: "fun a()  = 1\n", laidOut: "fun a() = 1\n") {
+          try refuseKotlinOffTheStandard(repository: $1, frozen: [])
+        }
+      ]
+    #else
+      return every
+    #endif
+  }()
+}
+
+/// A name may be taken for an option, a pattern or two lines. ktfmt alone cannot be asked of the last, as it tells what it
+/// did of a file by a line that holds the name: such a file is refused by its name, and the others are laid out.
+@Test(arguments: Layout.all)
+func aFileOfAnyNameIsLookedAtAndLaidOut(layout: Layout) throws {
+  let twoLines = "l\nf.\(layout.suffix)"
+  let names = ["-d", "a b", "[x]"].map { "\($0).\(layout.suffix)" } + [twoLines]
+  try inRepository(Dictionary(uniqueKeysWithValues: names.map { ($0, layout.before) })) { folder in
+    let refused = try #require(throws: Refused.self) { try layout.look(names, folder) }
+    for name in names where layout.suffix != "kt" || name != twoLines {
+      #expect(refused.description.contains(name), "\(refused)")
+    }
+    #expect(!refused.description.contains("./"), "\(refused)")
+    if layout.suffix == "kt" {
+      let says = #""l\nf.kt": ktfmt is not given a file whose name holds a line feed"#
+      #expect(refused.description.contains(says), "\(refused)")
+      let left = try #require(throws: Refused.self) {
+        try rewriteToTheStandard(repository: folder)
+      }
+      #expect(left.description.contains(says), "\(left)")
+      let asItWas = names.map { $0 == twoLines ? layout.before : layout.laidOut }
+      #expect(try texts(names, in: folder) == asItWas)
+    } else {
+      #expect(try rewriteToTheStandard(repository: folder) == names.sorted())
+      #expect(try texts(names, in: folder) == names.map { _ in layout.laidOut })
+      #expect(throws: Never.self) { try layout.look(names, folder) }
+    }
+  }
+}
+
+/// The system starts no command whose words are longer than its bound, which on Linux is a quarter of the stack's, and
+/// says so with no file named. The files are given in portions then, each for a command of its own.
+@Test(arguments: Layout.all.filter { $0.suffix != "py" })
+func moreFilesThanOneCommandTakesAreLookedAtAndLaidOut(layout: Layout) throws {
+  let long = String(repeating: "x", count: 200)
+  let names = (100..<800).map { "\(long)/\(long)/f\($0).\(layout.suffix)" }
+  let gate = describedGate(describedStep("unit", "true"))
+  var files = Dictionary(uniqueKeysWithValues: names.map { ($0, layout.before) })
+  files["src/a"] = ""
+  files["one-gate.json"] = gate
+  try inRepository(files) { folder in
+    // a quarter of it is 256 kB, and the names alone are longer
+    let bound = "ulimit -Ss 1024"
+    let checked = try oneGate("standard", in: folder, first: bound)
+    for name in [names.first, names.last].compactMap(\.self) {
+      #expect(checked.text.contains(name), "\(checked.text.prefix(2000))")
+    }
+    #expect(checked.text.contains("one-gate format rewrites"), "\(checked.text.suffix(2000))")
+    let ended = try oneGate("format", in: folder, first: bound)
+    #expect(ended.end == .exited(0), "\(ended.text.prefix(2000))")
+    let notLaidOut = try names.filter {
+      try String(contentsOfFile: "\(folder)/\($0)", encoding: .utf8) != layout.laidOut
+    }
+    #expect(notLaidOut.count == 0)
+    let passed = try oneGate("standard", in: folder, first: bound)
+    #expect(passed.end == .exited(0), "\(passed.text.prefix(2000))")
+  }
+}
+
+/// ktfmt reads such a file with another character in the place of each byte it cannot read, and would write that.
+@Test func aKotlinFileThatIsNoUTF8IsRefusedByItsNameAndTheOthersAreLaidOut() throws {
+  #if os(Linux)
+    let bytes = Data("// caf".utf8) + [0xe9] + Data("\nfun a()  = 1\n".utf8)
+    try inRepository(["b.kt": "fun b()  = 1\n"]) { folder in
+      try bytes.write(to: URL(fileURLWithPath: "\(folder)/a.kt"))
+      let says = "a.kt: ktfmt is not given a file that is no text in UTF-8"
+      let checked = try #require(throws: Refused.self) {
+        try refuseKotlinOffTheStandard(repository: folder, frozen: [])
+      }
+      #expect(checked.description.contains(says), "\(checked)")
+      #expect(checked.description.contains("\nb.kt\nktfmt would change"), "\(checked)")
+      let refused = try #require(throws: Refused.self) {
+        try rewriteToTheStandard(repository: folder)
+      }
+      #expect(refused.description.contains(says), "\(refused)")
+      #expect(try Data(contentsOf: URL(fileURLWithPath: "\(folder)/a.kt")) == bytes)
+      #expect(try texts(["b.kt"], in: folder) == ["fun b() = 1\n"])
+    }
+  #endif
+}
+
+/// Biome tells of its bytes as of a file it could not open, which would leave every file as it is.
+@Test func aStylesheetThatIsNoUTF8LeavesTheOthersLaidOut() throws {
+  let bytes = Data("/* caf".utf8) + [0xe9] + Data(" */\n".utf8)
+  try inRepository(["b.css": "a{color:red}\n", "c.js": "f( 1 )\n"]) { folder in
+    try bytes.write(to: URL(fileURLWithPath: "\(folder)/a.css"))
+    let refused = try #require(throws: Refused.self) {
+      try rewriteToTheStandard(repository: folder)
+    }
+    #expect(
+      refused.description
+        == "a.css:0: stream did not contain valid UTF-8 [fs/io]\nBiome cannot lay out the files above: mend them"
+    )
+    #expect(try Data(contentsOf: URL(fileURLWithPath: "\(folder)/a.css")) == bytes)
+    let left = try texts(["b.css", "c.js"], in: folder)
+    #expect(left == ["a {\n  color: red;\n}\n", "f(1);\n"])
   }
 }
 

@@ -105,29 +105,30 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
 /// Each finding as `file:line: message [rule]` with what mends it on a line of its own.
 private func refuseWhatOxlintReports(_ files: [String], repository: String) throws {
   try withConfiguration(oxlintConfiguration, named: "oxlint.json") { configuration in
-    let (end, output) = try attempt(
-      [
-        try PinnedTool.oxlint.fetched(), "--config", configuration, "--disable-nested-config",
-        "--type-aware", "--no-ignore", "--format=json",
-      ] + files, in: repository,
-      environment: .ofThisProcess(adding: [
-        "OXLINT_TSGOLINT_PATH": try PinnedTool.tsgolint.fetched()
-      ]))
-    let report = output.firstIndex(of: "{").map { Data(output[$0...].utf8) } ?? Data()
-    guard let read = try? JSONDecoder().decode(OxlintReport.self, from: report),
-      !read.diagnostics.isEmpty || end == .exited(0)
-    else {
-      throw Refused("\(output)\noxlint ended with \(end) and no finding it reports as JSON")
-    }
-    if read.diagnostics.isEmpty {
-      guard read.numberOfFiles == files.count else {
+    let words = [
+      try PinnedTool.oxlint.fetched(), "--config", configuration, "--disable-nested-config",
+      "--type-aware", "--no-ignore", "--format=json",
+    ]
+    let environment = ProgramEnvironment.ofThisProcess(adding: [
+      "OXLINT_TSGOLINT_PATH": try PinnedTool.tsgolint.fetched()
+    ])
+    let diagnostics = try portions(of: files, after: words).flatMap { files in
+      let (end, output) = try attempt(words + files, in: repository, environment: environment)
+      let report = output.firstIndex(of: "{").map { Data(output[$0...].utf8) } ?? Data()
+      guard let read = try? JSONDecoder().decode(OxlintReport.self, from: report),
+        !read.diagnostics.isEmpty || end == .exited(0)
+      else {
+        throw Refused("\(output)\noxlint ended with \(end) and no finding it reports as JSON")
+      }
+      guard !read.diagnostics.isEmpty || read.numberOfFiles == files.count else {
         throw Refused(
           "oxlint read \(read.numberOfFiles) of the \(files.count) files it was given, so some were not checked: it "
             + "skips some by their names\n\(files.joined(separator: "\n"))")
       }
-      return
+      return read.diagnostics
     }
-    let findings = read.diagnostics.map { finding in
+    if diagnostics.isEmpty { return }
+    let findings = diagnostics.map { finding in
       // `typescript(no-explicit-any)`
       let rule = finding.code?.split(separator: "(").last?.dropLast() ?? "parse"
       let fix = oxlintFixes[String(rule)] ?? finding.help
@@ -152,20 +153,24 @@ private func refuseWhatAstGrepReports(_ files: [String], repository: String) thr
   let ignored = ["hidden", "dot", "exclude", "global", "parent", "vcs"].flatMap {
     ["--no-ignore", $0]
   }
-  let (end, output) = try attempt(
+  let words =
     [try PinnedTool.astGrep.fetched(), "scan", "--inline-rules", astGrepRules, "--json=compact"]
-      + ignored + files, in: repository)
-  // its report is one line, and what it says of it to standard error comes after
-  let report = Data((output.split(separator: "\n").first { $0.hasPrefix("[") } ?? "").utf8)
-  guard let findings = try? JSONDecoder().decode([Finding].self, from: report) else {
-    throw Refused("\(output)\nast-grep ended with \(end) and no report of its findings as JSON")
+    + ignored
+  let findings = try portions(of: files.map(asAPath), after: words).flatMap { some in
+    let (end, output) = try attempt(words + some, in: repository)
+    // its report is one line, and what it says of it to standard error comes after
+    let report = Data((output.split(separator: "\n").first { $0.hasPrefix("[") } ?? "").utf8)
+    guard let findings = try? JSONDecoder().decode([Finding].self, from: report) else {
+      throw Refused("\(output)\nast-grep ended with \(end) and no report of its findings as JSON")
+    }
+    return findings
   }
   if findings.isEmpty { return }
   let shown = findings.map { finding in
     // each rule's id is its name and the language it reads, `assert-with-a-message-tsx`
     let rule = astGrepFixes.keys.first { finding.ruleId.hasPrefix("\($0)-") } ?? finding.ruleId
     return
-      "\(finding.file):\(finding.range.start.line + 1): \(finding.text): \(finding.message) [\(rule)]"
+      "\(withoutThePath(finding.file)):\(finding.range.start.line + 1): \(finding.text): \(finding.message) [\(rule)]"
       + (astGrepFixes[rule].map { "\n  fix: \($0)" } ?? "")
   }
   throw Refused("\(shown.sorted().joined(separator: "\n"))\nast-grep reports the above")
@@ -207,12 +212,16 @@ private func refuseWhatStylelintReports(_ stylesheets: [String], repository: Str
   let text = String(
     decoding: try JSONSerialization.data(withJSONObject: configuration), as: UTF8.self)
   try withConfiguration(text, named: "stylelint.json") { configuration in
-    let (end, output) = try attempt(
-      [
-        "node", try stylelintFetched(), "--config", configuration, "--formatter", "unix",
-        "--disable-default-ignores",
-      ] + stylesheets, in: repository)
-    guard end == .exited(0) else {
+    let words = [
+      "node", try stylelintFetched(), "--config", configuration, "--formatter", "unix",
+      "--disable-default-ignores",
+    ]
+    let refused = try portions(of: stylesheets.map(asAPath), after: words).compactMap { some in
+      let run = try attempt(words + some, in: repository)
+      return run.end == .exited(0) ? nil : run
+    }
+    if let end = refused.first?.end {
+      let output = refused.map(\.text).joined(separator: "\n")
       throw Refused(
         "\(output.replacingOccurrences(of: "\(root)/", with: ""))\nStylelint ended with \(end): each finding above is "
           + "what a browser drops with no word; a custom property no stylesheet defines, as a script or a style "
@@ -288,31 +297,36 @@ private func findingsOfBiome(
   try Data(biomeConfiguration.utf8).write(to: URL(fileURLWithPath: "\(copies)/biome.json"))
   return try inFolder { scratch in
     let report = "\(scratch)/report.json"
-    let (end, output) = try attemptLayout(
-      by: "Biome",
-      [program] + words + ["--reporter=json", "--reporter-file=\(report)"] + files,
-      files: files.count, in: copies)
-    guard let written = FileManager.default.contents(atPath: report),
-      let read = try? JSONDecoder().decode(BiomeReport.self, from: written)
-    else {
-      throw Refused("\(output)\nbiome ended with \(end) and wrote no report")
+    let words = [program] + words + ["--reporter=json", "--reporter-file=\(report)"]
+    // each command writes a report of its own
+    return try portions(of: files.map(asAPath), after: words).flatMap { files in
+      let run = try attempt(words + files, in: copies)
+      try refuseARunThatDidNotRead(
+        "Biome", run, files: files.count, openAtOnce: try openFilesAllowed())
+      let (end, output) = run
+      guard let written = FileManager.default.contents(atPath: report),
+        let read = try? JSONDecoder().decode(BiomeReport.self, from: written)
+      else {
+        throw Refused("\(output)\nbiome ended with \(end) and wrote no report")
+      }
+      let findings = read.diagnostics.map {
+        (
+          file: $0.location?.path,
+          said: "\($0.location?.path ?? "?"):\($0.location?.start?.line ?? 0): "
+            + ($0.category == "format" ? "not laid out as Biome does" : $0.message)
+            + " [\($0.category ?? "biome")]"
+        )
+      }
+      // its report alone holds a file it could not open
+      try refuseARunThatDidNotRead(
+        "Biome", (end, findings.map(\.said).joined(separator: "\n")), files: files.count,
+        openAtOnce: try openFilesAllowed())
+      if findings.isEmpty, end != .exited(0) {
+        throw Refused("\(output)\nbiome ended with \(end) and reported nothing")
+      }
+      try FileManager.default.removeItem(atPath: report)
+      return findings
     }
-    let findings = read.diagnostics.map {
-      (
-        file: $0.location?.path,
-        said: "\($0.location?.path ?? "?"):\($0.location?.start?.line ?? 0): "
-          + ($0.category == "format" ? "not laid out as Biome does" : $0.message)
-          + " [\($0.category ?? "biome")]"
-      )
-    }
-    // its report alone holds a file it could not open
-    try refuseARunThatDidNotRead(
-      "Biome", (end, findings.map(\.said).joined(separator: "\n")), files: files.count,
-      openAtOnce: try openFilesAllowed())
-    if findings.isEmpty, end != .exited(0) {
-      throw Refused("\(output)\nbiome ended with \(end) and reported nothing")
-    }
-    return findings
   }
 }
 

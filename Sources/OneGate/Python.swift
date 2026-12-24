@@ -151,15 +151,15 @@ func refuseWhatRuffReports(_ python: [String], repository: String) throws {
         withoutVariables(startingWith: "RUFF_") + [
           ruff, "format", "--check", "--quiet", "--output-format=concise", "--config",
           configuration, "--no-cache",
-        ] + files, files: files.count, in: repository)
+        ], on: python, in: repository)
       switch laidOut {
       case .exited(0): break
       case .exited(1):
         said.append(
-          "\(withoutThePath(changed))\nruff would change the layout of the files above: one-gate format rewrites it"
+          "\(changed)\nruff would change the layout of the files above: one-gate format rewrites it"
         )
       default:
-        said.append("\(withoutThePath(changed))\nruff cannot read a file above: mend it there")
+        said.append("\(changed)\nruff cannot read a file above: mend it there")
       }
     } catch let refused as Refused {
       // beside its findings, which stand though this run did not read each file

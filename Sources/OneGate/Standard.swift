@@ -198,11 +198,10 @@ func filesOf(
   _ name: String, among paths: [String], repository: String, where isAsked: (Substring) -> Bool
 ) throws -> Set<String> {
   var found: Set<String> = []
-  // a command takes 2 MB of words on Linux, and 1 MB on macOS
-  for start in stride(from: 0, to: paths.count, by: 2000) {
-    let some = paths[start..<min(start + 2000, paths.count)]
+  let words = git(["check-attr", "-z", name, "--"])
+  for some in portions(of: paths, after: words) {
     // path, attribute, value, each ended by a NUL
-    let said = try answer(git(["check-attr", "-z", name, "--"] + some), in: repository)
+    let said = try answer(words + some, in: repository)
       .split(separator: "\0", omittingEmptySubsequences: false)
     for at in stride(from: 0, to: said.count - 2, by: 3)
     where isAsked(said[at + 2]) { found.insert(String(said[at])) }
@@ -462,14 +461,14 @@ private func refuseSwiftOffTheStandard(
   ])
 }
 
-private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String) throws {
+func refuseWhatSwiftFormatReports(_ swift: [String], repository: String) throws {
   if !swift.isEmpty { try refuseAnIgnoreFileOfSwiftFormats(above: repository) }
   try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
     if !swift.isEmpty {
       let (end, output) = try attemptLayout(
         by: "swift-format",
-        ["swift", "format", "lint", "--strict", "--parallel", "--configuration", configuration]
-          + swift, files: swift.count, in: repository)
+        ["swift", "format", "lint", "--strict", "--parallel", "--configuration", configuration],
+        on: swift, in: repository)
       guard end == .exited(0), output.isEmpty else {
         throw Refused(
           "\(output)\nthe files above are not as swift-format's standard has them: one-gate format rewrites the layout, "
@@ -479,7 +478,7 @@ private func refuseWhatSwiftFormatReports(_ swift: [String], repository: String)
   }
 }
 
-private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>) throws {
+func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>) throws {
   let handKotlin = try filesWrittenByHand(
     endingIn: [".kt", ".kts"], repository: repository, frozen: frozen)
   // detekt's configuration leaves a file of that name out, as generated
@@ -491,25 +490,35 @@ private func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>)
         + "(// Code generated … DO NOT EDIT.), or name a file written by hand another way")
   }
   let suppressing = try handKotlin.flatMap { file in
-    suppressions(in: try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)).map {
+    // one that is no UTF-8 is told below
+    suppressions(in: try textInUTF8(ofFile: "\(repository)/\(file)") ?? "").map {
       "\(file):\($0)"
     }
   }
-  if !suppressing.isEmpty {
-    throw Refused(
-      "\(suppressing.joined(separator: "\n"))\nthe standard takes no rule suppressed in a file: delete each name above "
-        + "and mend what its tool (detekt, Android lint) then reports; a rule that fights the design is OneGate's "
-        + "configuration to change, and a compiler warning is named in capitals")
-  }
-  let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
-  if !kotlin.isEmpty {
-    let words = try ktfmtWords(options: ["--dry-run", "--set-exit-if-changed"]) + kotlin
-    if let changed = try ktfmtChanged(
-      attemptLayout(by: "ktfmt", words, files: kotlin.count, in: repository), files: kotlin)
+  let (given, notGiven) = try givenToKtfmt(handKotlin, in: repository)
+  try refuseTogether([
+    { if let notGiven { throw notGiven } },
     {
-      throw Refused("\(changed)\nktfmt would change the files above: one-gate format rewrites them")
-    }
-  }
+      if !suppressing.isEmpty {
+        throw Refused(
+          "\(suppressing.joined(separator: "\n"))\nthe standard takes no rule suppressed in a file: delete each name above "
+            + "and mend what its tool (detekt, Android lint) then reports; a rule that fights the design is OneGate's "
+            + "configuration to change, and a compiler warning is named in capitals")
+      }
+    },
+    {
+      // none on macOS
+      let kotlin = try kotlinWrittenByHand(repository: repository, frozen: frozen)
+        .filter(Set(given).contains)
+      if kotlin.isEmpty { return }
+      let words = try ktfmtWords(options: ["--dry-run", "--set-exit-if-changed"])
+      let run = try attemptLayout(by: "ktfmt", words, on: kotlin, in: repository)
+      if let changed = try ktfmtChanged(run, files: kotlin) {
+        throw Refused(
+          "\(changed)\nktfmt would change the files above: one-gate format rewrites them")
+      }
+    },
+  ])
 }
 
 private func refusePackagesOffTheStandard(
@@ -609,7 +618,7 @@ package func rewriteToTheStandard(
         if !kotlin.isEmpty {
           let words = try ktfmtWords(options: ["--set-exit-if-changed"])
           try layOutCopies(of: kotlin, in: repository, by: "ktfmt") { copies in
-            try layOutByKtfmt(kotlin, of: repository, copies: copies, words: words)
+            try layOutByKtfmt(kotlin, copies: copies, words: words)
           }
         }
       },
@@ -707,9 +716,10 @@ private func layOutSwift(
     try withConfiguration(swiftFormatConfiguration, named: ".swift-format") { configuration in
       refused = try refusalOfALayout(
         by: "swift-format",
-        ["swift", "format", "format", "--in-place", "--parallel", "--configuration", configuration]
-          + files.map { "\(copies)/\($0)" },
-        files: files.count, in: repository, copies: copies,
+        [
+          "swift", "format", "format", "--in-place", "--parallel", "--configuration", configuration,
+        ],
+        on: files, in: repository, copies: copies,
         fix: "mend what swift-format says above")
     }
     if let refused, !marked.isEmpty {

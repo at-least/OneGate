@@ -202,6 +202,28 @@ package func run(
   }
 }
 
+/// `files`, words of a command that stand after `words`, in portions that one command each takes. The system starts none
+/// whose words and environment, each with the pointer to it, are longer than its bound (2 MB on Linux, which a smaller
+/// stack makes less, and 1 MB on macOS), and says so with no fix. Half of it is given to the words, and the other left to
+/// the environment and to what a program such as a toolchain's manager puts before them as it starts another.
+func portions(of files: [String], after words: [String]) -> [[String]] {
+  // of a stack with no bound the C library makes a number that the system does not hold to
+  let bound = min(sysconf(Int32(_SC_ARG_MAX)), 2 << 20) / 2
+  func length(_ word: String) -> Int { word.utf8.count + 1 + MemoryLayout<Int>.size }
+  let before = words.reduce(0) { $0 + length($1) }
+  var portions: [[String]] = []
+  var room = 0
+  for file in files {
+    room -= length(file)
+    if room < 0 {
+      portions.append([])
+      room = bound - before - length(file)
+    }
+    portions[portions.count - 1].append(file)
+  }
+  return portions
+}
+
 /// What the program printed, its errors apart: refused, they come before how it ended (its output when it wrote no
 /// error); passed, they are dropped.
 package func answer(

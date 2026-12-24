@@ -10,6 +10,7 @@ private let notOpened = [
   "open ./a.sh: permission denied", "a.py: io: Too many open files (os error 24)",
   "error: Failed to read a.py: Permission denied (os error 13)",
   "a.js:0: Permission denied (os error 13) [fs/io]",
+  "lstat ./a.sh: no such file or directory",
 ]
 
 private func refusal(of run: (end: End, text: String)) throws -> String {
@@ -29,6 +30,7 @@ private func refusal(of run: (end: End, text: String)) throws -> String {
   (.exited(2), notOpened[2], "could not open a file, and ended with exit status 2"),
   (.exited(2), notOpened[3], "could not open a file, and ended with exit status 2"),
   (.exited(1), notOpened[4], "could not open a file, and ended with exit status 1"),
+  (.exited(1), notOpened[5], "could not open a file, and ended with exit status 1"),
   (
     .exited(1), "\(notOpened[0])\n\n*** Signal 4: Backtracing from 0x7f29...",
     "could not open a file and crashed, and ended with exit status 1"
@@ -63,6 +65,7 @@ func aFormatterThatDidNotReadEachFileIsRefusedAsThat(end: End, said: String, wha
   (.exited(1), "a.sh"), (.exited(1), "a.sh:3:1: open ./b.sh: is no command"),
   (.exited(2), "a.py:1:3: invalid-syntax: Expected an expression"),
   (.exited(1), "a.js:3: not laid out as Biome does [format]"),
+  (.exited(0), "a.css:0: stream did not contain valid UTF-8 [fs/io]"),
 ])
 func whatAFormatterFindsInAFileIsNotRefusedAsAFileNotRead(end: End, said: String) throws {
   try refuseARunThatDidNotRead("shfmt", (end, said), files: 300, openAtOnce: 128)

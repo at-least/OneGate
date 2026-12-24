@@ -62,11 +62,10 @@ func refuseShellOffTheStandard(repository: String, frozen: Set<String>) throws {
       if shell.isEmpty { return }
       let (end, output) = try attemptLayout(
         by: "shfmt",
-        [try PinnedTool.shfmt.fetched(), "--list"] + shfmtStyle + shell.map(asAPath),
-        files: shell.count, in: repository)
+        [try PinnedTool.shfmt.fetched(), "--list"] + shfmtStyle, on: shell, in: repository)
       guard end == .exited(0), output.isEmpty else {
         throw Refused(
-          "\(withoutThePath(output))\nshfmt would change the files above, which one-gate format rewrites, or cannot read one, "
+          "\(output)\nshfmt would change the files above, which one-gate format rewrites, or cannot read one, "
             + "as it says of it, which is mended by hand")
       }
     },
@@ -147,22 +146,26 @@ private func refuseWhatShellcheckReports(_ shell: [String], repository: String) 
     let comments: [Finding]
   }
   if shell.isEmpty { return }
-  let (end, output) = try attempt(
+  let words =
     withoutVariables(startingWith: "SHELLCHECK_") + [
       try PinnedTool.shellcheck.fetched(), "--norc", "--format=json1", "--external-sources",
       "--source-path=SCRIPTDIR", "--enable=\(shellcheckOptional.joined(separator: ","))",
       "--exclude=\(shellcheckLeftOut.joined(separator: ","))",
-    ] + shell.map(asAPath), in: repository)
-  guard let start = output.firstIndex(of: "{"),
-    let report = try? JSONDecoder().decode(Report.self, from: Data(output[start...].utf8)),
-    !report.comments.isEmpty || end == .exited(0)
-  else {
-    throw Refused("\(output)\nshellcheck ended with \(end) and no finding it reports as JSON")
+    ]
+  let comments = try portions(of: shell.map(asAPath), after: words).flatMap { some in
+    let (end, output) = try attempt(words + some, in: repository)
+    guard let start = output.firstIndex(of: "{"),
+      let report = try? JSONDecoder().decode(Report.self, from: Data(output[start...].utf8)),
+      !report.comments.isEmpty || end == .exited(0)
+    else {
+      throw Refused("\(output)\nshellcheck ended with \(end) and no finding it reports as JSON")
+    }
+    return report.comments
   }
-  if report.comments.isEmpty { return }
+  if comments.isEmpty { return }
   // a file two scripts source is reported once for each
   let findings = Set(
-    report.comments.map { finding in
+    comments.map { finding in
       "\(withoutThePath(finding.file)):\(finding.line): \(finding.message) [SC\(finding.code)]"
         + (shellcheckFixes[finding.code].map { "\n  fix: \($0)" } ?? "")
     })
@@ -190,21 +193,11 @@ func layOutShell(_ files: [String], repository: String) throws {
   // shfmt reads a script's language from its name and its first line, both of which a copy has
   try layOutCopies(of: files, in: repository, by: "shfmt") { copies in
     let refused = try refusalOfALayout(
-      by: "shfmt",
-      [try PinnedTool.shfmt.fetched(), "--write"] + shfmtStyle + files.map { "\(copies)/\($0)" },
-      files: files.count, in: repository, copies: copies,
+      by: "shfmt", [try PinnedTool.shfmt.fetched(), "--write"] + shfmtStyle, on: files, in: copies,
       fix: "it cannot lay out the files above: mend them")
     // each copy is replaced in one go or left
     return LayoutOfCopies(files: files, refused: refused)
   }
-}
-
-/// A file named from the repository's root, so that one that starts with a dash is no option.
-func asAPath(_ file: String) -> String { "./\(file)" }
-
-func withoutThePath(_ said: String) -> String {
-  said.split(separator: "\n", omittingEmptySubsequences: false)
-    .map { $0.hasPrefix("./") ? $0.dropFirst(2) : $0 }.joined(separator: "\n")
 }
 
 /// The files written by hand that end in a suffix given, in capitals too, or whose first line names a program given.
