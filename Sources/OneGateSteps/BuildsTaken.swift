@@ -77,13 +77,13 @@ private struct SwiftWords {
 }
 
 extension DescriptionReader {
-  /// Refuses an entry that takes the build of a package which no entry before it in its own part makes, while a check of
-  /// another part makes it that may not have run on these files. Where each check and step of that part has `"reads"`, it
-  /// is skipped on a branch where it passed before, and the build that then lies there is of whatever branch was built
-  /// last: the entry would run on that one, and its pass be kept for files it never ran on. Where the part stands after the
-  /// entry's, its build is made too late. A `"swift-test"` is held to a check of its own part already
+  /// Refuses an entry that takes the build of a package from another that may be skipped where this one runs. A step is
+  /// skipped by itself on a branch where it passed for what it `"reads"`, but where the entry `"needs"` it, and a part is
+  /// skipped whole where each check and step of it has `"reads"`; the build that then lies there is of whatever branch was
+  /// built last. The entry would run on that one, and its pass be kept for files it never ran on. One of a part that
+  /// stands after the entry's makes its build too late. A `"swift-test"` is held to a check of its own part already
   /// (`refuseTestsNoCheckBuilds`).
-  mutating func refuseBuildsOfAnotherPart(in made: Description) {
+  mutating func refuseBuildsOfAnotherBranch(in made: Description) {
     for (at, part) in made.parts.enumerated() {
       let entries = part.checks + part.steps
       for (index, entry) in entries.enumerated() {
@@ -91,58 +91,110 @@ extension DescriptionReader {
           let maker = GateSystem.allCases.filter {
             made.systems.contains($0) && runs(entry, of: part, on: $0)
           }.compactMap { system in
-            self.maker(of: taken, for: at, upTo: entries[...index], on: system, in: made)
+            self.maker(of: taken, for: index, of: at, on: system, in: made)
           }.first
           guard let maker else { continue }
-          let words = maker.check.run.map { "\"\($0)\"" }.joined(separator: ", ")
-          let folder =
-            maker.check.folder.map { ", \"\(DescriptionKey.inFolder.rawValue)\": \"\($0)\"" } ?? ""
-          let kind = index < part.checks.count ? "check" : "step"
+          let its = maker.isAStep ? "step" : "check"
+          let fix =
+            maker.part == part.name
+            ? needing(maker.entry, by: entry)
+            : mend(of: maker, for: index < part.checks.count ? "check" : "step", in: part)
           refuse(
             entry.line,
-            "the \(kind) \(part.name)/\(entry.name) runs on a build that the check \(maker.part)/\(maker.check.name) makes, "
-              + "\(maker.why): add to the part \(part.name), before it, a check with "
-              + "\"\(DescriptionKey.run.rawValue)\": [\(words)]\(folder), or write this \(kind) in the part \(maker.part)"
-          )
+            "the \(index < part.checks.count ? "check" : "step") \(part.name)/\(entry.name) runs on a build that the \(its) "
+              + "\(maker.part)/\(maker.entry.name) makes, \(maker.why): \(fix)")
           break
         }
       }
     }
   }
 
-  /// A check of a part that makes a build, and why that may not be of the files the entry is given that takes it.
+  private func needing(_ maker: DescribedEntry, by entry: DescribedEntry) -> String {
+    let needs = "\"\(DescriptionKey.needs.rawValue)\""
+    return entry.needs.isEmpty
+      ? "add \(needs): [\"\(maker.name)\"], by which it runs first"
+      : "add \"\(maker.name)\" to its \(needs), by which it runs first"
+  }
+
+  private func mend(of maker: Maker, for kind: String, in part: DescribedPart) -> String {
+    let words = maker.entry.run.map { "\"\($0)\"" }.joined(separator: ", ")
+    let folder =
+      maker.entry.folder.map { ", \"\(DescriptionKey.inFolder.rawValue)\": \"\($0)\"" } ?? ""
+    return
+      "add to the part \(part.name), before it, a check with "
+      + "\"\(DescriptionKey.run.rawValue)\": [\(words)]\(folder), or write "
+      + (maker.isAStep
+        ? "it as a step of the part \(maker.part), with \"\(DescriptionKey.needs.rawValue)\": [\"\(maker.entry.name)\"]"
+        : "this \(kind) in the part \(maker.part)")
+  }
+
+  /// What makes a build, and why that may not be of the files the entry is given that takes it.
   private struct Maker {
     let part: String
-    let check: DescribedEntry
+    let entry: DescribedEntry
+    let isAStep: Bool
     let why: String
   }
 
-  /// The check of another part than the one at `at` that makes `taken` on `system`, nil where something makes it of these
-  /// files: one of `own`, which are the entry that takes it, whose line may build first, and those before it in its part;
-  /// or a check of a part before that runs whole each time.
+  /// What makes `taken` on `system` for the entry at `index` of the part at `at`, nil where nothing does, or where one makes
+  /// it of these files each time that entry runs: the entry itself, whose line may build first, a check before it in its
+  /// part, a step before it that it needs, or one of its part or a part before that is not skipped. For an entry of a
+  /// run of all alone none is, as that run skips nothing.
   private func maker(
-    of taken: BuildOfAPackage, for at: Int, upTo own: ArraySlice<DescribedEntry>,
-    on system: GateSystem, in made: Description
+    of taken: BuildOfAPackage, for index: Int, of at: Int, on system: GateSystem,
+    in made: Description
   ) -> Maker? {
     func makes(_ entry: DescribedEntry, of its: DescribedPart) -> Bool {
       runs(entry, of: its, on: system) && buildsMade(by: entry).contains { $0.gives(taken) }
     }
-    if own.contains(where: { makes($0, of: made.parts[at]) }) { return nil }
+    let reads = "\"\(DescriptionKey.reads.rawValue)\""
+    let anothers = "the build that lies there then be another branch's"
+    let part = made.parts[at]
+    let entry = (part.checks + part.steps)[index]
     var found: Maker?
+    if makes(entry, of: part) || part.checks.prefix(index).contains(where: { makes($0, of: part) })
+    {
+      return nil
+    }
+    let needed = needs(of: entry, in: part)
+    for step in part.steps.prefix(max(0, index - part.checks.count)) where makes(step, of: part) {
+      if step.reads == nil || entry.onlyInAll || needed.contains(step.name) { return nil }
+      found =
+        found
+        ?? Maker(
+          part: part.name, entry: step, isAStep: true,
+          why: "and that step may be skipped by itself, as it has \(reads), and \(anothers)")
+    }
     for (its, other) in made.parts.enumerated() where its != at {
-      guard let check = other.checks.first(where: { makes($0, of: other) }) else { continue }
       let isSkipped = (other.checks + other.steps).allSatisfy {
         $0.reads != nil || !runs($0, of: other, on: system)
       }
-      if its < at, !isSkipped { return nil }
-      let why =
-        its > at
-        ? "and that part stands after this one, so the build that lies there may be another branch's"
-        : "and that part may be skipped, as each check and step of it has \"\(DescriptionKey.reads.rawValue)\", and the "
-          + "build that lies there then be another branch's"
-      found = found ?? Maker(part: other.name, check: check, why: why)
+      for (place, maker) in (other.checks + other.steps).enumerated() where makes(maker, of: other)
+      {
+        let isAStep = place >= other.checks.count
+        let why: String
+        if its > at {
+          why =
+            "and that part stands after this one, so the build that lies there may be another branch's"
+        } else if entry.onlyInAll || !(isAStep ? maker.reads != nil : isSkipped) {
+          return nil
+        } else {
+          why =
+            isAStep
+            ? "and that step may be skipped, as it has \(reads), and \(anothers)"
+            : "and that part may be skipped, as each check and step of it has \(reads), and \(anothers)"
+        }
+        found = found ?? Maker(part: other.name, entry: maker, isAStep: isAStep, why: why)
+      }
     }
     return found
+  }
+
+  /// The steps that run before `entry` where it runs: those it needs, and those that these need.
+  private func needs(of entry: DescribedEntry, in part: DescribedPart) -> Set<String> {
+    part.steps.filter { entry.needs.contains($0.name) }.reduce(into: Set(entry.needs)) {
+      $0.formUnion(needs(of: $1, in: part))
+    }
   }
 
   private func runs(_ entry: DescribedEntry, of part: DescribedPart, on system: GateSystem) -> Bool

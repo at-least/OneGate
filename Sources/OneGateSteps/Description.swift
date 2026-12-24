@@ -135,7 +135,7 @@ struct DescriptionReader {
       }
       made.parts.append(read)
     }
-    refuseBuildsOfAnotherPart(in: made)
+    refuseBuildsOfAnotherBranch(in: made)
     return made
   }
 

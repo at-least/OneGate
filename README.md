@@ -893,10 +893,12 @@ is skipped when what it tests changed. So a gate has two runs:
   branch: the passes are the clone's, and a build folder is not. Where the words tell it, by `--skip-build` or by the
   path of a program in a package's `.build`, an entry that runs on the build of another part's check, which no entry
   before it in its own part makes, is refused with both named, where that part may be skipped, or stands after its own.
-  A check with no `"reads"`, or a step that says `"always-runs"`, keeps its part from being skipped; where no step is to
-  run, the run names the checks that keep it so. The list of a package's tests (the check `test-list`) goes with the
-  part, and is asked again once an entry that runs tests of the package changes, or a file that one of them reads, one
-  with `"only-in-all"` too. Of an entry left to the other system it goes by the written `"reads"` alone: what
+  So is one that runs on the build of an earlier step with `"reads"`, of its own part or another, as a step is skipped
+  by itself too: a step of its own part it names in its `"needs"`, by which that one runs first. A check with no
+  `"reads"`, or a step that says `"always-runs"`, keeps its part from being skipped; where no step is to run, the run
+  names the checks that keep it so. The list of a package's tests (the check `test-list`) goes with the part, and is
+  asked again once an entry that runs tests of the package changes, or a file that one of them reads, one with
+  `"only-in-all"` too. Of an entry left to the other system it goes by the written `"reads"` alone: what
   `"reads-its-sources"` adds to them is known there, so a new test in it that no entry runs is told by that system's
   runs, and here by `one-gate test --all`. What a step passed for is kept in git's folder, by the files' contents, so it
   holds on every branch and worktree of the clone, and after a run that another step failed: once that is mended, only

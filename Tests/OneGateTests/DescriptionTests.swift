@@ -232,6 +232,63 @@ func anotherPartsBuildCountsWhereThatPartMayBeSkippedOrRunsLater(
       ?? true, "\(refused ?? "")")
 }
 
+private let releaseBuild =
+  #"{"step": "release-build", \#(buildOfServer), "reads": ["server", "scripts"]}"#
+
+private func smoke(_ keys: String) -> String {
+  #"{"step": "smoke", "run": ["scripts/fuzz.sh", "server/.build/release/judge"], \#(keys), "fix": "b"}"#
+}
+
+/// A step is skipped by itself where it passed for what it reads, and leaves the build of whatever branch was built last.
+@Test func aStepThatRunsOnTheBuildOfOneItDoesNotNeedIsRefused() {
+  let reads = #""reads": ["server", "scripts"]"#
+  let told =
+    "one-gate.json:3: the step server/smoke runs on a build that the step server/release-build makes, and that step may be "
+    + "skipped by itself, as it has \"reads\", and the build that lies there then be another branch's: add "
+  #expect(
+    refusal(file(steps: "\(releaseBuild),\n\(smoke(reads))"))
+      == told + "\"needs\": [\"release-build\"], by which it runs first")
+  let unit = "{\"step\": \"unit\", \"run\": [\"a\"], \(reads), \"fix\": \"b\"}, "
+  #expect(
+    refusal(file(steps: "\(unit)\(releaseBuild),\n\(smoke("\"needs\": [\"unit\"], \(reads)"))"))
+      == told + "\"release-build\" to its \"needs\", by which it runs first")
+  let needsIt = #""needs": ["release-build"], "#
+  let between = "{\"step\": \"middle\", \"run\": [\"a\"], \(needsIt)\(reads), \"fix\": \"b\"}"
+  for steps in [
+    // the mend, by a step between too, a build that is never skipped, and a run that skips nothing
+    "\(releaseBuild), \(smoke(needsIt + reads))",
+    "\(releaseBuild), \(between), \(smoke("\"needs\": [\"middle\"], \(reads)"))",
+    "\(releaseBuild.replacing(#""reads": ["server", "scripts"]"#, with: #""always-runs": true"#)), \(smoke(reads))",
+    "\(releaseBuild), \(smoke("\"only-in-all\": true, \(reads)"))",
+  ] {
+    let refused = refusal(file(steps: steps))
+    #expect(refused == nil, "\(steps): \(refused ?? "")")
+  }
+}
+
+/// One of another part as well, whether that part is skipped or not; one that always runs builds of these files.
+@Test func aStepThatRunsOnTheBuildOfAStepOfAnotherPartIsRefused() {
+  let always = #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b"}"#
+  func refused(_ build: String) -> String? {
+    refusal(
+      """
+      {"systems": ["linux", "macOS"], "parts": [
+      {"part": "a", "steps": [\(build), \(always)]},
+      {"part": "b", "steps": [\(smoke("\"always-runs\": true"))]}]}
+      """)
+  }
+  #expect(
+    refused(releaseBuild)
+      == "one-gate.json:3: the step b/smoke runs on a build that the step a/release-build makes, and that step may be "
+      + "skipped, as it has \"reads\", and the build that lies there then be another branch's: add to the part b, before "
+      + "it, a check with \"run\": [\"swift\", \"build\", \"-c\", \"release\"], \"in\": \"server\", or write it as a step of the "
+      + "part a, with \"needs\": [\"release-build\"]")
+  #expect(
+    refused(
+      releaseBuild.replacing(#""reads": ["server", "scripts"]"#, with: #""always-runs": true"#))
+      == nil)
+}
+
 /// What another part's check makes and this entry does not take, or makes itself, is none of its concern.
 @Test(arguments: [
   // another configuration, a build of its own, another folder, and what runs no build
