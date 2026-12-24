@@ -232,20 +232,83 @@ private let texts = [
   "a\"\u{301}b; echo c", "\\\u{301}\"\u{301}", "\\'\"", "\r\n'\"", "",
 ]
 
-/// Each a call or a statement, and the function that quotes a text by it for a shell.
-private let quoting: [(faulty: String, function: @Sendable (String) -> String)] = [
-  (#".replacing("'", with: "'\\''")"#, { "\"'\" + text\($0) + \"'\"" }),
-  (#".replacingOccurrences(of: "'", with: "'\\''")"#, { "\"'\" + text\($0) + \"'\"" }),
-  (#".replacing("'", with: "'\\''")"#, { "\"'\" + (Optional(text)?\($0) ?? \"\") + \"'\"" }),
-  (#".replacing("'", with: "'\\''")"#, { "\"'\" + text[...]\($0) + \"'\"" }),
-  (
-    #".replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")"#,
-    { "\"\\\"\" + text\($0) + \"\\\"\"" }
-  ),
-  (#"own.replace("'", with: "'\\''")"#, { "var own = text; \($0); return \"'\" + own + \"'\"" }),
-]
+/// A way to quote a text for a shell, which breaks at `quote` where a mark stands after it.
+private struct Quoting {
+  let quote: String
+  /// The body of a function of `text`.
+  let before: String
+  /// The same with what its finding says done.
+  let mended: String
 
-/// A program that prints how a shell prints each of `texts`, by the function whose number it is given.
+  /// `body` is given the call, or the statement, that its finding names, and then the one it says to write.
+  init(_ quote: String, _ call: String, in body: (String) -> String) throws {
+    self.quote = quote
+    before = body(call)
+    let finding = try #require(found(in: before + "\n").first)
+    mended = body(
+      String(try #require(finding.fix.firstMatch(of: /fix: write (.*?) in its place/)).output.1))
+  }
+
+  /// A loop over `text` that appends `c` to `out`, by the words of its finding.
+  init(_ quote: String, loop: String) throws {
+    self.quote = quote
+    before = loop
+    let finding = try #require(found(in: function(loop)).first)
+    let said = try #require(
+      finding.fix.firstMatch(
+        of: /go over (\S+) in place of (\S+), and append (\S+) to a String named out by (\S+);/))
+    let (source, text, element, append) = (
+      String(said.output.1), String(said.output.2), String(said.output.3), String(said.output.4)
+    )
+    mended = loop.replacing("in \(text) ", with: "in \(source) ")
+      .replacing("out.append(\(element))", with: append)
+  }
+
+  /// Whether a shell ends the quoted text at a quote of `text` that was not found.
+  func breaks(_ text: String) -> Bool {
+    text.unicodeScalars.split(separator: "\u{301}", omittingEmptySubsequences: false).dropLast()
+      .contains { $0.last == quote.unicodeScalars.first }
+  }
+}
+
+private func inSingleQuotes(_ text: String) -> String { "\"'\" + \(text) + \"'\"" }
+
+private let single = #".replacing("'", with: "'\\''")"#
+private let double = #".replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")"#
+
+private func waysToQuote() throws -> [Quoting] {
+  [
+    try Quoting("'", single) { inSingleQuotes("text\($0)") },
+    try Quoting("'", #".replacingOccurrences(of: "'", with: "'\\''")"#) {
+      inSingleQuotes("text\($0)")
+    },
+    try Quoting("'", single) { inSingleQuotes("(Optional(text)?\($0) ?? \"\")") },
+    try Quoting("'", single) { inSingleQuotes("text[...]\($0)") },
+    try Quoting("'", #"own.replace("'", with: "'\\''")"#) {
+      "var own = text; \($0); return \(inSingleQuotes("own"))"
+    },
+    try Quoting("\"", double) { "\"\\\"\" + text\($0) + \"\\\"\"" },
+    // two places that a compiler may give up on for their time: a row in an interpolation in a ? : in a closure, and a
+    // call after a ? : between two +
+    try Quoting("\"", double) { call in
+      #"[text].map { one in one.isEmpty ? "\"\"" : "\"\(one\#(call))\"" }.joined()"#
+    },
+    try Quoting("'", single) { inSingleQuotes("(text.isEmpty ? \"\" : \"\") + text\($0)") },
+    try Quoting(
+      "'",
+      loop:
+        #"var out = ""; for c in text { if c == "'" { out += "'\\''" } else { out.append(c) } }; return "'" + out + "'""#
+    ),
+    try Quoting(
+      "\"",
+      loop:
+        #"var out = ""; for c in text { switch c { case "\"", "\\": out += "\\"; out.append(c); default: out.append(c) } }; return "\"" + out + "\"""#
+    ),
+  ]
+}
+
+/// A program that prints a command of a shell which prints a text of `texts`, quoted by a function: the two are given by
+/// their numbers.
 private func program(_ bodies: [String]) -> String {
   let list = texts.map { text in
     "\"" + text.unicodeScalars.map { "\\u{\(String($0.value, radix: 16))}" }.joined() + "\""
@@ -256,13 +319,15 @@ private func program(_ bodies: [String]) -> String {
       \(functions.joined(separator: ",\n  "))
     ]
     let texts = [\(list.joined(separator: ", "))]
-    for text in texts { print("printf '<%s>'", quoted[Int(CommandLine.arguments[1]) ?? 0](text)) }
+    let numbers = CommandLine.arguments.dropFirst().compactMap { Int($0) }
+    guard numbers.count == 2 else { fatalError("give the number of a function and that of a text") }
+    print("printf '<%s>'", quoted[numbers[0]](texts[numbers[1]]))
 
     """
 }
 
-/// What a shell prints by each function, the program built with this repository's settings.
-private func readBack(_ bodies: [String], after imported: String = "") throws -> [String] {
+/// What a shell prints of each text by each function, each by itself, the program built with this repository's settings.
+private func readBack(_ bodies: [String], after imported: String = "") throws -> [[String]] {
   try inFolder { folder in
     try write(["main.swift": imported + program(bodies)], in: folder)
     _ = try answer(
@@ -272,41 +337,27 @@ private func readBack(_ bodies: [String], after imported: String = "") throws ->
         "MemberImportVisibility", "-enable-upcoming-feature", "InternalImportsByDefault",
         "main.swift", "-o", "main",
       ], in: folder)
-    return try atOnce(Array(bodies.indices)) { number in
-      let script = try answer(["\(folder)/main", "\(number)"], in: folder)
-      return try attempt(["/bin/sh", "-c", script], in: folder).text
+    return try atOnce(Array(bodies.indices)) { body in
+      try texts.indices.map { text in
+        let script = try answer(["\(folder)/main", "\(body)", "\(text)"], in: folder)
+        return try attempt(["/bin/sh", "-c", script], in: folder).text
+      }
     }
   }
 }
 
-/// The mend needs no Foundation, which `replacingOccurrences` does.
-@Test func aShellReadsBackWhatEachMendQuotesAndNotWhatStoodBefore() throws {
-  let wanted = Array(texts.map { "<\($0)>" }.joined().utf8)
-  let before = try readBack(quoting.map { $0.function($0.faulty) }, after: "import Foundation\n")
-  let mends = try quoting.map { faulty, function in
-    let finding = try #require(found(in: function(faulty) + "\n").first)
-    let mend = try #require(finding.fix.firstMatch(of: /fix: write (.*) in its place/))
-    return function(String(mend.output.1))
+/// Before the mend a text comes back changed where a mark stands after its quote, and as it was where none does. The
+/// mend needs no Foundation, which `replacingOccurrences` does.
+@Test func aShellReadsBackEachTextOnceItsQuotingIsMendedAsTheFindingSays() throws {
+  let ways = try waysToQuote()
+  let before = try readBack(ways.map(\.before), after: "import Foundation\n")
+  let after = try readBack(ways.map(\.mended))
+  for (number, way) in ways.enumerated() {
+    for (at, text) in texts.enumerated() {
+      let wanted = Array("<\(text)>".utf8)
+      let isChanged = Array(before[number][at].utf8) != wanted
+      #expect(isChanged == way.breaks(text), "\(way.before) of \(text.debugDescription)")
+      #expect(Array(after[number][at].utf8) == wanted, "\(way.mended) of \(text.debugDescription)")
+    }
   }
-  let after = try readBack(mends)
-  for (number, (faulty, _)) in quoting.enumerated() {
-    #expect(Array(before[number].utf8) != wanted, "\(faulty)")
-    #expect(Array(after[number].utf8) == wanted, "\(mends[number])")
-  }
-}
-
-/// The words of a loop's finding, followed: the text is gone over by its scalars, and a scalar is appended as one.
-@Test func aShellReadsBackWhatALoopQuotesOnceItGoesOverTheScalars() throws {
-  let wanted = Array(texts.map { "<\($0)>" }.joined().utf8)
-  let loops = [
-    #"var out = ""; for c in text { if c == "'" { out += "'\\''" } else { out.append(c) } }; return "'" + out + "'""#,
-    #"var out = ""; for c in text { if c == "\"" || c == "\\" { out += "\\" }; out.append(c) }; return "\"" + out + "\"""#,
-  ]
-  #expect(loops.map { found(in: function($0)).count } == [1, 1])
-  let mended = loops.map {
-    $0.replacing("in text", with: "in text.unicodeScalars")
-      .replacing("out.append(c)", with: "out.unicodeScalars.append(c)")
-  }
-  for text in try readBack(loops) { #expect(Array(text.utf8) != wanted) }
-  for text in try readBack(mended) { #expect(Array(text.utf8) == wanted) }
 }
