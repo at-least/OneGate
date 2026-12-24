@@ -91,15 +91,19 @@ func timesSaid(of runs: [RunTimes], on kind: String) -> [String] {
       "  \(run.began.formatted(.iso8601)) \(run.commit?.prefix(12) ?? "of no commit") "
         + "\(run.passed ? "passed" : "failed") after \(run.seconds) s, \(run.on)")
   }
+  let earlier = last.dropLast().flatMap(\.steps).filter(\.passed)
   lines.append(
-    "  the newest one's steps, the longest first, with the middle of those before that passed")
+    "  the newest one's steps, the longest first, with the middle of those before that passed"
+      + (earlier.contains(where: \.countsItsWaits)
+        ? ", but of none that a OneGate kept which counted a step's wait for its turn in its time"
+        : ""))
   for step in newest.steps.sorted(by: { ($1.seconds, $0.name) < ($0.seconds, $1.name) }) {
-    let before = last.dropLast().flatMap(\.steps).filter { $0.name == step.name && $0.passed }
-      .map(\.seconds).sorted()
+    let before = earlier.filter { $0.name == step.name && !$0.countsItsWaits }.map(\.seconds)
+      .sorted()
     let middle = before.isEmpty ? "none before" : "\(before[before.count / 2]) s before"
     lines.append(
       "    \(step.seconds) s, \(middle): \(step.name)\(step.passed ? "" : ", which failed")"
-        + saidOfWaits(step.waits ?? []))
+        + (step.waits.map(saidOfWaits) ?? ", what it waited for its turn counted in, if it did"))
   }
   for step in newest.steps {
     guard let suites = step.suites else { continue }

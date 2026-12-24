@@ -179,11 +179,30 @@ func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) thr
   #expect(suitesSaid.count == 21)
 }
 
-/// As a OneGate before the waits and the suites noted them.
-@Test func theTimesOfAnOlderOneGateAreReadStill() throws {
-  let step = try JSONDecoder().decode(
-    RunTimes.Step.self, from: Data(#"{"name": "app/ui", "seconds": 3009, "passed": true}"#.utf8))
-  #expect(step == RunTimes.Step(name: "app/ui", seconds: 3009, passed: true))
+/// As a OneGate before the waits and the suites noted them: a wait may be in them, so no step's work is compared with them,
+/// and a run that waited for nothing is told from them, once it was written down too.
+@Test func theTimesOfAnOlderOneGateAreReadStillAndSaidToHoldTheirWaits() throws {
+  func anOlder(_ seconds: Int64, at began: Double) throws -> RunTimes {
+    let line =
+      #"{"began": "\#(Date(timeIntervalSince1970: began).formatted(.iso8601))", "on": "Linux, Swift 1", "#
+      + #""machine": "own, 4 cores", "passed": true, "seconds": \#(seconds), "slowestTests": [], "#
+      + #""steps": [{"name": "server/unit", "seconds": \#(seconds), "passed": true}]}"#
+    return try #require(RunTimes.read(line).first)
+  }
+  let left =
+    ", but of none that a OneGate kept which counted a step's wait for its turn in its time"
+  let kept = try #require(RunTimes.read(run(10, at: 3).line()).first)
+  let said = timesSaid(
+    of: [try anOlder(3009, at: 1), try anOlder(3010, at: 2), kept, run(11, at: 4)], on: "a kind")
+  #expect(said.contains("    11 s, 10 s before: server/unit"), "\(said)")
+  #expect(said.contains { $0.hasSuffix(left) }, "\(said)")
+  let none = timesSaid(of: [kept, run(11, at: 4)], on: "a kind")
+  #expect(!none.contains { $0.hasSuffix(left) }, "\(none)")
+  let newest = timesSaid(of: [kept, try anOlder(3011, at: 5)], on: "a kind")
+  #expect(
+    newest.contains(
+      "    3011 s, 10 s before: server/unit, what it waited for its turn counted in, if it did"),
+    "\(newest)")
 }
 
 @Test func aStepIsComparedWithTheMiddleOfThePassesBefore() {

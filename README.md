@@ -87,7 +87,9 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   (`GitHub's, 4 cores`): each run, the newest one's steps beside the middle of what they took before, and its slowest
   tests, as many as `slowestKept` in Sources/OneGateSteps/RunTimer.swift, by the lines Swift Testing and XCTest end a test with.
   A step's time is that of its work: what it waited for its turn at what the machine has one of (a simulator, the
-  screen, a lock of OneGate's) stands beside it, here as in the step's own line. A step of `"xcodebuild-test"` has its
+  screen, a lock of OneGate's) stands beside it, here as in the step's own line. The times that a OneGate kept before it
+  told the two apart may hold such a wait: they are left out of the middle, which the lines then say, and where the newest
+  run is one of them, each of its steps says so. A step of `"xcodebuild-test"` has its
   slowest suites too where its run passed, as many, by the record Xcode leaves, and how many are left out.
   Every such run that ran a step keeps its times in the clone, whether it passed or failed, and `--note` adds them to
   its commit on origin (`refs/notes/gate-times/linux`), which changes nothing of how the run ended. One that a signal or

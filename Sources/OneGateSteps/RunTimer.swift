@@ -6,10 +6,10 @@ import Synchronization
 package struct RunTimes: Codable, Equatable {
   package struct Step: Codable, Equatable {
     package let name: String
-    /// Of its work, what it waited for its turn left out.
+    /// Of its work, what it waited for its turn left out, but where `countsItsWaits`.
     package let seconds: Int64
     package let passed: Bool
-    /// What it waited for its turn, nil where it waited for none, as in the times that a OneGate before these kept.
+    /// What it waited for its turn, none where it waited for nothing; nil in the times that a OneGate before these kept.
     package let waits: [Wait]?
     /// Nil for a step whose record tells of no suite.
     package let suites: SlowestSuites?
@@ -21,9 +21,12 @@ package struct RunTimes: Codable, Equatable {
       self.name = name
       self.seconds = seconds
       self.passed = passed
-      self.waits = waits.isEmpty ? nil : waits
+      self.waits = waits
       self.suites = suites.slowest.isEmpty ? nil : suites
     }
+
+    /// Whether `seconds` hold what it waited for its turn too, if it did, as a OneGate kept them that told no wait apart.
+    package var countsItsWaits: Bool { waits == nil }
   }
   package struct Wait: Codable, Equatable, Sendable {
     /// As the lines of the wait name it.
