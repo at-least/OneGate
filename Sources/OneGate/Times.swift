@@ -91,19 +91,32 @@ func timesSaid(of runs: [RunTimes], on kind: String) -> [String] {
       "  \(run.began.formatted(.iso8601)) \(run.commit?.prefix(12) ?? "of no commit") "
         + "\(run.passed ? "passed" : "failed") after \(run.seconds) s, \(run.on)")
   }
+  let earlier = last.dropLast().flatMap(\.steps).filter(\.passed)
   lines.append(
-    "  the newest one's steps, the longest first, with the middle of those before that passed")
+    "  the newest one's steps, the longest first, with the middle of those before that passed"
+      + (earlier.contains(where: \.countsItsWaits)
+        ? ", but of none that a OneGate kept which counted a step's wait for its turn in its time"
+        : ""))
   for step in newest.steps.sorted(by: { ($1.seconds, $0.name) < ($0.seconds, $1.name) }) {
-    let before = last.dropLast().flatMap(\.steps).filter { $0.name == step.name && $0.passed }
-      .map(\.seconds).sorted()
+    let before = earlier.filter { $0.name == step.name && !$0.countsItsWaits }.map(\.seconds)
+      .sorted()
     let middle = before.isEmpty ? "none before" : "\(before[before.count / 2]) s before"
     lines.append(
-      "    \(step.seconds) s, \(middle): \(step.name)\(step.passed ? "" : ", which failed")")
+      "    \(step.seconds) s, \(middle): \(step.name)\(step.passed ? "" : ", which failed")"
+        + (step.waits.map(saidOfWaits) ?? ", what it waited for its turn counted in, if it did"))
+  }
+  for step in newest.steps {
+    guard let suites = step.suites else { continue }
+    lines.append(
+      "  the slowest suites of \(step.name), each with the time of its tests"
+        + (suites.leftOut == 0 ? "" : ", \(suites.leftOut) faster ones left out"))
+    lines += suites.slowest.map(timeSaid)
   }
   if newest.slowestTests.isEmpty { return lines }
   lines.append("  its slowest tests, each with what it waited for the others that ran beside it")
-  for test in newest.slowestTests {
-    lines.append("    \((test.seconds * 10).rounded() / 10) s: \(test.name)")
-  }
-  return lines
+  return lines + newest.slowestTests.map(timeSaid)
+}
+
+private func timeSaid(_ test: RunTimes.Test) -> String {
+  "    \((test.seconds * 10).rounded() / 10) s: \(test.name)"
 }

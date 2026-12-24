@@ -102,13 +102,18 @@ struct RunByHand {
     (self.described, what) = (described, rest.dropFirst().joined(separator: " "))
   }
 
-  func run(in root: String, lock: String?, say: @escaping (Line) -> Void = say) -> Int32 {
+  /// `first` is called before all else, and is where the run holds its checkout.
+  func run(
+    in root: String, lock: String?, say: @escaping (Line) -> Void = say,
+    first: () throws -> Void = {}
+  ) -> Int32 {
     say(
       .passed(
         "gate: \(what) alone, on this machine and in no container: each step runs whatever passed, no pass is recorded, and "
           + "the standard is not looked at"))
     let began = ContinuousClock.now
     do {
+      try first()
       try during("the wait for memory") { try waitForMemory(say: say) }
       if let lock { try holdTheGateLock(named: lock) }
       guard try descriptionOfTheGate(in: root, asked: words) == whole else {

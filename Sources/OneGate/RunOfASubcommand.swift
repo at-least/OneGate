@@ -8,6 +8,27 @@ let versionFlag = "--version"
 /// program's, as Gradle's in `one-gate gradle android --help`.
 package func asksForItsUsage(_ words: [String]) -> Bool { words.dropFirst() == ["--help"] }
 
+/// `work`'s status, which runs the subcommand `words` name, with a temporary folder of the run's own (`inAFolderOfTheRun`)
+/// where the subcommand starts a program. `test-main` has none: it goes on for hours, and each gate it starts makes its
+/// own.
+package func inAFolderOfItsOwn(_ words: [String], _ work: () -> Int32) -> Int32 {
+  let startsNone = ["test-main", "version"]
+  guard !asksForItsUsage(words),
+    subcommands.contains(where: { $0.name == words.first && !startsNone.contains($0.name) })
+  else { return work() }
+  return saidWhenSignalled {
+    do {
+      // a gate alone tells of the folders of others, as the errors of another subcommand may be a program's to read too
+      return try inAFolderOfTheRun(
+        say: words.first == "test" ? { say(.failed($0)) } : nil, work)
+    } catch {
+      if let status = interruptedStatus { return status }
+      say(.failed("one-gate: \(error)"))
+      return statusWhereNothingRan(words)
+    }
+  }
+}
+
 /// The program `one-gate`: `words` are its subcommand and that one's own. One that goes by a description is run for the
 /// checkout that holds `folder`, whose root becomes this process's folder; the environment is to have `swift` on its
 /// PATH then. `home` is the user's home folder, HOME where it is set, which `review` reads its machine's file in.
@@ -147,7 +168,9 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       say(.passed("gate: one-gate \(oneGateVersion) runs what \(root)/\(descriptionFile) says"))
     }
     if let byHand = try RunByHand(asked: words, of: described) {
-      return saidWhenSignalled { byHand.run(in: root, lock: described.lock) }
+      return saidWhenSignalled {
+        byHand.run(in: root, lock: described.lock, first: { try holdTheCheckout(root) })
+      }
     }
     if words == ["passed", RunByHand.here] {
       return saidWhenSignalled {
@@ -156,11 +179,12 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     }
     return gateRun(
       words, on: described.systems, frozen: described.frozen,
-      simulatorKeepers: described.simulatorKeepers, repository: root
+      simulatorKeepers: described.simulatorKeepers, repository: root,
+      beforeATest: { try holdTheCheckout(root) }
     ) {
       // before the first part, as each shares the machine with another run of it
       if let lock = described.lock { try holdTheGateLock(named: lock) }
-      // the pass is recorded for the files as they stand after the wait for memory and for that lock
+      // the pass is recorded for the files as they stand after the waits for the checkout, for memory and for that lock
       let now = try looking(at: .description) { try descriptionOfTheGate(in: root, asked: words) }
       guard now == described else {
         throw Refused(

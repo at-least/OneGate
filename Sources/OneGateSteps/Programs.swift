@@ -61,8 +61,11 @@ extension ProgramEnvironment {
 }
 
 /// What a gate is told by the program that started it, of that one run alone: the files it says its place and where it
-/// stopped in, which a gate among its programs would write over, and that it is a second try, which such a gate is not.
-let variablesOfOneGate = [placeVariable, whereItStoppedVariable, secondTryVariable]
+/// stopped in, which a gate among its programs would write over, that it is a second try, which such a gate is not, and that
+/// the checkout is held for it, which it is for no such gate.
+let variablesOfOneGate = [
+  placeVariable, whereItStoppedVariable, secondTryVariable, holdsTheCheckoutVariable,
+]
 
 /// Names the file a gate writes where it stopped in (`WhereAGateStopped`). A gate in a container is given one for the gate
 /// outside, and no program of a step has it.
@@ -70,6 +73,15 @@ package let whereItStoppedVariable = "ONE_GATE_STOPPED"
 
 /// Tells a gate that it is a second try, in JSON (`SecondTry`). No program of a step has it.
 package let secondTryVariable = "ONE_GATE_SECOND_TRY"
+
+/// What a program on macOS is started without, as the system answers with the run's folder by this variable, and with the
+/// user's own where it is not there. One that is `given` a TMPDIR, as a step names one, would pass over that. Gradle's
+/// daemon outlives the run: Java asks the system once, as the daemon begins, so each later build in it would have the
+/// folder of a run that has ended.
+private func variablesOfTheRunsFolder(notFor words: [String], given: [String: String]) -> [String] {
+  guard given[variableOfTheSystemsFolders] == nil else { return [] }
+  return given["TMPDIR"] != nil || startsGradle(words) ? [variableOfTheSystemsFolders] : []
+}
 
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
@@ -89,7 +101,8 @@ private func started(
     // one that is both added and left out would be left out
     return try start(
       environment.without(
-        variablesOfOneGate.filter { !keepsItsFiles || given[$0] == nil }))
+        variablesOfOneGate.filter { !keepsItsFiles || given[$0] == nil }
+          + variablesOfTheRunsFolder(notFor: words, given: given)))
   } catch let refused as Refused where saysWhatToInstall {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
   }
@@ -540,25 +553,29 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
   do {
     result = try work(folder)
   } catch let notRead as NotReadBack {
+    let amiss = keep(folder)
     // said here too, as a caller may drop the refusal
     tellOfWhatIsLeft(
       "the folder \(folder), which holds what a program printed and could not be read", say: say)
     throw Refused(
       "\(notRead.description). The folder \(folder) is not removed, so that it can be read there: rm -rf \(quotedForTheShell(folder)) removes "
-        + "it after that")
+        + "it after that\(amiss)")
   } catch {
     do {
-      try removeTemporary(folder)
+      try removeFolder(folder)
     } catch let removal {
+      let amiss = keep(folder)
       tellOfTheEnd(left: "the folder \(folder), which cannot be removed: \(removal)")
-      throw Refused("\(error); and \(folder) cannot be removed: \(removal)")
+      throw Refused(
+        "\(error); and \(folder) cannot be removed: \(removal)\(amiss)")
     }
     throw error
   }
   do {
-    try removeTemporary(folder)
+    try removeFolder(folder)
   } catch {
-    throw Refused("\(folder) cannot be removed: \(error)")
+    let amiss = keep(folder)
+    throw Refused("\(folder) cannot be removed: \(error)\(amiss)")
   }
   return result
 }
@@ -568,15 +585,14 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
 /// Its path goes through no link, no `..` and no `//`, however the temporary folder is written: swift-format never ends on
 /// a file whose path goes through `..`, and ktfmt names one whose path holds `//` by another path than it was given.
 private func newFolderOfACall() throws -> String {
-  let temporary = FileManager.default.temporaryDirectory
-  try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
-  let wanted = "\(try realPath(temporary.path))/\(beginningOfAFoldersName())-XXXXXX"
+  let temporary = try temporaryFolderThatIsThere()
+  let wanted = "\(try realPath(temporary))/\(beginningOfAFoldersName())-XXXXXX"
   var template = Array(wanted.utf8CString)
   guard let made = unsafe mkdtemp(&template) else {
     let why = unsafe String(cString: strerror(errno))
     throw Refused(
       "cannot make the folder \(wanted), whose XXXXXX mkdtemp fills in: \(why): where that name is in order, look at the "
-        + "temporary folder \(temporary.path) with ls -ld, and at the room left there with df -h")
+        + "temporary folder \(temporary) with ls -ld, and at the room left there with df -h")
   }
   return unsafe String(cString: made)
 }
@@ -591,47 +607,14 @@ package func realPath(_ path: String) throws -> String {
   return unsafe String(cString: resolved)
 }
 
-/// Seconds that `chmod -R` of the folder of a run is given: a checkout and its builds are some hundred thousand files,
-/// which a busy disk takes minutes over.
-private let rightsGivenBackBound = 300
-
-/// Deletes the folder of a run or a review that has ended, in which a program may have taken its own right to a folder
-/// away, as Go's modules are and as a reviewer may: nothing is deleted out of such a one before the right is given back.
-/// It is deleted whatever came of that, as most hold none. One that is left is named in a signal's last line.
+/// Removes the folder of a run in a container or of a review that has ended, in which a program may have taken its own right
+/// to a folder away. One that is left is named in a signal's last line.
 package func removeFolderWithRightsTaken(_ folder: String) throws {
-  _ = attemptOfACleanup(
-    ["chmod", "-R", "u+rwX", folder], stoppingAfter: rightsGivenBackBound)
   do {
-    try FileManager.default.removeItem(atPath: folder)
+    try removeFolder(folder, givingRightsBack: true)
   } catch {
     tellOfTheEnd(left: "the folder \(folder), which cannot be deleted: \(error)")
     throw error
-  }
-}
-
-/// Removes `folder`, a folder of the temporary folder, and the lock files SwiftPM leaves in the temporary folder for
-/// each build inside it: named by the build folder's path, each slash an underscore, the one that holds
-/// workspace-state.json.
-func removeTemporary(_ folder: String) throws {
-  var builds: [String] = []
-  let walk = FileManager.default.enumerator(
-    at: URL(fileURLWithPath: folder), includingPropertiesForKeys: [.isDirectoryKey])
-  while let next = walk?.nextObject() as? URL {
-    guard (try? next.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
-      FileManager.default.fileExists(atPath: next.appending(path: "workspace-state.json").path)
-    else { continue }
-    builds.append(next.path)
-    walk?.skipDescendants()
-  }
-  try FileManager.default.removeItem(atPath: folder)
-  let temporary = FileManager.default.temporaryDirectory.path
-  for build in builds {
-    for path in bothPaths(of: build) {
-      let mangled = path.replacingOccurrences(of: "/", with: "_")
-      for lock in ["\(mangled).lock", "\(mangled)_workspace-state.json.lock"] {
-        try? FileManager.default.removeItem(atPath: "\(temporary)/\(lock)")
-      }
-    }
   }
 }
 
@@ -650,7 +633,7 @@ package func withoutTheFolder(_ folder: String, in said: String) -> String {
 
 func newFolder(for part: String) -> URL {
   let name = [beginningOfAFoldersName(), part, UUID().uuidString]
-  return FileManager.default.temporaryDirectory.appending(path: name.joined(separator: "-"))
+  return URL(fileURLWithPath: temporaryFolder()).appending(path: name.joined(separator: "-"))
 }
 
 /// The name of `path`, the folder this process is in, and this process's number, by which one that is left is told. It is

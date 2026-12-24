@@ -546,8 +546,7 @@ func inTurn<Made>(
   try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
   return try whileHolding(
     "\(locks)/review-\(reviewer.name)@\(repository).lock",
-    what: "the reviews of \(repository) by \(reviewer.name)", heldBy: threadOrProgramOfAReview,
-    say: say, work)
+    what: "the reviews of \(repository) by \(reviewer.name)", say: say, work)
 }
 
 /// Refuses, before any review is begun, what is wrong with the machine for every one of them.

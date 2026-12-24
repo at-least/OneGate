@@ -13,7 +13,7 @@ extension Description {
       return Part(
         part.name, on: part.onlyOn,
         kinds: here.reduce(into: []) { $0.formUnion(part.kinds(of: $1)) },
-        tools: here.reduce(into: []) { $0.formUnion(part.tools(of: $1)) }
+        tools: here.reduce(into: []) { $0.formUnion(part.tools(of: $1)) }, clock: clock
       ) {
         (steps) throws(PartStopped) in
         try DescribedRun(
@@ -547,13 +547,16 @@ private final class DescribedRun {
     }
     // built and listed first, so a test that no entry runs, or a name of none, is refused before any test runs; the
     // run is of that build, so its list is the run's
-    let (built, buildLog) = try OneGateSteps.attempt(
-      tests.words(["build-for-testing"], destination: destination), in: root,
-      environment: environment, stoppingAfter: running.entry.stopsAfter ?? programBound,
-      orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
-      asItHangs: nil, clock: clock)
+    let time = TimeOfAStep.current ?? TimeOfAStep(by: clock)
+    let ((built, buildLog), secondsOfTheBuild) = try time.timed {
+      try OneGateSteps.attempt(
+        tests.words(["build-for-testing"], destination: destination), in: root,
+        environment: environment, stoppingAfter: running.entry.stopsAfter ?? programBound,
+        orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
+        asItHangs: nil, clock: clock)
+    }
     let buildOutput = buildLog.asOneLog
-    var listed = XcodeTestsListed()
+    var (listed, secondsOfTheList) = (XcodeTestsListed(), Int64(0))
     try running.withFix {
       guard built == .exited(0) else {
         throw Refused(
@@ -563,9 +566,11 @@ private final class DescribedRun {
           end: built)
       }
       do {
-        listed = try listing(
-          tests, to: "\(folder)/\(name).json", at: destination, running, environment: environment,
-          asItHangs: endWithStacksOfTheApps)
+        (listed, secondsOfTheList) = try time.timed {
+          try listing(
+            tests, to: "\(folder)/\(name).json", at: destination, running,
+            environment: environment, asItHangs: endWithStacksOfTheApps)
+        }
       } catch let refused as Refused {
         try refuseIfInterrupted()
         throw listingRefused(refused, under: running.entry.under)
@@ -578,19 +583,33 @@ private final class DescribedRun {
     let build = BuildForTests(
       derivedData: "\(root)/\(tests.derivedData)", environment: .ofThisProcess(adding: environment),
       secondsForAnAnswer: questions.secondsForAnAnswer)
-    // one written late is of a crash before these tests
-    if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
-      steps.say(
-        "\(running.entry.name): \(notWhole), before these tests began: a report of a crash before them that comes "
-          + "meanwhile may be taken for one of theirs")
+    let (reportsBefore, secondsOfTheReports) = try time.timed {
+      // one written late is of a crash before these tests
+      if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
+        steps.say(
+          "\(running.entry.name): \(notWhole), before these tests began: a report of a crash before them that comes "
+            + "meanwhile may be taken for one of theirs")
+      }
+      return Result { try CrashReportsHeld(in: questions.reports) }
     }
-    let reportsBefore = Result { try CrashReportsHeld(in: questions.reports) }
-    let (end, log) = try running.attempt(
-      tests.words(
-        ["test-without-building", "-resultBundlePath", bundle] + tests.chosen,
-        destination: destination),
-      in: root, fix: "mend the test that hangs",
-      asItHangs: tellingBuildSettings(endWithStacksOfTheApps))
+    let ((end, log), secondsOfTheTests) = try time.timed {
+      try running.attempt(
+        tests.words(
+          ["test-without-building", "-resultBundlePath", bundle] + tests.chosen,
+          destination: destination),
+        in: root, fix: "mend the test that hangs",
+        asItHangs: tellingBuildSettings(endWithStacksOfTheApps))
+    }
+    // before how they ended, as where a run that failed spent its time is asked too
+    let waits = saidOfWaits(time.waits)
+    let ofTheReports =
+      secondsOfTheReports > 0
+      ? "; before the tests began, \(secondsOfTheReports)s went by as macOS's reports of crashes were looked at"
+      : ""
+    steps.say(
+      "\(running.entry.name): built in \(secondsOfTheBuild)s, its tests listed in \(secondsOfTheList)s and run in "
+        + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)\(ofTheReports)"
+    )
     let output = log.asOneLog
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
@@ -679,6 +698,7 @@ private final class DescribedRun {
           "xcodebuild ended with exit status 0, and its record, which alone says what each test came to, could not be read "
             + "by xcrun xcresulttool: \(error)\nthis tells of no test that failed: run it again")
       }
+      time.ran(SlowestSuites(of: whatRan.suites))
       if let refusal = tests.refusal(listed: listed.on, ran: whatRan) {
         throw refused(why(output, marks: xcodeMarks), "\(refusal)\(beside)")
       }
@@ -932,6 +952,7 @@ func attempt(
       } else if try lastLine(of: output).contains(waitsForTheScreen) {
         // neither bound counts the time another project's tests take
         (began, grew) = (began + (now - looked), now)
+        TimeOfAStep.current?.waited(now - looked, for: "the machine's screen")
       }
       looked = now
       if now - began > .seconds(seconds) {

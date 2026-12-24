@@ -326,8 +326,7 @@ func withFindings<Made>(
   try FileManager.default.createDirectory(
     atPath: folderHolding(clone), withIntermediateDirectories: true)
   return try whileHolding(
-    "\(clone).lock", what: "OneGate's clone of the findings",
-    heldBy: threadOrProgramOfAReview, say: say
+    "\(clone).lock", what: "OneGate's clone of the findings", say: say
   ) {
     try work(FindingsClone(origin: origin, clone: clone))
   }

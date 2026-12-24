@@ -282,9 +282,6 @@ private struct NotesOfOrigin {
   }
 }
 
-/// Who may hold a lock of the reviews: a thread of the run that has several under way, or a command by hand.
-let threadOrProgramOfAReview = "the other thread or program"
-
 /// `work`'s answer, with the lock of `clone` that goes around each fetch for reviews and each writing and pushing of a note,
 /// as git refuses the second of two that change one ref at once. Each takes seconds; no review is made under it, and none of
 /// what takes it is called by another that does, as it would wait for itself.
@@ -296,7 +293,7 @@ func holdingTheRefsOfReviews<Made>(
     git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), in: clone)
   return try whileHolding(
     "\(shared)/one-gate-review-refs.lock", what: "the refs of the reviews in \(clone)",
-    heldBy: threadOrProgramOfAReview, say: say, work)
+    say: say, work)
 }
 
 /// Origin's review notes fetched into `reviewNotesFetched`, refused with what git said where they are not. The flags and

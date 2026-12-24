@@ -138,11 +138,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     let held = file.replacing("  \"frozen\": { \"src/a\": \"00\" },\n", with: "")
     try write(["one-gate.json": held], in: folder)
     let lock = "\(NSHomeDirectory())/.cache/onegate/locks/\(name)"
-    defer {
-      for end in ["lock", "waiting"] {
-        try? FileManager.default.removeItem(atPath: "\(lock).\(end)")
-      }
-    }
+    defer { removeTheLock(ofTheGate: name) }
     try FileManager.default.createDirectory(
       atPath: (lock as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
     let holding = unsafe open("\(lock).lock", O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
@@ -153,7 +149,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
       errors: .file(output))
     func said() -> String { (try? String(contentsOfFile: output, encoding: .utf8)) ?? "" }
     let limit = ContinuousClock.now + .seconds(secondsUntilATestGivesUp)
-    while !said().contains("waiting for the other run of the gate \(name)"),
+    while !said().contains("waiting for the lock of the gate \(name)"),
       ContinuousClock.now < limit
     { usleep(10_000) }
     try write(["one-gate.json": held.replacing("echo ran", with: "echo again")], in: folder)

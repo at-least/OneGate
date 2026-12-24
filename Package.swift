@@ -54,6 +54,10 @@ let package = Package(
       name: "OneGateAcceptance",
       dependencies: ["OneGate", "OneGateFixtures", "interrupted-gate", "one-gate"],
       swiftSettings: strict),
+    // the tests that make a simulator of the Mac's own, of which one is at work at a time for all its gates: a step of
+    // their own runs them, so that no other test waits for that turn
+    .testTarget(
+      name: "OneGateOnASimulator", dependencies: ["OneGate"], swiftSettings: strict),
     .testTarget(
       name: "OneGateBackgroundTests",
       dependencies: ["OneGate", "OneGateBackground", "OneGateFixtures"], swiftSettings: strict),

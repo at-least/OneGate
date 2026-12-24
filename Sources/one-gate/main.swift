@@ -27,4 +27,6 @@ if swift == nil, !asksForItsUsage(words),
   )
   exit(statusWhereNothingRan(words))
 }
-exit(oneGate(words, in: folder, home: home) { testMain($0, home: home) })
+// before a second thread, as the folder is given to all this process starts by variables of its own
+exit(
+  inAFolderOfItsOwn(words) { oneGate(words, in: folder, home: home) { testMain($0, home: home) } })

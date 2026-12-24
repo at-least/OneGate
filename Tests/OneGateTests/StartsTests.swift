@@ -53,7 +53,9 @@ import Testing
 @Test func noProgramIsGivenWhatThisGateAloneWasTold() async {
   await #expect(processExitsWith: .success) {
     try inFolder { folder in
-      for variable in [placeVariable, whereItStoppedVariable, secondTryVariable] {
+      for variable in [
+        placeVariable, whereItStoppedVariable, secondTryVariable, holdsTheCheckoutVariable,
+      ] {
         unsafe setenv(variable, "\(folder)/said", 1)
         let read = ProcessInfo.processInfo.environment
         try #require(read[variable] != nil)

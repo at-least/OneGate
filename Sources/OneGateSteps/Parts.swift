@@ -22,6 +22,8 @@ package struct Part: Sendable {
   package let kinds: Set<KindOfAStep>
   /// The tools OneGate starts for those.
   package let tools: Set<ToolOfAStep>
+  /// What the times of its checks and steps go by.
+  let clock: ClockOfBounds
   let work: @Sendable (Steps) throws(PartStopped) -> Void
 
   /// `on` is the one system that runs the part, nil when each does: the others say that they leave it to that one,
@@ -29,13 +31,14 @@ package struct Part: Sendable {
   /// tells that one was left out: its steps would be skipped by a pass that a count raised since, or another tool, is to void.
   package init(
     _ name: String, on system: GateSystem? = nil, kinds: Set<KindOfAStep>,
-    tools: Set<ToolOfAStep>,
+    tools: Set<ToolOfAStep>, clock: @escaping ClockOfBounds = { .now },
     work: @escaping @Sendable (Steps) throws(PartStopped) -> Void
   ) {
     self.name = name
     self.system = system
     self.kinds = kinds
     self.tools = tools
+    self.clock = clock
     self.work = work
   }
 }
@@ -108,20 +111,22 @@ private enum Standing {
 /// How a check ended, before it is told: of several at once each is told in the order of the file.
 private struct Tried: Sendable {
   let result: Result<Void, any Error>
-  let seconds: Int64
+  /// Which has ended.
+  let time: TimeOfAStep
   /// By the machine's clock.
   let began: Double
   let ended: Double
 
-  init(_ work: () throws -> Void) {
-    let start = ContinuousClock.now
+  init(by clock: @escaping ClockOfBounds, _ work: () throws -> Void) {
+    let time = TimeOfAStep(by: clock)
+    self.time = time
     began = Date().timeIntervalSince1970
     result = Result {
       try refuseIfInterrupted()
-      try work()
+      try TimeOfAStep.$current.withValue(time, operation: work)
       try refuseIfInterrupted()
     }
-    seconds = OneGateSteps.seconds(since: start)
+    time.end()
     ended = Date().timeIntervalSince1970
   }
 }
@@ -143,8 +148,13 @@ package final class Steps: ~Sendable {
   private let files: [String]
   private let root: String
   private let passes: StepPasses?
+  private let clock: ClockOfBounds
   private let sayLine: (Line) -> Void
   private var ownFolder: String?
+  /// After what the run's temporary folder was gone, as `<part>/<name>`, in this part or in one before it.
+  fileprivate private(set) var temporaryFolderIsGoneAfter: String?
+  /// What is said, once the part ends, of each check and step that left many entries in the run's temporary folder.
+  fileprivate private(set) var saidOfWhatWasLeft: [String] = []
   fileprivate private(set) var failed: [String] = []
   fileprivate private(set) var skipped: [String] = []
   fileprivate private(set) var passed: [String] = []
@@ -165,14 +175,16 @@ package final class Steps: ~Sendable {
 
   fileprivate init(
     of part: Part, running: StepsRun, files: [String], root: String, passes: StepPasses?,
-    say: @escaping (Line) -> Void
+    temporaryFolderIsGoneAfter: String?, say: @escaping (Line) -> Void
   ) {
+    self.temporaryFolderIsGoneAfter = temporaryFolderIsGoneAfter
     self.part = part.name
     system = part.system
     self.running = running
     self.files = files
     self.root = root
     self.passes = passes
+    clock = part.clock
     self.sayLine = say
   }
 
@@ -181,7 +193,8 @@ package final class Steps: ~Sendable {
       if let ownFolder { return ownFolder }
       let made = newFolder(for: part)
       do {
-        try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
+        _ = try temporaryFolderThatIsThere()
+        try FileManager.default.createDirectory(at: made, withIntermediateDirectories: false)
       } catch {
         throw PartStopped("the part's folder \(made.path) cannot be made: \(error)", at: "folder")
       }
@@ -194,18 +207,61 @@ package final class Steps: ~Sendable {
     sayLine(.passed("\(part): \(text)"))
   }
 
+  /// The names in the run's temporary folder now, none where this process has none (`FolderOfTheRun.current`).
+  private func namesLeft(by entry: String) -> NamesInAFolder {
+    guard let folder = FolderOfTheRun.current?.temporary, folder.isThere else {
+      return NamesInAFolder()
+    }
+    do { return try NamesInAFolder(in: folder.path) } catch {
+      saidOfWhatWasLeft.append(
+        "what \(entry) left in the run's temporary folder is not counted: \(error)")
+      return NamesInAFolder()
+    }
+  }
+
+  private func note(whatIsLeftBy entry: String, since before: NamesInAFolder) {
+    guard let folder = FolderOfTheRun.current?.temporary,
+      let said = namesLeft(by: entry).saidOfThoseLeft(since: before, in: folder.path)
+    else { return }
+    saidOfWhatWasLeft.append("\(entry) \(said)")
+  }
+
+  /// The work of a check or a step, which fails where the run's temporary folder is gone after it: all that runs later
+  /// would have none, and is refused by that, named with the entry after which it was gone.
+  private func inItsFolder<Made>(_ entry: String, _ work: () throws -> Made) throws -> Made {
+    if let gone = goneTemporaryFolder(after: "what ran before \(entry)") { throw Refused(gone) }
+    let made: Made
+    do { made = try work() } catch {
+      // the program's output went with it
+      if !isInterrupted, let gone = goneTemporaryFolder(after: entry) {
+        throw Refused("\(gone): \(error)")
+      }
+      throw error
+    }
+    if !isInterrupted, let gone = goneTemporaryFolder(after: entry) { throw Refused(gone) }
+    return made
+  }
+
+  private func goneTemporaryFolder(after entry: String) -> String? {
+    let after = temporaryFolderIsGoneAfter ?? entry
+    guard let gone = FolderOfTheRun.current?.gone(after: after) else { return nil }
+    temporaryFolderIsGoneAfter = after
+    return gone
+  }
+
   /// The root of the checkout the parts run for.
   package var repository: String { root }
 
   fileprivate func removeFolder() -> (folder: String, why: String)? {
     guard let ownFolder, FileManager.default.fileExists(atPath: ownFolder) else { return nil }
     do {
-      try removeTemporary(ownFolder)
+      try OneGateSteps.removeFolder(ownFolder)
       tellOfTheEnd(deleted: "the folder \(ownFolder)")
       return nil
     } catch {
+      let amiss = keep(ownFolder)
       tellOfTheEnd(left: "the folder \(ownFolder), which cannot be removed: \(error)")
-      return (ownFolder, "\(error)")
+      return (ownFolder, "\(error)\(amiss)")
     }
   }
 
@@ -223,8 +279,14 @@ package final class Steps: ~Sendable {
     try refuse(checkNamed: name)
     try sayWhyItRuns(name, recorded)
     let killed = killedForMemory()
+    let there = namesLeft(by: name)
+    defer { note(whatIsLeftBy: name, since: there) }
     var made: Made?
-    let tried = Tried { made = try during("the check \(part)/\(name)", work) }
+    let tried = Tried(by: clock) {
+      made = try inItsFolder("\(part)/\(name)") {
+        try during("the check \(part)/\(name)", work)
+      }
+    }
     try tell(tried, of: name, as: recorded, reads: reads) {
       memoryKillsSaid(before: killed, after: killedForMemory())
     }
@@ -243,11 +305,15 @@ package final class Steps: ~Sendable {
       try sayWhyItRuns(one.name, one.recorded)
     }
     let names = all.map { "\(part)/\($0.name)" }.joined(separator: " ")
+    // they start no program and leave nothing, so what is there of the run's folder is looked at once, before them all
+    let gone = goneTemporaryFolder(after: "what ran before \(names)")
+    let clock = clock
     let tried = during("the \(all.count == 1 ? "check" : "checks") \(names)") {
-      if case .traced = running { return all.map { Tried($0.work) } }
+      if let gone { return all.map { _ in Tried(by: clock) { throw Refused(gone) } } }
+      if case .traced = running { return all.map { Tried(by: clock, $0.work) } }
       // the system may have no second thread for atOnce while others use them, and one core has two at work all the same
       let most = max(2, ProcessInfo.processInfo.activeProcessorCount)
-      return eachOnAThread(all, atMost: most) { Tried($0.work) }
+      return eachOnAThread(all, atMost: most) { Tried(by: clock, $0.work) }
     }
     var failed: [PartStopped] = []
     for (one, tried) in zip(all, tried) {
@@ -275,16 +341,16 @@ package final class Steps: ~Sendable {
     if reads != nil { note(name, isACheck: true, reads: reads, from: tried.began, to: tried.ended) }
     if case .failure(let error) = tried.result {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
-      RunTimer.current?.step("\(part)/\(name)", took: tried.seconds, passed: false)
+      RunTimer.current?.step("\(part)/\(name)", took: tried.time, passed: false)
       if let recorded {
         // the list of a package's tests has no reads for a path to be added to
         if reads != nil { try sayWhereItWasSkippedSince(name, recorded) }
         try known(name) { try passes?.note(recorded, passed: false) }
       }
-      throw PartStopped("\(name) failed after \(tried.seconds)s: \(error)\(memory())", at: name)
+      throw PartStopped("\(name) failed after \(tried.time.said): \(error)\(memory())", at: name)
     }
-    RunTimer.current?.step("\(part)/\(name)", took: tried.seconds, passed: true)
-    sayLine(.passed("\(part): \(name) passed (\(tried.seconds)s)"))
+    RunTimer.current?.step("\(part)/\(name)", took: tried.time, passed: true)
+    sayLine(.passed("\(part): \(name) passed (\(tried.time.said))"))
     passed.append(name)
     if let recorded {
       try known(name) { try passes?.note(recorded, passed: true) }
@@ -490,15 +556,21 @@ package final class Steps: ~Sendable {
       try sayWhyItRuns(name, recorded, standing: standing)
     }
     if let ships, case .all = running { try refuseWhatCannotShip(ships, of: name) }
-    let began = ContinuousClock.now
+    let time = TimeOfAStep(by: clock)
     let killed = killedForMemory()
     let beganAt = Date().timeIntervalSince1970
+    let there = namesLeft(by: name)
     defer {
+      note(whatIsLeftBy: name, since: there)
       note(name, isACheck: false, reads: reads, from: beganAt, to: Date().timeIntervalSince1970)
     }
     do {
       try refuseIfInterrupted()
-      let made = try during("the step \(part)/\(name)", work)
+      let made = try inItsFolder("\(part)/\(name)") {
+        try TimeOfAStep.$current.withValue(time) {
+          try during("the step \(part)/\(name)", work)
+        }
+      }
       try refuseIfInterrupted()
       var shipped: [ShippedFile]?
       if let ships, case .all = running {
@@ -507,8 +579,8 @@ package final class Steps: ~Sendable {
           throw error
         }
       }
-      RunTimer.current?.step("\(part)/\(name)", since: began, passed: true)
-      sayLine(.passed("\(part): \(name) passed (\(seconds(since: began))s)"))
+      RunTimer.current?.step("\(part)/\(name)", took: time, passed: true)
+      sayLine(.passed("\(part): \(name) passed (\(time.said))"))
       if let shipped, let ships {
         shipping.append(
           (ShippedFiles(step: name, files: shipped), ships.suites, after: passed.count + 1))
@@ -521,10 +593,10 @@ package final class Steps: ~Sendable {
       return made
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
-      RunTimer.current?.step("\(part)/\(name)", since: began, passed: false)
+      RunTimer.current?.step("\(part)/\(name)", took: time, passed: false)
       let memory = memoryKillsSaid(before: killed, after: killedForMemory())
       sayLine(
-        .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
+        .failed("\(part): \(name) failed after \(time.said): \(error)\(memory)"))
       if let recorded { try sayWhereItWasSkippedSince(name, recorded) }
       failed.append("\(part)/\(name)")
       if let recorded { try known(name) { try passes?.note(recorded, passed: false) } }
@@ -735,6 +807,7 @@ package func runParts(
   var elsewhere: [(name: String, system: GateSystem)] = []
   var left: [String] = []
   var ends: [String] = []
+  var temporaryFolderIsGoneAfter: String?
   for part in parts {
     if let system = part.system, system != .current {
       say(.passed("\(part.name): not run here, as it is left to \(system.rawValue)"))
@@ -742,13 +815,16 @@ package func runParts(
       continue
     }
     let steps = Steps(
-      of: part, running: running, files: files, root: root, passes: passes, say: say)
+      of: part, running: running, files: files, root: root, passes: passes,
+      temporaryFolderIsGoneAfter: temporaryFolderIsGoneAfter, say: say)
     var stopped: PartStopped?
     do {
       try part.work(steps)
     } catch {
       stopped = error
     }
+    temporaryFolderIsGoneAfter = steps.temporaryFolderIsGoneAfter
+    for left in steps.saidOfWhatWasLeft { say(.passed("\(part.name): \(left)")) }
     let unremoved = steps.removeFolder()
     // said though a signal ended the run: the folder is left either way
     if let unremoved {

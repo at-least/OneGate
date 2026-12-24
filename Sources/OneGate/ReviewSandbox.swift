@@ -262,8 +262,7 @@ func removeWhatEndedReviewsLeft(home: String, say: (Line) -> Void) throws {
   let locks = "\(home)/\(locksFolderInHome)"
   try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
   try whileHolding(
-    "\(locks)/ended-reviews.lock", what: "the deletion of what ended reviews left",
-    heldBy: threadOrProgramOfAReview, say: say
+    "\(locks)/ended-reviews.lock", what: "the deletion of what ended reviews left", say: say
   ) { try removeWhatEndedReviewsLeftWithTheLockHeld(home: home, say: say) }
 }
 

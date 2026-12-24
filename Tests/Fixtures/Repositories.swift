@@ -53,23 +53,6 @@ public func write(_ files: [String: String], in folder: String) throws {
   }
 }
 
-/// A build folder inside `folder`, as SwiftPM leaves one, and the lock files SwiftPM writes for it in the temporary
-/// folder, named by its path.
-public func swiftPMLocks(beside folder: String) throws -> [String] {
-  let build = "\(folder)/linux/.build"
-  try FileManager.default.createDirectory(atPath: build, withIntermediateDirectories: true)
-  try Data().write(to: URL(fileURLWithPath: "\(build)/workspace-state.json"))
-  let temporary = FileManager.default.temporaryDirectory.path
-  // on macOS the folder's path begins with it already
-  let bare = build.hasPrefix("/private/") ? String(build.dropFirst("/private".count)) : build
-  let locks = [bare, "/private\(bare)"].flatMap { path in
-    let mangled = path.replacingOccurrences(of: "/", with: "_")
-    return ["\(temporary)/\(mangled).lock", "\(temporary)/\(mangled)_workspace-state.json.lock"]
-  }
-  for lock in locks { try Data().write(to: URL(fileURLWithPath: lock)) }
-  return locks
-}
-
 /// One whose name is refused in a public repository, by its `owner/name`.
 extension PrivateRepository: ExpressibleByStringLiteral {
   public init(stringLiteral name: String) { self.init(name, nameMayBeSaid: false) }

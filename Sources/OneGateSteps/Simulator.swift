@@ -45,7 +45,7 @@ package struct SimulatorPlaces: Sendable {
 }
 
 /// The name of the lock that simulators take turns by, among the gates' own: it holds a space, which `nameRefusal`
-/// refuses in a gate's, so no gate's `<name>.lock` or `<name>.waiting` is ever this file.
+/// refuses in a gate's, so no gate's `<name>.lock`, nor what stands beside it (`FilesOfALock`), is ever this one's.
 let simulatorTurn = "one simulator"
 
 /// Gives the work a simulator of its own, made and booted for it, and deletes it once the work has returned, however it
@@ -62,6 +62,28 @@ package func withSimulator<Result>(
 package func withSimulator<Result>(
   _ device: String, iOS: SimulatorIOS, in places: SimulatorPlaces, say: (Line) -> Void,
   _ work: (Simulator) throws -> Result
+) throws -> Result {
+  try inOneTurnForSimulators(device, iOS: iOS, in: places, say: say) { try $0.withOne(work) }
+}
+
+/// The machine's turn for simulators, as `inOneTurnForSimulators` holds it.
+package struct TurnForSimulators {
+  fileprivate let device: String
+  fileprivate let chosen: (device: String, runtime: String, version: String)
+  fileprivate let places: SimulatorPlaces
+  fileprivate let say: (Line) -> Void
+
+  /// As `withSimulator`, in the turn that is held already.
+  package func withOne<Result>(_ work: (Simulator) throws -> Result) throws -> Result {
+    try withSimulatorInItsTurn(device, chosen, in: places, say: say, work)
+  }
+}
+
+/// `works`' answer, with the machine's turn held for it: each simulator that it has made is deleted before the next is, so
+/// one is at work at a time here too.
+package func inOneTurnForSimulators<Result>(
+  _ device: String, iOS: SimulatorIOS, in places: SimulatorPlaces = .ofThisMachine,
+  say: (Line) -> Void = say, _ works: (TurnForSimulators) throws -> Result
 ) throws -> Result {
   if let only = places.onlyOn, only != .current {
     throw Refused(
@@ -88,7 +110,9 @@ package func withSimulator<Result>(
     atPath: folderHolding(places.turn), withIntermediateDirectories: true)
   // before what a killed gate left on is deleted, and until this one's own is, or could not be
   return try whileHolding(places.turn, what: "this Mac's turn for an iOS simulator", say: say) {
-    try withSimulatorInItsTurn(device, chosen, in: places, say: say, work)
+    try withoutActuallyEscaping(say) {
+      try works(TurnForSimulators(device: device, chosen: chosen, places: places, say: $0))
+    }
   }
 }
 

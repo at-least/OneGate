@@ -11,8 +11,8 @@
         },
         {
           "check": "acceptance-sees-what-a-user-sees",
-          "why": "Tests/OneGateAcceptance runs the program, or calls the names the targets share",
-          "refuse-lines": { "pattern": "@testable", "among": ["Tests/OneGateAcceptance"] },
+          "why": "Tests/OneGateAcceptance and Tests/OneGateOnASimulator run the program, or call the names the targets share",
+          "refuse-lines": { "pattern": "@testable", "among": ["Tests/OneGateAcceptance", "Tests/OneGateOnASimulator"] },
           "fix": "move a test that needs @testable to Tests/OneGateTests"
         },
         {
@@ -93,6 +93,14 @@
           "why": "its tests run the program one-gate and the gate a test interrupts, which are no target's sources",
           "swift-test": { "package": ".", "targets": ["OneGateAcceptance"] },
           "reads": ["Package.resolved", "Sources", "Tests/InterruptedGate"],
+          "reads-its-sources": true
+        },
+        {
+          "step": "on-a-simulator",
+          "why": "a Mac has one simulator of its gates at work at a time: a step of its own, the last, has no other test wait for that turn",
+          "only-on": "macOS",
+          "swift-test": { "package": ".", "targets": ["OneGateOnASimulator"] },
+          "reads": ["Package.resolved"],
           "reads-its-sources": true
         }
       ]

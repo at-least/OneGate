@@ -65,15 +65,25 @@ private let toldByTheGate: Void = {
   let text: UnsafePointer<CChar>
   let since: Int64
   let isOver: Bool
-  /// The file that a gate in a container writes its own place to.
+  /// The file that a gate which this one started writes its own place to.
   let inside: UnsafePointer<CChar>?
+  /// What leads to the file of the one that gate started, where it did (`placeFurtherIn`).
+  let furtherIn: UnsafePointer<CChar>?
+
+  init(text: String, since: Int64, isOver: Bool, inside file: String?) {
+    self.since = since
+    self.isOver = isOver
+    unsafe self.text = copy(text)
+    unsafe inside = file.map { unsafe copy($0) }
+    unsafe furtherIn = file.map { unsafe copy(placeFurtherIn(than: $0)) }
+  }
 
   var said: String { unsafe String(cString: text) }
 }
 
 /// The address of the newest.
 private let place = Atomic<UInt>(
-  unsafe kept(Place(text: copy("its start"), since: milliseconds(), isOver: true, inside: nil)))
+  kept(Place(text: "its start", since: milliseconds(), isOver: true, inside: nil)))
 
 private func kept(_ new: Place) -> UInt {
   let made = UnsafeMutablePointer<Place>.allocate(capacity: 1)
@@ -107,31 +117,70 @@ package func during<Made, Failure: Error>(
   _ what: String, inside file: String? = nil, _ work: () throws(Failure) -> Made
 ) throws(Failure) -> Made {
   if isInterrupted { return try work() }
-  let now = placeNow()
-  let outer = now?.isOver == true ? nil : now
-  let text = outer.map { "\(what) in \($0.said)" } ?? what
-  unsafe stand(
-    at: Place(
-      text: copy(text), since: milliseconds(), isOver: false, inside: file.map { unsafe copy($0) }))
+  let text = PlaceOfAThread.current.map { "\(what) in \($0)" } ?? what
+  let its = kept(Place(text: text, since: milliseconds(), isOver: false, inside: file))
+  placesUnderWay.withLock {
+    $0.append(its)
+    stand(at: its)
+  }
   defer {
     if !isInterrupted {
-      unsafe stand(
-        at: outer ?? Place(text: copy(text), since: milliseconds(), isOver: true, inside: nil))
+      placesUnderWay.withLock {
+        $0.removeAll { $0 == its }
+        stand(
+          at: $0.last
+            ?? kept(Place(text: text, since: milliseconds(), isOver: true, inside: nil)))
+      }
     }
   }
-  return try work()
+  let made = PlaceOfAThread.$current.withValue(text) {
+    Result { () throws(Failure) in try work() }
+  }
+  return try made.get()
 }
 
-/// The variable that names the file a gate in a container says its place in, for the gate outside to read: a signal's
-/// lines of the one inside may never come out.
+/// What `during` runs on this thread, as its lines name it, with what that is in: threads side by side are each in a place
+/// of their own (`CarriedToAThread`).
+enum PlaceOfAThread {
+  @TaskLocal static var current: String?
+}
+
+/// The addresses of the places that work is under way in, the newest last, which is the one the gate says it is in: where
+/// threads each have one, that which began last stands until it ends, and then the newest of the others.
+// one-owner: synchronous-caller: what runs in a place is a synchronous closure, on a thread that others stand beside
+private let placesUnderWay = Mutex<[UInt]>([])
+
+/// The variable that names the file a gate that another started says its place in, for that one to read: a signal's lines of
+/// one in a container may never come out.
 package let placeVariable = "ONE_GATE_PLACE"
 
-private func stand(at new: Place) {
-  place.store(kept(new), ordering: .sequentiallyConsistent)
+/// The link beside the place file `file` that leads to the place of the gate that the one of `file` started itself, there
+/// for as long as that one runs: a try of `--unattended` starts one in a container, whose step is what goes on.
+func placeFurtherIn(than file: String) -> String { "\(file).inside" }
+
+/// Called by one thread at a time, so that the files say what `place` does.
+private func stand(at address: UInt) {
+  guard let new = unsafe UnsafePointer<Place>(bitPattern: address)?.pointee else { return }
+  place.store(address, ordering: .sequentiallyConsistent)
+  tellThoseThatWait(work(at: new))
   if let file = environmentOfTheGate[placeVariable] {
+    let link = placeFurtherIn(than: file)
+    // before the words change, as it is of those that stand there
+    unsafe unlink(link)
     try? Data("\(new.isOver ? "after" : "in") \(new.said)".utf8).write(
       to: URL(fileURLWithPath: file), options: .atomic)
+    if let inside = unsafe new.inside { unsafe symlink(inside, link) }
   }
+}
+
+/// What the gate does now, or did last, as a holder of a lock says it to those that wait.
+func workNow() -> HolderOfALock.Work? { placeNow().map(work(at:)) }
+
+private func work(at place: Place) -> HolderOfALock.Work {
+  HolderOfALock.Work(
+    text: "\(place.isOver ? "after" : "in") \(place.said)",
+    since: Date() - Double(milliseconds() - place.since) / 1000,
+    inside: unsafe place.inside.map { unsafe String(cString: $0) })
 }
 
 private func milliseconds() -> Int64 {
@@ -314,14 +363,20 @@ private let secondLine = RawLine()
     add(max(0, milliseconds() - place.since) / 1000)
     add(place.isOver ? " s after " : " s into ")
     unsafe add(from: place.text)
-    guard let file = unsafe place.inside else { return }
+    guard let file = unsafe place.inside, unsafe beginAPlace(readFrom: file) else { return }
+    if let file = unsafe place.furtherIn, unsafe beginAPlace(readFrom: file) { add(")") }
+    add(")")
+  }
+
+  /// Whether what the file says of a gate stands in the line now, with no bracket after it.
+  private func beginAPlace(readFrom file: UnsafePointer<CChar>) -> Bool {
     let descriptor = unsafe open(file, O_RDONLY | O_CLOEXEC)
-    guard descriptor >= 0 else { return }
+    guard descriptor >= 0 else { return false }
     defer { close(descriptor) }
     add(" (which was ")
     let length = unsafe read(descriptor, bytes + count.pointee, Self.longestCommand)
     unsafe add(bytes + count.pointee, upTo: max(length, 0))
-    add(")")
+    return true
   }
 
   /// To the errors, and not waited for longer than a second, as a reader that reads no more would hold the cleanup.
@@ -386,12 +441,19 @@ package func tellOfTheRecord(_ what: String, isOfTheGateItself: Bool = false) {
   }
 }
 
+/// Whether a call of `saidWhenSignalled` is under way on this thread, which says how a signal ended the whole of it.
+enum EndOfASignal {
+  @TaskLocal static var isSaidByACaller = false
+}
+
 /// Runs a gate's work, which answers its exit status. When a signal ended it, says so last, once all is cleaned up, and
-/// answers the status a shell gives that signal's end.
+/// answers the status a shell gives that signal's end. Inside another call it runs the work alone, as that one says it
+/// once what is around this work is cleaned up too.
 package func saidWhenSignalled(say: (Line) -> Void = say, _ work: () -> Int32) -> Int32 {
+  if EndOfASignal.isSaidByACaller { return work() }
   reportSignalsByTheGate()
   handleSignals()
-  let status = work()
+  let status = EndOfASignal.$isSaidByACaller.withValue(true, operation: work)
   // a reader that went once it had what it wanted (one-gate times | head -1) ends no work that was done
   guard let signalled = interruptedStatus, signalled == status || signalled != 128 + SIGPIPE else {
     return status

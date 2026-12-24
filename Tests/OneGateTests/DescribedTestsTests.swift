@@ -79,6 +79,21 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
       == "no test passed, 4 were skipped: \(names): mend what they were skipped for")
 }
 
+@Test func theTimeOfEachSuiteIsReadFromXcodesRecord() throws {
+  let ran = try xcodeTestsRan(
+    Data(
+      #"""
+      {"testNodes": [{"name": "T", "nodeType": "Unit test bundle", "children": [
+        {"name": "A", "nodeType": "Test Suite", "durationInSeconds": 9, "children": [
+          {"name": "a()", "nodeIdentifier": "A/a()", "nodeType": "Test Case", "result": "Passed", "durationInSeconds": 1.5},
+          {"name": "b(of:)", "nodeIdentifier": "A/b(of:)", "nodeType": "Test Case", "result": "Failed", "durationInSeconds": 2,
+           "children": [{"name": "1/2", "nodeType": "Arguments", "result": "Failed", "durationInSeconds": 2}]}]},
+        {"name": "c()", "nodeIdentifier": "c()", "nodeType": "Test Case", "result": "Passed", "durationInSeconds": 0.25},
+        {"name": "d()", "nodeIdentifier": "B/d()", "nodeType": "Test Case", "result": "Passed"}]}]}
+      """#.utf8))
+  #expect(ran.suites == ["T/A": 3.5, "T": 0.25])
+}
+
 /// What `under` adds to the words of the run reaches no build, as the app was built before: tests that then fail far from
 /// there name no cause.
 @Test func aBuildSettingGivenToTheRunThatBuildsNothingIsRefusedWithWhereItGoes() {
@@ -447,7 +462,10 @@ private let waiting = "waiting for another project's macOS UI tests to finish"
       ).end
     }
   }
-  #expect(try run(waiting) == .exited(0))
+  let time = TimeOfAStep { .now }
+  let ends = try TimeOfAStep.$current.withValue(time) { try run(waiting) }
+  #expect(ends == .exited(0))
+  #expect(time.waits.map(\.what) == ["the machine's screen"])
   #expect(try run("building") == .stopped(after: 2))
 }
 

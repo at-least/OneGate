@@ -16,8 +16,8 @@ import Testing
         """
         mkdir -p "${1%/*}"; exec 9>"$1"; flock 9; : >"$3"
         "$2" review range >"$3" 2>&1 9>&- & pid=$!
-        until grep -q "waiting for the other" "$3" || ! kill -0 $pid 2>/dev/null; do sleep 0.05; done
-        if grep -q "waiting for the other" "$3"; then cat "$3"; fi; echo "=== let go"
+        until grep -q "waiting for the re" "$3" || ! kill -0 $pid 2>/dev/null; do sleep 0.05; done
+        if grep -q "waiting for the re" "$3"; then cat "$3"; fi; echo "=== let go"
         exec 9>&-
         wait $pid; status=$?; cat "$3"; exit $status
         """, "bash", path, try besideTheTests("one-gate"), "\(reviewed.home)/said",
@@ -50,7 +50,7 @@ import Testing
       let same = try ranged(
         reviewed, whileHeld: "\(locks)/review-fake@kite.lock", by: "echo 'Points raised: 0'")
       let said = try #require(same.waiting, "\(same.text)")
-      #expect(said.contains("holds the reviews of kite by fake"), "\(said)")
+      #expect(said.contains("waiting for the reviews of kite by fake"), "\(said)")
       #expect(!said.contains("one-gate review: the range"), "\(said)")
       #expect(same.end == .exited(0), "\(same.text)")
       #expect(try reviewed.noted(on: tip).last?.hasSuffix(" 0") == true)
@@ -67,7 +67,8 @@ import Testing
         by:
           "flock --nonblock \"\(lock)\" true && echo free >\"$home/lock\"; echo 'Points raised: 0'")
       let said = try #require(fetching.waiting, "\(fetching.text)")
-      #expect(said.contains("holds the refs of the reviews in \(reviewed.checkout)"), "\(said)")
+      #expect(
+        said.contains("waiting for the refs of the reviews in \(reviewed.checkout)"), "\(said)")
       #expect(fetching.end == .exited(0), "\(fetching.text)")
       #expect(try String(contentsOfFile: "\(reviewed.home)/lock", encoding: .utf8) == "free\n")
     }
@@ -79,13 +80,13 @@ import Testing
         reviewed, whileHeld: "\(reviewed.home)/of-nothing.lock",
         by: """
           setsid flock "\(lock)" bash -c 'touch "$0/held"
-            until grep -q "waiting for the other" "$0/said" || [ ! -d "$0" ]; do sleep 0.05; done' "$home" \
+            until grep -q "waiting for the re" "$0/said" || [ ! -d "$0" ]; do sleep 0.05; done' "$home" \
             >/dev/null 2>&1 </dev/null &
           until [ -f "$home/held" ]; do sleep 0.05; done
           echo 'Points raised: 0'
           """)
       #expect(noting.end == .exited(0), "\(noting.text)")
-      #expect(noting.text.contains("holds the refs of the reviews in "), "\(noting.text)")
+      #expect(noting.text.contains("waiting for the refs of the reviews in "), "\(noting.text)")
       #expect(try reviewed.noted(on: tip).last?.hasSuffix(" 0") == true)
     }
   }

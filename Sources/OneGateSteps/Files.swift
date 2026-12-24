@@ -122,10 +122,13 @@ package func atOnce<Item: Sendable, Answer: Sendable, Failure: Error>(
   _ items: [Item], atMost most: Int = .max, _ work: @Sendable (Item) throws(Failure) -> Answer
 ) throws(Failure) -> [Answer] {
   let taken = Mutex(ItemsTaken<Result<Answer, Failure>>())
+  let carried = CarriedToAThread()
   DispatchQueue.concurrentPerform(iterations: min(most, items.count)) { _ in
-    while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
-      let answer = Result { () throws(Failure) in try work(items[index]) }
-      taken.withLock { $0.answers[index] = answer }
+    carried.given {
+      while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
+        let answer = Result { () throws(Failure) in try work(items[index]) }
+        taken.withLock { $0.answers[index] = answer }
+      }
     }
   }
   let all = taken.withLock { $0.answers }
@@ -147,12 +150,15 @@ package func eachOnAThread<Item: Sendable, Answer: Sendable>(
   // the function's own: each thread leaves its answers in it, and all have ended before they are read
   let taken = Mutex(ItemsTaken<Answer>())
   let running = DispatchGroup()
+  let carried = CarriedToAThread()
   for _ in 0..<min(most, items.count) {
     running.enter()
     let thread = Thread {
-      while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
-        let answer = work(items[index])
-        taken.withLock { $0.answers[index] = answer }
+      carried.given {
+        while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
+          let answer = work(items[index])
+          taken.withLock { $0.answers[index] = answer }
+        }
       }
       running.leave()
     }
@@ -185,4 +191,12 @@ package func isLink(_ path: String) throws -> Bool {
   } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
     return false
   }
+}
+
+/// The lines its first 512 bytes hold.
+package func firstLines(ofFile file: String) -> [Substring] {
+  guard let handle = FileHandle(forReadingAtPath: file) else { return [] }
+  defer { try? handle.close() }
+  let start = String(decoding: (try? handle.read(upToCount: 512)) ?? Data(), as: UTF8.self)
+  return start.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
 }

@@ -73,11 +73,14 @@ if !wereIgnored.isEmpty {
 // Nothing here asks for the signals to be handled: the gate does.
 let place = CommandLine.arguments.dropFirst().first ?? ""
 if place == "holds-lock" {
-  // holds the lock named, says so in the file given, and ends; where a second file is given, once that is there, or fifteen
-  // minutes later, so that none is left of a test that failed
+  // holds the lock named, says so in the file given by its own process's number, and ends; where a second file is given,
+  // once that is there, or fifteen minutes later, so that none is left of a test that failed
   let words = CommandLine.arguments.dropFirst(2)
   exitOnError { try holdTheGateLock(named: words.first ?? "") }
-  exitOnError { try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? "")) }
+  exitOnError {
+    try Data("\(getpid())".utf8).write(
+      to: URL(fileURLWithPath: words.dropFirst().first ?? ""), options: .atomic)
+  }
   if let other = words.dropFirst(2).first {
     let limit = ContinuousClock.now + .seconds(900)
     while !FileManager.default.fileExists(atPath: other), ContinuousClock.now < limit {
@@ -85,6 +88,30 @@ if place == "holds-lock" {
     }
   }
   exit(0)
+}
+if place == "takes-its-turn" {
+  // waits for the lock named, and adds the word after it as a line to the file after that while it holds the lock
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  exitOnError {
+    try holdTheGateLock(named: words[0])
+    try append(words[1], to: words[2])
+  }
+  exit(0)
+}
+if place == "signalled-as-it-waits" {
+  // waits for the file given, a SIGTERM coming from within what says its first line
+  let path = CommandLine.arguments.dropFirst(2).first ?? ""
+  exit(
+    saidWhenSignalled {
+      exitOnError {
+        try whileHolding(path, what: "the kite") { line in
+          say(line)
+          kill(getpid(), SIGTERM)
+        } _: {
+        }
+      }
+      return 0
+    })
 }
 if place == "waits-for-lock" {
   // waits for the lock named, a SIGTERM going to another thread than the one that waits, as macOS may give it
@@ -99,6 +126,34 @@ if place == "waits-for-lock" {
       exitOnError { try holdTheGateLock(named: name) }
       return 0
     })
+}
+if place == "places-side-by-side" {
+  // where the gate says it is: as two threads each wait, as the one that began first has ended, and once both have
+  let (begun, ended) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+  during("the check") {
+    _ = eachOnAThread([1, 2], atMost: 2) { item in
+      if item == 1 {
+        during("the wait 1") {
+          begun.signal()
+          ended.wait()
+        }
+        print(workNow()?.text ?? "none")
+        ended.signal()
+      } else {
+        begun.wait()
+        during("the wait 2") {
+          print(workNow()?.text ?? "none")
+          ended.signal()
+          // until the first has said where the gate is then
+          usleep(200_000)
+          ended.wait()
+        }
+      }
+    }
+    print(workNow()?.text ?? "none")
+  }
+  print(workNow()?.text ?? "none")
+  exit(0)
 }
 if place == "gives-way" {
   // holds the lock named as the background's run does, says so in the file given, and ends when another run waits
@@ -174,6 +229,20 @@ if place == "simulator" {
         "iPhone 17 Pro", iOS: .newest, Array(words.dropFirst()), in: simulators(heldIn: words[0]),
         say: say)
     })
+}
+if place == "two-simulators-of-one-turn" {
+  // the second's work fails; says whether the turn is held once the first is deleted
+  struct Planted: Error {}
+  let places = simulators(heldIn: CommandLine.arguments[2])
+  exitOnError {
+    try inOneTurnForSimulators("iPhone 17 Pro", iOS: .newest, in: places) { turn in
+      try turn.withOne { say(.passed("works on \($0.udid)")) }
+      let lock = unsafe open(places.turn, O_RDWR | O_CLOEXEC)
+      say(.passed("held between them: \(flock(lock, LOCK_EX | LOCK_NB) != 0)"))
+      do { try turn.withOne { _ in throw Planted() } } catch is Planted {}
+    }
+  }
+  exit(0)
 }
 if place == "steps-on-simulators" {
   // every step of the folder's one-gate.json, their simulators held in the folder given; with a lock's name after it, as
@@ -462,18 +531,56 @@ if place == "stops-what-ended-reviews-left" {
   exit(0)
 }
 if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-reviews-left" {
-  // under the home, and then goes on with its work, which starts a program after what starts none
+  // under the home, a signal coming as the first is told of, and then goes on with its work, which starts a program after
+  // what starts none
+  reportSignalsByTheGate()
+  handleSignals()
+  func sayAndSignal(_ line: Line) {
+    say(line)
+    kill(getpid(), SIGTERM)
+  }
   exitOnError {
     if place == "deletes-what-ended-runs-left" {
-      try removeWhatEndedRunsLeft(say: say)
+      try removeWhatEndedRunsLeft(say: sayAndSignal)
     } else {
-      try removeFoldersOfEndedReviews(home: NSHomeDirectory(), say: say)
+      try removeFoldersOfEndedReviews(home: NSHomeDirectory(), say: sayAndSignal)
     }
     say(.passed("began the work"))
     try run(["echo", "went on"], output: .ofThisProcess, errors: .ofThisProcess)
   }
   exit(0)
 }
+if place == "deletes-folders-of-ended-runs" {
+  // a signal comes as the first removal is told of
+  reportSignalsByTheGate()
+  handleSignals()
+  exitOnError {
+    let status = try inAFolderOfTheRun(
+      say: {
+        say(.failed($0))
+        // a second would end the process at once
+        if !isInterrupted { kill(getpid(), SIGTERM) }
+      },
+      {
+        say(.passed("began the work"))
+        return 0
+      })
+    exit(status)
+  }
+}
+#if os(macOS)
+  if place == "says-the-systems-folders" {
+    // the last first, as Foundation may ask for the temporary one, and the system writes what it answers into TMPDIR
+    for name in [_CS_DARWIN_USER_CACHE_DIR, _CS_DARWIN_USER_TEMP_DIR] {
+      var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+      let bytes = unsafe confstr(name, &path, path.count)
+      print(bytes > 0 ? text(ofName: Array(path.prefix(bytes))) : "none")
+    }
+    print(NSTemporaryDirectory())
+    print(environmentOfTheGate["TMPDIR"] ?? "none")
+    exit(0)
+  }
+#endif
 if place == "says" {
   let part = Part("said", kinds: [.run], tools: []) { (steps) throws(PartStopped) in
     try steps.check("passes") {}

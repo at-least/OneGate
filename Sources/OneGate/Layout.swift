@@ -87,7 +87,7 @@ func withCopies<Made>(
       do { try makeFile("\(copies)/\(file)", holding: held) } catch {
         throw Refused(
           "\(file) cannot be copied for \(tool): \(systemsWords(of: error)): mend that in the temporary folder "
-            + "\(FileManager.default.temporaryDirectory.path), whose room df -h tells, and run the command again"
+            + "\(temporaryFolder()), whose room df -h tells, and run the command again"
         )
       }
       return HashOfBytes(held)

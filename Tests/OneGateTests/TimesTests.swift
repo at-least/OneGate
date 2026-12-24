@@ -99,6 +99,112 @@ private func run(
   }
 }
 
+/// The test holds the turn until the step is seen to wait for it, and a minute goes by on the clock given as it lets go; the
+/// step's own work takes five seconds of that clock.
+@Test(arguments: [true, false])
+func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) throws {
+  try inRepository(["a": "1"]) { folder in
+    let state = "\(folder)/.git"
+    let turn = unsafe open("\(state)/turn", O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+    defer { close(turn) }
+    #expect(flock(turn, LOCK_EX | LOCK_NB) == 0)
+    let start = ContinuousClock.now
+    @Sendable func isThere(_ file: String) -> Bool {
+      FileManager.default.fileExists(atPath: "\(state)/\(file)")
+    }
+    let part = Part(
+      "app", kinds: [], tools: [],
+      clock: {
+        start + .seconds(isThere("waited") ? 60 : 0) + .seconds(isThere("worked") ? 5 : 0)
+      }
+    ) { (steps) throws(PartStopped) in
+      try steps.step("ui") {
+        try whileHolding("\(state)/turn", what: "the kite's turn") { _ in
+          if isThere("waited") { return }
+          try? write(["waited": ""], in: state)
+          flock(turn, LOCK_UN)
+        } _: {
+          try write(["worked": ""], in: state)
+          if !passes { throw Refused("broke") }
+        }
+      }
+    }
+    var said: [Line] = []
+    let timer = RunTimer()
+    let status = RunTimer.$current.withValue(timer) {
+      runGate([part], repository: folder, run: .all) { said.append($0) }
+    }
+    #expect(status == (passes ? 0 : 1))
+    let wait = "after a wait of 60s for the kite's turn"
+    #expect(
+      said.contains(
+        passes
+          ? .passed("app: ui passed (5s, \(wait))")
+          : .failed("app: ui failed after 5s, \(wait): broke")), "\(said)")
+    let times = try #require(timer.times(commit: nil, on: "a kind", passed: passes))
+    #expect(
+      times.steps == [
+        RunTimes.Step(
+          name: "app/ui", seconds: 5, passed: passes,
+          waits: [RunTimes.Wait(what: "the kite's turn", seconds: 60)])
+      ])
+    #expect(try RunTimes.read(times.line()).map(\.steps) == [times.steps])
+  }
+}
+
+/// The slowest twenty of a step are kept with how many more there were, whatever a project has.
+@Test func aStepsWaitsAndItsSlowestSuitesAreToldWithItsTime() {
+  let suites = Dictionary(uniqueKeysWithValues: (1...1000).map { ("Kite/Suite\($0)", Double($0)) })
+  let kept = SlowestSuites(of: suites)
+  #expect(kept.slowest.count == 20)
+  #expect(kept.leftOut == 980)
+  let step = RunTimes.Step(
+    name: "app/ui", seconds: 340, passed: true,
+    waits: [RunTimes.Wait(what: "the kite's turn", seconds: 2669)], suites: kept)
+  let said = timesSaid(
+    of: [
+      RunTimes(
+        began: Date(timeIntervalSince1970: 1), commit: nil, on: "macOS, Swift 1",
+        machine: "own, 4 cores", passed: true, seconds: 3009, steps: [step], slowestTests: [])
+    ], on: "a kind")
+  #expect(
+    said.contains(
+      "    340 s, none before: app/ui, after a wait of 2669s for the kite's turn"), "\(said)")
+  let suitesSaid = said.drop { !$0.contains("slowest suites") }
+  #expect(
+    suitesSaid.prefix(2) == [
+      "  the slowest suites of app/ui, each with the time of its tests, 980 faster ones left out",
+      "    1000.0 s: Kite/Suite1000",
+    ], "\(said)")
+  #expect(suitesSaid.count == 21)
+}
+
+/// As a OneGate before the waits and the suites noted them: a wait may be in them, so no step's work is compared with them,
+/// and a run that waited for nothing is told from them, once it was written down too.
+@Test func theTimesOfAnOlderOneGateAreReadStillAndSaidToHoldTheirWaits() throws {
+  func anOlder(_ seconds: Int64, at began: Double) throws -> RunTimes {
+    let line =
+      #"{"began": "\#(Date(timeIntervalSince1970: began).formatted(.iso8601))", "on": "Linux, Swift 1", "#
+      + #""machine": "own, 4 cores", "passed": true, "seconds": \#(seconds), "slowestTests": [], "#
+      + #""steps": [{"name": "server/unit", "seconds": \#(seconds), "passed": true}]}"#
+    return try #require(RunTimes.read(line).first)
+  }
+  let left =
+    ", but of none that a OneGate kept which counted a step's wait for its turn in its time"
+  let kept = try #require(RunTimes.read(run(10, at: 3).line()).first)
+  let said = timesSaid(
+    of: [try anOlder(3009, at: 1), try anOlder(3010, at: 2), kept, run(11, at: 4)], on: "a kind")
+  #expect(said.contains("    11 s, 10 s before: server/unit"), "\(said)")
+  #expect(said.contains { $0.hasSuffix(left) }, "\(said)")
+  let none = timesSaid(of: [kept, run(11, at: 4)], on: "a kind")
+  #expect(!none.contains { $0.hasSuffix(left) }, "\(none)")
+  let newest = timesSaid(of: [kept, try anOlder(3011, at: 5)], on: "a kind")
+  #expect(
+    newest.contains(
+      "    3011 s, 10 s before: server/unit, what it waited for its turn counted in, if it did"),
+    "\(newest)")
+}
+
 @Test func aStepIsComparedWithTheMiddleOfThePassesBefore() {
   let said = timesSaid(
     of: [

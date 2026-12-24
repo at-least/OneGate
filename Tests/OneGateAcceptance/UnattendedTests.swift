@@ -134,6 +134,8 @@ private struct Sent {
         [try besideTheTests("interrupted-gate"), "unattended"], in: clone,
         environment: .ofThisProcess(adding: [
           "ONE_GATE_CONTAINER": "a test", "HOME": home, "CFFIXED_USER_HOME": home,
+          // the program makes a folder of the run's own, which this one does not
+          "TMPDIR": home,
           "PATH": "\(home)/bin:\(path)", "RAN": "\(home)/ran",
         ]))
     }
@@ -560,6 +562,97 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
         " has no pass on \(system), and no failure that is surely its own: failed at src/unit; then passed"
       ),
       "\(asked.text.asOneLog)")
+  }
+}
+
+/// Another run comes during the first try, which fails: it waits for the second too, and is told which it is.
+@Test func bothTriesOfAnUnattendedRunHaveTheCheckoutToThemselves() throws {
+  let script = """
+    echo $ROLE >>../began
+    [ $ROLE = unattended ] || exit 0
+    while test -d .. && ! grep -qs "waiting for the checkout" ../other; do sleep 0.05; done
+    [ -e ../again ] || { touch ../again; exit 1; }
+    """
+  try withAGate(script) { sent in
+    let beside = folderHolding(sent.clone)
+    func begin(_ words: [String], as role: String) throws -> Running {
+      try Running(
+        ["\(try folderOfOneGate())/one-gate", "test"] + words, in: sent.clone,
+        environment: .ofThisProcess(adding: [
+          "ONE_GATE_CONTAINER": "a test", "HOME": sent.home, "ROLE": role,
+        ]), output: .file("\(beside)/\(role)"), errors: .file("\(beside)/\(role)"))
+    }
+    let unattended = try begin(["--all", "--note", "--unattended"], as: "unattended")
+    try wait { said(in: "\(beside)/began") == "unattended\n" }
+    let other = try begin(["src"], as: "other")
+    #expect(try unattended.wait() == .exited(76), "\(said(in: "\(beside)/unattended"))")
+    #expect(try other.wait() == .exited(0), "\(said(in: "\(beside)/other"))")
+    #expect(said(in: "\(beside)/began") == "unattended\nunattended\nother\n")
+    #expect(
+      said(in: "\(beside)/other").contains(
+        /it has been in the first try of the gate \(there, in the step src\/unit\)/),
+      "\(said(in: "\(beside)/other"))")
+  }
+}
+
+/// The checkout is the next run's once the one that held it for both tries was killed, so the try under way ends.
+@Test func theTryOfAnUnattendedRunEndsOnceThatRunWasKilled() throws {
+  try withAGate("echo began >../began; while test -d ..; do sleep 0.05; done") { sent in
+    let beside = folderHolding(sent.clone)
+    let output = "\(beside)/unattended"
+    let unattended = try Running(
+      ["\(try folderOfOneGate())/one-gate", "test", "--all", "--note", "--unattended"],
+      in: sent.clone,
+      environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]),
+      output: .file(output), errors: .file(output))
+    try wait { !said(in: "\(beside)/began").isEmpty }
+    let log = try #require(
+      said(in: output).firstMatch(of: /its output in ([^\n]+)\n/).map { String($0.output.1) })
+    // its number is in the words it left beside the lock, and what it started is ended by nobody but itself
+    let holder = said(in: "\(sent.clone)/.git/gate-run.holder").firstMatch(of: /"process":([0-9]+)/)
+    kill(try #require(holder.flatMap { Int32($0.output.1) }), SIGKILL)
+    try wait { said(in: log).contains("gate: ended by SIGTERM, exit status 143") }
+    #expect(try unattended.wait() == .signaled(SIGKILL))
+    #expect(
+      said(in: log).contains(
+        /gate: process [0-9]+, which held the checkout [^\n]* for this run, has ended, so this one ends/
+      ),
+      "\(said(in: log))")
+  }
+}
+
+/// The run is killed as another waits for its checkout. Its try's step ends only once that one is seen to wait for the
+/// try, and the other's step begins after it.
+@Test func aRunBeginsOnceTheTryOfAnUnattendedRunThatWasKilledHasEnded() throws {
+  let script = """
+    [ $ROLE = unattended ] || { echo other >>../began; exit 0; }
+    trap 'until grep -qs "a try of a run that was killed goes on (/" ../other; do sleep 0.05; done
+      echo ended >>../began; exit 1' TERM
+    echo unattended >>../began
+    while test -d ..; do sleep 0.05; done
+    """
+  try withAGate(script) { sent in
+    let beside = folderHolding(sent.clone)
+    func begin(_ words: [String], as role: String) throws -> Running {
+      try Running(
+        ["\(try folderOfOneGate())/one-gate", "test"] + words, in: sent.clone,
+        environment: .ofThisProcess(adding: [
+          "ONE_GATE_CONTAINER": "a test", "HOME": sent.home, "ROLE": role,
+        ]), output: .file("\(beside)/\(role)"), errors: .file("\(beside)/\(role)"))
+    }
+    let unattended = try begin(["--all", "--note", "--unattended"], as: "unattended")
+    try wait { said(in: "\(beside)/began") == "unattended\n" }
+    let other = try begin(["src"], as: "other")
+    try wait { said(in: "\(beside)/other").contains("one-gate: waiting for the checkout /") }
+    let holder = said(in: "\(sent.clone)/.git/gate-run.holder").firstMatch(of: /"process":([0-9]+)/)
+    kill(try #require(holder.flatMap { Int32($0.output.1) }), SIGKILL)
+    #expect(try unattended.wait() == .signaled(SIGKILL))
+    #expect(try other.wait() == .exited(0), "\(said(in: "\(beside)/other"))")
+    #expect(said(in: "\(beside)/began") == "unattended\nended\nother\n")
+    #expect(
+      said(in: "\(beside)/other").contains(
+        #/goes on \(\/[^\n]*\/gate-run\.try\.lock\): held since [^\n]*, by [^\n]*one-gate test --all [^\n]*it has been in the step src\/unit/#
+      ), "\(said(in: "\(beside)/other"))")
   }
 }
 
@@ -1167,6 +1260,45 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       #expect(sent.timesRan() == 2, "\(ran.text.asOneLog)")
       #expect(try sent.failure() == ["gate: failed at src/unit"], "\(ran.text.asOneLog)")
       #expect(sent.note(undecided) == nil)
+    }
+  }
+
+  /// Whoever waits for the checkout sees by the step whether the longest run there is moves, and so does whoever reads the
+  /// lines of the signal that ended it. Its step goes on until the other run is told of it.
+  @Test(arguments: [false, true])
+  func theStepInTheContainerOfAnUnattendedRunIsNamed(isSignalled: Bool) throws {
+    let script =
+      "echo ran >>\"$RAN\"; while [ -e \"$RAN\" ] && [ ! -e \"$RAN.go\" ]; do sleep 0.05; done"
+    try withAGate(script, files: ofAnImage) { sent in
+      let other = try Running(
+        [
+          "sh", "-c",
+          #"""
+          until [ -s "$RAN" ]; do [ -d "$HOME" ] || exit 9; sleep 0.05; done
+          "$1" test src >"$2" 2>&1 &
+          until grep -q "waiting for the checkout" "$2"; do [ -d "$HOME" ] || exit 9; sleep 0.05; done
+          if [ "$3" = true ]; then
+            kill -TERM "$(sed 's/.*"process":\([0-9]*\).*/\1/' .git/gate-run.holder)"
+          fi
+          : >"$RAN.go"; wait $!
+          """#, "sh", "\(try folderOfOneGate())/one-gate", "\(sent.home)/other", "\(isSignalled)",
+        ], in: sent.clone,
+        environment: .ofThisProcess(adding: [
+          "ONE_GATE_CONTAINER": "a test", "HOME": sent.home, "RAN": "\(sent.home)/ran",
+        ]), output: .file("\(sent.home)/watcher"), errors: .file("\(sent.home)/watcher"))
+      let ran = try sent.unattendedInAContainer(passesInside: true)
+      #expect(ran.end == .exited(isSignalled ? 128 + SIGTERM : 0), "\(ran.text.asOneLog)")
+      let ofTheOther = said(in: "\(sent.home)/other")
+      #expect(try other.wait() == .exited(0), "\(said(in: "\(sent.home)/watcher"))")
+      #expect(
+        ofTheOther.contains(
+          #/it has been in the first try of the gate \(there, in the run in the container gate-[^ ]+ \(there, in the step src\/unit\)\)/#
+        ), "\(ofTheOther)")
+      guard isSignalled else { return }
+      #expect(
+        ran.text.asOneLog.contains(
+          #/s into the first try of the gate \(which was in the run in the container gate-[^ ]+ \(which was in the step src\/unit\)\)/#
+        ), "\(ran.text.asOneLog)")
     }
   }
 

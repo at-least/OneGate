@@ -21,8 +21,8 @@ private let longestRun = 3 * 3600
 /// over by then is cut off as the gate is killed: it begins nothing more and says nothing of what it left, and the program
 /// it waited for, which leads a group of its own, runs on with no bound. The next run in a container deletes the
 /// container, the image and the folder of a run whose process is gone (`removeWhatEndedRunsLeft`), and the next on a
-/// simulator deletes the simulators of one (`deleteAbandoned`, `deleteHalfMade`). A ref that a note was built in
-/// (`pushNote`) and a folder in the temporary folder stay, as no run looks for them.
+/// simulator deletes the simulators of one (`deleteAbandoned`, `deleteHalfMade`), and the next of any
+/// subcommand that makes a temporary folder its own (`inAFolderOfItsOwn`). A ref that a note was built in (`pushNote`) stays, as no run looks for it.
 package let graceOfAGate = 120
 private let logsKept: TimeInterval = 14 * 24 * 3600
 
@@ -250,7 +250,8 @@ func endOfOutputWithEachFailure(_ log: String) -> String {
   let end = endOfOutput(log)
   let told = Set(end.split(separator: "\n"))
   let before = withoutKeys(log).split(separator: "\n").filter {
-    $0.contains(#/^[^ ]+: [^ ]+ failed after [0-9]+s: /#) && !told.contains($0)
+    $0.contains(#/^[^ ]+: [^ ]+ failed after [0-9]+s(, after a wait of [^:]*)?: /#)
+      && !told.contains($0)
   }
   return before.isEmpty ? end : "\(before.joined(separator: "\n"))\n\(end)"
 }

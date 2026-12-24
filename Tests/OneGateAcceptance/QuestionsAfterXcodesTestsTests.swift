@@ -206,6 +206,37 @@ private func run(
   }
 }
 
+/// The build and the tests each make the clock of their part go on by a second or more, where a list takes what it takes.
+@Test func aStepOfXcodesTestsSaysHowLongItsBuildItsListAndItsTestsTook() throws {
+  let ran = try run(["build-does": "sleep 2.1", "run-does": "sleep 1.1"])
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  let line = try #require(
+    ran.text.firstMatch(
+      of:
+        /p: tests: built in ([0-9]+)s, its tests listed in [0-9]+s and run in ([0-9]+)s, with no wait for a turn/
+    ), "\(ran.text)")
+  #expect(try #require(Int(line.1)) >= 2)
+  #expect(try #require(Int(line.2)) >= 1)
+}
+
+/// It is in none of the three times, which are of what Xcode does, and is said where it took a second or more.
+@Test func theLookAtTheReportsBeforeTheTestsIsATimeOfItsOwn() throws {
+  // asked before the tests alone, as the file it makes is there from then on
+  let ran = try run([
+    "pgrep-does": #"[ -e "$state/looked" ] || { touch "$state/looked"; sleep 2.1; }"#
+  ])
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  let line = try #require(
+    ran.text.firstMatch(
+      of:
+        /with no wait for a turn; before the tests began, ([0-9]+)s went by as macOS's reports of crashes were looked at/
+    ), "\(ran.text)")
+  #expect(try #require(Int(line.1)) >= 2)
+  let quick = try run([:])
+  #expect(quick.end == .exited(0), "\(quick.text)")
+  #expect(quick.text.contains(", with no wait for a turn\n"), "\(quick.text)")
+}
+
 /// Whether a report is being written says when their folder may be read, and nothing of the tests.
 @Test(arguments: [
   ("exec sleep 900", 3, "it ended with its stop past its bound of 3 s, "),
