@@ -45,13 +45,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "0182e6f411df751878e0da3e3acb5b3ffd160b59302136692a2d25418d7b15da"
+package let hashOfWhatRunsAStep = "c39555934a8a1befc39ce94b3ae41a9520dcce3f83fee76aa5e6dc83aa717f0b"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "0182e6f4: each run has a temporary folder of its own, on macOS one of the same name in the user's cache folder "
+  "c3955593: each run has a temporary folder of its own, on macOS one of the same name in the user's cache folder "
   + "too, for which the count of every step is raised, and there a step that names TMPDIR is started without the "
   + "variable that names the run's folder to the system; beside it a folder is removed by this process with no chmod "
   + "and only where it is the one that is meant, a part says which of its steps left many entries in the run's "

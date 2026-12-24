@@ -65,10 +65,11 @@ func giveToAllItStarts(temporaryFolder folder: String, isInTheSystems: Bool) {
   func foldersOfTheSystem() -> (temporary: String?, cache: String?) {
     unsafe unsetenv(variableOfTheSystemsFolders)
     func answer(_ name: Int32) -> String? {
-      var path = [CChar](repeating: 0, count: Int(PATH_MAX))
-      let bytes = unsafe confstr(name, &path, path.count)
-      guard bytes > 0, bytes <= path.count else { return nil }
-      return URL(fileURLWithPath: text(ofName: Array(path.prefix(bytes)))).path
+      var bytes = [CChar](repeating: 0, count: Int(PATH_MAX))
+      // its NUL counted
+      let length = unsafe confstr(name, &bytes, bytes.count)
+      guard length > 0, length <= bytes.count else { return nil }
+      return URL(fileURLWithPath: text(ofName: Array(bytes.prefix(length)))).path
     }
     return (answer(_CS_DARWIN_USER_TEMP_DIR), answer(_CS_DARWIN_USER_CACHE_DIR))
   }
