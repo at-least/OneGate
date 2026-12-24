@@ -406,7 +406,15 @@ private func runAll(
         return 1
       }
     }
-    try add(entry + saidOfTools(tools.written) + leftToAnother(elsewhere), toRecord: record)
+    let ofTools = saidOfTools(tools.written)
+    if ofTools.leftOut > 0 {
+      say(
+        .passed(
+          "gate: the pass leaves out \(ofTools.leftOut) of the \(tools.written.count) tools its steps ran with, as its line "
+            + "names \(bytesOfToolsAtMost) bytes of them at most: a step of one left out runs again where no pass of its own "
+            + "is kept"))
+    }
+    try add(entry + ofTools.said + leftToAnother(elsewhere), toRecord: record)
     sayToTheStarter(.onceItsPassWasRecorded, say: say)
     tellOfTheRecord("every part, for the tree \(tree)")
   } catch {

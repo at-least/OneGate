@@ -40,7 +40,7 @@ extension DescribedPart {
 
   /// The tools that OneGate starts for it and for what it rests on, whose versions its pass is of.
   func tools(of step: DescribedEntry) -> Set<ToolOfAStep> {
-    Set(([step] + restsOn(step)).compactMap(\.tool))
+    Set(([step] + restsOn(step)).compactMap { $0.tool(in: name) })
   }
 
   /// Each check of the part, which stands before every step, and the steps that `step` needs or is tested by, with theirs.

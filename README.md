@@ -771,9 +771,12 @@ is skipped when what it tests changed. So a gate has two runs:
   one that raised a count of its, or took one back, as after a revert: a step that runs for that alone says so, with
   what is stricter now or which count went back, once for each. A pass is of the Swift too, and of the version of each
   tool that OneGate starts itself for the step or for what it rests on: the Node of `"node-test"`, the Java that starts
-  Gradle or detekt, the Xcode of `"xcodebuild-test"`. It names each by the kind of step it was started for, as Gradle may
-  have another Java than detekt, and a step goes by those of its kinds alone. Each is asked once in a run, and a step
-  that runs since one is another says which. Where no program of a tool is found, as `node` in a shell that no login's file set up, a pass
+  Gradle or detekt, the Xcode of `"xcodebuild-test"`. It names each by the part and the
+  step it was started for, as two steps may each have a Java or a Node of their own, and a step goes by its own and by
+  those of what it rests on. A program that several steps start alike is asked once in a run, and a step that runs since
+  one is another says which. The pass of `one-gate test --all` names as many as `bytesOfToolsAtMost` in
+  Sources/OneGateSteps/ToolsOfSteps.swift lets it, and says how many it leaves out: a step of one left out runs where no
+  pass of its own is kept. Where no program of a tool is found, as `node` in a shell that no login's file set up, a pass
   stands whatever version it names, and the line of the skipped step says so; a step that has to run fails there, but one
   whose `"under"` brings the tool passes, and its pass serves no later run. Where a tool answers with no version, or its
   question holds `{folder}` or `{udid}`, which stand for nothing before the step runs, its version is not known: the step

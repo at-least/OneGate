@@ -91,9 +91,9 @@ private func ran(in folder: String) -> [String] {
   ]
   // what OneGate starts for one beside Swift, whose version its pass is of
   let tool: [KindOfAStep: String] = [
-    .nodeTest: "node-test's node", .gradleTest: "gradle-test's java",
-    .gradleDetekt: "gradle-detekt's java", .detekt: "detekt's java",
-    .xcodebuildTest: "xcodebuild-test's Xcode",
+    .nodeTest: "p/node-test's node", .gradleTest: "p/gradle-test's java",
+    .gradleDetekt: "p/gradle-detekt's java", .detekt: "p/detekt's java",
+    .xcodebuildTest: "p/xcodebuild-test's Xcode",
   ]
   #expect(Set(kinds.keys).union([.swiftTest]) == Set(KindOfAStep.allCases))
   let steps = kinds.map { kind, entry in
@@ -134,7 +134,7 @@ private func ran(in folder: String) -> [String] {
     let said = try run(folder).said
     let record = "\(folder)/.git/gate-records/steps/p/sdk"
     let line = try #require(try? String(contentsOfFile: record, encoding: .utf8), "\(said)")
-    #expect(StepEnd(line: line)?.tools == ["gradle-test's java 99.0.1"], "\(line)")
+    #expect(StepEnd(line: line)?.tools == ["p/sdk's java 99.0.1"], "\(line)")
   }
 }
 

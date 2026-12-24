@@ -7,7 +7,7 @@ struct LineOfAPass: Equatable {
   let on: String
   let version: String
   let counts: CountsWritten
-  /// Those its steps ran with, `node-test's node v22.1.0`.
+  /// Those its steps ran with, `web/unit's node v22.1.0`.
   let tools: Set<String>
   /// The parts' names, as the line has them.
   let names: String
@@ -78,6 +78,9 @@ struct LookForPasses {
   let saidOfTheLastBefore: String?
 }
 
+/// The most tools that a run's first line and its last name, as each step may have another.
+private let toolsSaidAtMost = 3
+
 /// What is said of the newest pass, which does not serve each step of `kinds` that runs by `counts` and with `tools`.
 private func saidOf(
   _ last: CommitThatPassed, notServing kinds: Set<KindOfAStep>, by counts: CountsOfSteps,
@@ -87,9 +90,11 @@ private func saidOf(
   let what = [
     last.counts.serve(kinds, by: counts) ? nil : "counts", others.isEmpty ? nil : "tools",
   ].compactMap { $0 }.joined(separator: " and ")
+  let more =
+    others.count > toolsSaidAtMost ? "; and so of \(others.count - toolsSaidAtMost) more" : ""
   return
     " by the \(what) of now, the last one before being \(last.commit.prefix(12)), by OneGate \(last.version)"
-    + (others.isEmpty ? "" : " (\(others.joined(separator: "; ")))")
+    + (others.isEmpty ? "" : " (\(others.prefix(toolsSaidAtMost).joined(separator: "; "))\(more))")
 }
 
 extension Repository {
