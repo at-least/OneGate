@@ -125,6 +125,9 @@ func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: Stri
   #expect(ran.text.contains("gate: SIGINT, sent by process "), "\(ran.text)")
   #expect(ran.text.contains(#/\ngate: SIGTERM after another signal, sent by process \d+ \(.*\),/#))
   #expect(ran.text.hasSuffix("its cleanup undone: what its steps made may be left"), "\(ran.text)")
+  let lines = ran.text.split(separator: "\n")
+  let left = try #require(lines.first { $0.hasPrefix("folder ") }).dropFirst("folder ".count)
+  try FileManager.default.removeItem(atPath: String(left))
 }
 
 /// A program that ignores SIGPIPE, as one that reads the error of its writes does, still cleans up once the reader of the

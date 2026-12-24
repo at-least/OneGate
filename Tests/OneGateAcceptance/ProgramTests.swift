@@ -113,8 +113,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
   } throws: {
     "\($0)".hasPrefix("\(kept) cannot be removed: ")
   }
-  try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(kept)/locked")
-  try FileManager.default.removeItem(atPath: kept)
+  try removeWhatWasKept(kept)
 }
 
 /// What a program prints may be a secret.
@@ -157,7 +156,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     )
     #expect(folder.output.1 == folder.output.2)
     #expect(try FileManager.default.contentsOfDirectory(atPath: "\(folder.output.1)") == [])
-    try FileManager.default.removeItem(atPath: "\(folder.output.1)")
+    try removeWhatWasKept("\(folder.output.1)")
   }
 
   /// One that threw would be begun again at each look of the background, for its hours.
@@ -637,12 +636,8 @@ private func isGone(_ pid: pid_t) throws -> Bool {
   #expect(end == .exited(128 + SIGINT))
   let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("folder ") })
   let folder = String(line.dropFirst("folder ".count))
-  defer {
-    try? FileManager.default.setAttributes(
-      [.posixPermissions: 0o755], ofItemAtPath: "\(folder)/locked")
-    try? FileManager.default.removeItem(atPath: folder)
-  }
   #expect(text.contains(#"failed("held: \#(folder) cannot be removed: "#), "\(text)")
+  try removeWhatWasKept(folder)
 }
 
 /// The library starts no program named without its path where there is no PATH, so one-gate sets one for all it starts.

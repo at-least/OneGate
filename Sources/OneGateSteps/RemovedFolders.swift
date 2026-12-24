@@ -2,7 +2,7 @@ import Foundation
 
 /// What a folder's name has after it in the name of an empty folder beside it, by which it stays: it was told of as one
 /// that holds something to read, or that is to be deleted by hand.
-private let markOfWhatStays = ".one-gate-keeps"
+package let markOfWhatStays = ".one-gate-keeps"
 
 /// Has `folder` stay where the run's folder that it is in, or one around that, is removed, at the run's end and by a
 /// later run (`removeFolder`): for one that a line tells its reader to look into. It goes with that folder once it is deleted

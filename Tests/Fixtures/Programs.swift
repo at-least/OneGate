@@ -51,6 +51,18 @@ public func removeTheLock(ofTheGate name: String) {
   }
 }
 
+/// Removes a folder that was told of as one that stays, `locked` in it too, which a test made one that cannot be
+/// removed, and the mark beside it by which it stayed.
+public func removeWhatWasKept(_ folder: String) throws {
+  let locked = "\(folder)/locked"
+  if FileManager.default.fileExists(atPath: locked) {
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked)
+  }
+  for path in [folder, folder + markOfWhatStays] {
+    try FileManager.default.removeItem(atPath: path)
+  }
+}
+
 /// Waits until `isSo`, which other processes bring about.
 public func wait(until isSo: () throws -> Bool) throws {
   let began = ContinuousClock.now

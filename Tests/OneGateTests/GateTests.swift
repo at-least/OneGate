@@ -1021,17 +1021,13 @@ func aFoldersNameHoldsNoSlashAndIsNeverEmpty(path: String, word: String) {
     }
     let (status, said) = gateIn([part, next], in: folder, .all)
     let made = try #require(asked.folders.first)
-    defer {
-      try? FileManager.default.setAttributes(
-        [.posixPermissions: 0o755], ofItemAtPath: "\(made)/locked")
-      try? FileManager.default.removeItem(atPath: made)
-    }
     #expect(status == 1)
     #expect(
       said.contains { "\($0)".contains(#"failed("p: \#(made) cannot be removed: "#) }, "\(said)")
     #expect(!said.contains(.passed("p: passed unit")))
     #expect(said.contains(.passed("next: passed unit")))
     #expect(said.last == .failed("gate: left \(made), which cannot be removed: delete it"))
+    try removeWhatWasKept(made)
   }
 }
 
