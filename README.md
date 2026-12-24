@@ -578,6 +578,13 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       then printed;
     - an `enumerator` gone over by `nextObject()`, or asked for `skipDescendants()` too, which no array answers;
     - `glob`, `readdir` and the output of `ls`, `find` or another program.
+  - `host-name-is-the-kernels`, which is coming, as `one-owner` is: `ProcessInfo.processInfo.hostName`, and `name`,
+    `names` and `localizedName` of `Host.current()`, in a test too. On macOS the first three ask the network, which may
+    keep the program waiting and may give another name than `hostname -s`; Linux answers them by the kernel, so its gate
+    passes. The last is the name that the user of a Mac gave it, and nil on Linux. The finding gives a function to
+    copy, `shortHostName` of Sources/OneGate/HostName.swift, which asks the kernel by `gethostname` and cuts the name at
+    its first dot. `addresses` stands, and so does a `hostName` of anything else, as a type may have a property of that
+    name. Not seen: a `Host` or a `ProcessInfo` given a name first (`let info = ProcessInfo.processInfo`).
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe

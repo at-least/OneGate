@@ -71,6 +71,7 @@ enum SwiftRule: String, CaseIterable {
   case oneOwner = "one-owner"
   case escapeByScalars = "escape-by-scalars"
   case folderListIsSorted = "folder-list-is-sorted"
+  case hostNameIsTheKernels = "host-name-is-the-kernels"
   case swiftTesting = "swift-testing"
   case noCVarargs = "no-c-varargs"
 
@@ -85,7 +86,7 @@ enum SwiftRule: String, CaseIterable {
   var stage: Stage {
     switch self {
     case .errorIsNamed, .noAssert, .entryCatches, .argumentsAtEntry, .oneOwner, .escapeByScalars,
-      .folderListIsSorted:
+      .folderListIsSorted, .hostNameIsTheKernels:
       .coming
     default: .refused
     }
@@ -191,6 +192,7 @@ private final class SwiftRules: SyntaxVisitor {
     find(.folderListIsSorted) {
       foldersListedInTheSystemsOrder(in: tree, converter: converter)
     }
+    find(.hostNameIsTheKernels) { hostNamesAskedOfFoundation(in: tree, converter: converter) }
   }
 
   private func find(_ rule: SwiftRule, _ found: () -> [FoundInSwift]) {

@@ -608,6 +608,10 @@ private func text(of line: Line) -> String {
     .argumentsAtEntry, "let a = CommandLine.arguments\n",
     "CommandLine.arguments is read outside the program's entry"
   ),
+  (
+    .hostNameIsTheKernels, "let a = ProcessInfo.processInfo.hostName\n",
+    "ProcessInfo.processInfo.hostName asks the network"
+  ),
   (.noAssert, "assert(1 == 2, \"a\")\n", "a release build leaves assert out"),
   (
     .entryCatches, "@main struct Kite { static func main() throws {} }\n",
