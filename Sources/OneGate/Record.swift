@@ -563,7 +563,7 @@ private func passed(
   return (ran.elsewhere, ran.shipped)
 }
 
-/// A step whose pass is not recorded runs again: said, and no failure.
+/// A step whose end is not recorded is said, and no failure.
 /// Answers the look at the files it took, if any.
 @discardableResult
 private func keep(_ passes: StepPasses, say: (Line) -> Void) -> LookAtTheFiles? {
@@ -571,7 +571,10 @@ private func keep(_ passes: StepPasses, say: (Line) -> Void) -> LookAtTheFiles? 
     return try passes.record()
   } catch {
     if !isInterrupted {
-      say(.passed("gate: what each step passed for is not recorded, so it runs again: \(error)"))
+      say(
+        .passed(
+          "gate: how a step ended is not recorded, so one that passed runs again, and one that failed may be skipped by a "
+            + "pass of before: \(error)"))
     }
     return nil
   }

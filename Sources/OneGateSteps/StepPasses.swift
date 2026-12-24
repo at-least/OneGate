@@ -173,7 +173,7 @@ package final class StepPasses: ~Sendable {
   /// where the reason is said already.
   func whyAPassOfBeforeIsNone(_ step: StepOfARecord, lastPass: LastPass?) throws -> String? {
     guard let what = what(step, in: ids) else { return nil }
-    let own = ends(of: step).last { $0.on == on && $0.what == what }
+    let own = try ends(of: step).last { $0.on == on && $0.what == what }
     // one that failed is to run whatever the counts are
     if own?.passed == false { return nil }
     guard
@@ -198,31 +198,50 @@ package final class StepPasses: ~Sendable {
     ended.append((step, end))
   }
 
-  private func ends(of step: StepOfARecord) -> [StepEnd] {
-    ((try? String(contentsOfFile: "\(folder)/\(step.name)", encoding: .utf8)) ?? "").split(
-      separator: "\n"
-    ).compactMap { StepEnd(line: String($0)) }
+  /// None where nothing stands at the record's place alone: a step that failed when it last ran would else be taken for one
+  /// that never ran, and skipped by an older pass.
+  private func ends(of step: StepOfARecord) throws -> [StepEnd] {
+    let record = "\(folder)/\(step.name)"
+    let text: String?
+    do throws(NotRead) { text = try textInUTF8(ofFile: record) } catch {
+      if error.isGone { return [] }
+      throw error
+    }
+    guard let text else {
+      throw Refused(
+        "\(record) is no text in UTF-8: delete it, rm \(quotedForTheShell(record)), and the step runs again"
+      )
+    }
+    return text.split(separator: "\n").compactMap { StepEnd(line: String($0)) }
   }
 
   private func lastEnd(of step: StepOfARecord, for what: String) throws -> StepEnd? {
     let (tools, counts) = (try versions.here(step.tools), counts.written(of: step.kinds))
-    return ends(of: step).last {
+    return try ends(of: step).last {
       $0.on == on && tools.are(those: $0.tools) && $0.counts == counts && $0.what == what
     }
   }
 
   /// Records the ends noted, but of a step whose files changed while the gate ran. Answers the look at the files it took
-  /// for that, nil where no end was noted.
+  /// for that, nil where no end was noted. One whose record cannot be read or written keeps no other from its own: what
+  /// is thrown then names each such, once all the others are recorded.
   package func record() throws -> LookAtTheFiles? {
     if ended.isEmpty { return nil }
     let look = try repository.writeTree()
     if look.untrustedBecause != nil { return look }
     let now = try repository.ids(in: look.id)
+    var notRecorded: [String] = []
     for (step, end) in ended where what(step, in: now) == end.what {
-      if ends(of: step).last == end { continue }
-      try append(end.line, to: "\(folder)/\(step.name)")
+      do {
+        if try ends(of: step).last == end { continue }
+        try append(end.line, to: "\(folder)/\(step.name)")
+      } catch {
+        notRecorded.append("\(step.name): \(error)")
+        continue
+      }
       if end.passed { tellOfTheRecord("the \(step.isACheck ? "check" : "step") \(step.name)") }
     }
+    if !notRecorded.isEmpty { throw Refused(notRecorded.joined(separator: "\n")) }
     return look
   }
 

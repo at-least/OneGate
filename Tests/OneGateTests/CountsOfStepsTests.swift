@@ -178,6 +178,63 @@ private func run(
   }
 }
 
+/// Told as a step that never ran, it would be skipped by the pass of an older commit though it failed since.
+@Test func aRecordOfAStepThatCannotBeReadIsNoRecordOfNone() throws {
+  try inRepository(["a": "1"]) { (folder) throws in
+    let steps = [("one", [KindOfAStep.run] as Set)]
+    let older = LastPass(
+      commit: "older", version: "0.1.0", counts: counts().written, tools: [], changed: [])
+    _ = try run(steps, in: folder, version: "0.1.0", by: counts(), failing: true)
+    let record = "\(folder)/.git/gate-records/steps/p/one"
+    func refusal() throws -> String {
+      try run(steps, in: folder, version: "0.1.0", by: counts(), lastPasses: [older])
+        .joined(separator: "\n")
+    }
+    let notKnown = "what one passed for before is not known: "
+
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: record)
+    let closed = try refusal()
+    #expect(closed.contains(notKnown), "\(closed)")
+    #expect(closed.contains("Permission denied"), "\(closed)")
+    #expect(!closed.contains("skipped"), "\(closed)")
+
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: record)
+    try Data([0xFF, 0x0A]).write(to: URL(fileURLWithPath: record))
+    let noText = try refusal()
+    #expect(noText.contains(notKnown), "\(noText)")
+    #expect(noText.contains("no text in UTF-8: delete it"), "\(noText)")
+    #expect(!noText.contains("skipped"), "\(noText)")
+
+    // a file that is not there is of a step that never ran
+    try FileManager.default.removeItem(atPath: record)
+    #expect(try refusal().contains("one skipped: nothing it reads changed since older"))
+  }
+}
+
+/// The failure of the second would be lost with the record of the first, and an older pass of its would skip it.
+@Test func aFailureIsRecordedThoughTheRecordOfTheStepBeforeItCannotBeRead() throws {
+  try inRepository(["a": "1"]) { (folder) throws in
+    let repository = try Repository(holding: folder)
+    let passes = try StepPasses(
+      of: try repository.writeTree().id, in: repository, on: "Linux, Swift 6.4.3",
+      asking: VersionsOfTools(root: folder), program: "0123456789ab", counts: counts())
+    let records = "\(folder)/.git/gate-records/steps/p"
+    let part = Part("p") { (run) throws(PartStopped) in
+      try run.step("one", of: [.run], reads: ["a"]) {
+        try write(["one/a-folder-in-its-place": ""], in: records)
+      }
+      try run.step("two", of: [.run], reads: ["a"]) { throw Refused("broke") }
+    }
+    _ = try runParts(
+      [part], running: .changed(sinceLastPass: []), files: ["a"], passes: passes
+    ) { _ in }
+    let refused = #expect(throws: (any Error).self) { try passes.record() }
+    #expect("\(try #require(refused))".contains("\(records)/one"), "\(String(describing: refused))")
+    let two = try String(contentsOfFile: "\(records)/two", encoding: .utf8)
+    #expect(two.hasPrefix("failed by OneGate "), "\(two)")
+  }
+}
+
 /// It would run whatever the counts are.
 @Test func aStepThatFailedByTheCountsOfBeforeIsSaidToRunForNoRaise() throws {
   try inRepository(["a": "1"]) { (folder) throws in
