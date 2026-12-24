@@ -181,7 +181,7 @@ func reviewRange(
           of: answered, findings: findings, home: home, folder: folder, say: say)
       } catch {
         try refuseIfInterrupted()
-        guard case .points = answered.end, !(error is LostEveryRace) else { throw error }
+        guard case .points = answered.end, !(error is PushOfNoKnownEnd) else { throw error }
         // as a range with no note is reviewed again at each run, before every other
         answered = answered.failed(as: error, withoutValuesOf: reviewer.values())
         try underReview.writeFindings(

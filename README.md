@@ -174,6 +174,7 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   and OneGate keeps its own clone of them in `~/.cache/one-gate/findings`, made origin's main again by each command.
   Where another machine's push came first, what is to be written is worked out anew by what then stands and pushed again,
   `pushesOfOneChange` times (Sources/OneGate/Review.swift) at the most, here as for the findings and the notes of a review; a
+  push that git ended as failed and that origin holds all the same is done, and not made again; a
   push that origin refuses for another reason closes nothing, and is refused with git's words.
 - `one-gate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
   in `plans/`, by each reviewer in turn that the machine's file gives in its list `reviewers` (`Reviewer` in

@@ -7,7 +7,8 @@ import Testing
 // the command has fetched and is about to push, or by a hook of origin, while it takes the push.
 
 /// Stands for git and hands every word on to it. A push whose words hold what a folder of the home's `others` is named by is
-/// counted there first, in `pushes`, and has the first script of that folder run and deleted before it goes.
+/// counted there first, in `pushes`, and has the first script of that folder run and deleted before it goes. One whose folder
+/// holds `answer-lost` goes through, and ends once as where the connection dropped before origin's answer came.
 private let gitWithOthers = """
   #!/bin/sh
   home=${0%/bin/*}
@@ -19,7 +20,13 @@ private let gitWithOthers = """
         echo pushed >>"$folder/pushes"
         for script in "$folder"*.sh; do
           [ ! -f "$script" ] || { mv "$script" "$folder/begun" && sh "$folder/begun"; break; }
-        done ;;
+        done
+        if rm "$folder/answer-lost" 2>/dev/null; then
+          git "$@" || exit
+          if [ -f "$folder/after" ]; then sh "$folder/after"; fi
+          echo "fatal: the remote end hung up unexpectedly" >&2
+          exit 1
+        fi ;;
       esac
     done ;;
   esac
@@ -41,6 +48,15 @@ extension ReviewedRepository {
     for (number, script) in scripts.enumerated() {
       try write(["others/\(pushed.rawValue)/\(number).sh": "set -e\n" + script + "\n"], in: home)
     }
+  }
+
+  /// The next push of `pushed`, once `others` stand before it, lands and is answered by nothing, and `after` runs then.
+  fileprivate func loseTheAnswer(to pushed: Pushed, after script: String = ":") throws {
+    try write(
+      [
+        "others/\(pushed.rawValue)/answer-lost": "",
+        "others/\(pushed.rawValue)/after": "set -e\n\(script)\n",
+      ], in: home)
   }
 
   /// How many pushes of `pushed` were begun, once `others` stand before them.
@@ -195,6 +211,55 @@ func aClosingThatAnotherPushCameBeforeIsWrittenOverIt(whileOriginTakesIt: Bool) 
       #expect(noted.count == 2, "\(noted)")
       #expect(noted.last?.hasSuffix(" 1") == true, "\(noted)")
       #expect(text.contains("came first, so the note is written over what it holds now"), "\(text)")
+    }
+  }
+
+  /// Origin takes each push and git hears no answer: the change is on origin, so nothing is written twice, though another
+  /// push came after it and stands on it.
+  @Test(arguments: [false, true])
+  func aPushThatLandedAndWhoseAnswerWasLostIsNotMadeAgain(anotherComesAfter: Bool) throws {
+    try withARange { reviewed, tip in
+      try reviewed.others(before: .findings, [])
+      try reviewed.others(before: .note, [])
+      try reviewed.loseTheAnswer(
+        to: .findings,
+        after: anotherComesAfter ? reviewed.anotherClone("echo x >another.txt", as: "another") : ":"
+      )
+      try reviewed.loseTheAnswer(
+        to: .note,
+        after: anotherComesAfter ? reviewed.anotherNote("fake a-model plan another", on: tip) : ":")
+      let (end, text) = try reviewed.review("range", by: raisesAPoint)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.idsOfTheFindings() == ["kite/range-\(tip.prefix(12))-fake-1"])
+      let ranges = try reviewed.noted(on: tip).filter { $0.contains(" range ") }
+      #expect(ranges.count == 1, "\(ranges)")
+      #expect(ranges.first?.hasSuffix(" 1") == true, "\(ranges)")
+      #expect(try reviewed.pushes(of: .findings) == 1)
+      #expect(try reviewed.pushes(of: .note) == 1)
+      #expect(
+        text.contains("so the push that brought it is done, though git push ended"), "\(text)")
+    }
+  }
+
+  /// Origin takes the points and answers nothing after: whether they are there is not known, so the range is not noted as
+  /// failed, and the next review of it finds them and notes them, with no reviewer started again.
+  @Test func pointsWhosePushEndedWithOriginGoneAreNotedByTheNextReview() throws {
+    try withARange { reviewed, tip in
+      let (origin, gone) = ("\(reviewed.folder)/findings.git", "\(reviewed.folder)/gone.git")
+      try reviewed.others(before: .findings, [])
+      try reviewed.loseTheAnswer(to: .findings, after: "mv \"\(origin)\" \"\(gone)\"")
+      let first = try reviewed.review("range", by: raisesAPoint)
+      try FileManager.default.moveItem(atPath: gone, toPath: origin)
+      #expect(first.end == .exited(1), "\(first.text)")
+      #expect(
+        first.text.contains("unless origin took it all the same, which is not known"),
+        "\(first.text)")
+      #expect(try reviewed.noted(on: tip) == [])
+      let next = try reviewed.review("range", by: raisesAPoint)
+      #expect(next.end == .exited(0), "\(next.text)")
+      #expect(try reviewed.reviewsHad() == 1)
+      #expect(try reviewed.idsOfTheFindings() == ["kite/range-\(tip.prefix(12))-fake-1"])
+      #expect(try reviewed.noted(on: tip).last?.hasSuffix(" 1") == true)
     }
   }
 

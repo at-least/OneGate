@@ -734,9 +734,10 @@ private func tell(
         : "one-gate review: its \(points) points told by \(program)"))
 }
 
-/// Appends `lines` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. Where another
-/// push came first, by git's words or by what origin's ref is then, they are appended to what it holds now and pushed again,
-/// `pushesOfOneChange` times at the most. It is
+/// Appends `lines` to the note of `commit` in origin's ref of the reviewer, as origin has it, and pushes that. After a push
+/// that failed origin's ref is taken first: where it holds the commit, origin took the push and its answer was lost, so the
+/// note is there. Where another push came first, by git's words or by what origin's ref is then, the lines are appended to
+/// what it holds now and pushed again, `pushesOfOneChange` times at the most. It is
 /// written in a ref of OneGate's own, deleted after, so that the checkout's own notes stay as they are and a push that
 /// origin refuses leaves none. The refusal says what to run `again`, and where the review's `answer` is.
 func appendNote(
@@ -755,18 +756,21 @@ private func appendNoteWithTheRefsHeld(
 ) throws {
   let ref = "\(reviewNotesOnOrigin)\(reviewer.name)"
   let writing = "refs/notes/one-gate-review-writing/\(reviewer.name)"
-  func onOrigin() throws -> String {
-    try answer(git(["ls-remote", "origin", ref]), in: root, stoppingAfter: networkBound)
+  func written() throws -> String { try answer(git(["rev-parse", writing]), in: root) }
+  /// The commit of origin's ref, which `writing` is made, nil where origin has no such ref.
+  func takeOrigins() throws -> String? {
+    _ = try attempt(git(["update-ref", "-d", writing]), in: root)
+    let there = try answer(
+      git(["ls-remote", "origin", ref]), in: root, stoppingAfter: networkBound)
+    if there.isEmpty { return nil }
+    _ = try answer(
+      git(["fetch", "--quiet", "--no-tags", "--refmap=", "origin", "+\(ref):\(writing)"]),
+      in: root, stoppingAfter: networkBound)
+    return try written()
   }
   defer { deleteAWrittenRef(writing, in: root, say: say) }
-  var there = try onOrigin()
+  var there = try takeOrigins()
   for push in 1...pushesOfOneChange {
-    _ = try attempt(git(["update-ref", "-d", writing]), in: root)
-    if !there.isEmpty {
-      _ = try answer(
-        git(["fetch", "--quiet", "--no-tags", "--refmap=", "origin", "+\(ref):\(writing)"]),
-        in: root, stoppingAfter: networkBound)
-    }
     try inFolder { folder in
       // by a file, as Linux starts no program with a word of 128 KiB, and paths may stand in the lines
       let words = "\(folder)/lines"
@@ -777,28 +781,40 @@ private func appendNoteWithTheRefsHeld(
           writing, "append", "--file", words, commit,
         ]), in: root)
     }
+    let its = try written()
     let pushed = try attempt(
       git(["push", "--quiet", "origin", "\(writing):\(ref)"]), in: root,
       stoppingAfter: networkBound)
     if pushed.end == .exited(0) { return }
     try refuseIfInterrupted()
     let words = pushed.text.asOneLog
-    let said =
-      "the note \(lines[0]) was not pushed to origin's \(ref): git push ended with \(pushed.end): \(why(words)); "
+    let ended = "ended with \(pushed.end): \(why(words))"
+    let said = "the note \(lines[0]) was not pushed to origin's \(ref): git push \(ended)"
     let answered = file.map { "; the review's answer is \($0)" } ?? ""
-    let now: String
-    do { now = try onOrigin() } catch {
+    let now: String?
+    let isThere: Bool
+    do {
+      now = try takeOrigins()
+      isThere =
+        try now.map { try isReached(its, by: $0, called: "origin's \(ref)", in: root) } ?? false
+    } catch {
       try refuseIfInterrupted()
       throw Refused(
-        "\(said)whether another push came first is not known, as \(error): run \(again) again once that is mended"
-          + answered)
+        "\(said), unless origin took it all the same, which is not known, as \(error): run \(again) again once that is "
+          + "mended\(answered)")
+    }
+    if isThere {
+      return say(
+        .passed(
+          "one-gate review: \(saidOfAPushThatLanded(String(its.prefix(12)), on: "origin's \(ref)", ended))"
+        ))
     }
     guard now != there || saysThatAnotherPushCameFirst(words) else {
-      throw Refused("\(said)run \(again) again once that is mended\(answered)")
+      throw Refused("\(said); run \(again) again once that is mended\(answered)")
     }
     guard push < pushesOfOneChange else {
       throw Refused(
-        "\(said)another push came first \(push) times in a row: run \(again) again\(answered)")
+        "\(said); another push came first \(push) times in a row: run \(again) again\(answered)")
     }
     there = now
     say(

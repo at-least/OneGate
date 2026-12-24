@@ -394,7 +394,7 @@ func readNextPart(
         return answered
       } catch {
         try refuseIfInterrupted()
-        if error is LostEveryRace { throw error }
+        if error is PushOfNoKnownEnd { throw error }
         // with none of its points kept, the part is read again as it was
         return review.failed(as: error, hasRun: false)
       }

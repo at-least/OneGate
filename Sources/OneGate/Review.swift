@@ -337,9 +337,10 @@ func withFindings<Made>(
 /// has another cause than chance.
 let pushesOfOneChange = 5
 
-/// Another push came first each of `pushesOfOneChange` times, which says nothing of what was to be pushed: a review is not
-/// noted as failed for it.
-struct LostEveryRace: Error, CustomStringConvertible {
+/// What was to be pushed is not on origin, or is not known to be, for a cause that says nothing of it: another push came
+/// first each of `pushesOfOneChange` times, or origin did not answer whether it took the push. A review is not noted as
+/// failed for it, as its points may be on origin.
+struct PushOfNoKnownEnd: Error, CustomStringConvertible {
   let description: String
 }
 
@@ -350,6 +351,11 @@ func saysThatAnotherPushCameFirst(_ words: String) -> Bool {
     "(fetch first)", "(non-fast-forward)", "cannot lock ref", "failed to update ref",
     "incorrect old value",
   ].contains(where: words.contains)
+}
+
+/// What is said of a push that git ended as one that failed, and whose commit origin holds.
+func saidOfAPushThatLanded(_ commit: String, on origin: String, _ ended: String) -> String {
+  "\(origin) holds the commit \(commit), so the push that brought it is done, though git push \(ended)"
 }
 
 /// What one commit writes in the repository of findings: the findings, and each proof, a file of the machine copied to its
@@ -440,7 +446,8 @@ struct FindingsClone {
   }
 
   /// Commits what `made` gives and pushes that to origin's main: the commit's short hash, or nil where `made` gives nil, as
-  /// nothing is to be written. Where another machine pushed first, by git's words or by what origin's main is then, the clone
+  /// nothing is to be written. After a push that failed origin's main is taken first: where it holds the commit, origin took
+  /// the push and its answer was lost, so the change is made. Where another machine pushed first, by git's words or by what origin's main is then, the clone
   /// is made origin's main again, `made` is asked anew by what stands there, and that is pushed, `pushesOfOneChange` times at
   /// the most. A push that origin refuses for any other reason, or that is lost each time, leaves the clone as origin has
   /// it and is refused, saying that `nothing` was done.
@@ -451,17 +458,25 @@ struct FindingsClone {
     var standing = self
     for push in 1...pushesOfOneChange {
       guard let change = try made(standing) else { return nil }
-      guard let refused = try standing.push(change) else {
-        return try answer(git(["-C", clone, "rev-parse", "--short", "HEAD"]))
-      }
+      let refused = try standing.push(change)
+      let pushed = try answer(git(["-C", clone, "rev-parse", "HEAD"]))
+      let short = try answer(git(["-C", clone, "rev-parse", "--short", "HEAD"]))
+      guard let refused else { return short }
       try refuseIfInterrupted()
       let said = "\(nothing): git push to \(origin) \(refused)"
       let before = standing.tip
       do { standing = try FindingsClone(origin: origin, clone: clone) } catch {
         try refuseIfInterrupted()
-        throw Refused(
-          "\(said); whether another push came first is not known, as \(error): mend that and run the same command again"
-        )
+        throw PushOfNoKnownEnd(
+          description:
+            "\(said), unless origin took it all the same, which is not known, as \(error): mend that and run the same "
+            + "command again")
+      }
+      if try isReached(
+        pushed, by: standing.tip, called: "origin's main \(standing.tip)", in: clone)
+      {
+        say(.passed("one-gate review: \(saidOfAPushThatLanded(short, on: origin, refused))"))
+        return short
       }
       guard standing.tip != before || saysThatAnotherPushCameFirst(refused) else {
         throw Refused(
@@ -469,7 +484,7 @@ struct FindingsClone {
             + "the same command again")
       }
       guard push < pushesOfOneChange else {
-        throw LostEveryRace(
+        throw PushOfNoKnownEnd(
           description:
             "\(said); another push came first \(push) times in a row, and the clone is origin's main again: run the same "
             + "command again")
