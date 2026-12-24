@@ -483,8 +483,10 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     }
     ```
 
-    The mend is a `let` before the macro (`let old = rows.filter { $0.isOld }`, `#expect(old.isEmpty)`), or a function
-    for the body of an `#expect(throws:)`. Found beside each other are also what stands right of `&&`, `||` or `??` in
+    The mend, which the refusal writes out, leaves what the code does and in which order: a `let` before the statement
+    (`let old = rows.filter { $0.isOld }`, `#expect(old.isEmpty)`) for what runs first and always where it stands, and a
+    function of the body, called in its place, for what `? :`, `&&` or an `if` guards or what stands right of a call.
+    Found beside each other are also what stands right of `&&`, `||` or `??` in
     the macro and outside it, which the compiler makes a closure of, and the closure that an expectation makes itself,
     `{ $0.isOld }` for `#expect(row.isOld)`, where one of its type may be given to a function that throws nothing
     (`until(row) { $0.isNew }`). Not found is what does not go wrong: a function's own body, a getter's and a `defer`'s;

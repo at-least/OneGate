@@ -10,7 +10,7 @@ import SwiftSyntax
 // this machine's Swift has the mend. What is found here is what trials with 6.4.3 made go wrong.
 
 /// What the compiler makes a closure of, by what the syntax tells of its type.
-private enum KindOfClosure: Equatable {
+enum KindOfClosure: Equatable {
   case written(WrittenType)
   /// What stands right of `&&` or `||`, which is run only where the left does not decide.
   case condition
@@ -30,7 +30,7 @@ private enum KindOfClosure: Equatable {
   }
 }
 
-private struct Closure {
+struct ClosureOfABody {
   let kind: KindOfClosure
   let node: Syntax
   /// The outermost macro of the same body whose argument it stands in, or which makes it.
@@ -40,14 +40,15 @@ private struct Closure {
 /// The methods of the standard library that ask their closure for a truth. A method of one's own by one of these names is
 /// taken for the library's, as nothing in the syntax tells whose it is.
 private let methodsOfAPredicate: Set = [
-  "allSatisfy", "contains", "count", "drop", "filter", "first", "firstIndex", "last", "lastIndex",
-  "max", "min", "partition", "prefix", "removeAll", "sort", "sorted", "split",
+  "allSatisfy", "contains", "count", "drop", "filter", "first", "firstIndex",
+  "last", "lastIndex", "max", "min", "partition", "prefix",
+  "removeAll", "sort", "sorted", "split",
 ]
 
 /// Those that may throw what their closure throws. A closure given to one is called otherwise
 /// than the one a macro makes to read a property, so of two under one name the compiler refuses the second, and nothing
 /// runs in another's place.
-private let methodsThatRethrow = methodsOfAPredicate.union([
+let methodsThatRethrow = methodsOfAPredicate.union([
   "compactMap", "flatMap", "forEach", "map", "mapValues",
 ])
 
@@ -67,9 +68,9 @@ private let functionsThatNeverReturn: Set = [
 /// Those whose expansion holds what is written in them in a closure of a type that nobody writes.
 private let macrosOfAPredicate: Set = ["Predicate", "Expression"]
 
-private let expectations: Set = ["expect", "require"]
+let expectations: Set = ["expect", "require"]
 
-/// What the rule `closure-beside-a-macro` finds in a file: each macro that holds or makes a closure beside which, in the
+/// What the rule `closure-beside-a-macro` finds in a file: each closure in a macro, or made by one, beside which, in the
 /// body of the same closure, one stands that may be of the same type.
 func closuresBesideAMacro(
   in tree: SourceFileSyntax, converter: SourceLocationConverter
@@ -79,44 +80,51 @@ func closuresBesideAMacro(
   func line(_ node: some SyntaxProtocol) -> Int {
     converter.location(for: node.positionAfterSkippingLeadingTrivia).line
   }
-  return reader.closures.values.flatMap { closures in
+  let found = reader.closures.values.flatMap { closures in
     let beside = closures.filter { $0.macro == nil }
     let ofMacros = Dictionary(grouping: closures.filter { $0.macro != nil }) { $0.macro?.id }
-    return ofMacros.values.compactMap { held -> (line: Int, what: String, fix: String)? in
-      let held = held.sorted { $0.node.position < $1.node.position }
-      guard let macro = held.first?.macro else { return nil }
-      for one in held {
-        guard
+    return ofMacros.values.flatMap { held -> [(line: Int, what: String, fix: String)] in
+      var mends: [String] = []
+      return held.sorted { $0.node.position < $1.node.position }.compactMap { one in
+        guard let macro = one.macro,
           let other = beside.first(where: {
             mayBeOfOneType(one, $0) && mayBeOfOneBuild(one.node, $0.node)
           })
-        else { continue }
+        else { return nil }
+        func mend(number: Int) -> String {
+          mendOfAClosure(one, number: number, in: macro, orOf: other, onLine: line(other.node))
+        }
+        // one let takes both closures of rows.map { … }.filter { … }
+        guard !mends.contains(mend(number: 1)) else { return nil }
+        mends.append(mend(number: 1))
         return (
           line(macro),
           "\(described(one, in: macro)) and \(described(other)) of line \(line(other.node)) stand in one closure's body: "
-            + "where their types are the same, which the syntax does not tell, Swift 6.4 may compile both under one "
-            + "name, and one's code is run in place of the other's with no warning",
-          mend(of: one, in: macro, orOf: line(other.node))
+            + "where their types are the same, which the syntax does not tell, Swift 6.4 may compile both under "
+            + "one name, and one's code is run in place of the other's with no warning",
+          mend(number: mends.count)
         )
       }
-      return nil
     }
-  }.sorted { ($0.line, $0.what) < ($1.line, $1.what) }
+  }
+  return found.sorted { ($0.line, $0.what) < ($1.line, $1.what) }
 }
 
-private func mayBeOfOneType(_ ofMacro: Closure, _ other: Closure) -> Bool {
-  switch (ofMacro.kind, other.kind) {
-  case (.condition, .condition), (.fallback, .fallback): return true
-  case (.written(let one), .written(let other)): return one.mayBe(other)
-  case (.readingAProperty, .written(let type)):
-    // a closure that no call is given is an escaping one, whose type is another
-    guard let taker = taker(of: other.node) else { return false }
+private func mayBeOfOneType(_ ofMacro: ClosureOfABody, _ other: ClosureOfABody) -> Bool {
+  if case .written(let one) = ofMacro.kind, case .written(let other) = other.kind {
+    return one.mayBe(other)
+  }
+  guard case .written(let type) = other.kind, let closure = other.node.as(ClosureExprSyntax.self)
+  else { return ofMacro.kind == other.kind }
+  // a closure that no call is given is an escaping one, whose type is another
+  guard let taker = taker(of: other.node) else { return false }
+  switch ofMacro.kind {
+  case .readingAProperty:
     return type.mayBe(WrittenType(ofAnExpectations: 1))
       && !(taker.method.map(methodsThatRethrow.contains) ?? false)
-  case (.comparing, .written(let type)):
-    return type.mayBe(WrittenType(ofAnExpectations: 2)) && taker(of: other.node) != nil
-      && other.node.as(ClosureExprSyntax.self).map(callsItsSecondParameter) ?? false
-  default: return false
+  case .comparing:
+    return type.mayBe(WrittenType(ofAnExpectations: 2)) && callsItsSecondParameter(closure)
+  case .written, .condition, .fallback: return false
   }
 }
 
@@ -135,106 +143,11 @@ private func mayBeOfOneBuild(_ one: Syntax, _ other: Syntax) -> Bool {
   return clauses(one).allSatisfy { whole, clause in ofOther[whole].map { $0 == clause } ?? true }
 }
 
-// MARK: What is said of one
-
-private func described(_ closure: Closure, in macro: MacroExpansionExprSyntax? = nil) -> String {
-  let expectation = macro.map { "#\($0.macroName.text)" } ?? "the macro"
-  let what =
-    switch closure.kind {
-    case .written: "the closure"
-    case .condition, .fallback:
-      "what stands right of \(closure.node.trimmedDescription), which the compiler makes a closure of,"
-    case .readingAProperty: "the closure that \(expectation) makes to read the property"
-    case .comparing: "the closure that \(expectation) makes to compare"
-    }
-  guard macro != nil else { return what }
-  switch closure.kind {
-  case .written: return "the closure in \(expectation)"
-  case .condition, .fallback: return "\(what) in \(expectation)"
-  case .readingAProperty, .comparing: return what
-  }
-}
-
-/// The text to write: the value that holds the closure as a `let` before the macro, and its name in the macro.
-private func mend(of closure: Closure, in macro: MacroExpansionExprSyntax, orOf other: Int)
-  -> String
-{
-  let name: String
-  var value: Syntax
-  switch closure.kind {
-  case .written:
-    guard let call = callThatTakes(closure.node, within: macro) else {
-      return mendOfABody(closure.node, in: macro, orOf: other)
-    }
-    (name, value) = ("found", call)
-  case .condition, .fallback:
-    (name, value) = ("value", closure.node.parent?.parent ?? closure.node)
-  case .readingAProperty, .comparing:
-    (name, value) = ("holds", macro.arguments.first.map { Syntax($0.expression) } ?? closure.node)
-  }
-  while let above = value.parent, above.is(TryExprSyntax.self) || above.is(AwaitExprSyntax.self) {
-    value = above
-  }
-  let text = value.trimmedDescription
-  let written = macro.trimmedDescription
-  guard !written.contains("\n"), written.count <= 200 else {
-    return
-      "write the value that holds the closure on a line before the macro, let \(name) = …, under any name the body does "
-      + "not use yet, with the try or await that covers it, and the name in its place in the macro"
-  }
-  let mended = written.replacing(text, with: name, maxReplacements: 1)
-  return
-    "write let \(name) = \(text) on a line before the macro, under any name the body does not use yet, and in the macro "
-    + "that name: \(mended)"
-    + (mended.contains(/\b(try|await)\b/)
-      ? ", with the try or await that it needs moved to the let" : "")
-}
-
-/// Of a closure that no call within the macro takes, as the body of `#expect(throws:)`. One that awaits is no function
-/// that Swift 6 lets `#expect` take in every body ("risks causing data races"), so the other is.
-private func mendOfABody(_ closure: Syntax, in macro: MacroExpansionExprSyntax, orOf other: Int)
-  -> String
-{
-  let ofOther = "write what the closure of line \(other) does as a function in the body"
-  if let body = closure.as(ClosureExprSyntax.self), BodyOfAClosure(of: body).awaits {
-    return "\(ofOther), and give its name in that closure's place"
-  }
-  let label =
-    closure.parent?.as(MultipleTrailingClosureElementSyntax.self)?.label.text
-    ?? closure.parent?.as(LabeledExprSyntax.self)?.label?.text
-    ?? (expectations.contains(macro.macroName.text) ? "performing" : nil)
-  let (name, function) =
-    label == "throws"
-    ? ("isExpected", "func isExpected(_ error: any Error) throws -> Bool { … }")
-    : ("work", "func work() throws { … }")
-  return
-    "write what it does as a function in the body, \(function), and give #\(macro.macroName.text) the function's name in "
-    + "the closure's place, \(label.map { "\($0): " } ?? "")\(name); or \(ofOther)"
-}
-
-/// The call that the closure is given to, or the last of a chain of such calls: `rows.filter { … }.map { … }`.
-private func callThatTakes(_ closure: Syntax, within macro: MacroExpansionExprSyntax) -> Syntax? {
-  var taken: Syntax?
-  var above = closure.parent
-  while let here = above, here.id != macro.id {
-    if let call = here.as(FunctionCallExprSyntax.self), taken == nil || takesAClosure(call) {
-      taken = Syntax(call)
-    } else if taken != nil, !here.is(MemberAccessExprSyntax.self) {
-      break
-    }
-    above = here.parent
-  }
-  return taken
-}
-
-private func takesAClosure(_ call: FunctionCallExprSyntax) -> Bool {
-  call.trailingClosure != nil
-    || call.arguments.contains { $0.expression.is(ClosureExprSyntax.self) }
-}
+// MARK: What takes a closure
 
 /// What a closure is given to: its name where that is a method the closure is the first of, `filter` of
 /// `rows.filter { … }`. Nil where no call takes the closure.
-private func taker(of closure: Syntax) -> (method: String?, call: FunctionCallExprSyntax)? {
+func taker(of closure: Syntax) -> (method: String?, call: FunctionCallExprSyntax)? {
   var isTheFirst = true
   var above = closure.parent
   while let here = above {
@@ -257,7 +170,7 @@ private func taker(of closure: Syntax) -> (method: String?, call: FunctionCallEx
 
 /// What the syntax tells of the type of a closure that is written: nil is what it does not tell. Whether it awaits is
 /// no difference, as each closure given to an async function has an async type.
-private struct WrittenType: Equatable {
+struct WrittenType: Equatable {
   enum Returned { case truth, nothing }
 
   /// Those it names, or as many as the highest `$1` it says. A closure of two parameters that is given a pair has
@@ -328,7 +241,7 @@ private struct WrittenType: Equatable {
 }
 
 /// What a closure's body does itself, and not a closure or a function in it.
-private final class BodyOfAClosure: SyntaxVisitor {
+final class BodyOfAClosure: SyntaxVisitor {
   private(set) var numberedParameters = 0
   private(set) var called: Set<String> = []
   private(set) var returned: [ExprSyntax] = []
@@ -420,14 +333,14 @@ private func callsItsSecondParameter(_ closure: ClosureExprSyntax) -> Bool {
 // MARK: The body that numbers a closure
 
 private final class ClosuresOfEachBody: SyntaxVisitor {
-  private(set) var closures: [SyntaxIdentifier: [Closure]] = [:]
+  private(set) var closures: [SyntaxIdentifier: [ClosureOfABody]] = [:]
 
   private func add(
     _ kind: KindOfClosure, _ node: some SyntaxProtocol, makes: MacroExpansionExprSyntax? = nil
   ) {
     guard let (body, macro) = place(of: Syntax(node)) else { return }
     closures[body, default: []].append(
-      Closure(kind: kind, node: Syntax(node), macro: macro ?? makes))
+      ClosureOfABody(kind: kind, node: Syntax(node), macro: macro ?? makes))
   }
 
   override func visit(_ node: ClosureExprSyntax) -> SyntaxVisitorContinueKind {
@@ -531,7 +444,7 @@ private func isAMessage(_ argument: LabeledExprSyntax) -> Bool {
 }
 
 /// Whether the function it is given to takes it as a hidden closure, by the function's name.
-private func isAHiddenArgument(_ argument: LabeledExprSyntax) -> Bool {
+func isAHiddenArgument(_ argument: LabeledExprSyntax) -> Bool {
   argument.parent?.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.as(
     DeclReferenceExprSyntax.self
   ).map { functionsOfHiddenArguments.contains($0.baseName.text) } ?? false
@@ -563,7 +476,15 @@ private func operatorThatHides(_ index: Int, of elements: [ExprSyntax]) -> ExprS
   return nil
 }
 
-private let comparisons: Set = ["==", "!=", "===", "!==", "<", ">", "<=", ">=", "~="]
+let comparisons: Set = ["==", "!=", "===", "!==", "<", ">", "<=", ">=", "~="]
+
+/// `=`, or one as `+=`.
+func isAnAssignment(_ element: ExprSyntax) -> Bool {
+  guard let text = element.as(BinaryOperatorExprSyntax.self)?.operator.text else {
+    return element.is(AssignmentExprSyntax.self)
+  }
+  return text.hasSuffix("=") && !comparisons.contains(text)
+}
 
 /// The place among the elements of the one operator that an expectation takes its condition apart at.
 private func indexOfTheOuterOperator(_ sequence: SequenceExprSyntax) -> Int? {
@@ -575,9 +496,7 @@ private func indexOfTheOuterOperator(_ sequence: SequenceExprSyntax) -> Int? {
 /// The place of the one operator whose result is that of the sequence, a truth: nil where there is none.
 private func indexOfTheTruthsOperator(_ sequence: SequenceExprSyntax) -> Int? {
   let elements = Array(sequence.elements)
-  if elements.contains(where: {
-    $0.is(UnresolvedTernaryExprSyntax.self) || $0.is(AssignmentExprSyntax.self)
-  }) {
+  if elements.contains(where: { $0.is(UnresolvedTernaryExprSyntax.self) || isAnAssignment($0) }) {
     return nil
   }
   let operators = elements.map { $0.as(BinaryOperatorExprSyntax.self)?.operator.text }

@@ -114,6 +114,18 @@ func twoClosuresOfOtherTypesAreNotFound(one: String, other: String, refused: Boo
   #expect(lines("#expect(rows.each { old($0) })\nopen { _ in }") == [1])
 }
 
+/// Each closure of a macro that has one beside it is told of, with its own mend; two of one chain are mended by one.
+@Test func eachClosureOfAMacroIsToldOf() {
+  let two = findings("run {\n#kept(rows.map { $0.a }, a && b)\nrows.map { $0.c }\nc && d\n}")
+  #expect(two.count == 2)
+  #expect(two.first?.contains("the closure of line 3 ") ?? false, "\(two)")
+  #expect(two.last?.contains(" of line 4 ") ?? false, "\(two)")
+  #expect(two.contains { $0.contains("let found = rows.map { $0.a } on") }, "\(two)")
+  let chain = findings(
+    "run {\n#expect(rows.map { $0.a }.filter { b($0) }.isEmpty)\nrows.map { $0.c }\n}")
+  #expect(chain.count == 1)
+}
+
 /// `&&`, `||` and `??` give what stands right of them on as a closure.
 @Test(arguments: [
   ("#expect(ok(a && b))", "let c = d && e", true), ("#expect(ok(a && b))", "if d || e {}", true),
@@ -165,8 +177,14 @@ func aClosureThatAnExpectationMakesItselfIsFoundToo(one: String, other: String, 
       "ATests/A.swift:3: the closure in #expect and the closure of line 4 stand in one closure's body: where their "
         + "types are the same, which the syntax does not tell, Swift 6.4 may compile both under one name, and one's "
         + "code is run in place of the other's with no warning [closure-beside-a-macro]\n  fix: write let found = "
-        + "rows.filter { $0.isOld } on a line before the macro, under any name the body does not use yet, and in the macro that name: #expect(found.isEmpty)"
+        + "rows.filter { $0.isOld } on a line before the statement the macro stands in, under any name the body does not use yet, and in the macro that name: #expect(found.isEmpty)"
     ])
+}
+
+private func fixes(_ body: String) -> [String] {
+  findings("func a() { run {\n\(body)\n} }").map {
+    $0.components(separatedBy: "\n  fix: ").last ?? $0
+  }
 }
 
 /// What each fix has one write is found no more.
@@ -180,46 +198,202 @@ func aClosureThatAnExpectationMakesItselfIsFoundToo(one: String, other: String, 
     "let found = try rows.filter { try a($0) }", "#expect(found == [])"
   ),
   ("#expect((a ?? b) == 1)", "f(d ?? e)", "let value = a ?? b", "#expect((value) == 1)"),
+  ("#expect(a ?? b == 1)", "f(d ?? e)", "let value = a ?? b", "#expect(value == 1)"),
   (
-    "#expect(!row.isOld, \"c\")", "until(row) { $0.isNew }", "let holds = !row.isOld",
-    "#expect(holds, \"c\")"
+    "#expect(await store.rows.filter { $0.a }.count == 1)", "rows.filter { $0.b }",
+    "let found = await store.rows.filter { $0.a }", "#expect(found.count == 1)"
+  ),
+  (
+    "try #require(rows.first { try a($0) })", "try rows.filter { try b($0) }",
+    "let found = try rows.first { try a($0) }", "#require(found)"
+  ),
+  (
+    "#expect(unsafe store.rows.filter { $0.a }.isEmpty)", "rows.filter { $0.b }",
+    "let found = unsafe store.rows.filter { $0.a }", "#expect(found.isEmpty)"
+  ),
+  (
+    "#expect((try? rows.filter { try a($0) }) == nil)", "try rows.filter { try b($0) }",
+    "let found = try? rows.filter { try a($0) }", "#expect((found) == nil)"
   ),
 ])
 func theFixIsWrittenOutAndHolds(one: String, other: String, before: String, inTheMacro: String) {
-  let found = findings("run {\n\(one)\n\(other)\n}")
   #expect(
-    found.map { $0.components(separatedBy: "\n  fix: ").last } == [
-      "write \(before) on a line before the macro, under any name the body does not use yet, and in the macro that name: \(inTheMacro)"
+    fixes("\(one)\n\(other)") == [
+      "write \(before) on a line before the statement the macro stands in, under any name the body does not use yet, and in the macro that name: \(inTheMacro)"
     ])
-  #expect(findings("run {\n\(before)\n\(inTheMacro)\n\(other)\n}") == [])
+  #expect(fixes("\(before)\n\(inTheMacro)\n\(other)") == [])
+}
+
+/// What covers the call has it covered before its `let` or in its function too, from around the macro as from within it.
+/// Where another call may be what needs it, the fix says so, and of a `try #require(…)`, which is the macro's.
+@Test(arguments: [
+  (
+    "try #expect(load().filter { $0.a }.isEmpty)", "let found = try load().filter { $0.a } on ",
+    "#expect(found.isEmpty), without the try, await or unsafe there that then covers nothing"
+  ),
+  (
+    "await #expect(store.rows.filter { $0.a }.isEmpty)",
+    "let found = await store.rows.filter { $0.a } on ",
+    "#expect(found.isEmpty), without the try, await or unsafe there that then covers nothing"
+  ),
+  (
+    "try #expect(a ? true : load().contains { $0.a })",
+    "func found() throws -> Bool { try load().contains { $0.a } } on ", "statement does not"
+  ),
+  (
+    "#expect(try add(load().filter { $0.a }) == 1)", "let found = try load().filter { $0.a } on ",
+    "#expect(try add(found) == 1), without the try, await or unsafe there that then covers nothing. "
+      + "Without its try where the compiler says that nothing in it needs one"
+  ),
+  (
+    "_ = try #require(load().first { $0.a })", "let found = load().first { $0.a } on ",
+    "#require(found). With try before its value where the compiler says that it throws"
+  ),
+  (
+    "_ = try? #require(rows.first { try a($0) })",
+    "func found() -> <#the type of its result#> { rows.first { try a($0) } } on ",
+    "statement does not"
+  ),
+])
+func whatCoversTheCallCoversItWhereItIsWritten(one: String, written: String, end: String) {
+  let other = one.contains("{ try ") ? "try rows.filter { try b($0) }" : "rows.filter { $0.b }"
+  let told = fixes("\(one)\n\(other)")
+  #expect(told.count == 1)
+  #expect(told.allSatisfy { $0.hasPrefix("write \(written)") && $0.hasSuffix(end) }, "\(told)")
+}
+
+/// A closure that throws or awaits is no word on the call it is given to, which none covers.
+@Test(arguments: [
+  ("#expect(throws: E.self) { try b() }", "let c = Result { try a() }", "Result { try a() }"),
+  ("#kept { await b() }", "group.addTask { await a() }", "group.addTask { await a() }"),
+])
+func aCallThatNothingCoversIsWrittenWithoutAny(one: String, other: String, call: String) {
+  let told = fixes("\(one)\n\(other)")
+  #expect(told.count == 1)
+  let made = "func made() -> <#the type of its result#> { \(call) } on "
+  #expect(told.allSatisfy { $0.contains("write \(made)") }, "\(told)")
+}
+
+/// A name that the statement gives before what stands in it is known to nothing before the statement.
+@Test func whatNeedsANameOfItsStatementIsNotWrittenBeforeIt() {
+  #expect(
+    fixes("let b = 1, c = try #require(rows.first { $0.a == b })\nuntil(row) { $0.isNew }") == [
+      made
+    ])
+  let both = fixes("#expect(row.isOld)\nlet b = 1, c = until(row) { $0.a == b }")
+  #expect(both.count == 1)
+  #expect(
+    both.allSatisfy { $0.hasPrefix("write the statement of line 3 apart first, ") }, "\(both)")
+}
+
+/// A closure takes over the global actor of the body around it, and a function in it does not.
+@Test(arguments: [
+  ("@MainActor func a() { run {", "} }", "@MainActor "),
+  ("func a() { run { @MainActor in", "} }", "@MainActor "),
+  ("@MainActor final class A { func a() { run {", "} } }", "@MainActor "),
+  ("@StoreActor struct A { func a() { run {", "} } }", "@StoreActor "),
+  ("@MainActor struct A { nonisolated func a() { run {", "} } }", ""),
+  ("@MainActor struct A { struct B { func a() { run {", "} } } }", ""),
+  ("@MainActor func a() { Task.detached {", "} }", ""), ("actor A { func a() { run {", "} } }", ""),
+])
+func theFunctionIsOnTheActorOfTheBody(before: String, after: String, actor: String) throws {
+  let told = findings(
+    "\(before)\n#kept(b ? true : rows.contains { $0.a })\nrows.filter { $0.c }\n\(after)")
+  let fix = try #require(told.first?.components(separatedBy: "\n  fix: ").last)
+  #expect(told.count == 1)
+  #expect(fix.hasPrefix("write \(actor)func found() -> Bool {"), "\(fix)")
+}
+
+/// The `let` is written whole where the macro is on several lines, and the macro is not.
+@Test func theFixOfAMacroOnSeveralLinesHasItsLet() {
+  #expect(
+    fixes("#expect(\n  try rows.filter { try a($0) }\n    .isEmpty)\ntry rows.filter { try b($0) }")
+      == [
+        "write let found = try rows.filter { try a($0) } on a line before the statement the macro stands in, under any name the body does not "
+          + "use yet, and found in the macro in its place, without its try"
+      ])
+  #expect(
+    fixes("#expect(\n  a ?? b == 1)\nf(d ?? e)") == [
+      "write let value = a ?? b on a line before the statement the macro stands in, under any name the body does not use yet, and value in the "
+        + "macro in its place"
+    ])
+}
+
+/// A `let` before the macro runs always and first, so what is guarded, or stands right of a call, a `try` or an `await`,
+/// becomes a function that is called where it stood.
+@Test(arguments: [
+  ("#expect(a ? true : rows.contains { $0.b })", "Bool"),
+  ("#expect(ok(a && rows.contains { $0.b }))", nil),
+  ("#expect(add(1) == rows.count { $0.b } + 1)", nil),
+  ("#expect((a ? rows.contains { $0.b } : c) == d)", "Bool"),
+  ("#kept(add(1), rows.contains { $0.b })", "Bool"),
+  ("#kept(a[1], rows.contains { $0.b })", "Bool"),
+  ("#kept(a?.b(rows.contains { $0.b }))", "Bool"),
+  ("let c = a ? #kept(rows.contains { $0.b }) : d", "Bool"),
+
+  ("if a, #kept(rows.contains { $0.b }) {}", "Bool"),
+  ("while #kept(rows.contains { $0.b }) {}", "Bool"),
+])
+func whatDoesNotRunFirstAndAlwaysBecomesAFunction(one: String, result: String?) {
+  let told = fixes("\(one)\nrows.contains { $0.c }")
+  guard let result else {
+    // right of && it is in a closure of the operator's, and right of a comparison in the macro's
+    #expect(told == [])
+    return
+  }
+  #expect(
+    told == [
+      "write func found() -> \(result) { rows.contains { $0.b } } on a line before the statement the macro stands in, "
+        + "under any name the body does not use yet, and found() in the macro in place of rows.contains { $0.b }: it "
+        + "runs when it did, which a let before that statement does not"
+    ])
+}
+
+private let made =
+  "write func made() -> <#the type of its result#> { until(row) { $0.isNew } } on a line before the statement of line 3, "
+  + "under any name the body does not use yet, and made() there in place of until(row) { $0.isNew }"
+
+/// The macro prints the values of a condition it takes apart, so the condition stays and the other closure moves; as it
+/// does where a function before the statement would not know a name that the statement gives.
+@Test(arguments: [
+  ("#expect(row.isOld)", ". The macro stays as it is, as it prints the values of its condition"),
+  ("if let row = a, #kept(row.b { $0.c }) {}", ""),
+  ("for row in rows where #kept(row.b { $0.c }) {}", ""),
+  ("await #expect(throws: E.self) { _ in await a() }", ""),
+])
+func theOtherClosureMovesWhereTheMacrosIsToStay(one: String, after: String) {
+  #expect(fixes("\(one)\nuntil(row) { $0.isNew }") == [made + after])
 }
 
 @Test(arguments: [
-  ("#expect(throws: E.self) { try a() }", "func work() throws { … }", "performing: work"),
-  ("#expect { try a() } throws: { b($0) }", "func work() throws { … }", "performing: work"),
-  ("#kept { try a() }", "func work() throws { … }", "work"),
+  ("#expect(throws: E.self) { a($0) }", "#expect", "func work() throws { … }", "performing: work"),
+  (
+    "#expect { a($0) } throws: { b($0) }", "#expect", "func work() throws { … }", "performing: work"
+  ),
+  (
+    "#kept { a($0) }", "#kept",
+    "func work(_ first: <#the type of first#>) -> <#the type of its result#> { … } with its parameters' names for $0 and those after it",
+    "work"
+  ),
+  (
+    "#kept(by: { (row: Row) in !row.a })", "#kept", "func work(_ row: Row) -> Bool { … }",
+    "by: work"
+  ),
 ])
-func aBodyThatTheMacroTakesIsWrittenAsAFunction(one: String, function: String, given: String) {
-  let found = findings("run {\n\(one)\nresult { try b() }\n}")
+func aBodyThatTheMacroTakesIsWrittenAsAFunction(
+  one: String, macro: String, function: String, given: String
+) {
   #expect(
-    found.map { $0.components(separatedBy: "\n  fix: ").last } == [
-      "write what it does as a function in the body, \(function), and give \(one.prefix { $0 != "(" && $0 != " " }) the "
-        + "function's name in the closure's place, \(given); or write what the closure of line 3 does as a function in "
-        + "the body"
-    ])
+    fixes("\(one)\nuntil(row) { $0.isNew }").first
+      == "write what it does as a function in the body, \(function), under any name the body does not use yet, and give "
+      + "\(macro) the function's name in the closure's place, \(given); or \(made)")
 }
 
-/// Swift 6 does not let `#expect` take each function that awaits, and one that judges an error is of another type.
-@Test func theFixOfABodyIsAFunctionThatTheMacroMayTake() throws {
-  let awaits = findings(
-    "run {\nawait #expect(throws: E.self) { try await a() }\nresult { try b() }\n}")
+/// The closure that judges an error is of another type than a body.
+@Test func theFixOfWhatJudgesAnErrorIsAFunctionOfAnError() throws {
+  let judges = fixes("#expect { a() } throws: { b($0) }\nuntil(c) { d($0) }")
   #expect(
-    try #require(awaits.first).hasSuffix(
-      "fix: write what the closure of line 3 does as a function in the body, and give its name in that closure's place"
-    ))
-  let judges = findings("run {\n#expect { try a() } throws: { b($0) }\nuntil(c) { d($0) }\n}")
-  #expect(
-    try #require(judges.first).contains(
-      "func isExpected(_ error: any Error) throws -> Bool { … }, and give #expect the function's name in the "
-        + "closure's place, throws: isExpected; or "))
+    try #require(judges.last).contains(
+      "func isExpected(_ error: any Error) throws -> Bool { … }, under any name the body does not use yet, and give "
+        + "#expect the function's name in the closure's place, throws: isExpected; or "))
 }
