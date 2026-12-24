@@ -61,23 +61,23 @@ private let reviewer = Reviewer(
   #expect(rangesBeganAfter(by: "fake", lines: lines) == [b, c, a])
 }
 
-/// What R2 notes is read back as it was noted, and no line of a range or a start is a plan's, so none releases a plan
+/// What R2 notes is read back as it was noted, a spent quota being noted nowhere, and no line of a range or a start is a plan's, so none releases a plan
 /// in the gate.
-@Test func whatARangeNotesIsReadBackAndReleasesNoPlan() {
+@Test func whatARangeNotesIsReadBackAndReleasesNoPlan() throws {
+  #expect(rangeNoteLine(reviewer, excluded: [a], tip: b, end: .quotaSpent) == nil)
   let noted = [
-    rangeNoteLine(reviewer, excluded: [a, c], tip: b, end: .points(4)),
-    rangeNoteLine(
-      reviewer, excluded: [a], tip: b, end: .quotaSpent(at: "2026-12-22T07:00:00+0800")),
-    rangeNoteLine(
-      reviewer, excluded: [a], tip: b,
-      end: .failed(at: "2026-12-22T07:00:00+0800", why: "it broke\nthere")),
+    try #require(rangeNoteLine(reviewer, excluded: [a, c], tip: b, end: .points(4))),
+    // as an earlier version noted it, which the notes still hold
+    "fake a-model range \(a)..\(b) failed at 2026-12-22T07:00:00+0800: fake's quota is spent",
+    try #require(
+      rangeNoteLine(
+        reviewer, excluded: [a], tip: b,
+        end: .failed(at: "2026-12-22T07:00:00+0800", why: "it broke\nthere"))),
     rangeStartLine(reviewer, tip: b),
   ]
   #expect(noted[0] == "fake a-model range \(a),\(c)..\(b) 4")
   #expect(RangeLine(noted[0])?.end == .points(4))
-  #expect(
-    RangeLine(noted[1])?.end
-      == .failed(at: "2026-12-22T07:00:00+0800", why: "fake's quota is spent"))
+  #expect(RangeLine(noted[1])?.end == .quotaSpent)
   #expect(
     RangeLine(noted[2])?.end == .failed(at: "2026-12-22T07:00:00+0800", why: "it broke there"))
   #expect(RangeLine(noted[3])?.end == .start)
@@ -208,6 +208,39 @@ private func noted(_ line: String, on commit: String, in clone: String) throws {
       return
     }
     #expect(range.due == Date(timeIntervalSince1970: 1_797_894_000) + rangeWait)
+  }
+}
+
+/// A line that notes a spent quota, as an earlier version wrote one, says nothing of the commits: a range with it on its tip
+/// is due as one never tried, and one whose review failed too waits its day from that failure, whichever line is last.
+@Test(
+  arguments: [
+    (["fake's quota is spent"], nil),
+    (["it broke", "fake's quota is spent"], 0),
+    (["fake's quota is spent", "it broke"], 1),
+    // of no reviewer's quota that the line is not of
+    (["other's quota is spent"], 0),
+  ] as [([String], Int?)])
+func aSpentQuotaNotedOnTheTipDelaysNoRange(whys: [String], failure: Int?) throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    guard case .range(let untried) = try rangeToReview(in: clone, by: "fake").found else {
+      Issue.record("a range was wanted")
+      return
+    }
+    let times = ["2100-12-22T07:00:00+0800", "2100-12-22T09:00:00+0800"]
+    for (why, time) in zip(whys, times) {
+      try noted(
+        "fake m range \(commits[0])..\(commits[1]) failed at \(time): \(why)", on: commits[1],
+        in: clone)
+    }
+    guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
+      Issue.record("a range was wanted")
+      return
+    }
+    #expect(range.commits == [commits[1]])
+    let failed = try failure.map { try #require(rangeLineTime(times[$0])) }
+    #expect(range.due == failed?.addingTimeInterval(rangeWait) ?? untried.due)
   }
 }
 

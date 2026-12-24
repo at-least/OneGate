@@ -112,21 +112,27 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   #expect(said.last == .passed("empty: passed, with no check or test step"))
 }
 
-/// Each waits until the other began, so one after the other neither would end.
-@Test func theChecksThatOnlyReadRunSideBySide() throws {
-  let begun = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
-  let part = Part("p") { (steps) throws(PartStopped) in
-    try steps.checks(
-      [0, 1].map { index in
-        CheckThatReads(name: "\(index)", recorded: nil, reads: nil) {
-          begun[index].signal()
-          guard begun[1 - index].wait(timeout: .now() + 20) == .success else {
-            throw Refused("the other did not begin")
+/// Each waits until the other began, so one after the other neither would end. The part runs as one of more items of an
+/// `atOnce` than there are cores, by which the system gives the work in it no second thread, as on a busy machine.
+@Test func theChecksThatOnlyReadRunSideBySideWhateverThreadsTheSystemGives() throws {
+  let items = Array(0...ProcessInfo.processInfo.activeProcessorCount)
+  let ran = try atOnce(items) { item -> (ends: [String], said: [Line])? in
+    if item > 0 { return nil }
+    let begun = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
+    let part = Part("p") { (steps) throws(PartStopped) in
+      try steps.checks(
+        [0, 1].map { index in
+          CheckThatReads(name: "\(index)", recorded: nil, reads: nil) {
+            begun[index].signal()
+            guard begun[1 - index].wait(timeout: .now() + 20) == .success else {
+              throw Refused("the other did not begin")
+            }
           }
-        }
-      })
+        })
+    }
+    return try gate([part])
   }
-  let (ends, said) = try gate([part])
+  let (ends, said) = try #require(ran[0])
   #expect(ends == [], "\(said)")
 }
 
@@ -157,20 +163,16 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   }
 }
 
-/// More of them than there are cores, and in one of them `atOnce` has cores of its own, which it has not in another `atOnce`.
-@Test func eachOnAThreadOfItsOwnBeginsAtOnceAndMayWorkAtOnceItself() {
+/// More of them than there are cores. In one of them `atOnce` does all its items, on however many threads the system gives.
+@Test func eachOnAThreadOfItsOwnBeginsAtOnceAndMayCallAtOnceItself() {
   let count = 2 * ProcessInfo.processInfo.activeProcessorCount
   let begun = DispatchSemaphore(value: 0)
   let all = DispatchSemaphore(value: 0)
-  let inner = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
   let made = eachOnAThread(Array(0...count), atMost: count + 1) { item -> Bool in
     if item == count {
       for _ in 0..<count where begun.wait(timeout: .now() + 20) != .success { return false }
       for _ in 0..<count { all.signal() }
-      return atOnce([0, 1]) { index in
-        inner[index].signal()
-        return inner[1 - index].wait(timeout: .now() + 20) == .success
-      } == [true, true]
+      return atOnce([0, 1]) { $0 + 1 } == [1, 2]
     }
     begun.signal()
     return all.wait(timeout: .now() + 20) == .success

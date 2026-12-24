@@ -47,10 +47,11 @@ struct RangeLine: Equatable {
     let rest = words[4...].joined(separator: " ")
     if words.count == 5, let points = Int(words[4]), points >= 0, words[4].allSatisfy(\.isASCII) {
       end = .points(points)
-    } else if let failed = rest.wholeMatch(of: /failed at (\S+): (.*)/) {
-      end = .failed(at: String(failed.output.1), why: String(failed.output.2))
-    } else if let failed = rest.wholeMatch(of: /failed: (.*)/) {
-      end = .failed(at: nil, why: String(failed.output.1))
+    } else if let failed = rest.wholeMatch(of: /failed(?: at (\S+))?: (.*)/) {
+      let why = String(failed.output.2)
+      end =
+        why == "\(reviewer)'s quota is spent"
+        ? .quotaSpent : .failed(at: failed.output.1.map(String.init), why: why)
     } else {
       return nil
     }
@@ -64,9 +65,11 @@ struct RangePart: Equatable {
 }
 
 /// How a range's line ended: its count of points, a failure with the time R2 noted (nil in the old program's lines,
-/// which noted none) and why, or the start of a repository's ranges.
+/// which noted none) and why, its reviewer's spent quota, which was noted as a failure once and is no more, or the start
+/// of a repository's ranges.
 enum RangeLineEnd: Equatable {
   case points(Int)
+  case quotaSpent
   case failed(at: String?, why: String)
   case start
 }
@@ -77,8 +80,9 @@ func isAHash(_ word: String) -> Bool {
 }
 
 /// The commits after which `reviewer`'s ranges begin, in the order of `lines`: the B of each whole range it finished,
-/// of each range whose every part it finished, and of each start line. A failed range covers nothing, so its commits
-/// are in the next range; whether a B is a commit the default branch reaches is git's to say (`rangeOf`).
+/// of each range whose every part it finished, and of each start line. A failed range covers nothing, nor
+/// does one whose reviewer's quota was spent, so its commits are in the next range; whether a B is a commit the default
+/// branch reaches is git's to say (`rangeOf`).
 func rangesBeganAfter(by reviewer: String, lines: [String]) -> [String] {
   let read = lines.compactMap(RangeLine.init).filter { $0.reviewer == reviewer }
   var tips: [String] = []
@@ -96,24 +100,25 @@ func rangesBeganAfter(by reviewer: String, lines: [String]) -> [String] {
           return other.part?.index
         })
       if finished.count == part.of { add(line.tip) }
-    case (.failed, _): continue
+    case (.failed, _), (.quotaSpent, _): continue
     }
   }
   return tips
 }
 
 /// The line R2 notes on B for a range of `reviewer`, which `RangeLine` reads back: its count of points, or `failed at
-/// <time>: <why>`, a spent quota's why being `<reviewer>'s quota is spent`.
+/// <time>: <why>`; nil for a spent quota, which says nothing of the commits and is noted nowhere.
 func rangeNoteLine(_ reviewer: Reviewer, excluded: [String], tip: String, end: RangeReviewEnd)
-  -> String
+  -> String?
 {
   let given =
     switch end {
     case .points(let points): String(points)
-    case .quotaSpent(let at): "failed at \(at): \(reviewer.name)'s quota is spent"
+    case .quotaSpent: String?.none
     case .failed(let at, let why):
       "failed at \(at): " + onOneLineWithoutKeys(why)
     }
+  guard let given else { return nil }
   return
     "\(reviewer.name) \(reviewer.model) range \(excluded.joined(separator: ","))..\(tip) \(given)"
 }
@@ -124,10 +129,10 @@ func rangeStartLine(_ reviewer: Reviewer, tip: String) -> String {
   "\(reviewer.name) \(reviewer.model) start \(tip)"
 }
 
-/// How a range's review ended, in OneGate's words, with the time it is noted at, `2026-12-21T00:44:05+0800`.
+/// How a range's review ended, in OneGate's words, a failure with the time it is noted at, `2026-12-21T00:44:05+0800`.
 enum RangeReviewEnd: Equatable {
   case points(Int)
-  case quotaSpent(at: String)
+  case quotaSpent
   case failed(at: String, why: String)
 }
 
@@ -137,8 +142,8 @@ let rangeWait: TimeInterval = 24 * 60 * 60
 /// When a range is due: once its first commit's or its tip's committer time is `rangeWait` old, the older of the two
 /// (committer times need not grow along a history), as no commit then came on top for a day or the range waited a day;
 /// a range whose tip has a failed line of the reviewer `rangeWait` after the time noted there, as only a new tip or a
-/// day tries a failed review again. The old program's failed lines give no time, and wait for no day: the range is due
-/// as one never tried.
+/// day tries a failed review again. The old program's failed lines give no time, and a line of a spent quota tells of no
+/// failure: neither waits for a day, and the range is due as one never tried.
 func rangeDue(firstCommitted: Date, tipCommitted: Date, failedOnTipAt: Date?) -> Date {
   if let failedOnTipAt { return failedOnTipAt.addingTimeInterval(rangeWait) }
   return min(firstCommitted, tipCommitted).addingTimeInterval(rangeWait)
@@ -330,8 +335,8 @@ private func beganAfter(
   return (counted, said)
 }
 
-/// Whether `reviewer` has begun its ranges in `clone`, as `rangeToReview` finds it: a range that failed, by a spent quota
-/// too, is no beginning, nor one of which a part has no count.
+/// Whether `reviewer` has begun its ranges in `clone`, as `rangeToReview` finds it: a range that failed, or whose
+/// reviewer's quota was spent, is no beginning, nor one of which a part has no count.
 func hasBegunItsRanges(_ reviewer: String, lines: [String], in clone: String) throws -> Bool {
   // before the default branch is asked for, which only a line that may count needs
   guard !rangesBeganAfter(by: reviewer, lines: lines).isEmpty else { return false }
@@ -376,8 +381,8 @@ func rangeToReview(
         + "next range")
   }
   guard let first = commits.first else { return (.reviewed(tip: tip), said) }
-  // the newest failed line of R2 on this tip, as lines stand in their order of time; one finished would have ended
-  // the range above
+  // the newest failed line of R2 on this tip, as lines stand in their order of time, whatever line of a spent quota
+  // stands after it; one finished would have ended the range above
   var failedAt: Date?
   for line in lines.compactMap(RangeLine.init)
   where line.reviewer == reviewer && tip.hasPrefix(line.tip) {

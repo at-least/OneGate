@@ -21,26 +21,18 @@ private struct BuildOfAPackage {
   /// The build folder where the words name another than the package's `.build`, from the repository's root.
   let folder: String?
 
-  /// Whether what `taken` takes lies there once this one is made.
-  func gives(_ taken: BuildOfAPackage) -> Bool {
-    guard liesWhereItIsTaken(taken) else { return false }
+  /// Whether what `taken` takes lies there once this one is made, or may do: any build there counts for a program whose name
+  /// the words do not tell.
+  func mayGive(_ taken: BuildOfAPackage) -> Bool {
+    guard package == taken.package, folder == taken.folder,
+      taken.configuration == nil || configuration == taken.configuration,
+      taken.buildSystem == nil || buildSystem == taken.buildSystem
+    else { return false }
     return switch (what, taken.what) {
-    case (.tests, _), (.everything, .everything), (.everything, .product): true
+    case (.tests, _), (.everything, .everything), (_, .product(nil)), (.everything, .product): true
     case (.product(let made), .product(let wanted)): made == wanted
     case (.everything, .tests), (.product, _): false
     }
-  }
-
-  /// Whether what `taken` takes may lie there once this one is made: any build in that place, where the words do not tell
-  /// the name of the program that is taken.
-  func mayGive(_ taken: BuildOfAPackage) -> Bool {
-    gives(taken) || taken.what == .product(nil) && liesWhereItIsTaken(taken)
-  }
-
-  private func liesWhereItIsTaken(_ taken: BuildOfAPackage) -> Bool {
-    package == taken.package && folder == taken.folder
-      && (taken.configuration == nil || configuration == taken.configuration)
-      && (taken.buildSystem == nil || buildSystem == taken.buildSystem)
   }
 
   /// What makes it, run at the repository's root.
@@ -247,11 +239,7 @@ extension DescriptionReader {
     in description: Description
   ) -> Maker? {
     func made(by entry: DescribedEntry, of its: DescribedPart) -> BuildOfAPackage? {
-      runs(entry, of: its, on: system) ? buildsMade(by: entry).first { $0.gives(taken) } : nil
-    }
-    // a line of its own that builds a program and runs it by the folder that swift prints is sound, whatever its name
-    func mayBeMade(by entry: DescribedEntry) -> Bool {
-      runs(entry, of: part, on: system) && buildsMade(by: entry).contains { $0.mayGive(taken) }
+      runs(entry, of: its, on: system) ? buildsMade(by: entry).first { $0.mayGive(taken) } : nil
     }
     let reads = "\"\(DescriptionKey.reads.rawValue)\""
     let anothers = "the build that lies there then be another branch's"
@@ -259,11 +247,11 @@ extension DescriptionReader {
     let entry = (part.checks + part.steps)[index]
     var found: Maker?
     let checksBefore = part.checks[..<min(index, part.checks.count)]
-    if ([entry] + checksBefore).contains(where: mayBeMade) { return nil }
+    if ([entry] + checksBefore).contains(where: { made(by: $0, of: part) != nil }) { return nil }
     let needed = needs(of: entry, in: part)
     for step in part.steps.prefix(max(0, index - part.checks.count)) {
-      if step.reads == nil || needed.contains(step.name), mayBeMade(by: step) { return nil }
       guard let build = made(by: step, of: part) else { continue }
+      if step.reads == nil || needed.contains(step.name) { return nil }
       found =
         found
         ?? Maker(
@@ -367,33 +355,46 @@ extension DescriptionReader {
 
   /// Each command that the entry's words start, and that those of the program do which it runs under.
   private func commands(of entry: DescribedEntry) -> [CommandOfAnEntry] {
-    let start = entry.startsIn ?? ""
-    let ofItsRun = placeThatEnvGoesTo(by: entry.under[...], from: start)
-    return commands(of: entry.under, in: start)
-      + (ofItsRun.map { commands(of: entry.run, in: $0) } ?? [])
+    commands(of: entry.under, before: entry.run, in: entry.startsIn ?? "")
   }
 
-  private func commands(of words: [String], in folder: String) -> [CommandOfAnEntry] {
+  /// Those of `words`, and of the words `behind` them, which the last program of `words` starts where it is not known to
+  /// start another.
+  private func commands(of words: [String], before behind: [String] = [], in folder: String)
+    -> [CommandOfAnEntry]
+  {
+    let start = started(words).first
+    if case .command(let line)? = start {
+      let at = words.firstIndex(of: line)
+      guard let there = placeThatEnvGoesTo(by: words[..<(at ?? words.count)], from: folder) else {
+        return []
+      }
+      let given = at.map { Array(words[($0 + 1)...]) } ?? []
+      let startsThem = Self.startsWhatItIsGiven(line[...])
+      let others = at.map { words[..<$0] + (startsThem ? [] : given) } ?? words[...]
+      return [CommandOfAnEntry(swift: nil, others: Array(others), folder: there)]
+        + commands(ofALine: line, given: given + behind, in: there)
+        + (startsThem ? [] : commands(of: behind, orNone: there))
+    }
     var before = words
     var swift: SwiftWords?
-    var ofLines: [CommandOfAnEntry] = []
-    for started in started(words) {
-      switch started {
-      case .program("swift", let its, _):
-        swift = SwiftWords(its)
-        if swift != nil { before = before.dropLast(its.count + 1) }
-      case .program: break
-      case .command(let line):
-        before.removeAll { $0 == line }
-        let itsWords = words.prefix { $0 != line }
-        if let there = placeThatEnvGoesTo(by: itsWords, from: folder) {
-          ofLines += commands(ofALine: line, in: there)
-        }
-      }
+    if case .program("swift", let its, _)? = start {
+      swift = SwiftWords(its)
+      if swift != nil { before = before.dropLast(its.count + 1) }
     }
-    guard let there = placeThatEnvGoesTo(by: before[...], from: folder) else { return ofLines }
+    guard let there = placeThatEnvGoesTo(by: before[...], from: folder) else { return [] }
     let others = before + (swift?.ofItsProgram ?? [])
-    return [CommandOfAnEntry(swift: swift, others: others, folder: there)] + ofLines
+    return [CommandOfAnEntry(swift: swift, others: others, folder: there)]
+      + commands(of: behind, orNone: there)
+  }
+
+  private func commands(of behind: [String], orNone folder: String) -> [CommandOfAnEntry] {
+    behind.isEmpty ? [] : commands(of: behind, in: folder)
+  }
+
+  /// Whether a shell's words start what the shell was given behind its line.
+  private static func startsWhatItIsGiven(_ text: Substring) -> Bool {
+    ["$@", "${@}", "$*", "${*}"].contains { text.contains($0) }
   }
 
   /// Where `env -C server` and `env --chdir=server` start the program that stands behind them in `words`: `folder` where
@@ -432,14 +433,17 @@ extension DescriptionReader {
   }
 
   /// The commands of a shell's line, each in the folder that the `cd`, `pushd` or `popd` before it goes to, within its
-  /// parentheses, or its own `env -C`. Those in a place that is not known (`cd "$1"`) are left out.
-  private func commands(ofALine line: String, in folder: String) -> [CommandOfAnEntry] {
+  /// parentheses, or its own `env -C`. Those in a place that is not known (`cd "$1"`) are left out. `given` stands behind the
+  /// line: `$0`, and what `"$@"` starts where it stands in the line.
+  private func commands(ofALine line: String, given behind: [String], in folder: String)
+    -> [CommandOfAnEntry]
+  {
     var found: [CommandOfAnEntry] = []
     var open = [OpenInALine(folder: folder, isPrinted: false)]
     var isInBackticks = false
     let parts = partsOfALine(line)
     for (index, part) in parts.enumerated() {
-      let words = Self.words(in: part.text)
+      var words = Self.words(in: part.text)
       let given = Self.withoutRedirections(words.dropFirst()).filter { $0 != "--" }
       let its = open[open.count - 1].folder
       switch words.first {
@@ -457,6 +461,20 @@ extension DescriptionReader {
         let last = open[open.count - 1].leftByPushd.popLast() ?? nil
         open[open.count - 1].folder = given.isEmpty ? last : nil
       default:
+        // those of `swift "$@"` are swift's, and else what is given starts a program of its own
+        if let at = words.firstIndex(where: { Self.startsWhatItIsGiven($0[...]) }) {
+          let hasItsName = at > 0 && ["$0", "${0}"].contains(words[at - 1])
+          let own = words[..<(hasItsName ? at - 1 : at)]
+          let handed = hasItsName ? behind : Array(behind.dropFirst())
+          if own.last == "swift" {
+            words = own + handed
+          } else {
+            if let its, let here = placeThatEnvGoesTo(by: own, from: its) {
+              found += commands(of: handed, orNone: here)
+            }
+            words = Array(own)
+          }
+        }
         let at = words.firstIndex(of: "swift")
         if let its, let here = placeThatEnvGoesTo(by: words[..<(at ?? words.count)], from: its) {
           let swift = at.flatMap { SwiftWords(Array(words[($0 + 1)...])) }

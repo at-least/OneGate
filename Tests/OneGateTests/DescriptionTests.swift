@@ -172,6 +172,7 @@ private func onABuildOfAnotherPart(
     // what a program that is built is given, and its variables
     #""run": ["env", "B=1", "swift", "run", "--package-path", "scripts", "fuzz", "server/.build/release/judge"]"#,
     #""run": ["env", "J=server/.build/release/judge", "swift", "test", "--package-path", "scripts"]"#,
+    #""run": ["env", "J=server/.build/release/judge", "sh", "-c", "exec \"$@\"", "x", "scripts/fuzz.sh"]"#,
     #""run": ["sh", "-c", "swift run fuzz ../server/.build/release/judge"], "in": "scripts""#,
     #""run": ["env", "swift", "test", "--package-path", "scripts"], "environment": {"JUDGE": "server/.build/release/judge"}"#,
     // the folder that swift prints
@@ -398,6 +399,67 @@ func aBuildInTheFolderAShellsLineGoesToIsThatFoldersPackages(line: String) throw
   }
 }
 
+/// What the line starts by `"$@"` is started where the line then is.
+@Test(arguments: [
+  (
+    #""run": ["sh", "-c", "cd server && exec \"$@\"", "x", "swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (#""run": ["sh", "-c", "cd server && swift \"$@\"", "x", "build", "-c", "release"]"#, true),
+  (
+    #""run": ["sh", "-c", "cd server && exec \"$0\" \"$@\"", "swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (#""run": ["bash", "-c", "env -C server $*", "x", "sh", "-c", "swift build -c release"]"#, true),
+  (
+    #""run": ["sh", "-c", "(cd scripts); exec \"$@\"", "x", "swift", "build", "-c", "release"], "in": "server""#,
+    true
+  ),
+  (
+    #""under": ["sh", "-c", "cd server && exec \"$@\"", "x"], "run": ["swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (
+    #""under": ["sh", "-c", "cd server; \"$0\" \"$@\""], "run": ["swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (
+    #""under": ["sh", "-c", "exec \"$@\"", "x", "env", "-C", "server"], "run": ["swift", "build", "-c", "release"]"#,
+    true
+  ),
+  (
+    #""under": ["caffeinate", "-i"], "run": ["swift", "build", "-c", "release"], "in": "server""#,
+    true
+  ),
+  (
+    #""run": ["sh", "-c", "cd ../scripts && exec \"$@\"", "x", "swift", "build", "-c", "release"], "in": "server""#,
+    false
+  ),
+  (
+    #""run": ["sh", "-c", "cd \"$HOME\" && exec \"$@\"", "x", "swift", "build", "-c", "release"], "in": "server""#,
+    false
+  ),
+  (
+    #""under": ["sh", "-c", "cd ../scripts; \"$@\"", "x"], "run": ["swift", "build", "-c", "release"], "in": "server""#,
+    false
+  ),
+])
+func whatALineHandsOnIsStartedInTheFolderThatTheLineWentTo(build: String, isOfServer: Bool) {
+  let refused = onABuildOfAnotherPart(
+    "\(build), \"fix\": \"b\"", step: #""run": ["scripts/fuzz.sh", "server/.build/release/judge"]"#)
+  #expect(
+    refused?.contains("runs on a build that the check a/build makes") == (isOfServer ? true : nil),
+    "\(refused ?? "")")
+  // and what it takes there
+  let step = build.replacing(
+    #""swift", "build", "-c", "release""#, with: #"".build/release/judge""#)
+  if step != build {
+    let taken = onABuildOfAnotherPart(buildOfServer, step: step)
+    let isRefused = taken?.contains("runs on a build that the check a/build makes") == true
+    #expect(isRefused == isOfServer, "\(taken ?? "")")
+  }
+}
+
 /// Where no shell reads the words, `env` goes there all the same, and what it runs or runs under is there.
 @Test func aBuildInTheFolderThatEnvGoesToIsThatFoldersPackages() {
   let step = #""run": ["scripts/fuzz.sh", "server/.build/release/judge"]"#
@@ -488,6 +550,41 @@ func aProgramRunByTheFolderThatSwiftPrintsIsOfTheBuildThatTheLineOrItsPartMakes(
   // one of another configuration makes nothing that is taken
   let debug = check.replacing("release", with: "debug")
   #expect(refused(checks: debug, line)?.contains("the check a/build makes") == true)
+}
+
+/// Any build there may be the one whose program such a line runs: it is held to run first as one by the name is.
+@Test func aProgramWithNoNameToldIsOfAnyBuildThatLiesThere() {
+  let reads = #""reads": ["server", "scripts"]"#
+  let always = #""always-runs": true"#
+  func built(_ words: String, _ keys: String, as step: String = "build") -> String {
+    "{\"step\": \"\(step)\", \"run\": [\"swift\", \"build\"\(words)], \"in\": \"server\", \(keys), \"fix\": \"b\"}"
+  }
+  let judge = #", "--product", "judge""#
+  func smoke(_ keys: String) -> String {
+    #"{"step": "smoke", "run": ["sh", "-c", "bin=$(swift build --show-bin-path) && $bin/judge"], "in": "server", \#(keys), "fix": "b"}"#
+  }
+  func refused(_ parts: [String]...) -> String? {
+    let all = parts.enumerated().map {
+      "{\"part\": \"p\($0)\", \"steps\": [\($1.joined(separator: ", "))]}"
+    }
+    return refusal("{\"systems\": [\"linux\"], \"parts\": [\(all.joined(separator: ", "))]}")
+  }
+  let skipped = built(judge, reads)
+  for (refused, why) in [
+    (refused([skipped, smoke(reads)]), "step p0/build makes, and that step may be skipped by"),
+    (refused([smoke(reads), skipped]), "step p0/build makes, and that step stands after this one"),
+    (refused([skipped], [smoke(always)]), "step p0/build makes, and that step may be skipped, as"),
+    (refused([smoke(always)], [skipped]), "step p1/build makes, and that part stands after this"),
+  ] {
+    #expect(refused?.contains(why) == true, "\(why): \(refused ?? "nothing was refused")")
+  }
+  let neverSkipped = built(judge, always)
+  let whole = built("", reads)
+  for right in [
+    refused([skipped, smoke("\"needs\": [\"build\"], \(reads)")]),
+    refused([neverSkipped], [whole], [smoke(always)]),
+    refused([whole], [neverSkipped], [smoke(always)]),
+  ] { #expect(right == nil, "\(right ?? "")") }
 }
 
 /// A key no place takes may be a later version's, on a machine that has it not yet, so the refusal says so beside its fix.
