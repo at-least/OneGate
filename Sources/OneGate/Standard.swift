@@ -649,13 +649,11 @@ private func layOutSwift(_ files: [String], repository: String, say: (Line) -> V
       let path = "\(repository)/\(file)"
       let laidOut = String(decoding: try bytes(ofFile: "\(folder)/\(file)"), as: UTF8.self)
       let places = try stops.places(in: laidOut, of: file)
-      let now = FileManager.default.fileExists(atPath: path) ? try textInUTF8(ofFile: path) : nil
-      guard let now, now.utf8.elementsEqual(stops.source.utf8) else {
-        throw Refused(
-          "\(file) was changed or taken away while swift-format ran, and is left so: run one-gate format again, as each "
-            + "precondition and preconditionFailure in it, and in the files after it, is not written yet"
-        )
-      }
+      try refuseOneSavedMeanwhile(
+        file, in: repository, while: "swift-format",
+        rest:
+          ", as each precondition and preconditionFailure in it, and in the files after it, is not written yet"
+      ) { String(data: $0, encoding: .utf8)?.utf8.elementsEqual(stops.source.utf8) == true }
       do {
         // in one go, so that no end of this run leaves half a file
         try Data(stops.withoutMarks(laidOut).utf8).write(

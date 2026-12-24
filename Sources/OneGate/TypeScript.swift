@@ -65,11 +65,12 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
       }
     },
     {
-      let laidOut = try biome(all, in: repository, words: ["check", "--max-diagnostics=none"])
-      if !laidOut.isEmpty {
-        throw Refused(
-          "\(laidOut.joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
-        )
+      try biome(all, in: repository, words: ["check", "--max-diagnostics=none"]) { findings, _ in
+        if !findings.isEmpty {
+          throw Refused(
+            "\(findings.joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
+          )
+        }
       }
     },
     {
@@ -264,30 +265,68 @@ func scriptsAndStylesheets(repository: String, frozen: Set<String>) throws -> [S
 /// Lays out those files as Biome does, and sorts their imports.
 func layOut(_ files: [String], repository: String) throws {
   if files.isEmpty { return }
-  let left = try biome(
-    files, in: repository,
-    words: ["check", "--write", "--max-diagnostics=none"], rewriting: true
-  )
-  if !left.isEmpty {
-    throw Refused(
-      "\(left.joined(separator: "\n"))\nBiome cannot lay out the files above: mend them")
+  try biome(files, in: repository, words: ["check", "--write", "--max-diagnostics=none"]) {
+    findings, copies in
+    try refuseTogether(
+      files.map { file in { try copies.putBack(file, in: repository) } } + [
+        {
+          if !findings.isEmpty {
+            throw Refused(
+              "\(findings.joined(separator: "\n"))\nBiome cannot lay out the files above: mend them"
+            )
+          }
+        }
+      ])
   }
 }
 
-/// Biome's findings, `file:line: message [category]` each. It runs on a copy of the files alone with the
-/// configuration at their root: given one from elsewhere it reads no Tailwind directive, and says so only of CSS that
-/// has one. `rewriting` writes back each file it changed.
-private func biome(
-  _ files: [String], in repository: String, words: [String], rewriting: Bool = false
-) throws -> [String] {
+/// The copies Biome was given, in `folder`, each by the path of the file it is of.
+private struct CopiesForBiome {
+  let folder: String
+  let asCopied: [String: HashOfBytes]
+
+  /// Writes the file of `repository` anew where Biome changed its copy.
+  func putBack(_ file: String, in repository: String) throws {
+    let laidOut = FileManager.default.contents(atPath: "\(folder)/\(file)")
+    // the last before the write, as what is saved after it is lost
+    try refuseOneSavedMeanwhile(file, in: repository, while: "Biome") {
+      HashOfBytes($0) == asCopied[file]
+    }
+    guard let laidOut, HashOfBytes(laidOut) != asCopied[file] else { return }
+    // written through, so the file keeps its mode
+    let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: "\(repository)/\(file)"))
+    defer { try? handle.close() }
+    try handle.truncate(atOffset: 0)
+    try handle.write(contentsOf: laidOut)
+  }
+}
+
+/// What `work` makes of Biome's findings, `file:line: message [category]` each, and of the copies it left. It runs on a
+/// copy of the files alone with the configuration at their root: given one from elsewhere it reads no Tailwind
+/// directive, and says so only of CSS that has one.
+private func biome<Made>(
+  _ files: [String], in repository: String, words: [String],
+  _ work: (_ findings: [String], _ copies: CopiesForBiome) throws -> Made
+) throws -> Made {
   let program = try PinnedTool.biome.fetched()
   return try inFolder { scratch in
     let copy = "\(scratch)/files"
+    var asCopied: [String: HashOfBytes] = [:]
     for file in files {
       let to = URL(fileURLWithPath: "\(copy)/\(file)")
       try FileManager.default.createDirectory(
         at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try Data(contentsOf: URL(fileURLWithPath: "\(repository)/\(file)")).write(to: to)
+      let bytes: Data
+      do { bytes = try OneGate.bytes(ofFile: "\(repository)/\(file)") } catch {
+        // as a refusal, so that the files of the other languages are checked and laid out all the same
+        throw Refused(
+          FileManager.default.fileExists(atPath: "\(repository)/\(file)")
+            ? "\(error)"
+            : "\(file) was taken away before Biome read it, so Biome read none: run the command again"
+        )
+      }
+      asCopied[file] = HashOfBytes(bytes)
+      try bytes.write(to: to)
     }
     try Data(biomeConfiguration.utf8).write(to: URL(fileURLWithPath: "\(copy)/biome.json"))
     let report = "\(scratch)/report.json"
@@ -312,20 +351,7 @@ private func biome(
     if findings.isEmpty, end != .exited(0) {
       throw Refused("\(output)\nbiome ended with \(end) and reported nothing")
     }
-    if rewriting {
-      for file in files {
-        let laidOut = FileManager.default.contents(atPath: "\(copy)/\(file)")
-        let path = "\(repository)/\(file)"
-        if let laidOut, laidOut != FileManager.default.contents(atPath: path) {
-          // written through, so the file keeps its mode
-          let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
-          defer { try? handle.close() }
-          try handle.truncate(atOffset: 0)
-          try handle.write(contentsOf: laidOut)
-        }
-      }
-    }
-    return findings
+    return try work(findings, CopiesForBiome(folder: copy, asCopied: asCopied))
   }
 }
 

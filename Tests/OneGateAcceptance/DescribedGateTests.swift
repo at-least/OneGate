@@ -540,6 +540,21 @@ private func filesWithStops(in folder: String) throws -> [String] {
   }
 }
 
+/// So is a stylesheet that swift-format's run outlives: the files of the languages after it are laid out.
+@Test func aStylesheetTakenAwayBeforeBiomeReadsItLeavesTheOtherLanguagesLaidOut() throws {
+  try withStopsToLayOut(bySwiftFormat: "rm src/a.css") { folder, path in
+    let description = "\(folder)/one-gate.json"
+    let laidOut = try String(contentsOfFile: description, encoding: .utf8)
+    try write(["one-gate.json": "\(laidOut)\n\n", "src/a.css": "a{}\n"], in: folder)
+    let refused = try oneGate("format", in: folder, environment: path)
+    #expect(refused.end == .exited(1), "\(refused.text)")
+    #expect(
+      refused.text.contains("gate: src/a.css was taken away before Biome read it"),
+      "\(refused.text)")
+    #expect(try String(contentsOfFile: description, encoding: .utf8) == laidOut)
+  }
+}
+
 /// What it had laid out by then is not known, and the next run finds each stop.
 @Test func aSwiftFormatThatIsKilledLeavesEachFileWithAStopAsItWas() throws {
   try withStopsToLayOut(bySwiftFormat: "kill -KILL $$") { folder, path in
