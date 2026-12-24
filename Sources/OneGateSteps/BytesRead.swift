@@ -63,15 +63,38 @@ package struct BytesRead: ~Copyable {
 
   /// The bytes up to the next `end`, without it, or those that are left where none comes; nil once all are taken.
   package mutating func part(endedBy end: UInt8) throws -> [UInt8]? {
+    let name = name
+    return try part(endedBy: end, noLongerThan: .max) { _ in Refused("\(name) has too long a part")
+    }
+  }
+
+  /// `part(endedBy:)`, of which no more than `most` bytes and a block are held: of a longer one `refusal` makes the error
+  /// that is thrown, of the bytes it begins with.
+  package mutating func part(
+    endedBy end: UInt8, noLongerThan most: Int, orElse refusal: (ArraySlice<UInt8>) -> any Error
+  ) throws -> [UInt8]? {
     guard try hasMore() else { return nil }
-    var part: [UInt8] = []
+    var bytes: [UInt8] = []
     while try hasMore() {
-      let at = block[rest].firstIndex(of: end)
-      part += block[rest.lowerBound..<(at ?? rest.upperBound)]
+      let at = placeInTheRest(of: end)
+      bytes += block[rest.lowerBound..<(at ?? rest.upperBound)]
       rest = (at.map { $0 + 1 } ?? rest.upperBound)..<rest.upperBound
+      if bytes.count > most { throw refusal(bytes.prefix(bytesReadAtOnce)) }
       if at != nil { break }
     }
-    return part
+    return bytes
+  }
+
+  /// By the system's own search, as a log has thousands of millions of bytes.
+  private func placeInTheRest(of byte: UInt8) -> Int? {
+    let rest = rest
+    return block.withUnsafeBytes { held in
+      let left = unsafe UnsafeRawBufferPointer(rebasing: held[rest])
+      guard let start = left.baseAddress,
+        let found = unsafe memchr(start, Int32(byte), left.count)
+      else { return nil }
+      return unsafe rest.lowerBound + (UnsafeRawPointer(found) - start)
+    }
   }
 
   /// Takes `count` bytes, and answers the first of them, `most` at the most.

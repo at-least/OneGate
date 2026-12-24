@@ -178,6 +178,20 @@ if place == "due" {
   print("held at most \(mostMemoryHeld())")
   exit(ended)
 }
+if place == "log-of-strace" {
+  // the files of the repository /r, given by the words after the log's, that a step of no reads opened by strace's log,
+  // then the most memory
+  let words = CommandLine.arguments.dropFirst(2)
+  let step = StepRan(
+    part: "p", step: "s", isACheck: false, reads: [], began: 0, ended: .greatestFiniteMagnitude)
+  var notInReads = FilesNotInReads(
+    [step], files: Set(words.dropFirst()), root: "/r", built: { _, _ in [] },
+    testTargets: { _ in [] })
+  exitOnError { try eachOpened(inLog: words.first ?? "") { try notInReads.see($0) } }
+  for file in (notInReads.found.first?.files.keys.sorted() ?? []) { print(file) }
+  print("held at most \(mostMemoryHeld())")
+  exit(0)
+}
 if place == "git-crypt" {
   // the places of the commit's files of git-crypt's in plaintext, how many files were asked for, then the most memory
   let found = exitOnError {
