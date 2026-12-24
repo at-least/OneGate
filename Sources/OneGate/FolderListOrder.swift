@@ -249,9 +249,36 @@ private func isAddedToATextOnlySearched(_ row: ExprListSyntax) -> Bool {
           $0.pattern.as(IdentifierPatternSyntax.self)?.identifier.text == text
         })
       else { continue }
-      return !isCounted(text, inALoopAround: row, within: here)
+      return !isCounted(text, inALoopAround: row, within: here) && !isTheFirstAlone(row, in: text)
         && isOnlySearched(byTheName: text, in: statements(after: Syntax(declaration)))
     }
+  }
+  return false
+}
+
+/// Whether the text keeps what the first turn of the loop adds and no other's: the row stands under `if text.isEmpty`, and
+/// nothing outside that `if`, in its `else` neither, adds to the text in the loop. Beside such an adding every name is kept.
+private func isTheFirstAlone(_ row: ExprListSyntax, in text: String) -> Bool {
+  var asking: IfExprSyntax?
+  var above = row.parent
+  while let here = above, !here.is(DeclSyntax.self), !here.is(ClosureExprSyntax.self) {
+    if let loop = here.as(ForStmtSyntax.self) {
+      guard let asking else { return false }
+      let reader = NamesRead(of: text)
+      reader.walk(loop.body)
+      let kept = asking.body.position..<asking.body.endPosition
+      return reader.found.filter(isAddedTo).allSatisfy { kept.contains($0.position) }
+    }
+    if let choice = here.as(IfExprSyntax.self), row.position < choice.body.endPosition,
+      choice.conditions.contains(where: {
+        let asked = $0.condition.as(ExprSyntax.self)?.as(MemberAccessExprSyntax.self)
+        return asked?.declName.baseName.text == "isEmpty"
+          && asked?.base?.as(DeclReferenceExprSyntax.self)?.baseName.text == text
+      })
+    {
+      asking = choice
+    }
+    above = here.parent
   }
   return false
 }

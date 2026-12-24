@@ -637,11 +637,14 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     the URL by `standardizedFileURL` or `resolvingSymlinksInPath()`) or put into a Set; one compared with one name or
     none; one by a name whose `count` is looked at too; one in the message of an `#expect` or an `Issue.record`; one
     joined to a text, or added to one by a loop, that is only asked what it `contains`, how much, though not by the loop
-    itself (`if all.count > 1000 { break }`), or whether `range(of:)` or `firstMatch(of:)` is nil; and a loop that
-    hashes or writes to what each turn makes for itself. Not seen, though it may have the fault:
+    itself (`if all.count > 1000 { break }`) nor where it keeps the first name alone (`if all.isEmpty { all += name }`),
+    or whether `range(of:)` or `firstMatch(of:)` is nil; and a loop that hashes or writes to what each turn makes for
+    itself. Not seen, though it may have the fault:
     - a list that leaves the function, by `return` or as a parameter, or that a `var` or a property holds;
     - a list compared with a name (`== before`), or added to another;
     - the first of several that `first { $0.pathExtension == "json" }` chooses;
+    - a loop whose text keeps the first name otherwise than by `if all.isEmpty { … }`, as by `guard all.isEmpty else {
+      break }`;
     - a loop that appends to an array, or that gives what it goes over to a function of the program's own, by which that
       is then printed;
     - an `enumerator` gone over by `nextObject()`, or asked for `skipDescendants()` too, which no array answers;
