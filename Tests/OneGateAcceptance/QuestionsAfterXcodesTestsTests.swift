@@ -358,29 +358,34 @@ func aRecordThatCannotBeReadFailsTheStepAndIsKept(does: String, seconds: Int) th
 }
 
 /// A report as macOS writes one, of a process named xctest that ran the tests of `program` and crashed in `symbol`, on the
-/// second of its threads. `library` is the UUID of XCTestCore, where the process had loaded a copy of it that stood in its
-/// own app.
+/// second of its threads. `folder` is the one of the program, as macOS writes it. `library` is the UUID of XCTestCore,
+/// where the process had loaded a copy of it that stood in its own app, and `inASimulator` where it ran in one of iOS and
+/// had loaded libraries of that one's runtime, each of a UUID that no Xcode holds.
 private func report(
   of program: String = "OtherTests", _ identifier: String = "0f0ee4b2-1b5e-3b1d-9c1a-0a53e1d6d0c5",
   in symbol: String = "steps(on:)", process: String = "xctest", at second: String = "01.6116",
-  library: String? = nil
+  from folder: String = "/Users/USER/*", library: String? = nil, inASimulator: Bool = false
 ) -> String {
-  """
-  {"app_name":"\(process)","bug_type":"309","name":"\(process)"}
-  {
-    "captureTime" : "2126-12-24 14:01:\(second) +0800",
-    "procName" : "\(process)",
-    "faultingThread" : 1,
-    "threads" : [{"id":1,"frames":[{"imageOffset":3104,"symbol":"waits(for:)","imageIndex":2}]},
-      {"id":2,"triggered":true,"frames":[{"imageOffset":8,"imageIndex":2},{"imageOffset":4,"symbol":"\(symbol)","imageIndex":1}]}],
-    "usedImages" : [
-      {"name":"\(process)","path":"/Applications/Xcode.app/*/\(process)","uuid":"4781697b-5ab5-3cae-8b8b-06d6a7da2d07"},
-      {"name":"\(program)","path":"/Users/USER/*/\(program)","uuid":"\(identifier)"},\(library.map {
+  let ofTheRuntime = ["dyld_sim", "libMainThreadChecker.dylib", "UIKitCore", "Foundation"]
+    .enumerated().map { number, name in
+      #"{"name":"\#(name)","path":"/Volumes/VOLUME/*/\#(name)","uuid":"5c3b1f0\#(number)-6a55-3d0e-9a53-1a3c6b7d2e4f"},"#
+    }
+  return """
+    {"app_name":"\(process)","bug_type":"309","name":"\(process)"}
+    {
+      "captureTime" : "2126-12-24 14:01:\(second) +0800",
+      "procName" : "\(process)",
+      "faultingThread" : 1,
+      "threads" : [{"id":1,"frames":[{"imageOffset":3104,"symbol":"waits(for:)","imageIndex":2}]},
+        {"id":2,"triggered":true,"frames":[{"imageOffset":8,"imageIndex":2},{"imageOffset":4,"symbol":"\(symbol)","imageIndex":1}]}],
+      "usedImages" : [
+        {"name":"\(process)","path":"/Applications/Xcode.app/*/\(process)","uuid":"4781697b-5ab5-3cae-8b8b-06d6a7da2d07"},
+        {"name":"\(program)","path":"\(folder)/\(program)","uuid":"\(identifier)"},\(library.map {
         #"{"name":"XCTestCore","path":"/Users/USER/*/XCTestCore","uuid":"\#($0)"},"#
-      } ?? "")
-      {"name":"libsystem_c.dylib","path":"/usr/lib/system/libsystem_c.dylib","uuid":"7b6dca0c-d1b5-3bf8-8782-aa82e1aae770"}]
-  }
-  """
+      } ?? "")\(inASimulator ? ofTheRuntime.joined() : "")
+        {"name":"libsystem_c.dylib","path":"/usr/lib/system/libsystem_c.dylib","uuid":"7b6dca0c-d1b5-3bf8-8782-aa82e1aae770"}]
+    }
+    """
 }
 
 /// What XCTest fails a test by for a crash in `symbol`.
@@ -474,34 +479,48 @@ func aUITestThatFailedForTheCrashOfAnotherRepositorysTestsAsksForNoMend(
 /// the program of the app that runs UI tests, under the target's name, and the libraries of tests. A crash with no more
 /// loaded than these may be of this run's own app before it loaded its tests, and it is not known whose it was.
 @Test(arguments: [
-  ("Kite.app/Kite.debug.dylib", "Kite.debug.dylib", "Kite", nil),
-  ("Tools/kite-tool", "kite-tool", "xctest", nil),
-  ("Kite.framework/Versions/A/Kite", "Kite", "Swallow", nil),
-  ("MoreTests-Runner.app/Contents/MacOS/MoreTests-Runner", "MoreTests-Runner", "xctest", nil),
+  ("Kite.app/Kite.debug.dylib", "Kite.debug.dylib", "Kite", nil, false),
+  ("Kite.app/Kite.debug.dylib", "Kite.debug.dylib", "Kite", nil, true),
+  ("Tools/kite-tool", "kite-tool", "xctest", nil, false),
+  ("Kite.framework/Versions/A/Kite", "Kite", "Swallow", nil, false),
+  (
+    "MoreTests-Runner.app/Contents/MacOS/MoreTests-Runner", "MoreTests-Runner", "xctest", nil,
+    false
+  ),
   (
     "MoreTests-Runner.app/Contents/MacOS/MoreTests-Runner", "Runner", "xctest",
-    "Platforms/MacOSX.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Contents/MacOS/XCTRunner"
+    "Platforms/MacOSX.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Contents/MacOS/XCTRunner",
+    false
   ),
   (
     "KiteTests-Runner.app/Contents/Frameworks/XCTestCore.framework/Versions/A/XCTestCore",
     "XCTestCore", "xctest",
-    "Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks/XCTestCore.framework/Versions/A/XCTestCore"
+    "Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks/XCTestCore.framework/Versions/A/XCTestCore",
+    false
+  ),
+  (
+    // before the bundle of the tests is loaded, and the simulator's own libraries are
+    "KiteTests-Runner.app/Frameworks/XCTestCore.framework/XCTestCore", "XCTestCore",
+    "KiteTests-Runner",
+    "Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTestCore.framework/XCTestCore",
+    true
   ),
   (
     "Kite.app/Contents/Frameworks/libXCTestSwiftSupport.dylib", "libXCTestSwiftSupport.dylib",
     "xctest",
-    "Platforms/MacOSX.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib"
+    "Platforms/MacOSX.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib", false
   ),
   (
     // into each bundle that is built with the address sanitizer
     "KiteTests.xctest/Frameworks/libclang_rt.asan_osx_dynamic.dylib",
     "libclang_rt.asan_osx_dynamic.dylib",
     "xctest",
-    "Toolchains/XcodeDefault.xctoolchain/usr/lib/clang/21/lib/darwin/libclang_rt.asan_osx_dynamic.dylib"
+    "Toolchains/XcodeDefault.xctoolchain/usr/lib/clang/21/lib/darwin/libclang_rt.asan_osx_dynamic.dylib",
+    false
   ),
 ])
 func aCrashInWhatThisRunBuiltIsNotToldAsAnothers(
-  file: String, image: String, process: String, inXcode: String?
+  file: String, image: String, process: String, inXcode: String?, inASimulator: Bool
 ) throws {
   let id = toolsIdentifier
   let isOwn = inXcode == nil
@@ -515,7 +534,10 @@ func aCrashInWhatThisRunBuiltIsNotToldAsAnothers(
     """
   let ran = try runOfTestsThatFail(
     ["flies()": ["Critical process \(process) crashed in steps(on:)"]],
-    reports: ["\(process)-2126-12-24-140101.ips": report(of: image, id, process: process)],
+    reports: [
+      "\(process)-2126-12-24-140101.ips": report(
+        of: image, id, process: process, inASimulator: inASimulator)
+    ],
     adding: ["build-does": builds])
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(ran.text.contains("it was a crash of what this run built") == isOwn, "\(ran.text)")
@@ -523,13 +545,17 @@ func aCrashInWhatThisRunBuiltIsNotToldAsAnothers(
   #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
 }
 
-/// What Xcode copied into the app of another repository's tests takes nothing from what tells that they are another's, and
-/// is not named as theirs.
-@Test func aCrashOfAnothersTestsIsToldByTheirsAloneThoughTheyLoadedACopyOfXcodesLibrary() throws {
+/// What Xcode copied into the app of another repository's tests, and what the simulator they ran in has of its own, takes
+/// nothing from what tells that they are another's, and is not named as theirs.
+@Test(arguments: [false, true])
+func aCrashOfAnothersTestsIsToldByTheirsAloneThoughTheyLoadedACopyOfXcodesLibrary(
+  inASimulator: Bool
+) throws {
   let library =
     "$state/Xcode/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks/XCTestCore"
   let ran = try runOfTestsThatFail(
-    ["flies()": [crash()]], reports: [first: report(library: toolsIdentifier)],
+    ["flies()": [crash()]],
+    reports: [first: report(library: toolsIdentifier, inASimulator: inASimulator)],
     adding: [
       "build-does": """
       mkdir -p "$(dirname "\(library)")"
@@ -997,10 +1023,22 @@ func aCrashOfBeforeTheTestsBeganFailedNoneOfThem(second: String, began: String, 
   for ran in [withNone, failedWithNone] { #expect(ran.xcodeAsked == "", "\(ran.text)") }
 }
 
-/// The crash it was dated anew for is the same, and so another repository's as the old one is.
-@Test func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep() throws {
+/// The price of leaving out what a simulator has of its own, whose folders a report names no otherwise.
+@Test func aCrashOfTestsOnAnotherVolumeIsToldAsNotKnown() throws {
+  let ran = try runOfTestsThatFail(
+    ["flies()": [crash()]], reports: [first: report(from: "/Volumes/VOLUME/*")])
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.contains("it is not known whose crash it was"), "\(ran.text)")
+  #expect(!ran.text.contains(nothingIsToBeMended), "\(ran.text)")
+}
+
+/// The crash it was dated anew for is the same, and so another repository's as the old one is, on another volume too.
+@Test(arguments: ["/Users/USER/*", "/Volumes/VOLUME/*"])
+func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep(folder: String) throws {
   let ran = try run(
-    kept(25, of: "xctest").merging(["run-does": #"touch "$state/reports/"*"#]) { $1 })
+    kept(24, of: "xctest").merging([
+      "reports/\(old)": report(from: folder), "run-does": #"touch "$state/reports/"*"#,
+    ]) { $1 })
   #expect(ran.end == .exited(0), "\(ran.text)")
 }
 

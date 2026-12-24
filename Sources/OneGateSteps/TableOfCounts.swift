@@ -49,21 +49,21 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "9854b2be265198bbf6ed16f47e386a775f0c2a6f75f776262ca35c4e77b15a94"
+package let hashOfWhatRunsAStep = "d97590fafbd07e84cc3e43de2c7fda51c8c491d0664218a3444dc5a403031bce"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "9854b2be: whose crash failed the tests of a step of \"xcodebuild-test\" is told beside the refusal, "
+  "d97590fa: whose crash failed the tests of a step of \"xcodebuild-test\" is told beside the refusal, "
   + "by one reading of what Xcode holds, which is read only where macOS wrote or dated a report since the "
-  + "tests began, and which run is refused is as the raised count says; a check has reads and passes of "
-  + "its own beside the steps, a part that every check and step of has passed is left out whole, the "
-  + "refuse-lines that stand together run at once on the files listed after the check before them, the "
-  + "list of a package's tests is kept by all that a step reads, and what they read is asked in a build "
-  + "folder of the call's own; an entry that runs on a build which a step it does not need, or another "
-  + "part, makes, and may not have made of these files, by the words of each, those of what it runs under "
-  + "and of what it is given, and the folder that a line goes to, is refused as the description is read; "
-  + "OneGate's own work starts no more programs at once than there are processors, and the folder the "
-  + "gate is in is asked in Environment.swift alone; a step that runs is started, ended and judged as "
-  + "before, for the same reads, words, counts and tools"
+  + "tests began, and with the libraries of a simulator left out, and which run is refused is as the "
+  + "raised count says; a check has reads and passes of its own beside the steps, a part that every check "
+  + "and step of has passed is left out whole, the refuse-lines that stand together run at once on the "
+  + "files listed after the check before them, the list of a package's tests is kept by all that a step "
+  + "reads, and what they read is asked in a build folder of the call's own; an entry that runs on a "
+  + "build which a step it does not need, or another part, makes, and may not have made of these files, "
+  + "by the words of each, those of what it runs under and of what it is given, and the folder that a "
+  + "line goes to, is refused as the description is read; OneGate's own work starts no more programs at "
+  + "once than there are processors, and the folder the gate is in is asked in Environment.swift alone; a "
+  + "step that runs is started, ended and judged as before, for the same reads, words, counts and tools"

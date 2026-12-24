@@ -109,9 +109,9 @@ struct CrashOfTheBuild {
 /// A crash of a process that had nothing loaded of what the run built.
 struct CrashNotOfTheBuild {
   let report: CrashReport
-  /// The names of what it had loaded that is neither the system's nor Xcode's, by which it was another repository's. Where
-  /// there is none nothing tells whose it was: the app that runs UI tests is Xcode's, as are the libraries it holds, and it
-  /// may crash before it has loaded the tests, this run's as any other's.
+  /// The names of what it had loaded that is neither the system's, a simulator's or Xcode's, by which it was another
+  /// repository's. Where there is none nothing tells whose it was: the app that runs UI tests is Xcode's, as are the
+  /// libraries it holds, and it may crash before it has loaded the tests, this run's as any other's.
   let programs: [String]
 
   /// Whether it is `crash`, and another repository's.
@@ -146,9 +146,21 @@ func crashes(
     },
     read.filter { !isOwn($0) }.map {
       CrashNotOfTheBuild(
-        report: $0, programs: $0.programs.filter { !built.isXcodes($0) }.compactMap(\.name))
+        report: $0,
+        programs: $0.programs.filter { !built.isXcodes($0) && !mayBeOfASimulatorsRuntime($0) }
+          .compactMap(\.name))
     }
   )
+}
+
+/// Whether the report names the image as one of another volume, whose name macOS writes as `VOLUME`. So it names each
+/// library of the runtime of an iOS simulator (`/Volumes/VOLUME/*/dyld_sim`, UIKitCore), which each process in one has
+/// loaded before any test, and whose UUIDs are the runtime's and not the Xcode's. A repository on another volume is named
+/// so too: the price is that a crash of its tests may be told as one of which it is not known whose it was. An old report
+/// that macOS dated anew is not read by this (`whyOneMayBeOfTheTests`): such a repository's would name no program, and
+/// refuse a sound run.
+private func mayBeOfASimulatorsRuntime(_ image: CrashReport.Image) -> Bool {
+  image.path?.hasPrefix("/Volumes/VOLUME/") == true
 }
 
 /// Waits while macOS writes the report of a crash, and answers why one may be missing from their folder all the same: it
