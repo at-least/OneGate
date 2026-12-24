@@ -44,13 +44,16 @@ struct ReviewSandbox {
     "-/etc/os-release", "-/etc/passwd", "-/etc/protocols", "-/etc/services", "-/etc/ssl",
   ]
 
+  /// The variables each sandbox is given by itself, which a reviewer's `environment` may not name.
+  static let itsOwnVariables = ["HOME", "LANG", "PATH"]
+
   private static let ownTerminals =
     "mount -t devpts -o newinstance,ptmxmode=0666,mode=620 devpts /dev/pts && "
     + "mount --bind /dev/pts/ptmx /dev/ptmx && exec \"$@\""
 
   /// systemd-run's words, which run `program` in it.
   func words(_ program: [String]) throws -> [String] {
-    let given = ["HOME", "PATH", "LANG"] + variables
+    let given = Self.itsOwnVariables + variables
     // systemd gives each unit these of the user's own, and the rest of what the manager holds is taken away
     let withheld =
       Set(ofTheManager + ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"])

@@ -124,6 +124,14 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
       "reviewer fake has in its environment a word that is no variable's name",
       { object in object["environment"] = ["A_KEY": "a-key"] }
     ),
+    (
+      "reviewer fake has HOME in its environment, which each sandbox gives by itself",
+      { object in object["environment"] = ["HOME": "A_HOME"] }
+    ),
+    (
+      "reviewer fake has LANG, PATH in its environment",
+      { object in object["environment"] = ["PATH": "A_PATH", "LANG": "LANG", "A_KEY": "A_KEY"] }
+    ),
     ("is no path under the home folder", { object in object["copied"] = ["../x"] }),
   ] as [(String, (inout [String: Any]) -> Void)] {
     let refused = refusal(change)
@@ -131,6 +139,26 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     if !said.contains("model") {
       #expect(refused.contains("write each of \"reviewers\" as {\"name\""), "\(refused)")
     }
+  }
+}
+
+/// A program that may not be run is refused before any review is begun, as what is wrong with the machine, and not noted
+/// on a plan as a review that failed.
+@Test func aReviewersProgramThatMayNotBeRunIsRefused() throws {
+  try inFolder { home in
+    try write(["fake": "#!/bin/sh\n"], in: home)
+    let reviewer = Reviewer(
+      name: "fake", model: "a-model", program: "\(home)/fake", words: ["{prompt}"], copied: [],
+      marks: [], environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null",
+      quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"])
+    let refused = #expect(throws: Refused.self) {
+      try refuseWhatIsMissing(for: [reviewer], shown: [], home: home)
+    }
+    #expect(
+      refused?.description
+        == "the machine's file \(reviewFileInHome) gives the reviewer fake the program \(home)/fake, which this user may "
+        + "not run: chmod +x \(home)/fake, or write the path of its program",
+      "\(refused?.description ?? "")")
   }
 }
 

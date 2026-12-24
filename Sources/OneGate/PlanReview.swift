@@ -112,6 +112,12 @@ struct Reviewer: Equatable {
       throw Refused("\(which) gives no environment as an object of variables: \(wanted)")
     }
     func isAVariable(_ name: String) -> Bool { name.wholeMatch(of: /[A-Z_][A-Z0-9_]*/) != nil }
+    let givenTwice = ReviewSandbox.itsOwnVariables.filter { environment[$0] != nil }
+    guard givenTwice.isEmpty else {
+      throw Refused(
+        "\(which) has \(givenTwice.joined(separator: ", ")) in its environment, which each sandbox gives by itself: "
+          + "take it out there: \(wanted)")
+    }
     guard environment.allSatisfy({ isAVariable($0.key) && isAVariable($0.value) }) else {
       // not repeated, as a key written there in place of a name would be printed by every command that reads the file
       throw Refused(
@@ -455,8 +461,9 @@ func refuseWhatIsMissing(for reviewers: [Reviewer], shown: [String], home: Strin
   try refuseUnlessASandboxStarts(shown: shown)
 }
 
-/// Refuses a reviewer whose program, prompts or copied files are no files on this machine, or whose variables one-gate
-/// was not started with, as systemd-run leaves out in silence a variable it is to pass on and does not find.
+/// Refuses a reviewer whose program, prompts or copied files are no files on this machine, whose program may not be
+/// run, or whose variables one-gate was not started with, as systemd-run leaves out in silence a variable it is to pass
+/// on and does not find.
 private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
   let missing = reviewer.environment.values.sorted().filter {
     (environmentOfTheGate[$0] ?? "").isEmpty
@@ -479,9 +486,15 @@ private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
     guard path.hasPrefix("/"), FileManager.default.isReadableFile(atPath: path), !isFolder(path)
     else {
       throw Refused(
-        "the machine's file \(reviewFileInHome) gives the reviewer the \(key) \(path), which is no file by its whole path "
+        "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the \(key) \(path), which is no file by its whole path "
           + "on this machine: write the path of the file")
     }
+  }
+  // else each review by it would be noted as one that failed
+  guard FileManager.default.isExecutableFile(atPath: reviewer.program) else {
+    throw Refused(
+      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the program \(reviewer.program), which "
+        + "this user may not run: chmod +x \(reviewer.program), or write the path of its program")
   }
 }
 
