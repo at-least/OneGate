@@ -75,6 +75,8 @@ private struct PartOfALine {
 private struct OpenInALine {
   /// The one that its commands start in, from the repository's root; nil where the line does not tell it.
   var folder: String?
+  /// Those that `pushd` left, which `popd` goes back to, the last first.
+  var leftByPushd: [String?] = []
   /// Whether what its commands print stands in its place in the line.
   let isPrinted: Bool
   /// Where among the commands found those are that print where a build lies.
@@ -365,7 +367,10 @@ extension DescriptionReader {
 
   /// Each command that the entry's words start, and that those of the program do which it runs under.
   private func commands(of entry: DescribedEntry) -> [CommandOfAnEntry] {
-    [entry.under, entry.run].flatMap { commands(of: $0, in: entry.startsIn ?? "") }
+    let start = entry.startsIn ?? ""
+    let ofItsRun = placeThatEnvGoesTo(by: entry.under[...], from: start)
+    return commands(of: entry.under, in: start)
+      + (ofItsRun.map { commands(of: entry.run, in: $0) } ?? [])
   }
 
   private func commands(of words: [String], in folder: String) -> [CommandOfAnEntry] {
@@ -380,15 +385,54 @@ extension DescriptionReader {
       case .program: break
       case .command(let line):
         before.removeAll { $0 == line }
-        ofLines += commands(ofALine: line, in: folder)
+        let itsWords = words.prefix { $0 != line }
+        if let there = placeThatEnvGoesTo(by: itsWords, from: folder) {
+          ofLines += commands(ofALine: line, in: there)
+        }
       }
     }
+    guard let there = placeThatEnvGoesTo(by: before[...], from: folder) else { return ofLines }
     let others = before + (swift?.ofItsProgram ?? [])
-    return [CommandOfAnEntry(swift: swift, others: others, folder: folder)] + ofLines
+    return [CommandOfAnEntry(swift: swift, others: others, folder: there)] + ofLines
   }
 
-  /// The commands of a shell's line, each in the folder that the `cd` before it names, within its parentheses. Those after a
-  /// `cd` to a place that only the shell knows (`cd "$1"`) are left out.
+  /// Where `env -C server` and `env --chdir=server` start the program that stands behind them in `words`: `folder` where
+  /// none of these does, nil where one goes to a place that is not known.
+  private func placeThatEnvGoesTo(by words: ArraySlice<String>, from folder: String) -> String? {
+    var here = folder
+    var left = words
+    var isOfEnv = false
+    while let word = left.popFirst() {
+      if (word as NSString).lastPathComponent == "env" {
+        isOfEnv = true
+        continue
+      }
+      guard isOfEnv else { continue }
+      let named: String?
+      switch word {
+      case "-C", "--chdir": named = left.popFirst()
+      case _ where word.hasPrefix("--chdir="): named = String(word.dropFirst("--chdir=".count))
+      case _ where word.hasPrefix("-C"): named = String(word.dropFirst(2))
+      case "-u", "--unset", "-P":
+        left = left.dropFirst()
+        continue
+      default:
+        isOfEnv = word.hasPrefix("-") || word.contains("=")
+        continue
+      }
+      guard let there = named.flatMap({ placeNamed($0, from: here) }) else { return nil }
+      here = there
+    }
+    return here
+  }
+
+  /// Nil where only the shell knows it (`"$1"`, `~`, `-`), or it is outside the repository.
+  private func placeNamed(_ word: String, from folder: String) -> String? {
+    word.isEmpty || word.contains(/^[~+-]|\$/) ? nil : fromTheRoot(word, in: folder)
+  }
+
+  /// The commands of a shell's line, each in the folder that the `cd`, `pushd` or `popd` before it goes to, within its
+  /// parentheses, or its own `env -C`. Those in a place that is not known (`cd "$1"`) are left out.
   private func commands(ofALine line: String, in folder: String) -> [CommandOfAnEntry] {
     var found: [CommandOfAnEntry] = []
     var open = [OpenInALine(folder: folder, isPrinted: false)]
@@ -396,14 +440,25 @@ extension DescriptionReader {
     let parts = partsOfALine(line)
     for (index, part) in parts.enumerated() {
       let words = Self.words(in: part.text)
-      if let here = open[open.count - 1].folder, let first = words.first {
-        if first == "cd" {
-          let named = words.dropFirst().filter { $0 != "--" && !$0.contains(">") }
-          let isKnown = named.count == 1 && named.first?.contains(/^[$~-]|\$/) == false
-          open[open.count - 1].folder =
-            isKnown ? named.first.flatMap { fromTheRoot($0, in: here) } : nil
-        } else {
-          let at = words.firstIndex(of: "swift")
+      let given = Self.withoutRedirections(words.dropFirst()).filter { $0 != "--" }
+      let its = open[open.count - 1].folder
+      switch words.first {
+      case nil: break
+      case "cd", "pushd":
+        if words.first == "pushd" {
+          // alone or with a number it turns those it left round, which is not followed
+          let isAFolder = given.count == 1 && !given[0].hasPrefix("+") && !given[0].hasPrefix("-")
+          open[open.count - 1].leftByPushd =
+            isAFolder ? open[open.count - 1].leftByPushd + [its] : []
+        }
+        open[open.count - 1].folder =
+          given.count == 1 ? its.flatMap { placeNamed(given[0], from: $0) } : nil
+      case "popd":
+        let last = open[open.count - 1].leftByPushd.popLast() ?? nil
+        open[open.count - 1].folder = given.isEmpty ? last : nil
+      default:
+        let at = words.firstIndex(of: "swift")
+        if let its, let here = placeThatEnvGoesTo(by: words[..<(at ?? words.count)], from: its) {
           let swift = at.flatMap { SwiftWords(Array(words[($0 + 1)...])) }
           let others =
             if let at, let swift { Array(words[..<at]) + swift.ofItsProgram } else { words }
@@ -415,7 +470,9 @@ extension DescriptionReader {
       if part.end == "`" { isInBackticks.toggle() }
       if opens {
         open.append(
-          OpenInALine(folder: open[open.count - 1].folder, isPrinted: part.opensASubstitution))
+          OpenInALine(
+            folder: open[open.count - 1].folder, leftByPushd: open[open.count - 1].leftByPushd,
+            isPrinted: part.opensASubstitution))
       } else if part.end == ")" || part.end == "`", open.count > 1 {
         let closed = open.removeLast()
         if closed.isPrinted {
@@ -447,10 +504,24 @@ extension DescriptionReader {
         .drop { ["!", "{", "if", "then", "else", "do", "while", "until"].contains($0) })
   }
 
-  /// A shell's line cut at what ends a command. A quoted one is not told from another.
+  /// The words but `>/dev/null`, `2> log` and their like.
+  private static func withoutRedirections(_ words: ArraySlice<String>) -> [String] {
+    var kept: [String] = []
+    var left = words
+    while let word = left.popFirst() {
+      if !word.contains(where: { "<>".contains($0) }) {
+        kept.append(word)
+      } else if word.hasSuffix(">") || word.hasSuffix("<") {
+        left = left.dropFirst()
+      }
+    }
+    return kept
+  }
+
+  /// A shell's line cut at what ends a command, one that a `\` continues being one. A quoted one is not told from another.
   private func partsOfALine(_ line: String) -> [PartOfALine] {
     var parts: [PartOfALine] = []
-    var rest = line[...]
+    var rest = line.replacing("\\\n", with: "")[...]
     while let at = rest.firstIndex(where: { $0.isNewline || ";&|()`".contains($0) }) {
       parts.append(PartOfALine(text: rest[..<at], end: rest[at]))
       rest = rest[rest.index(after: at)...]

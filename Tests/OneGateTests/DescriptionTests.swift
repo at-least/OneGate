@@ -376,9 +376,16 @@ private func smoke(_ keys: String) -> String {
   "if ! cd scripts/../server 2>/dev/null; then exit 1; fi; swift build -c release | tail -1",
   "cd scripts && (cd ../server && true) && swift build -c release --package-path ../server",
   "x=`cd scripts; pwd`; cd server\nswift build -c release",
+  "cd scripts; pushd ../server > /dev/null; swift build -c release; popd",
+  "cd server; pushd ../scripts; true; popd >/dev/null; swift build -c release",
+  "cd server && pushd $1; popd; swift build -c release",
+  "env -C server A=1 swift build -c release", "A=1 env -u B --chdir=server swift build -c release",
+  "cd scripts && env --chdir ../server swift build -c release",
+  "cd server && swift build \\\n  -c release",
 ])
 func aBuildInTheFolderAShellsLineGoesToIsThatFoldersPackages(line: String) throws {
-  let build = "\"run\": [\"sh\", \"-c\", \"\(line.replacing("\n", with: "\\n"))\"], \"fix\": \"b\""
+  let build =
+    "\"run\": [\"sh\", \"-c\", \"\(line.replacing("\\\n", with: "\\\\\\n").replacing("\n", with: "\\n"))\"], \"fix\": \"b\""
   let step = #""run": ["scripts/fuzz.sh", "server/.build/release/judge"]"#
   let refused = try #require(onABuildOfAnotherPart(build, step: step))
   let asked = "\"run\": [\"swift\", \"build\", \"-c\", \"release\", \"--package-path\", \"server\"]"
@@ -390,10 +397,42 @@ func aBuildInTheFolderAShellsLineGoesToIsThatFoldersPackages(line: String) throw
   }
 }
 
+/// Where no shell reads the words, `env` goes there all the same, and what it runs or runs under is there.
+@Test func aBuildInTheFolderThatEnvGoesToIsThatFoldersPackages() {
+  let step = #""run": ["scripts/fuzz.sh", "server/.build/release/judge"]"#
+  for (build, isOfServer) in [
+    (#""run": ["env", "-C", "server", "swift", "build", "-c", "release"]"#, true),
+    (#""run": ["env", "-Cserver", "sh", "-c", "swift build -c release"]"#, true),
+    (#""under": ["env", "--chdir", "server"], "run": ["swift", "build", "-c", "release"]"#, true),
+    (
+      #""run": ["env", "-C", "../scripts", "swift", "build", "-c", "release"], "in": "server""#,
+      false
+    ),
+    (
+      #""under": ["env", "-C", "/"], "run": ["swift", "build", "-c", "release"], "in": "server""#,
+      false
+    ),
+  ] {
+    let refused = onABuildOfAnotherPart("\(build), \"fix\": \"b\"", step: step)
+    #expect(
+      refused?.contains("runs on a build that the check a/build makes")
+        == (isOfServer ? true : nil),
+      "\(build): \(refused ?? "")")
+  }
+  let taken = onABuildOfAnotherPart(
+    buildOfServer, step: #""run": ["env", "-C", "server", ".build/release/judge"]"#)
+  #expect(taken?.contains("runs on a build that the check a/build makes") == true, "\(taken ?? "")")
+}
+
 /// A package that the line does not tell is none that a refusal could name.
 @Test(arguments: [
   "cd scripts && swift build -c release", "cd \\\"$1\\\" && swift build -c release",
   "cd && swift build -c release --package-path server", "cd - ; swift build -c release",
+  "cd server; pushd ../scripts; swift build -c release", "cd server; popd; swift build -c release",
+  "cd server; pushd; swift build -c release", "cd server; pushd +1; swift build -c release",
+  "cd server; pushd +1; popd; swift build -c release",
+  "cd server; env -C ../scripts swift build -c release",
+  "cd server; env --chdir=$1 swift build -c release",
   "swift build -c release --package-path $1", "swift build -c release --scratch-path /kites",
 ])
 func aBuildInAFolderThatTheLineDoesNotTellIsPassedOver(line: String) {

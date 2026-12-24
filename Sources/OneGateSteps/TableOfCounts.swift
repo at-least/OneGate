@@ -49,13 +49,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "6de03837f65788a86d93ff0429623567626417ddf12ca1ab789910373f464530"
+package let hashOfWhatRunsAStep = "526e6904320d4dfe11ad4aa7131a9f2230e4f124e6fa1e50ca04efdd17498774"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "6de03837: whose crash failed the tests of a step of \"xcodebuild-test\" is told beside the refusal, "
+  "526e6904: whose crash failed the tests of a step of \"xcodebuild-test\" is told beside the refusal, "
   + "by one reading of what Xcode holds, which is read only where macOS wrote or dated a report since the "
   + "tests began, and with the libraries of a simulator left out, and which run is refused is as the "
   + "raised count says; a check has reads and passes of its own beside the steps, a part that every check "
@@ -64,8 +64,8 @@ package let whyNoOtherCountIsRaised =
   + "reads, and what they read is asked in a build folder of the call's own; an entry that runs on a "
   + "build which a step it does not need, one after it or another part makes, and may not have made of "
   + "these files, by the words of each, those of what it runs under and of what it is given, and the "
-  + "folder that a line goes to, within a substitution too, a program with no name told being of any "
-  + "build there, is refused as the description is read, one of a run of all too; OneGate's own work "
+  + "folder that a line or env goes to, within a substitution too, a program with no name told being of "
+  + "any build there, is refused as the description is read, one of a run of all too; OneGate's own work "
   + "starts no more programs at once than there are processors, and the folder the gate is in is asked in "
   + "Environment.swift alone; a step that runs is started, ended and judged as before, for the same "
   + "reads, words, counts and tools"
