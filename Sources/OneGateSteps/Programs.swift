@@ -74,10 +74,11 @@ package let secondTryVariable = "ONE_GATE_SECOND_TRY"
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
 /// its simctl. `start` is given the variables without those of `variablesOfOneGate`; with `keepsItsFiles` those that
-/// `environment` gives are the program's own, and stay.
+/// `environment` gives are the program's own, and stay. Without `saysWhatToInstall` the refusal of a program that is not
+/// found is the library's in the container too, with its `notOnThePath`.
 private func started(
   _ words: [String], environment: ProgramEnvironment = .ofThisProcess(), isOwn: Bool = false,
-  keepsItsFiles: Bool = false,
+  keepsItsFiles: Bool = false, saysWhatToInstall: Bool = true,
   by start: (_ environment: ProgramEnvironment) throws -> ProcessRunner.Running
 ) throws -> ProcessRunner.Running {
   let given = environment.given
@@ -89,12 +90,14 @@ private func started(
     return try start(
       environment.without(
         variablesOfOneGate.filter { !keepsItsFiles || given[$0] == nil }))
-  } catch let refused as Refused {
+  } catch let refused as Refused where saysWhatToInstall {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
   }
 }
 
 /// A refusal of a program no folder of the PATH holds, with what to install where the gate is in its container, else nil.
+/// Its `notOnThePath` is nil, as the library lets no caller give one: whether a program is found is asked by
+/// `attemptWhereItIsFound`, and never of a refusal that comes from here.
 private func refusedInTheContainer(_ refused: Refused, beginning: String = "") -> Refused? {
   guard isInTheContainer, let missing = refused.notOnThePath else { return nil }
   return Refused(
@@ -122,7 +125,20 @@ package struct Running: ~Copyable, Sendable {
     endingWithin grace: Int = ProcessRunner.Running.secondsToEnd,
     atASignal: AtASignal = .endsAsWork
   ) throws {
-    program = try started(words, environment: environment) {
+    try self.init(
+      words, in: folder, environment: environment, input: input, output: output, errors: errors,
+      endingWithin: grace, atASignal: atASignal, saysWhatToInstall: true)
+  }
+
+  fileprivate init(
+    _ words: [String], in folder: String?, environment: ProgramEnvironment,
+    input: String = "/dev/null", output: OutputDestination, errors: OutputDestination,
+    endingWithin grace: Int = ProcessRunner.Running.secondsToEnd,
+    atASignal: AtASignal = .endsAsWork, saysWhatToInstall: Bool
+  ) throws {
+    program = try started(
+      words, environment: environment, saysWhatToInstall: saysWhatToInstall
+    ) {
       try ProcessRunner.Running(
         words, in: folder, environment: $0, input: input, output: output, errors: errors,
         endingWithin: grace, atASignal: atASignal)
@@ -380,10 +396,34 @@ package func attempt(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   stoppingAfter seconds: Int = programBound
 ) throws -> (end: End, text: OutputAndErrors) {
+  try attempt(
+    words, in: folder, environment: environment, stoppingAfter: seconds, saysWhatToInstall: true)
+}
+
+/// As `attempt`, for a caller to which it is an answer that the program is not found: nil where no folder of the PATH holds
+/// it, in the container as outside.
+func attemptWhereItIsFound(
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+  stoppingAfter seconds: Int = programBound
+) throws -> (end: End, text: OutputAndErrors)? {
+  do {
+    return try attempt(
+      words, in: folder, environment: environment, stoppingAfter: seconds, saysWhatToInstall: false)
+  } catch let refused as Refused where refused.notOnThePath?.program == words.first {
+    try refuseIfInterrupted()
+    return nil
+  }
+}
+
+private func attempt(
+  _ words: [String], in folder: String?, environment: ProgramEnvironment,
+  stoppingAfter seconds: Int, saysWhatToInstall: Bool
+) throws -> (end: End, text: OutputAndErrors) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
     let end = try Running(
-      words, in: folder, environment: environment, output: .file(output), errors: .file(output)
+      words, in: folder, environment: environment, output: .file(output), errors: .file(output),
+      saysWhatToInstall: saysWhatToInstall
     ).wait(stoppingAfter: seconds)
     let text = try printed(by: words, to: output, whichEndedWith: end)
     // an XCTest's alone has no reader of its own, as Swift Testing's counts have

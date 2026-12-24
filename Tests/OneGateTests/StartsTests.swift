@@ -31,6 +31,23 @@ import Testing
   }
 }
 
+/// The container's refusal of a program that is not found is in words of its own; the question for a tool's version is
+/// answered as it is outside.
+@Test func aToolThatIsNotFoundInTheContainerIsNotTakenForOneOfNoKnownVersion() async {
+  await #expect(processExitsWith: .success) {
+    unsafe setenv(insideVariable, "a test", 1)
+    let tools = [
+      ("p/lint", ["no-such-java", "-version"]), ("p/unit", ["/no/bin/java", "-version"]),
+    ]
+    .map {
+      ToolOfAStep(.java, for: $0.0, askedBy: $0.1, environment: [:], in: nil)
+    }
+    let here = try VersionsOfTools(root: "/").here(Set(tools))
+    try #require(here.notFound == ["p/lint's java", "p/unit's java"], "\(here)")
+    try #require(here.unknown == [:], "\(here)")
+  }
+}
+
 /// A gate among the programs would write its own place and its own end over this one's, and in a second try take itself
 /// for one too.
 @Test func noProgramIsGivenWhatThisGateAloneWasTold() async {
