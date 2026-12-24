@@ -349,6 +349,31 @@ private func copied(
   }
 }
 
+/// The differences and the patches are git's to the byte: a byte that is no UTF-8 and the CR of a last line that ends in
+/// CR LF, both of which a text of this program's would lose.
+@Test func aRangesDifferencesAreGivenToTheByte() throws {
+  try inRepository(["README.md": "a\n", "secrets/key": "k\n"]) { folder in
+    let a = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let line = Data([UInt8(ascii: "k"), 0xE9, UInt8(ascii: "\r"), UInt8(ascii: "\n")])
+    try line.write(to: URL(fileURLWithPath: "\(folder)/latin.txt"))
+    try commit("A line of Latin 1", in: folder)
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let range = ReviewRange(
+      branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date())
+    let beside = "\(folder)/../range"
+    let form = try copyOfARange(range, of: folder, into: "\(folder)/../copy", beside: beside)
+    try #require(form != .history)
+    for given in [
+      "whole-from-\(a.prefix(12)).diff", "commits/0001-\(tip.prefix(12)).patch",
+    ] {
+      let written = try Data(contentsOf: URL(fileURLWithPath: "\(beside)/\(given)"))
+      #expect(
+        written.suffix(line.count + 1) == Data("+".utf8) + line,
+        "\(given): \(String(decoding: written, as: UTF8.self).debugDescription)")
+    }
+  }
+}
+
 /// The path that keeps a range from being given as its history is said as the file is named, not as git quotes it.
 @Test func aSecretsPathOutsideASCIIIsSaidAsItIsNamed() throws {
   try copied([["secrets/é": "SECRET\n"]]) { _, range, _, _, form in
