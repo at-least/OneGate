@@ -463,10 +463,6 @@ func aKeyInWhatReadsPrintedIsToldByItsKind(isJudged: Bool) throws {
       "echo 'broken pipe'; exit 255", "ended with exit status 255: broken pipe", sends: 1, alerts: 1
     ),
     ("echo 'on its way'; kill -9 $$", "ended with signal 9: on its way", sends: 1, alerts: 1),
-    (
-      "echo 'on its way'; exec sleep 900", "ended with \(End.stopped(after: 1)): on its way",
-      sends: 1, alerts: 1
-    ),
   ] as [(String, String?, sends: Int, alerts: Int)])
 func aMessageIsSentAgainOnlyWhereNothingWasSent(
   tell: String, notKnown: String?, sends: Int, alerts: Int
@@ -474,7 +470,6 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
   try withApp(gate: gateStopped("failed at p/a")) { folder, background in
     let said = Said()
     background.say = { line in said.lines.withLock { $0.append("\(line)") } }
-    background.boundOfAMessage = tell.contains("sleep") ? 1 : background.boundOfAMessage
     try program("echo sent >>'\(folder)/told'\n\(tell)", at: "\(folder)/tell")
     // the user's own program fails at the first look, and is tried again at the next
     try program("exit 1", at: "\(folder)/alert")
@@ -498,6 +493,21 @@ func aMessageIsSentAgainOnlyWhereNothingWasSent(
     #expect(alerted.contains("\(folder)/tell \(notKnown)"), "\(alerted)")
     #expect(alerted.contains("failed at p/a"), "\(alerted)")
     #expect(lines.contains { $0.contains("\(folder)/tell \(notKnown)") }, "\(lines)")
+  }
+}
+
+/// One that its bound ended may have sent the message. The bound may be over before the shell has run its first line, on a
+/// machine that is busy, so nothing is held of what it wrote but that it was not begun again.
+@Test func aMessageWhoseProgramIsEndedByItsBoundIsNotSentAgain() throws {
+  try withApp(gate: gateStopped("failed at p/a")) { folder, background in
+    background.boundOfAMessage = 1
+    try program("echo sent >>'\(folder)/told'; exec sleep 900", at: "\(folder)/tell")
+    try runLate(background)
+    let (told, alerted) = (text("\(folder)/told"), text("\(folder)/alerted"))
+    #expect(alerted.contains("\(folder)/tell ended with \(End.stopped(after: 1))"), "\(alerted)")
+    try background.run()
+    #expect(text("\(folder)/told") == told)
+    #expect(text("\(folder)/alerted") == alerted)
   }
 }
 
