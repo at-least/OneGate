@@ -562,21 +562,13 @@ func aUITestThatFailedForACrashThatMayBeItsOwnOrBesideAnotherFailureStaysAFailur
     "/MoreTests.xctest/KiteTests names no UUID, by which a report is told to be of these tests or not"
   ),
   (
-    // as many as macOS keeps, with the one of the crash
-    [
+    // the one of a crash of the tests found no room, and one of before was dated anew for it
+    kept(24, of: "xctest").merging([
+      "reports/\(old)": report(of: "KiteTests"),
       "run-does":
-        #"for i in $(seq 100001 100024); do cp "$state/written/"* "$state/reports/xctest-2126-12-24-$i.ips"; done; cp "$state/written/"* "$state/reports/"; exit 65"#
-    ],
-    "/reports holds 25 reports of crashes of xctest, and macOS keeps 25 of one name (rm \""
-  ),
-  (
-    // the one of the crash found no room, and another's of before was dated anew for it
-    [
-      "reports/xctest-2025-12-24-140101.ips": report(of: "MoreTests", in: "parse(_:)"),
-      "run-does":
-        #"touch "$state/reports/"*; cp "$state/written/"* "$state/reports/"; exit 65"#,
-    ],
-    "as macOS may have written no report of it, as it dated an old one anew, "
+        #"touch "$state/reports/\#(old)"; cp "$state/written/"* "$state/reports/"; exit 65"#,
+    ]) { $1 },
+    "as macOS may have written no report of it, as it dated an old one of the same crash anew, which names KiteTests: "
   ),
 ])
 func aCrashOfWhichAReportMayBeMissingIsNotToldAsAnothers(more: [String: String], why: String) throws
@@ -618,9 +610,9 @@ func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
   #expect(full.end == .exited(0), "\(full.text)")
   #expect(
     full.says(
-      "tests: \(full.reports) holds 25 reports of crashes of \(process), and macOS keeps 25 of one name "
-        + "(rm \"\(full.reports)/\(process)-\"[0-9][0-9][0-9][0-9]-*.ips makes room): whether a process of these tests crashed as it exited "
-        + "is not known, as its report may not have been written\n"), "\(full.text)")
+      "tests: whether a process of these tests crashed as it exited is not known, as its report may not have been written: "
+        + "\(full.reports) holds 25 reports of crashes of \(process), and macOS keeps 25 of one name; this makes room for "
+        + "more, by the oldest: rm \(full.reports)/\(process)-"), "\(full.text)")
   for others in [kept(24, of: process), kept(25, of: "Swallow")] {
     let ran = try run(planted.merging(others) { $1 })
     #expect(ran.end == .exited(0), "\(ran.text)")
@@ -628,33 +620,62 @@ func aFolderWithNoRoomForTheReportOfACrashIsSaidBesideThePass(
   }
 }
 
+/// Each failure has a report of its own there, though the folder has no room for one more, which is said beside it.
+@Test func aCrashOfAnotherRepositorysTestsIsToldThoughTheFolderIsFull() throws {
+  let fills = { (planted: [String: String]) in kept(24, of: "xctest").merging(planted) { $1 } }
+  let ran = try runOfTestsThatFail(
+    ["flies()": [crash()]], reports: [first: report()], adding: fills([:]))
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.contains(nothingIsToBeMended), "\(ran.text)")
+  #expect(ran.stopped.contains(#""isOfAnothersCrash":true"#), "\(ran.stopped)")
+  #expect(
+    ran.text.contains(
+      "tests: whether another process crashed as these tests ran may not have been reported: \(ran.reports) holds 25 "
+    ),
+    "\(ran.text)")
+  let command = try #require(ran.text.firstMatch(of: /by the oldest: (rm .*)/)?.output.1)
+  #expect(!command.contains(first), "\(command)")
+  // the one of a second failure found no room
+  let missing = try runOfTestsThatFail(
+    ["flies()": [crash()], "lands()": [crash()]], reports: [first: report()], adding: fills([:]))
+  #expect(!missing.text.contains(nothingIsToBeMended), "\(missing.text)")
+  #expect(
+    missing.text.contains("; \(missing.reports) holds 25 reports of crashes of xctest"),
+    "\(missing.text)")
+}
+
+private let old = "xctest-2025-12-24-140101.ips"
+
 /// For a crash that macOS has no room for it may date an old report of the same crash anew. That is no report of a crash
-/// of now, though it be of these tests' bundle, and it tells that there was one.
-@Test(arguments: ["0f0ee4b2-1b5e-3b1d-9c1a-0a53e1d6d0c5", ownIdentifier])
-func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(identifier: String) throws {
-  let old = "xctest-2025-12-24-140101.ips"
-  let dated = [
-    old: report(of: "KiteTests", identifier),
-    "Swallow-2025-12-24-140101.ips": report(process: "Swallow"),
-  ]
-  func ran(with names: [String]) throws -> Ran {
-    try run(
-      [
-        "run-does": names.map { #"touch "$state/reports/\#($0)""# }.joined(separator: "\n")
-      ].merging(dated.map { ("reports/\($0.key)", $0.value) }) { $1 })
-  }
-  let anothers = try ran(with: ["Swallow-2025-12-24-140101.ips"])
-  #expect(anothers.end == .exited(0), "\(anothers.text)")
-  let ran = try ran(with: Array(dated.keys))
+/// of now, and it tells that there was one: of these tests where it names their program, by its name, as another build of
+/// it has another UUID, or names none.
+@Test(arguments: [
+  (report(of: "KiteTests"), "names KiteTests"),
+  (report(of: "KiteTests", ownIdentifier), "names KiteTests"),
+  (report(of: "xctest"), "names no program"), ("", "tells nothing, as "),
+])
+func aReportOfBeforeThatMacOSDatedAnewTellsOfACrashWithNone(dated: String, why: String) throws {
+  let anew = ["run-does": #"touch "$state/reports/\#(old)""#, "reports/\(old)": dated]
+  // another thing dated it, as it had room for a new one
+  let withRoom = try run(anew.merging(kept(23, of: "xctest")) { $1 })
+  #expect(withRoom.end == .exited(0), "\(withRoom.text)")
+  let ran = try run(anew.merging(kept(24, of: "xctest")) { $1 })
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(
     ran.says(
       "every test passed, but a process that held them may have crashed as it exited: since they began macOS had a crash of "
-        + "a process named xctest, and it may have written no report of it, as it dated an old one anew, which it does once "
-        + "it keeps 25 of one name: \(ran.reports)/\(old)\n"), "\(ran.text)")
-  #expect(
-    ran.says("run it again: rm \"\(ran.reports)/xctest-\"[0-9][0-9][0-9][0-9]-*.ips"), "\(ran.text)"
-  )
+        + "a process named xctest, and it may have written no report of it, as it dated an old one of the same crash anew, "
+        + "which \(why)"), "\(ran.text)")
+  let command = try #require(
+    ran.text.firstMatch(of: /run it again: .* by the oldest: (rm .*)/)?.output.1, "\(ran.text)")
+  #expect(!command.contains(old), "\(command)")
+}
+
+/// The crash it was dated anew for is the same, and so another repository's as the old one is.
+@Test func aReportOfAnotherRepositorysCrashDatedAnewRefusesNoStep() throws {
+  let ran = try run(
+    kept(25, of: "xctest").merging(["run-does": #"touch "$state/reports/"*"#]) { $1 })
+  #expect(ran.end == .exited(0), "\(ran.text)")
 }
 
 #if os(macOS)

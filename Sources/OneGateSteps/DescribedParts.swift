@@ -485,7 +485,7 @@ private final class DescribedRun {
           builtIn: "\(root)/\(tests.derivedData)", since: reportsBefore,
           hasFailedOtherwise: output.contains(startedAgain)
             || tests.refusal(listed: listed.on, ran: asIfTheyPassed) != nil,
-          asking: questions)
+          asking: questions, say: { steps.say("\(running.entry.name): \($0)") })
       case .failure(let error):
         crash = .besideTheFailure(
           "whether a test failed for the crash of another process is not known, as the run's record could not be read by "

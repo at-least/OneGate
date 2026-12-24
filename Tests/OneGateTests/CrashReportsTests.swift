@@ -14,18 +14,65 @@ import Testing
       try FileManager.default.setAttributes(
         [.modificationDate: start.addingTimeInterval(seconds)], ofItemAtPath: "\(folder)/\(name)")
     }
-    try write(["old.ips": "{}", "renewed.ips": "{}", "old.spin": "{}"], in: folder)
-    for name in ["old.ips", "renewed.ips"] { try date(name, -9) }
+    let kept = (100_001...100_024).map { "a-2026-12-24-\($0).ips" }
+    let renewed = "a-2026-12-24-100000.ips"
+    for name in kept + [renewed, "a-2026-12-24.spin"] {
+      try write([name: "{}"], in: folder)
+      try date(name, -9)
+    }
     let before = try CrashReportsHeld(in: folder)
-    try write(["new.ips": "{}", "late.ips": "{}", "new.spin": "{}"], in: folder)
-    try date("late.ips", -1)
-    try date("renewed.ips", 1)
+    let (new, late) = ("a-2026-12-24-120000.ips", "a-2026-12-24-120000.0002.ips")
+    try write([new: "{}", late: "{}", "new.spin": "{}"], in: folder)
+    try date(late, -1)
+    try date(renewed, 1)
     let now = try CrashReportsHeld(in: folder)
-    #expect(now.written(since: before) == ["\(folder)/late.ips", "\(folder)/new.ips"])
-    #expect(now.renewed(since: before) == ["\(folder)/renewed.ips"])
+    #expect(now.written(since: before) == [late, new].map { "\(folder)/\($0)" })
+    #expect(now.renewed(ofA: "a", since: before) == ["\(folder)/\(renewed)"])
+    #expect(now.renewed(ofA: "b", since: before) == [])
     let none = try CrashReportsHeld(in: "\(folder)/none")
     #expect(none.written(since: before) == [])
-    #expect(now.written(since: none).count == 4)
+    #expect(now.written(since: none).count == 27)
+    #expect(now.renewed(ofA: "a", since: none) == [])
+  }
+}
+
+/// A person or an agent types it: it takes the oldest of that process alone, few of them, whatever the names hold, and
+/// none that bears a date since the run began, which may tell of a crash of its time.
+@Test(arguments: ["xctest", "Kite's \"$(touch made)`touch made`", "Kite-2026"])
+func theCommandThatMakesRoomDeletesTheOldestOfThatNameAlone(process: String) throws {
+  try inFolder { folder in
+    let files = FileManager.default
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let names = (100_001...100_026).map { "\(process)-2026-12-24-\($0).ips" }
+    let others = ["\(process)-2026-x-2020-01-01-100000.ips", "\(process)-notes.ips", "x.ips"]
+    for (age, name) in (names + others).enumerated() {
+      try write([name: "{}"], in: folder)
+      // the later its name the older it is
+      try files.setAttributes(
+        [.modificationDate: start.addingTimeInterval(-Double(age))],
+        ofItemAtPath: "\(folder)/\(name)")
+    }
+    let before = try CrashReportsHeld(in: folder)
+    let new = "\(process)-2026-12-24-120000.000.ips"
+    try write([new: "{}"], in: folder)
+    // the oldest of all bears a date since
+    try files.setAttributes([.modificationDate: Date()], ofItemAtPath: "\(folder)/\(names[25])")
+    let said = try #require(
+      try CrashReportsHeld(in: folder).saidOfNoRoom(for: process, since: before))
+    let command = try #require(said.components(separatedBy: "by the oldest: ").last)
+    _ = try answer(["sh", "-c", command], in: folder)
+    let left = try files.contentsOfDirectory(atPath: folder).sorted()
+    // 27 were there, of which 2 more than macOS keeps
+    #expect(left == (names[..<20] + [names[25], new] + others).sorted(), "\(said)")
+  }
+}
+
+@Test func aFolderWhoseReportsAreAllOfTheRunNamesNoCommandThatDeletesThem() throws {
+  try inFolder { folder in
+    let before = try CrashReportsHeld(in: folder)
+    for time in 100_001...100_025 { try write(["a-2026-12-24-\(time).ips": "{}"], in: folder) }
+    let said = try #require(try CrashReportsHeld(in: folder).saidOfNoRoom(for: "a", since: before))
+    #expect(!said.contains("rm "), "\(said)")
   }
 }
 

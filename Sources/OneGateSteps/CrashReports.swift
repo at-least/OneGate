@@ -51,18 +51,16 @@ func reportsOfCrashes(
   let folder = questions.reports
   let processes = processes(ofTheTestsBuiltIn: derivedData)
   let now: CrashReportsHeld
-  let written: [String]
-  let allRenewed: [String]
+  let then: CrashReportsHeld
   do {
-    let before = try before.get()
+    then = try before.get()
     now = try CrashReportsHeld(in: folder)
-    written = now.written(since: before)
-    allRenewed = now.renewed(since: before)
   } catch {
     throw Refused(
       "whether a process that held them crashed as it exited is not known, as macOS's reports of crashes in "
         + "\(folder) cannot be read: \(error)")
   }
+  let written = now.written(since: then)
   do {
     let own = try crashes(toldBy: written, ofTheTestsBuiltIn: derivedData).own
     if !own.isEmpty { return own.map(\.path) }
@@ -74,18 +72,19 @@ func reportsOfCrashes(
         + written.joined(separator: ", "))
   }
   for process in processes {
-    let renewed = allRenewed.filter { isReport($0, ofA: process) }
-    guard renewed.isEmpty else {
+    let noRoom = now.saidOfNoRoom(for: process, since: then)
+    let renewed = now.renewed(ofA: process, since: then)
+    if let why = try whyOneMayBeOfTheTests(among: renewed, builtIn: derivedData) {
       throw Refused(
         "a process that held them may have crashed as it exited: since they began macOS had a crash of a process named "
-          + "\(process), and it \(saidOfRenewed(renewed))\nmake room for its next report, and run it again: "
-          + removingReports(ofA: process, in: folder))
+          + "\(process), and it \(why)\nmake room for its next report, and run it again"
+          + (noRoom.map { ": \($0)" } ?? ""))
     }
-  }
-  for process in processes where now.count(ofA: process) >= reportsMacOSKeeps {
-    say(
-      "\(saidOfFull(now, ofA: process, in: folder)): whether a process of these tests crashed as it exited is not known, as its report may not have been "
-        + "written")
+    if let noRoom {
+      say(
+        "whether a process of these tests crashed as it exited is not known, as its report may not have been written: "
+          + noRoom)
+    }
   }
   return []
 }
@@ -137,9 +136,11 @@ func whatKeepsTheReportsFromBeingWhole(_ questions: QuestionsAfterXcodesTests) t
 /// The reports of crashes a folder of macOS's holds at a time, each with the file's date. A Mac that never wrote one has no
 /// such folder.
 struct CrashReportsHeld {
+  private let folder: String
   private var dates: [String: Date] = [:]
 
   init(in folder: String) throws {
+    self.folder = folder
     let files = FileManager.default
     guard files.fileExists(atPath: folder) else { return }
     for name in try files.contentsOfDirectory(atPath: folder) where name.hasSuffix(".ips") {
@@ -154,24 +155,61 @@ struct CrashReportsHeld {
     dates.keys.filter { before.dates[$0] == nil }.sorted()
   }
 
-  /// Those of `before` that macOS dated anew since, as a crash came for which it had no room (`reportsMacOSKeeps`).
-  func renewed(since before: CrashReportsHeld) -> [String] {
-    dates.filter { path, date in before.dates[path].map { $0 < date } ?? false }.keys.sorted()
+  /// Those of `process` that were there at `before` and that macOS dated anew since, as a crash came for which it had no room
+  /// (`reportsMacOSKeeps`): so none where fewer stood there than it keeps, where something else dated them.
+  func renewed(ofA process: String, since before: CrashReportsHeld) -> [String] {
+    let written = written(since: before).count { isReport($0, ofA: process) }
+    guard before.of(process).count + written >= reportsMacOSKeeps else { return [] }
+    return of(process).filter { path in
+      before.dates[path].map { $0 < dates[path] ?? .distantPast } ?? false
+    }
   }
 
-  func count(ofA process: String) -> Int { dates.keys.count { isReport($0, ofA: process) } }
+  /// What is said of a folder that has no room for a report of `process`, with the command that makes some; nil where there
+  /// is room. That takes the oldest away, one of them being enough for one report, and none that bears a date since
+  /// `before`, which may be what tells of a crash of the run's time.
+  func saidOfNoRoom(for process: String, since before: CrashReportsHeld) -> String? {
+    let all = of(process)
+    if all.count < reportsMacOSKeeps { return nil }
+    let old = all.filter { before.dates[$0] != nil && before.dates[$0] == dates[$0] }
+      .sorted { (dates[$0] ?? .distantPast, $0) < (dates[$1] ?? .distantPast, $1) }
+      .prefix(all.count - reportsMacOSKeeps + reportsRoomIsMadeFor)
+    return
+      "\(folder) holds \(all.count) reports of crashes of \(process), and macOS keeps \(reportsMacOSKeeps) of one name"
+      + (old.isEmpty
+        ? ", all written since the run began: once they are read, take some away"
+        : "; this makes room for more, by the oldest: \(typedInAShell(["rm"] + old))")
+  }
+
+  private func of(_ process: String) -> [String] {
+    dates.keys.filter { isReport($0, ofA: process) }.sorted()
+  }
 }
 
-/// The end of a sentence that begins with macOS and a crash it had.
-func saidOfRenewed(_ reports: [String]) -> String {
-  "may have written no report of it, as it dated an old one anew, which it does once it keeps \(reportsMacOSKeeps) of one "
-    + "name: \(reports.joined(separator: ", "))"
-}
+/// How many reports the command has room for that takes the oldest away.
+private let reportsRoomIsMadeFor = 3
 
-/// Of a folder that holds as many reports of processes of one name as macOS keeps, or more.
-func saidOfFull(_ held: CrashReportsHeld, ofA process: String, in folder: String) -> String {
-  "\(folder) holds \(held.count(ofA: process)) reports of crashes of \(process), and macOS keeps \(reportsMacOSKeeps) of "
-    + "one name (\(removingReports(ofA: process, in: folder)) makes room)"
+/// The end of a sentence that says why a crash that macOS dated an old report anew for may have been of the tests built in
+/// `derivedData`, with that report: the old one is of the same crash (`reportsMacOSKeeps`), so where each of `renewed`
+/// names other programs than these the crash was of others, and this is nil. They are told by their names, as an earlier
+/// build of the same has other UUIDs.
+func whyOneMayBeOfTheTests(
+  among renewed: [String], builtIn derivedData: String
+) throws -> String? {
+  if renewed.isEmpty { return nil }
+  let built = try ProgramsBuilt(in: derivedData)
+  for path in renewed {
+    let why: String
+    do {
+      guard let programs = try CrashReport(readFrom: path)?.programs else { continue }
+      let these = programs.filter(built.names.contains)
+      if !programs.isEmpty, these.isEmpty { continue }
+      why = these.isEmpty ? "names no program" : "names \(these.joined(separator: ", "))"
+    } catch { why = "tells nothing, as \(error)" }
+    return
+      "may have written no report of it, as it dated an old one of the same crash anew, which \(why): \(path)"
+  }
+  return nil
 }
 
 /// Whether macOS named the file for a crash of a process of the name `process`: `xctest-2026-12-24-101500.ips`, a part of
@@ -181,11 +219,6 @@ func isReport(_ path: String, ofA process: String) -> Bool {
   guard file.hasPrefix("\(process)-") else { return false }
   return file.dropFirst(process.count + 1)
     .wholeMatch(of: /\d{4}-\d\d-\d\d-\d{6}(?:\.\d+)?\.ips/) != nil
-}
-
-/// The command that removes the reports of a process of the name.
-private func removingReports(ofA process: String, in folder: String) -> String {
-  "rm \"\(folder)/\(process)-\"[0-9][0-9][0-9][0-9]-*.ips"
 }
 
 /// The names of the processes that run the test bundles built in `derivedData`, by which macOS names their reports: of a

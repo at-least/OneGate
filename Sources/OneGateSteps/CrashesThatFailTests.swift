@@ -42,7 +42,7 @@ extension XcodeTestsRan {
   func crashThatFailedTests(
     builtIn derivedData: String, since before: Result<CrashReportsHeld, any Error>,
     hasFailedOtherwise: Bool,
-    asking questions: QuestionsAfterXcodesTests
+    asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
   ) throws -> CrashThatFailedTests? {
     let crashes = crashes
     if crashes.isEmpty { return nil }
@@ -53,8 +53,9 @@ extension XcodeTestsRan {
       + "for, whichever repository's tests the process held"
     let own: [CrashReport]
     let reports: [CrashReport]
+    let noRoom: String?
     do {
-      (own, reports) = try reportsOfTheCrashes(
+      (own, reports, noRoom) = try reportsOfTheCrashes(
         of: processes, since: before, inTestsBuiltIn: derivedData, asking: questions)
     } catch let refused as Refused {
       try refuseIfInterrupted()
@@ -72,9 +73,15 @@ extension XcodeTestsRan {
         return .besideTheFailure(
           "\(whatFailed): \(CrashReport.whoseIsNotKnown), as no report of its own tells of the crash of \(crash.process)"
             + "\(crash.symbol.map { " in \($0)" } ?? "") that failed \(test)\(named(reports.map(\.path), of: processes))"
+            + (noRoom.map { "; \($0)" } ?? "")
         )
       }
       others.append(left.remove(at: its))
+    }
+    // each failure has its report, so none of them is one there was no room for
+    if let noRoom {
+      say(
+        "whether another process crashed as these tests ran may not have been reported: \(noRoom)")
     }
     let whose = others.map { "\($0.programs.joined(separator: ", ")) (\($0.path))" }
       .joined(separator: " and ")
@@ -95,46 +102,44 @@ private func named(_ paths: [String], of processes: [String]) -> String {
     : "; those written since the run began: \(paths.joined(separator: ", "))"
 }
 
-/// Of the reports macOS wrote since `before`, those of what this run built, and where there is none, those of `processes`. It throws a refusal that begins with `CrashReport.whoseIsNotKnown` where they do not tell of each
-/// crash, or not whether it was of this run.
+/// Of the reports macOS wrote since `before`, those of what this run built, and where there is none, those of
+/// `processes`, with what is said where the folder has no room for one more of theirs. It throws a refusal that begins
+/// with `CrashReport.whoseIsNotKnown` where they do not tell of each crash, or not whether it was of this run.
 private func reportsOfTheCrashes(
   of processes: [String], since before: Result<CrashReportsHeld, any Error>,
   inTestsBuiltIn derivedData: String, asking questions: QuestionsAfterXcodesTests
-) throws -> (own: [CrashReport], reports: [CrashReport]) {
+) throws -> (own: [CrashReport], reports: [CrashReport], noRoom: String?) {
   let notWhole = try whatKeepsTheReportsFromBeingWhole(questions)
   let folder = questions.reports
   var paths: [String] = []
   func notKnown(as why: String) -> Refused {
     Refused("\(CrashReport.whoseIsNotKnown), as \(why)\(named(paths, of: processes))")
   }
-  func ofThese(_ reports: [String]) -> [String] {
-    reports.filter { path in processes.contains { isReport(path, ofA: $0) } }
-  }
   let now: CrashReportsHeld
-  let written: [String]
-  let renewed: [String]
+  let then: CrashReportsHeld
   do {
-    let before = try before.get()
+    then = try before.get()
     now = try CrashReportsHeld(in: folder)
-    written = now.written(since: before)
-    renewed = ofThese(now.renewed(since: before))
   } catch {
     throw notKnown(as: "macOS's reports of crashes in \(folder) cannot be read: \(error)")
   }
-  paths = ofThese(written)
+  let written = now.written(since: then)
+  paths = written.filter { path in processes.contains { isReport(path, ofA: $0) } }
   let own: [CrashReport]
   let others: [CrashReport]
+  let mayBeOwn: String?
   do {
     (own, others) = try crashes(toldBy: written, ofTheTestsBuiltIn: derivedData)
+    mayBeOwn = try whyOneMayBeOfTheTests(
+      among: processes.flatMap { now.renewed(ofA: $0, since: then) }, builtIn: derivedData)
   } catch {
     try refuseIfInterrupted()
     throw notKnown(as: "\(error)")
   }
-  if !own.isEmpty { return (own, []) }
-  if !renewed.isEmpty { throw notKnown(as: "macOS \(saidOfRenewed(renewed))") }
-  for process in processes where now.count(ofA: process) >= reportsMacOSKeeps {
-    throw notKnown(as: saidOfFull(now, ofA: process, in: folder))
-  }
+  let noRoom = processes.compactMap { now.saidOfNoRoom(for: $0, since: then) }
+    .joined(separator: "; ")
+  if !own.isEmpty { return (own, [], nil) }
+  if let mayBeOwn { throw notKnown(as: "macOS \(mayBeOwn)") }
   if let notWhole { throw notKnown(as: notWhole) }
-  return ([], others.filter { paths.contains($0.path) })
+  return ([], others.filter { paths.contains($0.path) }, noRoom.isEmpty ? nil : noRoom)
 }
