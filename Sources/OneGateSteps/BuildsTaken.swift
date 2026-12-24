@@ -23,15 +23,24 @@ private struct BuildOfAPackage {
 
   /// Whether what `taken` takes lies there once this one is made.
   func gives(_ taken: BuildOfAPackage) -> Bool {
-    guard package == taken.package, folder == taken.folder,
-      taken.configuration == nil || configuration == taken.configuration,
-      taken.buildSystem == nil || buildSystem == taken.buildSystem
-    else { return false }
+    guard liesWhereItIsTaken(taken) else { return false }
     return switch (what, taken.what) {
     case (.tests, _), (.everything, .everything), (.everything, .product): true
     case (.product(let made), .product(let wanted)): made == wanted
     case (.everything, .tests), (.product, _): false
     }
+  }
+
+  /// Whether what `taken` takes may lie there once this one is made: any build in that place, where the words do not tell
+  /// the name of the program that is taken.
+  func mayGive(_ taken: BuildOfAPackage) -> Bool {
+    gives(taken) || taken.what == .product(nil) && liesWhereItIsTaken(taken)
+  }
+
+  private func liesWhereItIsTaken(_ taken: BuildOfAPackage) -> Bool {
+    package == taken.package && folder == taken.folder
+      && (taken.configuration == nil || configuration == taken.configuration)
+      && (taken.buildSystem == nil || buildSystem == taken.buildSystem)
   }
 
   /// What makes it, run at the repository's root.
@@ -228,19 +237,21 @@ extension DescriptionReader {
     func made(by entry: DescribedEntry, of its: DescribedPart) -> BuildOfAPackage? {
       runs(entry, of: its, on: system) ? buildsMade(by: entry).first { $0.gives(taken) } : nil
     }
+    // a line of its own that builds a program and runs it by the folder that swift prints is sound, whatever its name
+    func mayBeMade(by entry: DescribedEntry) -> Bool {
+      runs(entry, of: part, on: system) && buildsMade(by: entry).contains { $0.mayGive(taken) }
+    }
     let reads = "\"\(DescriptionKey.reads.rawValue)\""
     let anothers = "the build that lies there then be another branch's"
     let part = description.parts[at]
     let entry = (part.checks + part.steps)[index]
     var found: Maker?
     let checksBefore = part.checks[..<min(index, part.checks.count)]
-    if ([entry] + checksBefore).contains(where: { made(by: $0, of: part) != nil }) {
-      return nil
-    }
+    if ([entry] + checksBefore).contains(where: mayBeMade) { return nil }
     let needed = needs(of: entry, in: part)
     for step in part.steps.prefix(max(0, index - part.checks.count)) {
+      if step.reads == nil || needed.contains(step.name), mayBeMade(by: step) { return nil }
       guard let build = made(by: step, of: part) else { continue }
-      if step.reads == nil || needed.contains(step.name) { return nil }
       found =
         found
         ?? Maker(
@@ -391,9 +402,7 @@ extension DescriptionReader {
           let isPrinted = index > 0 && parts[index - 1].opensASubstitution
           if swift?.showsItsFolder == true, isPrinted, parts.indices.contains(index + 1) {
             // what stands right behind it is a path in that folder
-            let behind = parts[index + 1].text
-            let path = behind.hasPrefix("/") ? Self.words(in: behind).first : nil
-            command.takesOfItsFolder = .product(path.map { ($0 as NSString).lastPathComponent })
+            command.takesOfItsFolder = .product(Self.program(behind: parts[index + 1].text))
           }
           found.append(command)
         }
@@ -407,6 +416,15 @@ extension DescriptionReader {
       }
     }
     return found
+  }
+
+  /// `judge` of the `/judge --all` that stands behind the folder of a build, whose quote may end first (`"$(…)"/judge`); nil
+  /// where no name stands there, or one that only the shell knows.
+  private static func program(behind text: Substring) -> String? {
+    let path = text.prefix { !$0.isWhitespace }.filter { !"\"'".contains($0) }
+    guard path.hasPrefix("/"), !path.contains("$"), let name = path.split(separator: "/").last
+    else { return nil }
+    return String(name)
   }
 
   /// The words of one command of a shell's line, without its quotes and what stands before a command there.

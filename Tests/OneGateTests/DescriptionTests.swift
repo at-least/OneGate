@@ -421,6 +421,31 @@ func anEntryThatTakesNoBuildOfAnotherPartIsTaken(step: String) {
   #expect(refused == nil, "\(refused ?? "")")
 }
 
+/// Each builds the one program that it runs, whose name stands behind a quote, or is not told where a variable holds the
+/// folder.
+@Test(arguments: [
+  "bin=$(swift build -c release --show-bin-path) && $bin/judge",
+  "\\\"$(swift build -c release --show-bin-path)\\\"/judge --all",
+  "\\\"$(swift build -c release --show-bin-path)/judge\\\"",
+  "$(swift build -c release --show-bin-path)/$1",
+])
+func aProgramRunByTheFolderThatSwiftPrintsIsOfTheBuildThatTheLineOrItsPartMakes(line: String) {
+  let build = "swift build -c release --product judge"
+  func step(_ line: String) -> String {
+    "\"run\": [\"sh\", \"-c\", \"\(line)\"], \"in\": \"server\""
+  }
+  func refused(checks: String = "", _ line: String) -> String? {
+    onABuildOfAnotherPart(buildOfServer, checks: checks, step: step(line))
+  }
+  #expect(refused(line)?.contains("runs on a build that the check a/build makes") == true)
+  #expect(refused("\(build) && \(line)") == nil)
+  let check = "{\"check\": \"own\", \(step(build)), \"fix\": \"b\"}"
+  #expect(refused(checks: check, line) == nil)
+  // one of another configuration makes nothing that is taken
+  let debug = check.replacing("release", with: "debug")
+  #expect(refused(checks: debug, line)?.contains("the check a/build makes") == true)
+}
+
 /// A key no place takes may be a later version's, on a machine that has it not yet, so the refusal says so beside its fix.
 @Test func aKeyThatIsNotKnownIsRefusedWithTheNearestOrEachTaken() {
   #expect(
