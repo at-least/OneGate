@@ -29,4 +29,4 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "67a6d23d75e18d77b973afc6f395651d8ad002496206c1cc1452fad640d716d4"
+package let hashOfWhatRunsAStep = "4e6a15af2ee5b595156007114a88817648d9eb901bf891a619a6d62f234fc5c5"

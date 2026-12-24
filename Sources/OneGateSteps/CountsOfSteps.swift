@@ -159,13 +159,18 @@ package struct LastPass: Sendable {
   /// The OneGate that gave the pass.
   let version: String
   let counts: CountsWritten
+  /// Those its steps ran with, `node v22.1.0`.
+  let tools: Set<String>
   /// The files that differ from the commit's now.
   let changed: [String]
 
-  package init(commit: String, version: String, counts: CountsWritten, changed: [String]) {
+  package init(
+    commit: String, version: String, counts: CountsWritten, tools: Set<String>, changed: [String]
+  ) {
     self.commit = commit
     self.version = version
     self.counts = counts
+    self.tools = tools
     self.changed = changed
   }
 }

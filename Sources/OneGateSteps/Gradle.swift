@@ -310,14 +310,9 @@ private let javaOnThePath: String? = {
   return end == .exited(0) ? nil : "\(text.asOneLog)"
 }()
 
-/// Gradle or detekt's program started where its Java does not run: refused before it starts, as the gate's fix for a
-/// failed task would point the wrong way. Gradle's wrapper runs the `JAVA_HOME` given to the start, set by `env`, or
-/// the gate's own, and detekt's words the `java` on the PATH.
-func javaRefusal(
-  _ words: [String], environment: [String: String] = [:],
-  java: (_ home: String?) -> String? = javaAnswer
-) -> String? {
-  let homes: [String?] = started(words).compactMap { each in
+/// The `JAVA_HOME` of each Java that the words start by Gradle's wrapper or detekt's words, nil for the one on the PATH.
+func homesOfJava(startedBy words: [String], environment: [String: String]) -> [String?] {
+  started(words).compactMap { each in
     guard case .program(let name, let rest, let setting) = each else { return nil }
     if name == "gradlew" {
       return .some(
@@ -326,6 +321,16 @@ func javaRefusal(
     }
     return startsDetekt(name, rest) ? .some(nil) : nil
   }
+}
+
+/// Gradle or detekt's program started where its Java does not run: refused before it starts, as the gate's fix for a
+/// failed task would point the wrong way. Gradle's wrapper runs the `JAVA_HOME` given to the start, set by `env`, or
+/// the gate's own, and detekt's words the `java` on the PATH.
+func javaRefusal(
+  _ words: [String], environment: [String: String] = [:],
+  java: (_ home: String?) -> String? = javaAnswer
+) -> String? {
+  let homes = homesOfJava(startedBy: words, environment: environment)
   guard let answer = homes.compactMap({ java($0) }).first else { return nil }
   return
     "\(words.joined(separator: " ")) needs a Java runtime, and none runs here (\(answer)): run this part where Java "

@@ -38,7 +38,7 @@ struct NotNoted: Error, CustomStringConvertible {
 }
 
 /// Tells of the pass of every step that is recorded here for HEAD's files: a git note on the commit, its record's line
-/// (`entry(of:on:counts:)`, with what was left to another system, as `; left to macOS: app`), pushed to origin, where `one-gate passed` reads it on any machine.
+/// (`entry(of:on:counts:)`, with the tools and what was left to another system, as `; left to macOS: app`), pushed to origin, where `one-gate passed` reads it on any machine.
 func notePass(
   of names: [String], on toolchain: String, for systems: [GateSystem], in repository: Repository,
   say: (Line) -> Void
@@ -181,7 +181,7 @@ private func read(_ note: String) -> (parts: Set<String>, left: Set<String>) {
   func names(_ text: String) -> Set<String> {
     Set((text.components(separatedBy: ": ").last ?? "").split(separator: " ").map(String.init))
   }
-  return (names(whole[0]), Set(leftToTheOther(in: note)))
+  return (names(String(whole[0].prefix { $0 != ";" })), Set(leftToTheOther(in: note)))
 }
 
 /// What a line of a record or a note says was left to the other system, in the line's order.

@@ -89,6 +89,11 @@ private func ran(in folder: String) -> [String] {
     .xcodebuildTest:
       #""xcodebuild-test": {"project": "A.xcodeproj", "scheme": "A", "destination": "platform=macOS", "derived-data": "d"}"#,
   ]
+  // what OneGate starts for one beside Swift, whose version its pass is of
+  let tool: [KindOfAStep: Substring] = [
+    .nodeTest: "node", .gradleTest: "java", .gradleDetekt: "java", .detekt: "java",
+    .xcodebuildTest: "Xcode",
+  ]
   #expect(Set(kinds.keys).union([.swiftTest]) == Set(KindOfAStep.allCases))
   let steps = kinds.map { kind, entry in
     "{\"step\": \"\(kind.rawValue)\", \"reads\": [\"sdk\", \"web\", \"A.xcodeproj\"], \(entry)}"
@@ -104,7 +109,29 @@ private func ran(in folder: String) -> [String] {
       let line = try #require(
         try? String(contentsOfFile: record, encoding: .utf8), "\(kind): \(said)")
       #expect(StepEnd(line: line)?.counts.kinds.keys.sorted() == [kind.rawValue], "\(line)")
+      let tools = StepEnd(line: line)?.tools.map { $0.prefix { $0 != " " } }
+      #expect(tools == tool[kind].map { [$0] } ?? [], "\(line)")
     }
+  }
+}
+
+/// As Gradle's wrapper takes it, whatever `java` is on the PATH.
+@Test func aGradleTestsPassIsOfTheJavaOfItsOwnJavaHome() throws {
+  let step =
+    #"{"step": "sdk", "gradle-test": {"project": "sdk", "task": "test", "sources": ["sdk/src"]}, "#
+    + #""environment": {"JAVA_HOME": "FOLDER/jdk"}, "reads": ["sdk"]}"#
+  try inRepository([
+    "sdk/gradlew": "", "sdk/src/A.kt": "@Test fun a() {}\n",
+    "jdk/bin/java": "#!/bin/sh\necho 'openjdk version \"99.0.1\" 2030-01-01' >&2\n",
+  ]) { folder in
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: "\(folder)/jdk/bin/java")
+    try write(
+      [descriptionFile: described(step.replacing("FOLDER", with: folder))], in: folder)
+    let said = try run(folder).said
+    let record = "\(folder)/.git/gate-records/steps/p/sdk"
+    let line = try #require(try? String(contentsOfFile: record, encoding: .utf8), "\(said)")
+    #expect(StepEnd(line: line)?.tools == ["java 99.0.1"], "\(line)")
   }
 }
 

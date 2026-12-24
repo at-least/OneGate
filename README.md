@@ -279,8 +279,9 @@ is `true` is left out where it is not so.
   nothing else of the standard, as the mend of a finding would change it.
 - `"simulator-keepers"` names the files of the one repository that keeps a Mac's own simulators, which the rule on
   simulators, below, leaves; a file in which that rule finds nothing is refused there.
-- A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`. The others know a tool's
-  tests, and refuse a run that passed with fewer than there are:
+- A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`: a step names in its
+  `"reads"` the file that pins the version of a tool it starts, as nobody else knows which that is ("The two runs",
+  below). The others know a tool's tests, and refuse a run that passed with fewer than there are:
   - `"swift-test"` runs the built tests of a package, of the `"targets"` and `"suites"` named; a check before it builds
     them, by `swift build --build-tests`. OneGate lists the package's tests once (the check `test-list`), and refuses a
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
@@ -759,25 +760,30 @@ A step's `reads` are its prerequisites, as a Makefile's are: listed by the gate'
 is skipped when what it tests changed. So a gate has two runs:
 
 - `one-gate test`, before each commit: every check, and each test step that has not passed for the files it reads;
-  neither where `one-gate test --all` passed for the tree as it is on this system. What a step passed for is kept in
-  git's folder, by the files' contents, so it holds on every branch and worktree of the clone, and after a run that
-  another step failed: once that is mended, only what the mend touches runs. What `one-gate.json` says of the step and
-  of those it rests on is read too, and nothing else of that file; but a step with no end kept, below, runs where any of
-  that file changed. A step's pass is of the counts of what every step goes through and of what one of its kind
-  (`"run"`, `"swift-test"`) does, and of the kinds of what it rests on: the checks of its part, and the steps it needs.
-  They stand in Sources/OneGateSteps/TableOfCounts.swift with what their last change made stricter. So a pass stands
-  under another version of OneGate, which the line of a skipped step names, until one that raised a count of its: a step
-  that runs for that alone says so, with what is stricter now, once for each raise. A step with no end kept is skipped
-  too when nothing it reads changed since the last commit every step passed for on this system, by a pass that has its
-  counts, whichever version gave it: the newest of HEAD's last commits, as many as `commitsLookedBack` in
-  Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its notes being fetched, for
-  some two seconds, where they may tell of a newer one. With none, as on a system the gate was just given, each step
-  runs that has no pass of its own. One that failed when it last ran for the files it reads runs until it passed, a step
-  that says `"always-runs"` runs each time, and a tree that may not be the files runs every step. It records what each
-  step passed for, and no pass of the tree, as a step that names too few paths would be skipped unseen. So a step may be
-  skipped beside one that runs, and needs nothing another step made: what two steps share is made by a check, or by
-  whichever of them needs it first. Its last line names the steps it skipped, which the commit's `Untested:` then names,
-  and says how many commits came since that last pass of every step.
+  neither where `one-gate test --all` passed for the tree as it is on this system, whatever tools the machine has by
+  now. What a step passed for is kept in git's folder, by the files' contents, so it holds on every branch and worktree
+  of the clone, and after a run that another step failed: once that is mended, only what the mend touches runs. What
+  `one-gate.json` says of the step and of those it rests on is read too, and nothing else of that file; but a step with
+  no end kept, below, runs where any of that file changed. A step's pass is of the counts of what every step goes
+  through and of what one of its kind (`"run"`, `"swift-test"`) does, and of the kinds of what it rests on: the checks
+  of its part, and the steps it needs. They stand in Sources/OneGateSteps/TableOfCounts.swift with what their last
+  change made stricter. So a pass stands under another version of OneGate, which the line of a skipped step names, until
+  one that raised a count of its: a step that runs for that alone says so, with what is stricter now, once for each
+  raise. A pass is of the Swift too, and of the version of each tool that OneGate starts itself for the step or for what
+  it rests on: the Node of `"node-test"`, the Java that starts Gradle or detekt, the Xcode of `"xcodebuild-test"`. Each
+  is asked once in a run, and a step that runs since one is another says which. What a `"run"` starts nobody knows, nor
+  what an `"under"` puts before a tool: its writer names in `"reads"` the file that pins that version (`.nvmrc`,
+  `mise.toml`, a lock), and where none does, a new version of it runs no step again before `one-gate test --all`. A step
+  with no end kept is skipped too when nothing it reads changed since the last commit every step passed for on this
+  system, by a pass that has its counts and tools, whichever version gave it: the newest of HEAD's last commits, as many
+  as `commitsLookedBack` in Sources/OneGate/Record.swift, whose pass this clone recorded or origin has a note of, its
+  notes being fetched, for some two seconds, where they may tell of a newer one. With none, as on a system the gate was
+  just given, each step runs that has no pass of its own. One that failed when it last ran for the files it reads runs
+  until it passed, a step that says `"always-runs"` runs each time, and a tree that may not be the files runs every
+  step. It records what each step passed for, and no pass of the tree, as a step that names too few paths would be
+  skipped unseen. So a step may be skipped beside one that runs, and needs nothing another step made: what two steps
+  share is made by a check, or by whichever of them needs it first. Its last line names the steps it skipped, which the
+  commit's `Untested:` then names, and says how many commits came since that last pass of every step.
 - `one-gate test` begins once the machine has `memoryForARun` in Sources/OneGate/Memory.swift free, and waits for it
   itself, saying so, as long as `waitForMemory` in Sources/OneGate/Memory.swift waits. The check is at the start alone:
   a run takes more later, and several begun together each see the same free memory.

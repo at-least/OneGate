@@ -1,21 +1,27 @@
 import Foundation
 
 /// How a step ended, as a line of its record says it: by which OneGate, for which system, Swift and counts, and for what,
-/// the ids of what it reads and what `one-gate.json` says of it.
+/// the ids of what it reads and what `one-gate.json` says of it. The tools it ran with follow the Swift.
 struct StepEnd: Equatable {
   let passed: Bool
   let version: String
   /// `Linux, Swift 6.4.3`.
   let on: String
+  /// `node v22.1.0`, of what OneGate starts for it (`ToolOfAStep`).
+  let tools: Set<String>
   let counts: CountsWritten
   let what: String
 
   private static let marks = [(true, "passed by OneGate "), (false, "failed by OneGate ")]
 
-  init(passed: Bool, version: String, on: String, counts: CountsWritten, what: String) {
+  init(
+    passed: Bool, version: String, on: String, tools: Set<String>, counts: CountsWritten,
+    what: String
+  ) {
     self.passed = passed
     self.version = version
     self.on = on
+    self.tools = tools
     self.counts = counts
     self.what = what
   }
@@ -28,19 +34,34 @@ struct StepEnd: Equatable {
     guard parts.count == 3, let from = parts[1].range(of: ", \(CountsWritten.beginning)"),
       let counts = CountsWritten(parts[1][from.lowerBound...].dropFirst(2))
     else { return nil }
+    // the system, the Swift, and each tool
+    let on = parts[1][..<from.lowerBound].components(separatedBy: ", ")
     self.init(
-      passed: passed, version: String(parts[0]), on: String(parts[1][..<from.lowerBound]),
-      counts: counts, what: String(parts[2]))
+      passed: passed, version: String(parts[0]), on: on.prefix(2).joined(separator: ", "),
+      tools: Set(on.dropFirst(2)), counts: counts, what: String(parts[2]))
   }
 
   var line: String {
     let mark = passed ? Self.marks[0].1 : Self.marks[1].1
+    let on = ([self.on] + tools.sorted()).joined(separator: ", ")
     return "\(mark)\(version): \(on), \(counts): \(what)"
   }
 }
 
+/// A step as its passes are looked for and recorded: for what, by which counts and with which tools.
+struct StepOfARecord {
+  /// `<part>/<step>`.
+  let name: String
+  /// Its own kind and those of what it rests on, and the tools of those.
+  let kinds: Set<KindOfAStep>
+  let tools: Set<ToolOfAStep>
+  let paths: [String]
+  /// What `one-gate.json` says of it, in one line.
+  let says: String
+}
+
 /// How each test step ended, and for what: the ids git gives the paths it reads, and what `one-gate.json` says of it, on
-/// this system with this Swift, by the counts of what every step, one of its kind and those it rests on go through (`countsOfSteps`). So a
+/// this system with this Swift and the tools it runs, by the counts of what every step, one of its kind and those it rests on go through (`countsOfSteps`). So a
 /// step that passed runs once for the same files, on whatever branch or worktree of the clone, after another step's
 /// failure and under a later OneGate that holds it to the same too, and one that failed runs until it passed. In git's
 /// folder, as the trees' passes are, a file for each step in a folder for each part, a line for each end, the newest last.
@@ -50,18 +71,20 @@ package final class StepPasses: ~Sendable {
   private let on: String
   private let version: String
   let counts: CountsOfSteps
+  private let versions: VersionsOfTools
   private let ids: [String: String]
   /// False in a second try, whose failures alone are recorded.
   private let isRecordingPasses: Bool
   /// What `idsOfHEAD` answered, nil while no step has asked.
   private var idsOfHEADRead: [String: String]??
-  private var ended: [(step: String, paths: [String], says: String, end: StepEnd)] = []
-  /// What was said to be stricter now, of a count that was raised.
-  private var saidToBeRaised: Set<String> = []
+  private var ended: [(step: StepOfARecord, end: StepEnd)] = []
+  /// What was said of a count that was raised and of a tool that is another.
+  private var saidToRunAgain: Set<String> = []
 
-  /// `on` is the system and the Swift, `Linux, Swift 6.4.3`.
+  /// `on` is the system and the Swift, `Linux, Swift 6.4.3`, and `versions` answers for the other tools.
   package init(
-    of tree: String, in repository: Repository, on: String, recordingPasses: Bool = true,
+    of tree: String, in repository: Repository, on: String, asking versions: VersionsOfTools,
+    recordingPasses: Bool = true,
     version: String = oneGateVersion, counts: CountsOfSteps = countsOfSteps
   ) throws {
     self.repository = repository
@@ -69,29 +92,23 @@ package final class StepPasses: ~Sendable {
     self.on = on
     self.version = version
     self.counts = counts
+    self.versions = versions
     folder = try repository.recordFile(of: "steps")
     ids = try repository.ids(in: tree)
   }
 
-  /// How the step ended when it last ran for the files it reads as they are, by the counts of now; nil when it never did.
-  func lastEnd(
-    of step: String, of part: String, kinds: Set<KindOfAStep>, reading paths: [String],
-    saying says: String
-  ) -> StepEnd? {
-    guard let what = what(paths, saying: says, in: ids) else { return nil }
-    return lastEnd("\(part)/\(step)", by: counts.written(of: kinds), for: what)
+  /// How the step ended when it last ran for the files it reads as they are, by the counts and with the tools of now; nil
+  /// when it never did.
+  func lastEnd(of step: StepOfARecord) throws -> StepEnd? {
+    guard let what = what(step, in: ids) else { return nil }
+    return try lastEnd(of: step, for: what)
   }
 
   /// Whether the step failed when it last ran for the files it reads as the last commit holds them: what changed since
   /// may be its mend. Its newest end may be of another branch's files.
-  func failedForTheLastCommit(
-    _ step: String, of part: String, kinds: Set<KindOfAStep>, reading paths: [String],
-    saying says: String
-  ) throws -> Bool {
-    guard let ids = try idsOfHEAD(), let what = what(paths, saying: says, in: ids) else {
-      return false
-    }
-    return lastEnd("\(part)/\(step)", by: counts.written(of: kinds), for: what)?.passed == false
+  func failedForTheLastCommit(_ step: StepOfARecord) throws -> Bool {
+    guard let ids = try idsOfHEAD(), let what = what(step, in: ids) else { return false }
+    return try lastEnd(of: step, for: what)?.passed == false
   }
 
   /// Read once; nil when there is no commit yet.
@@ -102,48 +119,58 @@ package final class StepPasses: ~Sendable {
     return ids
   }
 
-  /// Why a step that has no end by the counts of now runs, where it would be skipped by a pass of before had no count been
-  /// raised since: by its own last end, or, with none kept, by `lastPass`, the newest commit every step passed for since
-  /// which nothing it reads changed. Nil where it runs for another reason, and where what was raised is said already.
-  func whyAPassOfBeforeIsNone(
-    _ step: String, of part: String, kinds: Set<KindOfAStep>, reading paths: [String],
-    saying says: String, lastPass: LastPass?
-  ) -> String? {
-    guard let what = what(paths, saying: says, in: ids) else { return nil }
-    let own = ends(of: "\(part)/\(step)").last { $0.on == on && $0.what == what }
+  /// Whether a whole run's pass serves the step: by its counts, and with each tool of its.
+  func serves(_ pass: LastPass, _ step: StepOfARecord) throws -> Bool {
+    try pass.counts.serve(step.kinds, by: counts)
+      && versions.said(of: step.tools).isSubset(of: pass.tools)
+  }
+
+  /// Why a step that has no end by the counts and the tools of now runs, where it would be skipped by a pass of before had
+  /// no count been raised since and no tool been another: by its own last end, or, with none kept, by `lastPass`, the
+  /// newest commit every step passed for since which nothing it reads changed. Nil where it runs for another reason, and
+  /// where the reason is said already.
+  func whyAPassOfBeforeIsNone(_ step: StepOfARecord, lastPass: LastPass?) throws -> String? {
+    guard let what = what(step, in: ids) else { return nil }
+    let own = ends(of: step).last { $0.on == on && $0.what == what }
     // one that failed is to run whatever the counts are
     if own?.passed == false { return nil }
     guard
-      let (counts, version) = own.map({ ($0.counts, $0.version) })
-        ?? lastPass.map({ ($0.counts, $0.version) })
+      let (counts, tools, version) = own.map({ ($0.counts, $0.tools, $0.version) })
+        ?? lastPass.map({ ($0.counts, $0.tools, $0.version) })
     else { return nil }
-    let raised = self.counts.raised(since: counts, for: kinds)
-      .filter { saidToBeRaised.insert($0).inserted }
-    if raised.isEmpty { return nil }
+    let others = try versions.said(of: step.tools).subtracting(tools).sorted().map { tool in
+      let name = tool.prefix { $0 != " " }
+      let before = tools.filter { $0.hasPrefix("\(name) ") }.sorted()
+      return "it runs with \(tool) now, and ran with "
+        + (before.isEmpty ? "no \(name) that its pass names" : before.joined(separator: " and "))
+    }
+    let whys = (self.counts.raised(since: counts, for: step.kinds) + others)
+      .filter { saidToRunAgain.insert($0).inserted }
+    if whys.isEmpty { return nil }
     return
       "runs again, though nothing it reads changed since it passed by OneGate \(version), as "
-      + raised.joined(separator: "; and ") + " (said of the first step alone that runs for it)"
+      + whys.joined(separator: "; and ") + " (said of the first step alone that runs for it)"
   }
 
-  func note(
-    _ step: String, of part: String, kinds: Set<KindOfAStep>, reading paths: [String],
-    saying says: String, passed: Bool
-  ) {
-    if !passed || isRecordingPasses, let what = what(paths, saying: says, in: ids) {
-      let end = StepEnd(
-        passed: passed, version: version, on: on, counts: counts.written(of: kinds), what: what)
-      ended.append(("\(part)/\(step)", paths, says, end))
-    }
+  func note(_ step: StepOfARecord, passed: Bool) throws {
+    guard !passed || isRecordingPasses, let what = what(step, in: ids) else { return }
+    let end = StepEnd(
+      passed: passed, version: version, on: on, tools: try versions.said(of: step.tools),
+      counts: counts.written(of: step.kinds), what: what)
+    ended.append((step, end))
   }
 
-  private func ends(of step: String) -> [StepEnd] {
-    ((try? String(contentsOfFile: "\(folder)/\(step)", encoding: .utf8)) ?? "").split(
+  private func ends(of step: StepOfARecord) -> [StepEnd] {
+    ((try? String(contentsOfFile: "\(folder)/\(step.name)", encoding: .utf8)) ?? "").split(
       separator: "\n"
     ).compactMap { StepEnd(line: String($0)) }
   }
 
-  private func lastEnd(_ step: String, by counts: CountsWritten, for what: String) -> StepEnd? {
-    ends(of: step).last { $0.on == on && $0.counts == counts && $0.what == what }
+  private func lastEnd(of step: StepOfARecord, for what: String) throws -> StepEnd? {
+    let (tools, counts) = (try versions.said(of: step.tools), counts.written(of: step.kinds))
+    return ends(of: step).last {
+      $0.on == on && $0.tools == tools && $0.counts == counts && $0.what == what
+    }
   }
 
   /// Records the ends noted, but of a step whose files changed while the gate ran. Answers the look at the files it took
@@ -153,22 +180,22 @@ package final class StepPasses: ~Sendable {
     let look = try repository.writeTree()
     if look.untrustedBecause != nil { return look }
     let now = try repository.ids(in: look.id)
-    for (step, paths, says, end) in ended where what(paths, saying: says, in: now) == end.what {
+    for (step, end) in ended where what(step, in: now) == end.what {
       if ends(of: step).last == end { continue }
-      try append(end.line, to: "\(folder)/\(step)")
-      if end.passed { tellOfTheRecord("the step \(step)") }
+      try append(end.line, to: "\(folder)/\(step.name)")
+      if end.passed { tellOfTheRecord("the step \(step.name)") }
     }
     return look
   }
 
-  /// Nil when one of the paths is not in the tree. `says` is what `one-gate.json` says of the step, in one line.
-  private func what(_ paths: [String], saying says: String, in ids: [String: String]) -> String? {
+  /// Nil when one of the paths is not in the tree.
+  private func what(_ step: StepOfARecord, in ids: [String: String]) -> String? {
     var read: [String] = []
-    for path in Set(paths.map(withoutEndingSlashes)).sorted() {
+    for path in Set(step.paths.map(withoutEndingSlashes)).sorted() {
       guard let id = ids[path] else { return nil }
       read.append("\(path)=\(id)")
     }
-    return "\(read.joined(separator: " ")) by \(says)"
+    return "\(read.joined(separator: " ")) by \(step.says)"
   }
 }
 

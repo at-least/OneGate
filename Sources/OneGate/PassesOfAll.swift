@@ -7,6 +7,8 @@ struct LineOfAPass: Equatable {
   let on: String
   let version: String
   let counts: CountsWritten
+  /// Those its steps ran with, `node v22.1.0`.
+  let tools: Set<String>
   /// The parts' names, as the line has them.
   let names: String
 
@@ -23,7 +25,8 @@ struct LineOfAPass: Equatable {
     self.version = String(version)
     self.counts = counts
     let names = line[end.upperBound...]
-    self.names = String(names[..<(names.range(of: leftMark)?.lowerBound ?? names.endIndex)])
+    self.names = String(names.prefix { $0 != ";" })
+    tools = OneGateSteps.tools(in: String(names))
   }
 }
 
@@ -42,21 +45,29 @@ func kindsRunHere(by parts: [Part]) -> Set<KindOfAStep> {
   }
 }
 
-/// A commit every step passed for, by which OneGate and which counts, and how many commits of HEAD came after it.
+/// The tools OneGate starts for those.
+func toolsRunHere(by parts: [Part]) -> Set<ToolOfAStep> {
+  parts.filter { $0.system == nil || $0.system == .current }.reduce(into: []) {
+    $0.formUnion($1.tools)
+  }
+}
+
+/// A commit every step passed for, by which OneGate, which counts and with which tools, and how many commits of HEAD came after it.
 struct CommitThatPassed {
   let commit: String
   let tree: String
   let after: Int
   let version: String
   let counts: CountsWritten
+  let tools: Set<String>
 }
 
 /// What a look for the last commits every step passed for came to.
 struct LookForPasses {
-  /// The newest commit by each counts that a pass was given by, the newest first, up to `servingEachStep`, beyond which
+  /// The newest commit by each counts and tools that a pass was given by, the newest first, up to `servingEachStep`, beyond which
   /// no step needs one.
   let passes: [CommitThatPassed]
-  /// The newest whose counts serve a step of each kind asked for.
+  /// The newest whose counts serve a step of each kind asked for, and which names each tool.
   let servingEachStep: CommitThatPassed?
   /// The commits it was looked for among, as a line that none was found says it: the last as many as the look's bound, or,
   /// where HEAD's history is shorter, all of it this clone holds, as a shallow one holds a part.
@@ -66,16 +77,18 @@ struct LookForPasses {
   var saidOfTheLastBefore: String? {
     guard servingEachStep == nil, let last = passes.first else { return nil }
     return
-      " by the counts of now, the last one before being \(last.commit.prefix(12)), by OneGate \(last.version)"
+      " by the counts and tools of now, the last one before being \(last.commit.prefix(12)), by OneGate \(last.version)"
   }
 }
 
 extension Repository {
   /// Looks for the newest of HEAD's last `bound` commits that every step of the parts `names` passed for on the system and
   /// with the Swift of `toolchain`, by the record of its tree or by the note of it, as GitHub's run leaves one, that this
-  /// clone holds: the newest whose counts serve a step of each of `kinds`, and the newer ones by others.
+  /// clone holds: the newest whose counts serve a step of each of `kinds` and which names each of `tools`,
+  /// and the newer ones by others.
   func lookForPasses(
     of names: [String], on toolchain: String, servingEach kinds: Set<KindOfAStep>,
+    with tools: Set<String>,
     by counts: CountsOfSteps = countsOfSteps, amongTheLast bound: Int = commitsLookedBack
   ) throws -> LookForPasses {
     let history = "HEAD's history in this clone"
@@ -101,14 +114,16 @@ extension Repository {
       let recorded = try linesOfARecord("\(folder)/\(words[1])")
       for line in (note + recorded.reversed()).compactMap(LineOfAPass.init)
       where line.on == on && line.names == parts
-        && !passes.contains(where: { $0.counts == line.counts })
+        && !passes.contains(where: { $0.counts == line.counts && $0.tools == line.tools })
       {
         passes.append(
           CommitThatPassed(
             commit: words[0], tree: words[1], after: after, version: line.version,
-            counts: line.counts))
+            counts: line.counts, tools: line.tools))
       }
-      if let whole = passes.first(where: { $0.counts.serve(kinds, by: counts) }) {
+      if let whole = passes.first(where: {
+        $0.counts.serve(kinds, by: counts) && tools.isSubset(of: $0.tools)
+      }) {
         return LookForPasses(passes: passes, servingEachStep: whole, among: among)
       }
     }
@@ -120,6 +135,7 @@ extension Repository {
     try look.passes.map {
       LastPass(
         commit: String($0.commit.prefix(12)), version: $0.version, counts: $0.counts,
+        tools: $0.tools,
         changed: try changed(from: $0.tree, to: tree))
     }
   }

@@ -89,8 +89,8 @@ if place == "gives-way" {
   // holds the lock named as the background's run does, says so in the file given, and ends when another run waits
   let words = CommandLine.arguments.dropFirst(2)
   giveWayToOtherRuns()
-  let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
-    try steps.step("waits", of: [.run]) {
+  let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) in
+    try steps.step("waits", of: [.run], with: []) {
       try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? ""))
       try run(["sleep", "900"], output: .ofThisProcess, errors: .ofThisProcess)
     }
@@ -441,9 +441,9 @@ if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-revie
   exit(0)
 }
 if place == "says" {
-  let part = Part("said", kinds: [.run]) { (steps) throws(PartStopped) in
+  let part = Part("said", kinds: [.run], tools: []) { (steps) throws(PartStopped) in
     try steps.check("passes") {}
-    try steps.step("fails", of: [.run]) { throw Refused("planted") }
+    try steps.step("fails", of: [.run], with: []) { throw Refused("planted") }
   }
   exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .all))
 }
@@ -459,8 +459,8 @@ if place == "reader-gone" {
   // a gate of a step whose program ignores SIGPIPE and writes the file given as it is asked to end, and which writes a
   // line once that program runs, whose reader is gone; its own lines are kept from there, as the first would end it sooner
   let cleaned = CommandLine.arguments.dropFirst(2).first ?? ""
-  let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
-    try steps.step("waits", of: [.run]) {
+  let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) in
+    try steps.step("waits", of: [.run], with: []) {
       let script = """
         trap '' PIPE
         trap ': >"$1"; exit' TERM
@@ -479,11 +479,11 @@ if place == "reader-gone" {
 }
 if place == "ended-by" {
   let by = CommandLine.arguments.dropFirst(2).first ?? ""
-  let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
+  let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) in
     let folder = try steps.folder
     print("folder \(folder)")
-    try steps.step("first", of: [.run], reads: ["a"]) {}
-    try steps.step("waits", of: [.run]) {
+    try steps.step("first", of: [.run], with: [], reads: ["a"]) {}
+    try steps.step("waits", of: [.run], with: []) {
       switch by {
       case "itself":
         try run(["true"], output: .ofThisProcess, errors: .ofThisProcess)
@@ -516,7 +516,7 @@ func program(asks: Bool) -> [String] {
     """
   return ["sh", "-c", script, "sh", forwarded]
 }
-let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
+let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) in
   defer {
     // to this process's own output, as a test holds what comes first there
     _ = try? Running(
@@ -525,12 +525,12 @@ let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
     ).wait(stoppingAfter: 600)
   }
   if place == "step" {
-    try steps.step("waits", of: [.run]) {
+    try steps.step("waits", of: [.run], with: []) {
       try run(program(asks: true), output: .ofThisProcess, errors: .ofThisProcess)
     }
-    try steps.step("after", of: [.run]) { print("after ran") }
+    try steps.step("after", of: [.run], with: []) { print("after ran") }
   } else if place == "before-wait-ignored" {
-    try steps.step("waits", of: [.run]) {
+    try steps.step("waits", of: [.run], with: []) {
       let running = try Running(
         [
           "sh", "-c", #"trap '' INT; : > "$1.ready"; sleep 900; echo "ended by itself""#, "sh",
@@ -540,9 +540,9 @@ let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
       raise(SIGINT)
       _ = try running.wait()
     }
-    try steps.step("after", of: [.run]) { print("after ran") }
+    try steps.step("after", of: [.run], with: []) { print("after ran") }
   } else if place == "before-wait" {
-    try steps.step("waits", of: [.run]) {
+    try steps.step("waits", of: [.run], with: []) {
       let running = try Running(
         program(asks: false), output: .ofThisProcess, errors: .ofThisProcess)
       // once the shell's trap is set
@@ -550,7 +550,7 @@ let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
       raise(SIGINT)
       _ = try running.wait()
     }
-    try steps.step("after", of: [.run]) { print("after ran") }
+    try steps.step("after", of: [.run], with: []) { print("after ran") }
   } else if place == "group" {
     let late = """
       sh -c ': > "$1.ready"; while kill -0 "$2" 2>/dev/null; do sleep 0.05; done; sleep 0.5; echo late > "$1"' \
@@ -560,11 +560,11 @@ let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
       kill -INT $PPID
       wait
       """
-    try steps.step("waits", of: [.run]) {
+    try steps.step("waits", of: [.run], with: []) {
       try run(["sh", "-c", late, "sh", forwarded], output: .ofThisProcess, errors: .ofThisProcess)
     }
   } else if place == "wait-up-to" {
-    try steps.step("waits", of: [.run]) {
+    try steps.step("waits", of: [.run], with: []) {
       // the program asks the gate to end once the gate says it is about to wait; one sent before the wait began would
       // be no wait's to refuse
       let script = """
@@ -579,7 +579,7 @@ let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
       _ = try running.wait(upTo: 900)
       print("wait returned")
     }
-    try steps.step("after", of: [.run]) { print("after ran") }
+    try steps.step("after", of: [.run], with: []) { print("after ran") }
   } else if place == "twice" {
     let script = """
       # the second once the gate has passed the first on, as two of one kind that wait are given as one; each sleep is
@@ -593,7 +593,7 @@ let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
       kill -INT $PPID
       sleep 900
       """
-    try steps.step("waits", of: [.run]) {
+    try steps.step("waits", of: [.run], with: []) {
       // its seconds to end by itself are as many, so a gate that waits them out is told from one that ends at once
       _ = try Running(
         starting: ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess,
@@ -601,24 +601,24 @@ let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
       ).wait()
     }
   } else if place == "in-process" {
-    try steps.step("raises", of: [.run]) { raise(SIGINT) }
-    try steps.step("after", of: [.run]) { print("after ran") }
+    try steps.step("raises", of: [.run], with: []) { raise(SIGINT) }
+    try steps.step("after", of: [.run], with: []) { print("after ran") }
   } else if place == "check-in-process" {
     try steps.check("raises") { raise(SIGINT) }
     try steps.check("after") { print("after ran") }
   } else if place == "defer" {
     defer { raise(SIGINT) }
-    try steps.step("first", of: [.run]) {}
+    try steps.step("first", of: [.run], with: []) {}
   } else if place == "between" {
     raise(SIGINT)
     try steps.check("after") { print("after ran") }
   } else if place == "between-step" {
     raise(SIGINT)
-    try steps.step("after", of: [.run]) { print("after ran") }
+    try steps.step("after", of: [.run], with: []) { print("after ran") }
   } else if place == "folder" || place == "folder-locked" {
     let folder = try steps.folder
     print("folder \(folder)")
-    try steps.step("raises", of: [.run]) {
+    try steps.step("raises", of: [.run], with: []) {
       if place == "folder-locked" {
         try FileManager.default.createDirectory(
           atPath: "\(folder)/locked/inside", withIntermediateDirectories: true)
@@ -628,15 +628,15 @@ let part = Part("held", kinds: [.run]) { (steps) throws(PartStopped) in
       raise(SIGINT)
     }
   } else if place == "passes" {
-    try steps.step("first", of: [.run]) {}
+    try steps.step("first", of: [.run], with: []) {}
   } else {
-    try steps.step("first", of: [.run]) {}
+    try steps.step("first", of: [.run], with: []) {}
     try steps.check("signals") {
       try run(["sh", "-c", "kill -INT $PPID"], output: .ofThisProcess, errors: .ofThisProcess)
     }
   }
 }
-let next = Part("next", kinds: [.run]) { _ in print("after ran") }
+let next = Part("next", kinds: [.run], tools: []) { _ in print("after ran") }
 let status = runGate(
   [part, next], repository: FileManager.default.currentDirectoryPath, run: .all
 ) { print($0) }

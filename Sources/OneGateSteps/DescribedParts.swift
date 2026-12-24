@@ -12,7 +12,8 @@ extension Description {
       let here = part.steps.filter { $0.onlyOn == nil || $0.onlyOn == .current }
       return Part(
         part.name, on: part.onlyOn,
-        kinds: here.reduce(into: []) { $0.formUnion(part.kinds(of: $1)) }
+        kinds: here.reduce(into: []) { $0.formUnion(part.kinds(of: $1)) },
+        tools: here.reduce(into: []) { $0.formUnion(part.tools(of: $1)) }
       ) {
         (steps) throws(PartStopped) in
         try DescribedRun(
@@ -35,6 +36,11 @@ extension DescribedPart {
   /// leaves for it may be another once that one is run otherwise.
   func kinds(of step: DescribedEntry) -> Set<KindOfAStep> {
     Set(([step] + restsOn(step)).map(\.kind.kindOfAStep))
+  }
+
+  /// The tools that OneGate starts for it and for what it rests on, whose versions its pass is of.
+  func tools(of step: DescribedEntry) -> Set<ToolOfAStep> {
+    Set(([step] + restsOn(step)).compactMap(\.tool))
   }
 
   /// Each check of the part, which stands before every step, and the steps that `step` needs or is tested by, with theirs.
@@ -178,7 +184,8 @@ private final class DescribedRun {
       return
     }
     let passed: Void? = try steps.step(
-      step.name, of: part.kinds(of: step), on: step.onlyOn, reads: reads,
+      step.name, of: part.kinds(of: step), with: part.tools(of: step), on: step.onlyOn,
+      reads: reads,
       onlyInAll: step.onlyInAll,
       ships: step.ships.map { Shipped($0.files, testedBy: $0.testedBy) },
       saying: part.says(of: step)

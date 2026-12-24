@@ -81,7 +81,8 @@ private func counts(everyStep: Int = 1, run: Int = 1, for sha256: String = "0a1b
   for passed in [true, false] {
     let end = StepEnd(
       passed: passed, version: "0.1.2", on: "Linux, Swift 6.4.3",
-      counts: counts().written(of: [.run]), what: "a=1 b: c=2 by {\"run\": [\"x: y\"]}")
+      tools: ["java 21.0.9", "node v22.1.0"], counts: counts().written(of: [.run]),
+      what: "a=1 b: c=2 by {\"run\": [\"x: y\"]}")
     #expect(StepEnd(line: end.line) == end, "\(end.line)")
   }
   let what = "a=1 by run"
@@ -108,7 +109,8 @@ private func run(
 ) throws -> [String] {
   let repository = try Repository(holding: folder)
   let passes = try StepPasses(
-    of: try repository.writeTree().id, in: repository, on: "Linux, Swift 6.4.3", version: version,
+    of: try repository.writeTree().id, in: repository, on: "Linux, Swift 6.4.3",
+    asking: VersionsOfTools(root: folder), version: version,
     counts: counts)
   let part = Part("p") { (run) throws(PartStopped) in
     for step in steps {
@@ -190,7 +192,7 @@ private func run(
   try inRepository(["a": "1"]) { (folder) throws in
     let steps = [("one", [KindOfAStep.run] as Set), ("tests", [.swiftTest])]
     let older = LastPass(
-      commit: "older", version: "0.1.0", counts: counts().written, changed: [])
+      commit: "older", version: "0.1.0", counts: counts().written, tools: [], changed: [])
     #expect(
       try run(steps, in: folder, version: "0.2.0", by: counts(run: 2), lastPasses: [older]) == [
         "p: one runs again, though nothing it reads changed since it passed by OneGate 0.1.0, as what a step of \"run\" "
@@ -202,7 +204,7 @@ private func run(
   }
   try inRepository(["a": "1"]) { (folder) throws in
     let changed = LastPass(
-      commit: "older", version: "0.1.0", counts: counts().written, changed: ["a"])
+      commit: "older", version: "0.1.0", counts: counts().written, tools: [], changed: ["a"])
     #expect(
       try run(
         [("one", [.run])], in: folder, version: "0.2.0", by: counts(run: 2), lastPasses: [changed])
