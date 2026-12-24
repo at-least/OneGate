@@ -337,7 +337,8 @@ struct PartTurn: Equatable {
 }
 
 /// The next open part of a path of `clone` read by `reviewer`, under its lock, as `reviewRange` reviews a range: its points
-/// written as findings first, then its line noted on the commit the path is read at. Which part is next is looked for once
+/// written as findings first, then its line noted on the commit the path is read at. One that a spent quota ended before it
+/// had written a point is noted nowhere, as a range is not. Which part is next is looked for once
 /// the lock is held (`partDueLongest`); nil where none is, which is said. A part whose files were left unread by a
 /// `turnsOfAPart`th turn is told to the repository's session.
 func readNextPart(
@@ -386,6 +387,21 @@ func readNextPart(
         try refuseIfInterrupted()
         // with none of its points kept, the part is read again as it was
         return review.failed(as: error, hasRun: false)
+      }
+    }
+    if case .quotaSpent = answered.end {
+      let hasPoints = !answered.given.points.isEmpty
+      say(
+        .passed(
+          "one-gate review: \(reviewer.name)'s quota is spent, so \(review.words) of \(repository) is not read to its "
+            + "end, and it is due as it was: the next run tries it again; "
+            + (hasPoints
+              ? "the \(answered.given.points.count) points it had written by then are kept"
+              : "nothing is noted, and the answer is \(review.answer) (\(seconds(since: began))s)"))
+      )
+      if !hasPoints {
+        return PartTurn(
+          words: review.words, end: answered.end, failure: answered.failure, isGivenUp: false)
       }
     }
     var unread: [String]?

@@ -207,8 +207,9 @@ system does not let it.
   someone asks. The command gives the next open part a turn, due or not, where the default branch's tip is reviewed. An
   entry that comes back ends the parts left of its files, and each run says how many are open, and how many
   findings that name files of the path were closed as not taken up. A range's spent quota is said and nothing of it is
-  noted or filed, so the range stays due as it was and the next run tries it again. A repository the reviewer has reviewed
-  no range of has a start noted on its default branch's tip, and its ranges begin after it.
+  noted or filed, so the range stays due as it was and the next run tries it again; so it is with a part, but for the
+  points it had written by then, which are kept and noted. A repository the reviewer has reviewed no range of has a start
+  noted on its default branch's tip, and its ranges begin after it.
   `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
   clone each plan, by each reviewer with no review of it noted (`plansToReview` in Sources/OneGate/PlanReview.swift says
   which are left to a reviewer that is new there), then by each reviewer one range of all, the one due longest

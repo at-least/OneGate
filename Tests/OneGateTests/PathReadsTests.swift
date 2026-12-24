@@ -43,7 +43,7 @@ private func newLines() throws -> [String] {
   let at = "2026-12-21T00:44:05+0800"
   #expect(
     read.map(\.end) == [
-      .points(3), .failed(at: at, unread: nil), .failed(at: at, unread: nil),
+      .points(3), .quotaSpent, .failed(at: at, unread: nil),
       .failed(at: at, unread: .files(["a port/x"])),
     ])
   #expect(
@@ -103,7 +103,7 @@ func whatATurnDidNotReadIsWhatItsLastLinesName(answer: String, unread: [String]?
 private let day: TimeInterval = 24 * 60 * 60
 
 /// The turns of a part one by one: a day after a failed one it is due with what that left, three that left files give it up,
-/// and a spent quota or a fault of OneGate's own is none of them.
+/// and a spent quota or a fault of OneGate's own is none of them, a spent quota no failure either, whenever it was noted.
 @Test func whatIsLeftOfAPartFollowsFromItsTurns() throws {
   let failedAt = "2026-12-21T00:44:05+0800"
   let failed = try #require(rangeLineTime(failedAt))
@@ -130,9 +130,11 @@ private let day: TimeInterval = 24 * 60 * 60
   }
   #expect(try open(after: []).open == [first(["a", "b"], due: firstDue, cutShort: 0), second])
   #expect(try open(after: [leaving(["b"])]).open == [first(["b"], cutShort: 1), second])
+  #expect(try open(after: [leaving(nil)]).open == [first(["a", "b"], cutShort: 0), second])
+  let spent = PartEnd.quotaSpent(at: "2026-12-23T00:44:05+0800")
   #expect(
-    try open(after: [.quotaSpent(at: failedAt), leaving(nil)]).open
-      == [first(["a", "b"], cutShort: 0), second])
+    try open(after: [spent]).open == [first(["a", "b"], due: firstDue, cutShort: 0), second])
+  #expect(try open(after: [leaving(["b"]), spent]).open == [first(["b"], cutShort: 1), second])
   let thrice = try open(after: [leaving(["a", "b"]), leaving(["b"]), leaving(["b"])]).open
   #expect(thrice == [first(["b"], cutShort: 3), second])
   #expect(thrice.map(\.isGivenUp) == [true, false])

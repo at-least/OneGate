@@ -201,17 +201,49 @@ import Testing
     }
   }
 
-  /// A spent quota says nothing of a file, so it is none of the three turns.
+  /// A spent quota says nothing of a file, so it is none of the three turns, delays nothing, and is noted nowhere where the
+  /// turn had written nothing by then.
   @Test func aSpentQuotaIsNoTurnThatLeftAFile() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
-      let (opened, _) = try reviewed.opened()
+      let (opened, _) = try reviewed.opened(daysAgo: 2)
       for _ in 1...3 {
-        let (end, text) = try reviewed.review("range", by: "echo 'QUOTA SPENT'; exit 1")
+        let (end, text) = try reviewed.review(
+          "waiting", "--each", reviewed.folder, by: "echo 'QUOTA SPENT'; exit 1")
         #expect(end == .exited(0), "\(text)")
-        #expect(text.contains("1 of 1 part open, the next due at "), "\(text)")
+        #expect(
+          text.contains(
+            "fake's quota is spent, so part 1 of 1 of port/ at \(opened.prefix(12)) of kite is not read to its end, and "
+              + "it is due as it was: the next run tries it again; nothing is noted, and the answer is "
+          ),
+          "\(text)")
       }
-      #expect(try reviewed.parts(on: opened).allSatisfy { $0.hasSuffix("fake's quota is spent") })
+      #expect(try reviewed.parts(on: opened) == [])
+      #expect(try reviewed.idsOfTheFindings() == [])
       #expect(try reviewed.kept("told") == [])
+    }
+  }
+
+  /// What a turn had found before its reviewer's quota was spent is kept, with the note that names it, and the part is due
+  /// as it was, with all its files.
+  @Test func thePointsOfATurnThatASpentQuotaEndedAreKept() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let (opened, _) = try reviewed.opened(daysAgo: 2)
+      let found = raisesOnePoint(about: "port/a.txt", notReading: "none")
+      let spent = found.replacing("echo 'Points raised: 1'", with: "echo 'QUOTA SPENT'; exit 1")
+      try #require(spent != found, "\(found)")
+      let (end, text) = try reviewed.review("waiting", "--each", reviewed.folder, by: spent)
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        text.contains("the next run tries it again; the 1 points it had written by then are kept"),
+        "\(text)")
+      let id = "kite/read-\(opened.prefix(12))-fake-1"
+      #expect(try reviewed.idsOfTheFindings() == [id], "\(text)")
+      #expect(try reviewed.parts(on: opened).count == 1, "\(text)")
+      let next = try reviewed.review("waiting", "--each", reviewed.folder, by: readsItsPart)
+      #expect(next.end == .exited(0), "\(next.text)")
+      let lines = try reviewed.parts(on: opened)
+      #expect(lines.count == 2, "\(next.text)")
+      #expect(lines.last?.hasSuffix(" 0") == true, "\(lines)")
     }
   }
 

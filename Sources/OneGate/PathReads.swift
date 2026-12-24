@@ -17,6 +17,7 @@ let turnsOfAPart = 3
 enum PartEnd: Equatable {
   /// Every file it was given was read, and so many points were raised.
   case points(Int)
+  /// Its reviewer's quota was spent before its end, which says nothing of the files.
   case quotaSpent(at: String)
   /// `unread` are those of its files that were not read: of a reviewer that did not say, each it was given; nil where
   /// none was started, as by an error of OneGate's own, which says nothing of the files.
@@ -29,11 +30,12 @@ enum PartEnd: Equatable {
 
 /// The line of a part of a path that is read whole, in the note of the commit the path is read at:
 /// `<reviewer> <model> read-part-<i>-of-<k> <path> <B> <points>`, or `failed at <time>: <why>` in place of the points, a
-/// failure that left files unread with `unreadIs` and those at its end, `all` or a JSON array. An older OneGate reads
-/// it as no line of a range.
+/// failure that left files unread with `unreadIs` and those at its end, `all` or a JSON array. A turn that a spent quota ended
+/// is written as a failure for that, and read as none. An older OneGate reads it as no line of a range.
 struct PartLine: Equatable {
   enum End: Equatable {
     case points(Int)
+    case quotaSpent
     case failed(at: String, unread: Unread?)
   }
   enum Unread: Equatable {
@@ -47,6 +49,7 @@ struct PartLine: Equatable {
   let end: End
 
   private static let unreadIs = "; not read: "
+  private static func quotaIsSpent(of reviewer: String) -> String { "\(reviewer)'s quota is spent" }
 
   /// nil where `line` is none, or another reviewer's.
   init?(_ line: String, of reviewer: String) {
@@ -65,7 +68,11 @@ struct PartLine: Equatable {
       end = .points(points)
       return
     }
-    guard let failed = rest.wholeMatch(of: /failed at (\S+): .*/) else { return nil }
+    guard let failed = rest.wholeMatch(of: /failed at (\S+): (.*)/) else { return nil }
+    if failed.output.2 == Self.quotaIsSpent(of: reviewer) {
+      end = .quotaSpent
+      return
+    }
     var unread: Unread?
     if let begins = rest.range(of: Self.unreadIs) {
       let given = rest[begins.upperBound...]
@@ -83,7 +90,7 @@ struct PartLine: Equatable {
     let given: String
     switch end {
     case .points(let points): given = String(points)
-    case .quotaSpent(let at): given = "failed at \(at): \(reviewer.name)'s quota is spent"
+    case .quotaSpent(let at): given = "failed at \(at): \(quotaIsSpent(of: reviewer.name))"
     case .failed(let at, let why, let unread):
       var said = "failed at \(at): \(onOneLineWithoutKeys(why))"
       if let unread {
@@ -239,8 +246,8 @@ private func isReadWhole(_ path: String, at commit: String, lines: [PartLine]) -
 }
 
 /// The open ones of `parts`, by the `turns` that were had of the path, in their order of time, and how many are finished. The
-/// first turn of each is due at `firstDue`, and after a failed one the next is a day later, with the files that it left; a
-/// file that `isNobodys` is read by nobody.
+/// first turn of each is due at `firstDue`, and after a failed one the next is a day later, with the files that it left; one
+/// that a spent quota ended changes nothing. A file that `isNobodys` is read by nobody.
 func openParts(
   _ parts: [[String]], turns: [PartLine], firstDue: Date, isNobodys: (_ file: String) -> Bool
 ) -> (open: [OpenPart], finished: Int) {
@@ -253,6 +260,7 @@ func openParts(
     for turn in turns where turn.part == part {
       switch turn.end {
       case .points: isFinished = true
+      case .quotaSpent: continue
       case .failed(let at, let unread):
         if let at = rangeLineTime(at) { due = at.addingTimeInterval(rangeWait) }
         if unread != nil { cutShort += 1 }
