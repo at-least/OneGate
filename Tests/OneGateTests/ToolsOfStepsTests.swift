@@ -233,6 +233,22 @@ private let notFound = ToolOfAStep(
   }
 }
 
+/// A run of the changed steps skips it by its pass all the same, and that says nothing of its reads.
+@Test func aStepThatFailsWhereItsToolIsNotFoundIsNotSaidToReadTooFew() throws {
+  try inRepository(["a": "1"]) { folder in
+    _ = try run(in: folder, node: "v22.1.0\n", .all)
+    try write(["b": "1"], in: folder)
+    try commit("what no step reads", in: folder)
+    let tooFew = "web reads none of the files changed since"
+    let failed = run(in: folder, with: notFound, .all, failing: true)
+    #expect("\(failed)".contains("failed at p/web"), "\(failed)")
+    #expect(!"\(failed)".contains(tooFew), "\(failed)")
+    // where it is found, the hint stands
+    let found = run(in: folder, with: node(in: folder), .all, failing: true)
+    #expect("\(found)".contains(tooFew), "\(found)")
+  }
+}
+
 /// As where the program a step is `"under"` brings a node that the question does not find.
 @Test func aStepThatPassesWithAToolThatIsNotFoundSaysThatItsPassServesNoLaterRun() throws {
   try inRepository(["a": "1"]) { folder in

@@ -810,9 +810,9 @@ is skipped when what it tests changed. So a gate has two runs:
   recorded and records its own there too, as docker's daemon starts its container and nothing traces the tests in it.
 - `one-gate test --all`, run by a machine's schedule (`one-gate test-main`, below), or for Linux on GitHub's machines
   (below), and by hand before a release and before a library's tag: every test step, and a pass recorded. A step it
-  fails that reads none of the files changed since that last pass was skipped by every run since, and it says so: when
-  the failure comes from one of those files, the step's `reads` miss the path its test reads, and that path is added in
-  the fix.
+  fails that reads none of the files changed since that last pass was skipped by every run since, and it says so, but
+  where a tool of the step is not found, as it may fail for that alone: when the failure comes from one of those files,
+  the step's `reads` miss the path its test reads, and that path is added in the fix.
 
 ### The container of a full run
 

@@ -144,6 +144,11 @@ package final class StepPasses: ~Sendable {
     try versions.here(step.tools).saidOfThoseNotFound(goingBy: tools)
   }
 
+  /// Whether a tool of the step is not found here.
+  func isMissingATool(_ step: StepOfARecord) throws -> Bool {
+    try !versions.here(step.tools).notFound.isEmpty
+  }
+
   /// Why the pass that the step may come to now serves no later run, each tool told once in a run: a version that is not
   /// known, before it runs (`hasPassed` is false), as it runs for that whatever it passed for; and once it passed all the
   /// same, a tool that is not found here, as where the program it is `"under"` brings it.

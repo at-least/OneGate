@@ -342,7 +342,9 @@ package final class Steps: ~Sendable {
         .failed("\(part): \(name) failed after \(seconds(since: began))s: \(error)\(memory)"))
       if case .all(let since) = running, let read, let recorded,
         let last = try known(name, { try lastPass(serving: recorded, of: since) }),
-        !last.changedWhatIsRead(by: read)
+        !last.changedWhatIsRead(by: read),
+        // where a tool is not found it may fail for that alone, whatever it reads
+        try known(name, { try passes?.isMissingATool(recorded) }) != true
       {
         sayLine(
           .failed(
