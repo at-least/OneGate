@@ -140,4 +140,80 @@ import Testing
       #expect(try kite.noted(on: tip) == [], "\(text)")
     }
   }
+
+  /// Answers nothing and heeds no signal, nor does what it starts.
+  private let hangs = "trap '' TERM; while :; do sleep 1; done"
+
+  /// A reviewer that hangs is ended at its review's bound, and that is noted as a failure like any other, while the other
+  /// reviewer goes on from its first review to its next.
+  @Test func aReviewerThatHangsEndsAtItsBoundAndTheOtherGoesOn() throws {
+    try withAReviewedRepository { kite in
+      try kite.add(reviewer: "other", atOnce: 1)
+      try #require(try kite.review("range").end == .exited(0))
+      let reed = try kite.another("reed")
+      let older = try kite.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      let newer = try reed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 2)
+      let (end, text) = try kite.started(
+        [try besideTheTests("interrupted-gate"), "reviews-waiting", kite.folder, "20", "900"],
+        by: """
+          if [ "$who-$of" = other-kite ]; then touch "$home/hangs"; \(hangs); fi
+          \(until("[ -f \"$home/hangs\" ]"))
+          echo "$who $of" >>"$home/order"
+          echo 'Points raised: 0'
+          """)
+      #expect(end == .exited(1), "\(text)")
+      let noted = try kite.noted(on: older, by: "other").last ?? ""
+      #expect(noted.contains(" failed at "), "\(text)")
+      #expect(noted.hasSuffix("the reviewer ended with \(End.stopped(after: 20))"), "\(noted)")
+      for (repository, commit) in [(kite, older), (reed, newer)] {
+        #expect(try repository.noted(on: commit).last?.hasSuffix(" 0") == true, "\(text)")
+      }
+      #expect(try reed.noted(on: newer, by: "other").last?.hasSuffix(" 0") == true, "\(text)")
+      #expect(
+        try kite.lines(of: "order") == ["fake kite", "fake reed", "other reed"], "\(text)")
+    }
+  }
+
+  /// A stop of the run (SIGTERM, as a service's) with two reviews under way, one of which heeds no signal: both sandboxes are
+  /// stopped, no note and no finding is written, no folder stays, nothing more begins, and the run has ended within a minute.
+  @Test func aStopEndsEveryReviewUnderWayAndLeavesNothing() throws {
+    try withAReviewedRepository { kite in
+      try kite.add(reviewer: "other", atOnce: 1)
+      try #require(try kite.review("range").end == .exited(0))
+      let reed = try kite.another("reed")
+      let tips = [
+        try kite.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3),
+        try reed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 2),
+      ]
+      let findings = try kite.ofTheFindings("rev-parse", "main")
+      let (end, text) = try kite.started(
+        [
+          "bash", "-c",
+          """
+          "$@" & pid=$!
+          until [ -f "$HOME/begun-fake" ] && [ -f "$HOME/begun-other" ] || ! kill -0 $pid; do sleep 0.05; done
+          SECONDS=0; kill -TERM $pid; wait $pid; echo "ended with $? within a minute: $((SECONDS < 60))"
+          """, "bash", try besideTheTests("one-gate"), "review", "waiting", "--each", kite.folder,
+        ],
+        by: """
+          echo "# A point" >"$found/1.md"; echo $$ >>"$home/processes"; touch "$home/begun-$who"
+          [ "$who" = other ] || { sleep 900; exit; }
+          \(hangs)
+          """)
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        text.split(separator: "\n").last == "ended with 143 within a minute: 1", "\(text)")
+      #expect(Set(try kite.lines(of: "stopped")).count >= 2, "\(text)")
+      let processes = try kite.lines(of: "processes").compactMap { Int32($0) }
+      #expect(processes.count == 2, "\(text)")
+      for process in processes { #expect(kill(process, 0) == -1, "\(process): \(text)") }
+      for reviewer in ["fake", "other"] {
+        #expect(try kite.noted(on: tips[0], by: reviewer) == [], "\(text)")
+        #expect(try reed.noted(on: tips[1], by: reviewer) == [], "\(text)")
+      }
+      #expect(try kite.ofTheFindings("rev-parse", "main") == findings)
+      let running = "\(kite.home)/.cache/one-gate/reviews/.running"
+      #expect(try FileManager.default.contentsOfDirectory(atPath: running) == [], "\(text)")
+    }
+  }
 #endif

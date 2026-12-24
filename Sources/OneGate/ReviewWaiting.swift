@@ -10,6 +10,15 @@ let clonesLookedAtAtOnce = 6
 /// one long review is under way finds a free place then. As long as the timer waited between two runs, which each looked once.
 let lookAgainAfter = 10 * 60
 
+/// The times a run goes by, in seconds, which a test makes small. Nothing bounds the run itself, so the bound of each review
+/// is all that ends a reviewer that answers nothing.
+struct TimesOfARun: Sendable {
+  var ofAPlan = reviewBound
+  /// Of a range, and of a part of a path.
+  var ofARange = rangeReviewBound
+  var untilTheNextLook = lookAgainAfter
+}
+
 /// `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for the timer of the machine that
 /// reviews: what waits in the clones is reviewed side by side, each review on a thread of its own, as many of a reviewer at
 /// once as its `at-once` says. The thread that runs the command alone owns what is under way: it looks at the clones, begins
@@ -25,12 +34,12 @@ let lookAgainAfter = 10 * 60
 /// cannot be looked at, or a review that fails, is said and the rest go on; it ends refused where any did. After a signal
 /// nothing more begins, and the run ends once each review under way has.
 func reviewWaiting(
-  _ words: [String], from folder: String, home: String, lookingAgainAfter: Int = lookAgainAfter,
+  _ words: [String], from folder: String, home: String, times: TimesOfARun = TimesOfARun(),
   say: @escaping @Sendable (Line) -> Void
 ) throws {
   var run = RunOfReviews(
     given: try WhatARunIsGiven(words, from: folder, home: home), program: try ProgramOfARun(),
-    home: home, lookingAgainAfter: lookingAgainAfter, say: say
+    home: home, times: times, say: say
   ) { try WhatARunIsGiven(words, from: folder, home: home) }
   try run.goOn()
 }
@@ -91,7 +100,7 @@ private struct RunOfReviews {
   private var given: WhatARunIsGiven
   private var program: ProgramOfARun
   private let home: String
-  private let lookingAgainAfter: Int
+  private let times: TimesOfARun
   private let say: @Sendable (Line) -> Void
   private let readAnew: () throws -> WhatARunIsGiven
 
@@ -121,13 +130,13 @@ private struct RunOfReviews {
   }
 
   init(
-    given: WhatARunIsGiven, program: ProgramOfARun, home: String, lookingAgainAfter: Int,
+    given: WhatARunIsGiven, program: ProgramOfARun, home: String, times: TimesOfARun,
     say: @escaping @Sendable (Line) -> Void, readAnew: @escaping () throws -> WhatARunIsGiven
   ) {
     self.given = given
     self.program = program
     self.home = home
-    self.lookingAgainAfter = lookingAgainAfter
+    self.times = times
     self.say = say
     self.readAnew = readAnew
     known = given.reviewers
@@ -147,7 +156,7 @@ private struct RunOfReviews {
       }
       // what a signal ends is waited for too, as each deletes what it made
       guard !underWay.turns.isEmpty else { break }
-      for one in ends.next(within: lookingAgainAfter) { take(one.end, of: one.turn) }
+      for one in ends.next(within: times.untilTheNextLook) { take(one.end, of: one.turn) }
       noteWhatWasAnswered()
     }
     // nothing begins by it any more: it tells what is left
@@ -272,10 +281,11 @@ private struct RunOfReviews {
     underWay.begin(turn)
     turnsHad[reviewer.name, default: [:]][turn.kind.counted, default: 0] += 1
     let (shown, findings, home) = (given.machine.shown, given.findings, home)
-    let (ends, say) = (ends, naming(turn.pair, say))
+    let (times, ends, say) = (times, ends, naming(turn.pair, say))
     let thread = Thread {
       let end = turn.made(
-        by: reviewer, shown: shown, findings: findings, home: home, dueAt: now, say: say)
+        by: reviewer, shown: shown, findings: findings, home: home, times: times, dueAt: now,
+        say: say)
       ends.send(EndSent(turn: turn, end: end))
     }
     // the main thread's, on which a call by hand reviews, and macOS gives others 512 KB
@@ -335,8 +345,8 @@ extension ReviewTurn {
   /// The turn had, on the thread that calls: every error of it is said here and is its end, a signal's too, whose own last
   /// line is the command's.
   fileprivate func made(
-    by reviewer: Reviewer, shown: [String], findings: String, home: String, dueAt now: Date,
-    say: (Line) -> Void
+    by reviewer: Reviewer, shown: [String], findings: String, home: String, times: TimesOfARun,
+    dueAt now: Date, say: (Line) -> Void
   ) -> EndOfATurn {
     func failed(_ why: String) -> EndOfATurn {
       say(.failed("one-gate review: \(why)"))
@@ -348,11 +358,12 @@ extension ReviewTurn {
         let plan = try PlanToReview(commit, in: clone, of: pair.repository)
         return .answered(
           try answerOnAPlan(
-            plan, by: reviewer, shown: shown, home: home, unlessNoted: true, say: say))
+            plan, by: reviewer, shown: shown, home: home, unlessNoted: true,
+            bound: times.ofAPlan, say: say))
       case .range, .rangeOfNoReviewer:
         switch try reviewRange(
           of: clone, by: reviewer, shown: shown, findings: findings, home: home, dueAt: now,
-          startsAReviewer: kind == .range, say: say)
+          startsAReviewer: kind == .range, bound: times.ofARange, say: say)
         {
         case .ended(.failed(_, let why)): return failed(refusal(ofAFailureAs: why))
         case .ended(.quotaSpent): return .quotaSpent
@@ -361,7 +372,7 @@ extension ReviewTurn {
       case .part:
         let turn = try readNextPart(
           of: clone, by: reviewer, shown: shown, findings: findings, home: home, .due(at: now),
-          say: say)
+          bound: times.ofARange, say: say)
         if let why = refusal(ofAFailureOf: turn) { return failed(why) }
         if case .quotaSpent? = turn?.end { return .quotaSpent }
         return .done

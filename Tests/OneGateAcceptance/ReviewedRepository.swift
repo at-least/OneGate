@@ -25,13 +25,14 @@ private let systemdRun = """
   """
 
 /// Stands for systemctl, by which no unit is held here: it keeps what `set-property` gives the slice of the reviews in the
-/// home's file `slice`, and `show` prints that.
+/// home's file `slice`, and `show` prints that; the units it is to stop are in the file `stopped`.
 private let systemctl = """
   #!/bin/sh
   home=${0%/bin/*}
   case "$*" in
     *" set-property "*) for last in "$@"; do case $last in *=*) echo "$last" ;; esac; done >"$home/slice" ;;
     *" show "*) cat "$home/slice" ;;
+    *" stop "*) for last in "$@"; do :; done; echo "$last" >>"$home/stopped" ;;
   esac
 
   """

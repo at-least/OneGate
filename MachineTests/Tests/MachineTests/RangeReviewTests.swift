@@ -566,6 +566,37 @@
     }
   }
 
+  /// A stop of the timer's run with a review of each reviewer under way, one of which answers nothing and heeds no signal: both
+  /// sandboxes end, no note is written, no folder stays, and the run has ended within a minute.
+  @Test func aStopOfTheRunEndsTheSandboxOfEachReview() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let folder = (checkout as NSString).deletingLastPathComponent
+      let begins = "echo x > /review/found/begun; "
+      try withASecondReviewer("\(begins)trap '' TERM; while :; do sleep 1; done", in: home)
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      try requirePassed(
+        oneGate(
+          "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2)
+      try reviewer("\(begins)sleep 900\n", in: home)
+      let running = "\(home)/.cache/one-gate/reviews/.running"
+      let ended = try attempt(
+        [
+          "bash", "-c",
+          """
+          "$ONE_GATE" review waiting --each "\(folder)" & pid=$!
+          until [ "$(ls "\(running)"/*/found/begun 2>/dev/null | wc -l)" = 2 ] || ! kill -0 $pid; do sleep 0.05; done
+          SECONDS=0; kill -TERM $pid; wait $pid
+          echo "$? $((SECONDS < 60)) $(systemctl --user list-units --plain --no-legend "one-gate-review-$pid-*" | wc -l) $(ls "\(running)" | wc -l)"
+          """,
+        ], in: checkout, environment: .ofThisProcess(adding: environment))
+      #expect(ended.text.split(separator: "\n").last == "143 1 0 0", "\(ended.text)")
+      for reviewer in ["fake", "other"] {
+        #expect(try !hasANoteOnOrigin(tip, of: reviewer, in: checkout), "\(ended.text)")
+      }
+    }
+  }
+
   /// What a review's sandbox holds of the machine: the system's programs, the tools `shown`, read-only, and the
   /// reviewer's own folders, with a home at the home folder's path that has the copied sign-in alone. Of the rest of the
   /// machine it has no folder, no process, no socket, no variable, no port of the loopback address, and no right; its

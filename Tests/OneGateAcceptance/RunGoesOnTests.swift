@@ -52,7 +52,7 @@ import Testing
       _ = try kite.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
       let plan = try reed.committed(["plans/a.md": "# A plan\n"], "A plan")
       let (end, text) = try kite.started(
-        [try besideTheTests("interrupted-gate"), "reviews-waiting", kite.folder, "1"],
+        [try besideTheTests("interrupted-gate"), "reviews-waiting", kite.folder, "900", "1"],
         by: """
           if [ -n "$copy" ]; then
             git -C "\(reed.checkout)" push --quiet origin main
