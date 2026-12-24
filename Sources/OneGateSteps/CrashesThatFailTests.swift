@@ -75,7 +75,7 @@ extension XcodeTestsRan {
     let noRoom: String?
     do {
       (own, reports, noRoom) = try reportsOfTheCrashes(
-        of: processes, since: before, in: build, asking: questions)
+        of: processes, since: before, in: build, asking: questions, say: say)
     } catch let refused as Refused {
       try refuseIfInterrupted()
       return beside("\(whatFailed): \(refused)")
@@ -122,7 +122,7 @@ private func named(_ paths: [String], of processes: [String]) -> String {
 /// with `CrashReport.whoseIsNotKnown` where they do not tell of each crash, or not whether it was of this run.
 private func reportsOfTheCrashes(
   of processes: [String], since before: Result<CrashReportsHeld, any Error>,
-  in build: BuildForTests, asking questions: QuestionsAfterXcodesTests
+  in build: BuildForTests, asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
 ) throws -> (own: [CrashOfTheBuild], reports: [CrashReport], noRoom: String?) {
   let notWhole = try whatKeepsTheReportsFromBeingWhole(questions)
   let folder = questions.reports
@@ -150,7 +150,7 @@ private func reportsOfTheCrashes(
   let others: [CrashReport]
   let mayBeOwn: String?
   do {
-    (own, others) = try crashes(toldBy: written, of: build)
+    (own, others) = try crashes(toldBy: written, of: build, runBy: mayHaveCrashed, say: say)
     mayBeOwn = try whyOneMayBeOfTheTests(
       among: mayHaveCrashed.flatMap { now.renewed(ofA: $0, since: then) }, of: build)
   } catch {

@@ -297,8 +297,9 @@ is `true` is left out where it is not so.
     a test reads as `<NAME>`. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of
     the apps it started. A run whose tests all passed is refused where a process crashed meanwhile that had something of
     its build loaded, as a tool of the tests, or the one that held them as it exited, which macOS's crash report alone
-    tells; the refusal names that report. How many tests ran is said before that is looked for: a report of which
-    nothing tells whether it is of these tests is refused too, and so is a run since whose start macOS dated an old
+    tells; the refusal names that report. How many tests ran is said before that is looked for: where nothing tells
+    whether a report is of these tests the run is refused too, but not for one that cannot be read and that macOS named
+    for no process of theirs and no program built, which is said; and so is a run since whose start macOS dated an old
     report of a process of the tests' name anew, as it does for the same crash where it has no room for another report
     (`reportsMacOSKeeps` in Sources/OneGateSteps/CrashReports.swift), but where the old one names programs and none of
     these tests. Where it is not known whether macOS was still writing one, or its folder has no room for one more of

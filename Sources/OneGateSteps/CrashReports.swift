@@ -61,7 +61,7 @@ func reportsOfCrashes(
   }
   let written = now.written(since: then)
   do {
-    let own = try crashes(toldBy: written, of: build).own
+    let own = try crashes(toldBy: written, of: build, runBy: processes, say: say).own
     if !own.isEmpty { return own }
   } catch {
     try refuseIfInterrupted()
@@ -95,14 +95,26 @@ struct CrashOfTheBuild {
   let heldTests: Bool
 }
 
-/// The crashes that the files `reports` tell of, `own` those of a process that had something loaded of `build`, whatever its name was: it is the app where one holds the tests, and it may be a tool of theirs. It
-/// throws why that is not known of each.
+/// The crashes that the files `reports` tell of, `own` those of a process that had something loaded of `build`, whatever its
+/// name was: it is the app where one holds the tests, and it may be a tool of theirs. It throws why that is not known of
+/// one that macOS named for a process of `processes` or for a program built. `say` is told of any other that cannot be
+/// read, as each crash on the Mac leaves one and no run is to be refused for it.
 func crashes(
-  toldBy reports: [String], of build: BuildForTests
+  toldBy reports: [String], of build: BuildForTests, runBy processes: [String],
+  say: (String) -> Void
 ) throws -> (own: [CrashOfTheBuild], others: [CrashReport]) {
   if reports.isEmpty { return ([], []) }
   let built = try ProgramsBuilt(of: build)
-  let read = try reports.compactMap(CrashReport.init(readFrom:))
+  let read = try reports.compactMap { path in
+    do { return try CrashReport(readFrom: path) } catch {
+      let process = process(ofTheReport: path)
+      if let process, processes.contains(process) || built.names.contains(process) { throw error }
+      say(
+        "macOS wrote a report of a crash since these tests began that is passed over, as it is named for no process of "
+          + "theirs and no program of the build: \(error)")
+      return nil
+    }
+  }
   let isOwn = { (report: CrashReport) in report.images.contains(where: built.hold) }
   return (
     read.filter(isOwn).map {
@@ -221,13 +233,15 @@ func whyOneMayBeOfTheTests(
   return nil
 }
 
-/// Whether macOS named the file for a crash of a process of the name `process`: `xctest-2026-12-24-101500.ips`, a part of
-/// the second after that where one of the name was there.
+/// The name of the process for whose crash macOS named the file: `xctest-2026-12-24-101500.ips`, a part of the second
+/// after that where one of the name was there. Nil of a file it named otherwise.
+func process(ofTheReport path: String) -> String? {
+  (path as NSString).lastPathComponent
+    .wholeMatch(of: /(.+)-\d{4}-\d\d-\d\d-\d{6}(?:\.\d+)?\.ips/).map { String($0.output.1) }
+}
+
 func isReport(_ path: String, ofA process: String) -> Bool {
-  let file = (path as NSString).lastPathComponent
-  guard file.hasPrefix("\(process)-") else { return false }
-  return file.dropFirst(process.count + 1)
-    .wholeMatch(of: /\d{4}-\d\d-\d\d-\d{6}(?:\.\d+)?\.ips/) != nil
+  OneGateSteps.process(ofTheReport: path) == process
 }
 
 /// The names of the processes that run the test bundles built in `derivedData`, by which macOS names their reports: of a
