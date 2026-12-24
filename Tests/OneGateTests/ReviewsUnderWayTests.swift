@@ -78,7 +78,7 @@ extension ReviewsUnderWay {
   #expect(
     run.whatBegins(of: waiting, places: places(2), at: time(25)) == [first, turn("x", .range)])
   run.begin(first)
-  run.end(first, as: .answered(.failed(why: "it broke", told: "it broke")))
+  run.end(first, as: .answered(.failed(why: "it broke", told: "it broke")), at: time(25))
   #expect(
     run.whatBegins(of: waiting, places: places(1), at: time(25))
       == [turn("y", .plan(commit: "b"))])
@@ -115,17 +115,36 @@ extension ReviewsUnderWay {
       == [turn("x", .part)])
 }
 
-/// A reviewer whose quota is spent begins nothing more, and the other goes on.
-@Test func aSpentQuotaEndsNoReviewOfAnotherReviewer() {
-  let waiting = [waits("x", range: 10), waits("x", for: "other", range: 10)]
-  let both = places(1) + places(1, of: "other")
-  let own = turn("y", .range)
-  for end in [EndOfATurn.quotaSpent, .answered(.quotaSpent)] {
-    var run = ReviewsUnderWay([own])
-    run.end(own, as: end)
+/// A reviewer whose quota is spent begins nothing for an hour, whatever of its own ends meanwhile, and the other goes on. Then
+/// one review alone is tried, that of the range due longest: once it has ended the places are free again, and where the quota
+/// is still spent another hour begins.
+@Test func aReviewerWhoseQuotaIsSpentBeginsNothingForAnHour() {
+  let waiting = [
+    waits("x", range: 20), waits("z", range: 10), waits("x", for: "other", range: 10),
+  ]
+  let both = places(3) + places(1, of: "other")
+  let (own, before) = (turn("y", .range), turn("w", .range))
+  let ofTheOther = turn("x", .range, by: "other")
+  for spent in [EndOfATurn.quotaSpent, .answered(.quotaSpent)] {
+    var run = ReviewsUnderWay([own, before])
+    run.end(own, as: spent, at: time(25))
+    #expect(run.whatBegins(of: waiting, places: both, at: time(25)) == [ofTheOther])
+    run.end(before, as: .done, at: time(30))
+    run.begin(ofTheOther)
+    #expect(run.whatBegins(of: waiting, places: both, at: time(24 + quotaRest)) == [])
+    let tried = turn("z", .range)
+    #expect(run.whatBegins(of: waiting, places: both, at: time(25 + quotaRest)) == [tried])
+    run.begin(tried)
+    #expect(run.whatBegins(of: waiting, places: both, at: time(26 + quotaRest)) == [])
+    var stillSpent = run
+    stillSpent.end(tried, as: .quotaSpent, at: time(30 + quotaRest))
+    #expect(stillSpent.whatBegins(of: waiting, places: both, at: time(29 + 2 * quotaRest)) == [])
     #expect(
-      run.whatBegins(of: waiting, places: both, at: time(25))
-        == [turn("x", .range, by: "other")])
+      stillSpent.whatBegins(of: waiting, places: both, at: time(30 + 2 * quotaRest)) == [tried])
+    run.end(tried, as: .done, at: time(30 + quotaRest))
+    #expect(
+      run.whatBegins(of: waiting, places: both, at: time(30 + quotaRest))
+        == [tried, turn("x", .range)])
   }
 }
 
@@ -136,7 +155,7 @@ extension ReviewsUnderWay {
   let own = turn("x", .range)
   for (end, begins) in [(EndOfATurn.notNoted, []), (.failed, [own]), (.done, [own])] {
     var run = ReviewsUnderWay([own])
-    run.end(own, as: end)
+    run.end(own, as: end, at: time(25))
     #expect(run.whatBegins(of: waiting, places: places(1), at: time(25)) == begins, "\(end)")
   }
 }
@@ -152,11 +171,11 @@ extension ReviewsUnderWay {
   )
   run.begin(first)
   run.begin(second)
-  run.end(first, as: .answered(.quotaSpent))
+  run.end(first, as: .answered(.quotaSpent), at: time(25))
   #expect(run.plansAnswered(by: ["fake", "other"]) == [])
   // a look while the other still answers lists it for both, as neither has a note
   run.see(waiting)
-  run.end(second, as: .answered(.finished))
+  run.end(second, as: .answered(.finished), at: time(25))
   let plan = try #require(run.plansAnswered(by: ["fake", "other"]).first)
   #expect(plan.answers == ["fake": .quotaSpent, "other": .finished])
   run.setNoted(plan)
@@ -170,11 +189,22 @@ extension ReviewsUnderWay {
   var run = ReviewsUnderWay([elsewhere, turn("x", .plan(commit: "a"))])
   run.see(waiting)
   run.end(
-    turn("x", .plan(commit: "a")), as: .answered(.failed(why: "it broke", told: "it broke")))
+    turn("x", .plan(commit: "a")), as: .answered(.failed(why: "it broke", told: "it broke")),
+    at: time(25))
   #expect(run.plansAnswered(by: ["fake", "other"]) == [])
   #expect(run.plansLeftUnnoted().map(\.commit) == ["a"])
   // nor is one that the machine's file gives no more
   #expect(run.plansAnswered(by: ["fake"]).map(\.commit) == ["a"])
-  run.end(elsewhere, as: .quotaSpent)
+  run.end(elsewhere, as: .quotaSpent, at: time(25))
   #expect(run.plansAnswered(by: ["fake", "other"]).map(\.commit) == ["a"])
+  // tried again after its hour, it reads the plan too, and what it answers is noted by itself
+  let plan = run.plansAnswered(by: ["fake", "other"])[0]
+  run.setNoted(plan)
+  let late = turn("x", .plan(commit: "a"), by: "other")
+  #expect(
+    run.whatBegins(of: waiting, places: places(1, of: "other"), at: time(25 + quotaRest)) == [late])
+  run.begin(late)
+  run.end(late, as: .answered(.quotaSpent), at: time(26 + quotaRest))
+  #expect(
+    run.plansAnswered(by: ["fake", "other"]).map(\.leftToNote) == [["other": .quotaSpent]])
 }

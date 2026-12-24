@@ -62,6 +62,11 @@ enum EndOfATurn: Equatable, Sendable {
   case notTold
 }
 
+/// How long a reviewer begins nothing once its quota was found spent, in seconds: a review that is tried costs a sandbox and a
+/// copy of the repository for a refusal that comes in seconds, and most quotas are given back after hours, so that an hour
+/// is little of what is waited anyway and leaves most of a place unused where the quota is back at once.
+let quotaRest: TimeInterval = 60 * 60
+
 /// A plan that a run has given to a reviewer, whose failure or spent quota is noted once each has answered (`reviewPlan`).
 struct PlanOfARun: Equatable, Sendable {
   let clone: String
@@ -69,16 +74,23 @@ struct PlanOfARun: Equatable, Sendable {
   /// The reviewers that had not reviewed it when the run first saw it.
   let asked: [String]
   var answers: [String: AnswerOnAPlan] = [:]
-  /// Whether what did not finish was noted once all had answered.
-  var isNoted = false
+  /// The reviewers whose answer was noted with all that there were, or could not be.
+  var noted: Set<String> = []
+
+  /// The answers that say a review did not finish, and that nothing on origin says yet.
+  var leftToNote: [String: AnswerOnAPlan] {
+    answers.filter { !noted.contains($0.key) && $0.value != .finished && $0.value != .notNoted }
+  }
 }
 
 /// What a run of `one-gate review waiting` has under way, and what it knows by the ends that came: owned by the thread that
 /// runs the command, and a value, so that what begins next is a function of it, of what waits, the places and the time.
 struct ReviewsUnderWay: Equatable {
   private(set) var turns: [ReviewTurn] = []
-  /// The reviewers whose quota is spent.
-  private(set) var quotaSpent: Set<String> = []
+  /// The reviewers whose quota was found spent, by when each is tried again: with one review alone, whose end says whether the
+  /// quota is back.
+  private(set) var resting: [String: Date] = [:]
+  private var trials: [String: ReviewTurn] = [:]
   /// Whose review's end is not on origin: the next run has it, as this one would review it at each look again.
   private(set) var leftToTheNextRun: Set<ReviewerOfARepository> = []
   private(set) var plans: [PlanOfARun] = []
@@ -90,16 +102,18 @@ struct ReviewsUnderWay: Equatable {
   /// What begins now, for each reviewer in its free places: the plans first, as a plan holds work back, then the ranges
   /// that are due, the one due longest first, and where no range is left that could have the place the parts of paths,
   /// alike. A repository that the reviewer has a review under way of is passed over. A range that asks nothing of a reviewer
-  /// begins whether a place is free or not. A reviewer whose quota is spent begins nothing.
+  /// begins whether a place is free or not. A reviewer whose quota is spent begins nothing until it is tried again, and then
+  /// one review alone, until that has ended.
   func whatBegins(of waiting: [WhatWaits], places: [PlacesOfAReviewer], at now: Date)
     -> [ReviewTurn]
   {
     var begun: [ReviewTurn] = []
     for (reviewer, atOnce) in places.map({ ($0.reviewer, $0.atOnce) })
-    where !quotaSpent.contains(reviewer) {
+    where mayBegin(reviewer, at: now) {
       let own = waiting.filter { $0.pair.reviewer == reviewer }
       var busy = Set(turns.filter { $0.pair.reviewer == reviewer }.map(\.pair.repository))
-      var free = atOnce - placesTaken(by: reviewer)
+      let isTried = resting[reviewer] != nil
+      var free = min(atOnce - placesTaken(by: reviewer), isTried ? 1 : atOnce)
       func begin(_ kind: ReviewTurn.Kind, of one: WhatWaits) {
         let turn = ReviewTurn(clone: one.clone, pair: one.pair, kind: kind)
         if turn.takesAPlace {
@@ -129,6 +143,11 @@ struct ReviewsUnderWay: Equatable {
     return begun
   }
 
+  private func mayBegin(_ reviewer: String, at now: Date) -> Bool {
+    guard let until = resting[reviewer] else { return true }
+    return until <= now && trials[reviewer] == nil
+  }
+
   private func hasAnswered(_ reviewer: String, on commit: String, of clone: String) -> Bool {
     plans.contains { $0.clone == clone && $0.commit == commit && $0.answers[reviewer] != nil }
   }
@@ -146,35 +165,45 @@ struct ReviewsUnderWay: Equatable {
     }
   }
 
-  mutating func begin(_ turn: ReviewTurn) { turns.append(turn) }
+  mutating func begin(_ turn: ReviewTurn) {
+    turns.append(turn)
+    if turn.takesAPlace, resting[turn.pair.reviewer] != nil { trials[turn.pair.reviewer] = turn }
+  }
 
-  mutating func end(_ turn: ReviewTurn, as end: EndOfATurn) {
+  /// `now` is when the end came. A review that was under way before the quota was spent says nothing of whether it is back.
+  mutating func end(_ turn: ReviewTurn, as end: EndOfATurn, at now: Date) {
+    let reviewer = turn.pair.reviewer
     if let at = turns.firstIndex(of: turn) { turns.remove(at: at) }
     if case .plan(let commit) = turn.kind,
       let at = plans.firstIndex(where: { $0.clone == turn.clone && $0.commit == commit })
     {
-      if case .answered(let answer) = end { plans[at].answers[turn.pair.reviewer] = answer }
-      if end == .notTold { plans[at].answers[turn.pair.reviewer] = .finished }
+      if case .answered(let answer) = end { plans[at].answers[reviewer] = answer }
+      if end == .notTold { plans[at].answers[reviewer] = .finished }
     }
     switch end {
+    case .quotaSpent, .answered(.quotaSpent):
+      resting[reviewer] = now.addingTimeInterval(quotaRest)
+      trials[reviewer] = nil
+      return
     case .notNoted: leftToTheNextRun.insert(turn.pair)
-    case .quotaSpent, .answered(.quotaSpent): quotaSpent.insert(turn.pair.reviewer)
     case .done, .failed, .notTold, .answered: break
     }
+    if trials[reviewer] == turn { (trials[reviewer], resting[reviewer]) = (nil, nil) }
   }
 
   /// The plans that every one of `reviewers` has answered that was asked and still can: what did not finish is to be noted now.
-  /// One whose quota was spent on another review is not waited for, nor one that the machine's file gives no more.
+  /// One whose quota was spent on another review is not waited for, and what it answers once it is tried again is noted then;
+  /// nor is one that the machine's file gives no more.
   func plansAnswered(by reviewers: [String]) -> [PlanOfARun] {
     plans.filter { plan in
-      !plan.isNoted && !plan.answers.isEmpty
+      !plan.leftToNote.isEmpty
         && plan.asked.allSatisfy { reviewer in
           let isUnderWay = turns.contains {
             $0.clone == plan.clone && $0.pair.reviewer == reviewer
               && $0.kind == .plan(commit: plan.commit)
           }
           return plan.answers[reviewer] != nil
-            || ((quotaSpent.contains(reviewer) || !reviewers.contains(reviewer)) && !isUnderWay)
+            || ((resting[reviewer] != nil || !reviewers.contains(reviewer)) && !isUnderWay)
         }
     }
   }
@@ -182,14 +211,12 @@ struct ReviewsUnderWay: Equatable {
   /// The plans that a reviewer read without finishing and another was still to read: nothing says so on origin, as what is
   /// noted of the first would speak for the other.
   func plansLeftUnnoted() -> [PlanOfARun] {
-    plans.filter { plan in
-      !plan.isNoted && plan.answers.values.contains { $0 != .finished && $0 != .notNoted }
-    }
+    plans.filter { !$0.leftToNote.isEmpty }
   }
 
   mutating func setNoted(_ plan: PlanOfARun) {
     guard let at = plans.firstIndex(where: { $0.clone == plan.clone && $0.commit == plan.commit })
     else { return }
-    plans[at].isNoted = true
+    plans[at].noted.formUnion(plan.answers.keys)
   }
 }

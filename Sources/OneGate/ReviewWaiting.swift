@@ -14,8 +14,8 @@ let lookAgainAfter = 10 * 60
 /// reviews: what waits in the clones is reviewed side by side, each review on a thread of its own, as many of a reviewer at
 /// once as its `at-once` says. The thread that runs the command alone owns what is under way: it looks at the clones, begins
 /// what `ReviewsUnderWay.whatBegins` gives, waits until a review ends, or for `lookAgainAfter`, takes its end as a value and
-/// looks again, until nothing is under way and nothing begins. A spent quota ends that reviewer's reviews of the run, as
-/// each turn of it would be spent too, and no other's.
+/// looks again, until nothing is under way and nothing begins. A spent quota has that reviewer begin nothing for
+/// `quotaRest`, and ends no review of another: the run neither ends for it nor waits for it alone.
 ///
 /// The machine's file is read anew at each look, and the clones are listed anew: where one is refused nothing more begins,
 /// and the run ends refused with it once what is under way has ended. Nor does anything begin where the program's own file is
@@ -171,7 +171,7 @@ private struct RunOfReviews {
 
   private func sayTheEnd() throws {
     for plan in underWay.plansLeftUnnoted() {
-      let unfinished = plan.answers.filter { $0.value != .finished }.keys.sorted()
+      let unfinished = plan.leftToNote.keys.sorted()
       let left = plan.asked.filter { plan.answers[$0] == nil }
       say(
         .passed(
@@ -183,7 +183,7 @@ private struct RunOfReviews {
       let turns = (turnsHad[reviewer.name] ?? [:]).sorted { $0.key < $1.key }
         .map { "\($0.key) \($0.value)" }.joined(separator: ", ")
       return "\(reviewer.name): \(turns.isEmpty ? "nothing begun" : turns)"
-        + (underWay.quotaSpent.contains(reviewer.name)
+        + (underWay.resting[reviewer.name] != nil
           ? ", and its quota is spent, so the next run tries again" : "")
     }
     let summary =
@@ -254,7 +254,7 @@ private struct RunOfReviews {
   }
 
   private mutating func take(_ end: EndOfATurn, of turn: ReviewTurn) {
-    underWay.end(turn, as: end)
+    underWay.end(turn, as: end, at: Date())
     switch end {
     case .failed, .notNoted, .notTold, .answered(.notNoted):
       fails("\(turn.clone) by \(turn.pair.reviewer)")
@@ -267,8 +267,11 @@ private struct RunOfReviews {
     if isInterrupted { return }
     for plan in underWay.plansAnswered(by: given.reviewers.map(\.name)) {
       underWay.setNoted(plan)
+      // one with no note is given each time, as a spent quota is not to speak for it
       let answers = known.compactMap { reviewer in
-        plan.answers[reviewer.name].map { (reviewer: reviewer, answer: $0) }
+        (plan.leftToNote[reviewer.name]
+          ?? plan.answers[reviewer.name].flatMap { $0 == .notNoted ? $0 : nil })
+          .map { (reviewer: reviewer, answer: $0) }
       }
       do {
         let toReview = try PlanToReview(
