@@ -253,6 +253,31 @@ import Testing
     }
   }
 
+  /// The memory of all reviews is set as a run begins and not on reviews that are under way, which the kernel may kill by a lower
+  /// one: another in the file has the run begin nothing more, say so and end well. The same bound in other words is no other.
+  @Test(arguments: [("8G", true), ("24576M", false)])
+  func aRunEndsWellOnceTheFileGivesAnotherMemory(memory: String, isAnother: Bool) throws {
+    try withTwoDue { kite, reed, tips in
+      let file = "\(kite.home)/\(machineFile)"
+      let (end, text) = try kite.waiting(
+        by: """
+          sed -i 's/"memory": *"[^"]*"/"memory": "\(memory)"/' "\(file)"
+          echo 'Points raised: 0'
+          """)
+      #expect(try String(contentsOfFile: file, encoding: .utf8).contains("\"\(memory)\""))
+      #expect(end == .exited(0), "\(text)")
+      #expect(try kite.noted(on: tips.kite).last?.hasSuffix(" 0") == true, "\(text)")
+      #expect(try reed.noted(on: tips.reed).isEmpty == isAnother, "\(text)")
+      #expect(
+        text.contains(
+          "is \(memory) now, and this run began with 24G, so nothing more is begun, and the run ends once what is under way "
+            + "has: the next run sets it") == isAnother, "\(text)")
+      #expect(
+        try String(contentsOfFile: "\(kite.home)/slice", encoding: .utf8)
+          .hasPrefix("MemoryMax=25769803776\n"))
+    }
+  }
+
   /// How far each reviewer is behind is said as the run begins, after each end and as the last lines, which are all that a run
   /// with nothing left has to say of it.
   @Test func aRunSaysHowFarEachReviewerIsBehind() throws {

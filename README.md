@@ -244,7 +244,8 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   reviewer has anything left ends, so that the next one tries. The machine's
   file and the list of the clones are read anew at each look; one that is refused by then has nothing more begin, and the
   run ends refused with it once what is under way has ended. So does a program's file that another version has replaced
-  since the run began, but that the run says so and ends well, so that the timer starts the new one.
+  since the run began, and another `memory` in the machine's file, but that the run says so and ends well, so that the timer
+  starts the next one, which is the new version or sets that bound.
   Nothing bounds a run but what is due, and a reviewer that answers nothing is ended after its review's own bound, as a
   failure. A stop of the run (SIGTERM) ends each review under way with its sandbox and its folder, notes nothing of it and
   begins nothing more.

@@ -29,7 +29,8 @@ struct TimesOfARun: Sendable {
 ///
 /// The machine's file is read anew at each look, and the clones are listed anew: where one is refused nothing more begins,
 /// and the run ends refused with it once what is under way has ended. Nor does anything begin where the program's own file is
-/// another version by then: the run says so and ends well, and the timer starts the new one.
+/// another version by then, or where the file gives another `memory`: the run says so and ends well, and the timer starts the
+/// next one, which has the new version, or sets that bound.
 ///
 /// A clone `whyNothingIsReviewed` names a reason for is passed over before anything of it is fetched, and said. A clone that
 /// cannot be looked at, or a review that fails, is said and the rest go on; it ends refused where any did. After a signal
@@ -39,9 +40,11 @@ func reviewWaiting(
   say: @escaping @Sendable (Line) -> Void
 ) throws {
   var run = RunOfReviews(
-    given: try WhatARunIsGiven(words, from: folder, home: home), program: try ProgramOfARun(),
+    given: try WhatARunIsGiven(
+      words, from: folder, by: ReviewMachineFile(home: home), home: home),
+    program: try ProgramOfARun(),
     home: home, times: times, say: say
-  ) { try WhatARunIsGiven(words, from: folder, home: home, before: $0) }
+  ) { try WhatARunIsGiven(words, from: folder, by: $0, home: home, before: $1) }
   try run.goOn()
 }
 
@@ -56,12 +59,15 @@ private struct WhatARunIsGiven {
 
   /// `before` is what the look before gave, nil as the run begins. The sandbox that asks what every review's holds is
   /// started then, and again only where the file gives other reviewers or tools: one that fails to start for a moment on a
-  /// busy machine is to end no run. A review that meets a machine which starts none fails, and is due again a day later.
-  init(_ words: [String], from folder: String, home: String, before: WhatARunIsGiven? = nil) throws
-  {
-    machine = try ReviewMachineFile(home: home)
+  /// busy machine is to end no run. A review that meets a machine which starts none fails, and is due again a day later. Nor is
+  /// the bound of all reviews set but as the run begins: where another is given by then, the run ends (`readWhatIsGiven`).
+  init(
+    _ words: [String], from folder: String, by file: ReviewMachineFile, home: String,
+    before: WhatARunIsGiven? = nil
+  ) throws {
+    machine = file
     findings = try machine.findingsOrigin()
-    reviewers = try machine.reviewersWithinTheMemory()
+    reviewers = try before == nil ? machine.reviewersWithinTheMemory() : machine.givenReviewers()
     try refuseFilesThatAreMissing(for: reviewers, shown: machine.shown, home: home)
     if before?.reviewers != reviewers || before?.machine.shown != machine.shown {
       try refuseProgramsThatNoSandboxHolds(for: reviewers, shown: machine.shown)
@@ -110,7 +116,7 @@ private struct RunOfReviews {
   private let home: String
   private let times: TimesOfARun
   private let say: @Sendable (Line) -> Void
-  private let readAnew: (_ before: WhatARunIsGiven) throws -> WhatARunIsGiven
+  private let readAnew: (ReviewMachineFile, _ before: WhatARunIsGiven) throws -> WhatARunIsGiven
 
   private let began = ContinuousClock.now
   private let ends = EndsSent()
@@ -134,13 +140,14 @@ private struct RunOfReviews {
   private enum WhyItStops {
     /// Of the machine's file, or of what it names.
     case refused(any Error)
-    case replaced(String)
+    /// By what the program is now, or the memory of all reviews, which the next run goes by.
+    case leftToTheNextRun
   }
 
   init(
     given: WhatARunIsGiven, program: ProgramOfARun, home: String, times: TimesOfARun,
     say: @escaping @Sendable (Line) -> Void,
-    readAnew: @escaping (WhatARunIsGiven) throws -> WhatARunIsGiven
+    readAnew: @escaping (ReviewMachineFile, WhatARunIsGiven) throws -> WhatARunIsGiven
   ) {
     self.given = given
     self.program = program
@@ -175,18 +182,28 @@ private struct RunOfReviews {
     try sayTheEnd()
   }
 
-  /// What the machine gives is read again, and whether the program is still the one that runs. One that is not, or anything
-  /// refused, is said and has nothing more begin.
+  /// What the machine gives is read again, and whether the program is still the one that runs. One that is not, another memory
+  /// of all reviews, or anything refused, is said and has nothing more begin. The memory is no bound to set on reviews that
+  /// are under way: by a lower one the kernel could kill them, and each would be noted as its range's failure.
   private mutating func readWhatIsGiven() {
     guard stops == nil, !isInterrupted else { return }
     let ending = "nothing more is begun, and the run ends once what is under way has"
     do {
       if let why = try program.whyReplaced() {
-        stops = .replaced(why)
+        stops = .leftToTheNextRun
         return say(
           .passed("one-gate review: \(why), so \(ending): the next run is the new version's"))
       }
-      given = try readAnew(given)
+      let file = try ReviewMachineFile(home: home)
+      _ = try file.givenReviewers()
+      if let now = file.memory, let before = given.machine.memory, now.bytes != before.bytes {
+        stops = .leftToTheNextRun
+        return say(
+          .passed(
+            "one-gate review: the \"memory\" of the machine's file \(reviewFileInHome) is \(now.written) now, and this run "
+              + "began with \(before.written), so \(ending): the next run sets it"))
+      }
+      given = try readAnew(file, given)
       for reviewer in given.reviewers {
         if let at = known.firstIndex(where: { $0.name == reviewer.name }) {
           known[at] = reviewer
