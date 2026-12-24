@@ -36,15 +36,7 @@ private func split(_ quote: String, _ replacement: String) -> String {
   (#".replacing("'", with: other)"#, split(#""'""#, "other")),
   (#".replacing("'", with: "")"#, split(#""'""#, "")),
   (#".replacingOccurrences(of: "\"", with: "\"\"")"#, split(#""\"""#, #""\"\"""#)),
-  (
-    #".replacingOccurrences(of: "\"", with: "", options: [], range: nil)"#, split(#""\"""#, "")
-  ),
-  (#".components(separatedBy: "'").joined(separator: "''")"#, split(#""'""#, #""''""#)),
-  (#".components(separatedBy: "'").joined()"#, split(#""'""#, "")),
-  (
-    #".split(separator: "'", omittingEmptySubsequences: false).joined(separator: "''")"#,
-    split(#""'""#, #""''""#)
-  ),
+  (#".replacingOccurrences(of: "\"", with: "", options: [])"#, split(#""\"""#, "")),
   // each way a literal is written, and each quote
   (##".replacing(#"""#, with: x)"##, split(#""\"""#, "x")),
   (#".replacing("\u{27}", with: x)"#, split(#""'""#, "x")),
@@ -52,14 +44,6 @@ private func split(_ quote: String, _ replacement: String) -> String {
   (##".replacing(#"\"#, with: x)"##, split(#""\\""#, "x")),
   (".replacing(\"`\", with: x)", split("\"`\"", "x")),
   (".replacing(\"\"\"\n'\n\"\"\", with: x)", split(#""'""#, "x")),
-  (#".replacing(/'/, with: x)"#, split(#""'""#, "x")),
-  (##".replacing(#/\\/#, with: x)"##, split(#""\\""#, "x")),
-  (##".replacing(#/\"/#, with: x)"##, split(#""\"""#, "x")),
-  // the count of replacements stays
-  (
-    #".replacing("'", with: x, maxReplacements: 2)"#,
-    #".unicodeScalars.split(separator: "'", maxSplits: 2, omittingEmptySubsequences: false).map(String.init).joined(separator: x)"#
-  ),
   // in a row: all of it from the first quote to the last, in its order
   (
     #".replacing("\\", with: "\\\\").replacing("'", with: "\\'")"#,
@@ -79,22 +63,19 @@ func aQuoteReplacedByCharactersIsFoundWithItsMend(call: String, mend: String) th
   #"text.replacing("\"build\"", with: "x")"#, #"text.replacing("a", with: "'")"#,
   #"text.replacing("'\u{301}", with: "x")"#, #"text.replacing("", with: "'")"#,
   #"text.replacing("\(quote)", with: "x")"#, "text.replacing(quote, with: x)",
-  // by scalars, or by bytes
   #"text.unicodeScalars.replacing("'".unicodeScalars, with: "''".unicodeScalars)"#,
-  #"text.unicodeScalars.replacing("'", with: x)"#, #"text.utf8.replacing("'", with: x)"#,
-  #"Array(text.utf8).replacing("'", with: x)"#,
-  #"text.unicodeScalars.replacing(a, with: b).replacing("'", with: x)"#,
-  #"text.unicodeScalars.split(separator: "'", omittingEmptySubsequences: false).map(String.init).joined(separator: "''")"#,
-  #"scalars.split(separator: "'", omittingEmptySubsequences: false).joined(separator: x)"#,
-  #"scalars.split(separator: "'", omittingEmptySubsequences: false).joined()"#,
   // each of these finds the quote
   #"text.replacingOccurrences(of: "'", with: "''", options: .literal)"#,
   #"text.replacingOccurrences(of: "'", with: "''", options: [.regularExpression])"#,
   #"text.replacing(/'/.matchingSemantics(.unicodeScalar), with: "''")"#,
   // what README.md says is not seen
   #"text.replacingOccurrences(of: "'", with: "''", options: .backwards)"#,
-  #"text.replacing(/['"]/, with: "")"#, #"text.replacing(/'/) { _ in "''" }"#,
-  #"text.split(separator: "'").joined(separator: "''")"#, #"text.contains("'")"#,
+  #"text.replacingOccurrences(of: "'", with: x, range: r)"#,
+  #"text.replacing("'", with: x, maxReplacements: 2)"#,
+  #"text.replacing("'", with: x, subrange: r)"#, #"text.replacing(/'/, with: x)"#,
+  #"text.components(separatedBy: "'").joined(separator: "''")"#,
+  #"text.split(separator: "'", omittingEmptySubsequences: false).joined(separator: "''")"#,
+  #"text.map { $0 == "'" ? "'\\''" : String($0) }.joined()"#, #"text.contains("'")"#,
   #"text.replacing(["'"], with: ["'", "'"])"#,
 ])
 func whatEscapesNoQuoteByCharactersIsPassedOver(expression: String) {
@@ -134,10 +115,6 @@ private let ofASubstring = "with Substring(…) around what is given to"
   (#"_ = replacing("'", with: "")"#, "write \(split(#""'""#, "").dropFirst()) in its place"),
   (#"_ = text.replacing("'", with: x)"#, "in its place, with String(x) for x where that is a Sub"),
   (
-    #"_ = Array(text).replacing("'", with: "")"#,
-    "in its place, with the text itself for the Array of its Characters"
-  ),
-  (
     "_ = text.replacing(\"'\", with: f {\n  1\n})",
     "separator: …) in its place, with String(…) for … where that is a Substring, and what stands there now for each …"
   ),
@@ -146,43 +123,25 @@ func theMendIsWrittenForWhereTheCallStands(line: String, fix: String) throws {
   #expect(try #require(found(in: "\(line)\n").first).fix.contains(fix))
 }
 
-/// The others of a row go over the whole text.
-@Test func aCallKeptToARangeIsToldAlone() {
-  let row =
-    #"_ = text.replacing("'", with: "''").replacing("\\", with: "\\\\", subrange: r).replacing("`", with: "")"#
-  let alone =
-    "in its place, with the text in r alone looked at, and what stands before and after it put back beside it"
-  let fixes = found(in: "\(row)\n").map(\.fix)
-  #expect(
-    fixes == [
-      "  fix: write \(split(#""'""#, #""''""#)) in its place",
-      "  fix: write \(split("\"`\"", "")) in its place",
-      "  fix: write \(split(#""\\""#, #""\\\\""#)) \(alone)",
-    ])
-}
-
 private func function(_ body: String, of type: String = "String") -> String {
   "func f(_ text: \(type)) -> String {\n  var out = \"\"\n\(body)\n  return out\n}\n"
 }
 
-/// A loop or a closure over what is seen to be a String, which writes an escape where its element is a quote.
+/// A loop over what is seen to be a String, which writes an escape where its element is a quote.
 @Test(arguments: [
   (#"for c in text { if c == "'" { out += "'\\''" } else { out.append(c) } }"#, "'"),
-  (#"for c in text { out += "'" == c ? "'\\''" : String(c) }"#, "'"),
+  (#"for c in text { if "'" == c { out += "'" + "\\'" + "'" } else { out.append(c) } }"#, "'"),
   (#"for c in text { if c == "\"" || c == "\\" { out += "\\" }; out.append(c) }"#, "\" and \\"),
   (
     #"for c in text { if c == "\"" { out += "\\" }; if c == "\\" { out += "\\" }; out.append(c) }"#,
     "\" and \\"
   ),
   (#"for c in text { if "\"\\".contains(c) { out.append("\\") }; out.append(c) }"#, "\" and \\"),
-  (#"for c in text { if ["\"", "\\"].contains(c) { out += "\\\(c)" } }"#, "\" and \\"),
+  (#"for c in text { if "\"\\".contains(c) { out += "\\\(c)" } }"#, "\" and \\"),
   (
     #"for c in text { switch c { case "\\": out += "\\\\"; case "\"": out += "\\\""; default: out.append(c) } }"#,
     "\\ and \""
   ),
-  (#"out = text.map { $0 == "'" ? "'\\''" : String($0) }.joined()"#, "'"),
-  (#"out = String(text.flatMap { c in c == "'" ? Array("'\\''") : [c] })"#, "'"),
-  (#"out = text.reduce(into: "") { $0 += $1 == "'" ? "'\\''" : String($1) }"#, "'"),
 ])
 func aLoopThatEscapesAQuoteByCharactersIsFound(body: String, quotes: String) throws {
   for type in ["String", "inout Substring", "some StringProtocol"] {
@@ -213,11 +172,13 @@ func aLoopThatEscapesAQuoteByCharactersIsFound(body: String, quotes: String) thr
   #"for c in text { switch c { case "'": if last == "\\" { n += 1 }; default: break } }"#,
   #"for c in text { if c == "'" { print("\\") } }"#,
   #"for c in text { if c == "'" { guard last != "\\" else { return "" }; n += 1 } }"#,
-  #"out = text.map { $0 == "'" ? out.hasSuffix("\\") : false }"#,
+  #"for c in text { if c == "'" { isEscaped = last == "\\" } }"#,
+  // what README.md says is not seen
+  #"for c in text { if ["'"].contains(c) { out += "\\'" } }"#,
+  #"for c in text { out += c == "'" ? "\\'" : String(c) }"#,
   #"for c in text { if c == "a" { out += "\\'" } }"#,
   #"for c in text { if other == "'" { out += "\\'" } }"#,
   #"for c in text { if c != "'" { out += "\\'" } }"#,
-  #"out = text.map { _ in list.map { $0 == "'" ? "'\\''" : $0 } }"#,
 ])
 func aLoopThatEscapesNoQuoteByCharactersIsPassedOver(body: String) {
   #expect(found(in: function(body)) == [])
@@ -232,11 +193,7 @@ private let texts = [
 /// Each a call or a statement, and the function that quotes a text by it for a shell.
 private let quoting: [(faulty: String, function: @Sendable (String) -> String)] = [
   (#".replacing("'", with: "'\\''")"#, { "\"'\" + text\($0) + \"'\"" }),
-  (#".replacing("'", with: "'\\''", maxReplacements: 9)"#, { "\"'\" + text\($0) + \"'\"" }),
   (#".replacingOccurrences(of: "'", with: "'\\''")"#, { "\"'\" + text\($0) + \"'\"" }),
-  (
-    #".components(separatedBy: "'").joined(separator: "'\\''")"#, { "\"'\" + text\($0) + \"'\"" }
-  ),
   (#".replacing("'", with: "'\\''")"#, { "\"'\" + (Optional(text)?\($0) ?? \"\") + \"'\"" }),
   (#".replacing("'", with: "'\\''")"#, { "\"'\" + text[...]\($0) + \"'\"" }),
   (
@@ -302,12 +259,10 @@ private func readBack(_ bodies: [String], after imported: String = "") throws ->
   let loops = [
     #"var out = ""; for c in text { if c == "'" { out += "'\\''" } else { out.append(c) } }; return "'" + out + "'""#,
     #"var out = ""; for c in text { if c == "\"" || c == "\\" { out += "\\" }; out.append(c) }; return "\"" + out + "\"""#,
-    #"return "'" + text.map { $0 == "'" ? "'\\''" : String($0) }.joined() + "'""#,
   ]
-  #expect(loops.map { found(in: function($0)).count } == [1, 1, 1])
+  #expect(loops.map { found(in: function($0)).count } == [1, 1])
   let mended = loops.map {
     $0.replacing("in text", with: "in text.unicodeScalars")
-      .replacing("text.map", with: "text.unicodeScalars.map")
       .replacing("out.append(c)", with: "out.unicodeScalars.append(c)")
   }
   for text in try readBack(loops) { #expect(Array(text.utf8) != wanted) }

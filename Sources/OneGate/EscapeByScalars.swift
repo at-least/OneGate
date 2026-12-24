@@ -19,12 +19,10 @@ func quotesEscapedByCharacters(
 }
 
 /// The calls that give a text whose `quote` is replaced by `replacement`, the expression of a String as it is written.
-private func mend(of quote: Unicode.Scalar, by replacement: String, atMost: String? = nil) -> String
-{
+private func mend(of quote: Unicode.Scalar, by replacement: String) -> String {
   let written = quote == "\"" || quote == "\\" ? "\\\(quote)" : "\(quote)"
-  let bound = atMost.map { "maxSplits: \($0), " } ?? ""
   return
-    ".unicodeScalars.split(separator: \"\(written)\", \(bound)omittingEmptySubsequences: false)"
+    ".unicodeScalars.split(separator: \"\(written)\", omittingEmptySubsequences: false)"
     + ".map(String.init).joined(\(replacement == "\"\"" ? "" : "separator: \(replacement)"))"
 }
 
@@ -39,15 +37,8 @@ private func whatIsMissed(_ found: [Unicode.Scalar]) -> String {
 
 /// The one scalar of a literal, however it is written, where that is a quote or a backslash.
 private func quote(in expression: ExprSyntax?) -> Unicode.Scalar? {
-  var written = expression?.as(StringLiteralExprSyntax.self)?.representedLiteralValue
-  if let pattern = expression?.as(RegexLiteralExprSyntax.self)?.regex.text {
-    // a \ before a quote or another \ is the pattern's own
-    written =
-      pattern.unicodeScalars.count == 2 && pattern.hasPrefix("\\")
-      ? String(pattern.dropFirst()) : pattern == "\\" ? nil : pattern
-  }
-  guard let scalars = written?.unicodeScalars, scalars.count == 1, let only = scalars.first,
-    quotes.contains(only)
+  guard let text = expression?.as(StringLiteralExprSyntax.self)?.representedLiteralValue,
+    text.unicodeScalars.count == 1, let only = text.unicodeScalars.first, quotes.contains(only)
   else { return nil }
   return only
 }
@@ -58,14 +49,13 @@ private func onOneLine(_ expression: some SyntaxProtocol) -> String {
   return text.contains(where: \.isNewline) ? "…" : text
 }
 
-/// One replacement in a row of them: a call, or the two of `components(separatedBy:).joined(separator:)`.
+/// One call of a row of replacements.
 private struct Replacement {
   /// What it is called on, nil where that is `self`, not written.
   let base: ExprSyntax?
-  /// Where its first name stands.
   let name: TokenSyntax
   let written: String
-  /// The quote it replaces by Characters, nil where it replaces something else, or finds each quote.
+  /// The quote it replaces by Characters, nil where it replaces something else, or is given more than the two texts.
   private(set) var quote: Unicode.Scalar?
   /// What stands in its place; `written` where `quote` is nil.
   private(set) var mended: String
@@ -73,96 +63,39 @@ private struct Replacement {
   let isInPlace: Bool
   /// What the mend takes for granted of the types, which the syntax does not tell.
   private(set) var takenForGranted: [String] = []
-  /// The part of the text it is kept to, where one is given.
-  private(set) var range: String?
 
   init?(_ call: FunctionCallExprSyntax) {
-    var (calls, name, base) = ([call], Self.name(of: call), Self.base(of: call))
-    if name?.text == "joined", let cut = base?.as(FunctionCallExprSyntax.self),
-      let nameOfTheCut = Self.name(of: cut), ["components", "split"].contains(nameOfTheCut.text)
-    {
-      (calls, name, base) = ([cut, call], nameOfTheCut, Self.base(of: cut))
-    }
-    guard let name,
-      ["replacing", "replace", "replacingOccurrences", "components", "split"].contains(name.text),
-      calls.count == 2 || !["components", "split"].contains(name.text)
+    let member = call.calledExpression.as(MemberAccessExprSyntax.self)
+    guard
+      let name = member?.declName.baseName
+        ?? call.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName,
+      ["replacing", "replace", "replacingOccurrences"].contains(name.text)
     else { return nil }
     self.name = name
-    self.base = base
+    base = member?.base
     isInPlace = name.text == "replace"
-    let texts = calls.map { call in
-      let arguments = call.arguments.map {
-        ($0.label.map { "\($0.text): " } ?? "") + onOneLine($0.expression)
-      }.joined(separator: ", ")
-      return "\(Self.name(of: call)?.text ?? "")(\(arguments))"
-        + (call.trailingClosure == nil ? "" : " {…}")
+    let texts = call.arguments.map {
+      ($0.label.map { "\($0.text): " } ?? "") + onOneLine($0.expression)
     }
-    written = (base == nil ? "" : ".") + texts.joined(separator: ".")
+    let dot = base == nil ? "" : "."
+    written =
+      "\(dot)\(name.text)(\(texts.joined(separator: ", ")))"
+      + (call.trailingClosure == nil ? "" : " {…}")
     mended = written
-    guard calls.allSatisfy({ $0.trailingClosure == nil }), !Self.isAView(base) else { return }
-    let given = calls.map { call in
-      Dictionary(
-        call.arguments.map { ($0.label?.text ?? "", $0.expression) }, uniquingKeysWith: { $1 })
+    // options: [] says nothing; .literal and .regularExpression find each quote, and a bound or a range has no such mend
+    let given = call.arguments.filter {
+      $0.label?.text != "options" || $0.expression.trimmedDescription != "[]"
     }
-    let first = given[0]
-    let replacement: ExprSyntax?
-    switch name.text {
-    case "components":
-      quote = OneGate.quote(in: first["separatedBy"])
-      replacement = given[1]["separator"]
-    case "split":
-      // of scalars too "'" may be the separator, but no literal then joins the parts
-      guard first["omittingEmptySubsequences"]?.trimmedDescription == "false",
-        given[1]["separator"]?.is(StringLiteralExprSyntax.self) == true
-      else { return }
-      quote = OneGate.quote(in: first["separator"])
-      replacement = given[1]["separator"]
-    case "replacingOccurrences":
-      // .literal and .regularExpression find each quote; what others do is not known here
-      guard first["options"].map({ $0.trimmedDescription == "[]" }) ?? true else { return }
-      quote = OneGate.quote(in: first["of"])
-      replacement = first["with"]
-    default:
-      quote = OneGate.quote(in: first[""])
-      replacement = first["with"]
-      if replacement == nil { quote = nil }
+    guard call.trailingClosure == nil, let first = given.first, let last = given.last,
+      given.map({ $0.label?.text }) == [name.text == "replacingOccurrences" ? "of" : nil, "with"],
+      let quote = OneGate.quote(in: first.expression)
+    else { return }
+    self.quote = quote
+    let replacement = onOneLine(last.expression)
+    mended = dot + mend(of: quote, by: replacement).dropFirst()
+    if !last.expression.is(StringLiteralExprSyntax.self) {
+      takenForGranted.append("String(\(replacement)) for \(replacement) where that is a Substring")
     }
-    guard let quote else { return }
-    let bound = first["maxReplacements"] ?? first["maxSplits"]
-    mended = String(
-      mend(of: quote, by: replacement.map(onOneLine) ?? "\"\"", atMost: bound.map(onOneLine))
-        .dropFirst(base == nil ? 1 : 0))
-    if let replacement, !replacement.is(StringLiteralExprSyntax.self) {
-      let given = onOneLine(replacement)
-      takenForGranted.append("String(\(given)) for \(given) where that is a Substring")
-    }
-    if let list = base?.as(FunctionCallExprSyntax.self)?.calledExpression.trimmedDescription,
-      ["Array", "ContiguousArray"].contains(list)
-    {
-      takenForGranted.append("the text itself for the \(list) of its Characters")
-    }
-    range = (first["range"] ?? first["subrange"]).map(onOneLine).flatMap { $0 == "nil" ? nil : $0 }
-  }
-
-  private static func name(of call: FunctionCallExprSyntax) -> TokenSyntax? {
-    call.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName
-      ?? call.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName
-  }
-
-  private static func base(of call: FunctionCallExprSyntax) -> ExprSyntax? {
-    call.calledExpression.as(MemberAccessExprSyntax.self)?.base
-  }
-
-  /// Whether it is written as a view of scalars or of bytes, a list of one, or what a replacement in one gives.
-  private static func isAView(_ expression: ExprSyntax?) -> Bool {
-    if let member = expression?.as(MemberAccessExprSyntax.self) {
-      return ["unicodeScalars", "utf8", "utf16"].contains(member.declName.baseName.text)
-    }
-    guard let call = expression?.as(FunctionCallExprSyntax.self) else { return false }
-    if ["Array", "ContiguousArray", "Data"].contains(call.calledExpression.trimmedDescription) {
-      return isAView(call.arguments.first?.expression)
-    }
-    return name(of: call)?.text == "replacing" && isAView(base(of: call))
   }
 }
 
@@ -184,7 +117,6 @@ private final class QuotesEscaped: SyntaxVisitor {
   // MARK: Calls
 
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-    lookAtAClosure(of: node)
     guard !toldOf.contains(node.id) else { return .visitChildren }
     var row: [Replacement] = []
     var next: FunctionCallExprSyntax? = node
@@ -193,19 +125,16 @@ private final class QuotesEscaped: SyntaxVisitor {
       row.insert(replacement, at: 0)
       next = replacement.base?.as(FunctionCallExprSyntax.self)
     }
-    // one kept to a range is no part of a row, as the others go over the whole text
-    for part in row.split(whereSeparator: { $0.range != nil }) { tell(part) }
-    for alone in row where alone.range != nil { tell([alone]) }
+    // the row from its first quote to its last: what stands between is written again, as the order matters
+    if let start = row.firstIndex(where: { $0.quote != nil }),
+      let end = row.lastIndex(where: { $0.quote != nil })
+    {
+      tell(row[start...end], from: row[start])
+    }
     return .visitChildren
   }
 
-  /// Tells of a row from its first quote to its last: what stands between is written again, as the order matters.
-  private func tell(_ whole: ArraySlice<Replacement>) {
-    guard let start = whole.firstIndex(where: { $0.quote != nil }),
-      let end = whole.lastIndex(where: { $0.quote != nil })
-    else { return }
-    let row = whole[start...end]
-    let first = whole[start]
+  private func tell(_ row: ArraySlice<Replacement>, from first: Replacement) {
     var mended = row.map(\.mended).joined()
     var notes = row.flatMap(\.takenForGranted)
     if first.isInPlace {
@@ -217,11 +146,6 @@ private final class QuotesEscaped: SyntaxVisitor {
       if changed.contains("?") { notes.append("the text unwrapped first, in an if let") }
     }
     if mended.contains("…") { notes.append("what stands there now for each …") }
-    if let range = first.range {
-      notes.append(
-        "the text in \(range) alone looked at, and what stands before and after it put back beside it"
-      )
-    }
     let written = row.map(\.written).joined()
     found.append(
       (
@@ -234,52 +158,20 @@ private final class QuotesEscaped: SyntaxVisitor {
   // MARK: Loops
 
   override func visit(_ node: ForStmtSyntax) -> SyntaxVisitorContinueKind {
-    if let element = node.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
+    guard let element = node.pattern.as(IdentifierPatternSyntax.self)?.identifier.text,
       isAText(node.sequence)
-    {
-      tell(node, of: node.sequence, element: element, in: Syntax(node.body), called: "the loop")
-    }
-    return .visitChildren
-  }
-
-  /// `text.map { $0 == "'" ? … : … }` and its like.
-  private func lookAtAClosure(of call: FunctionCallExprSyntax) {
-    guard let member = call.calledExpression.as(MemberAccessExprSyntax.self),
-      let text = member.base, isAText(text),
-      ["map", "flatMap", "compactMap", "reduce"].contains(member.declName.baseName.text),
-      let closure = call.trailingClosure
-        ?? call.arguments.last?.expression.as(ClosureExprSyntax.self)
-    else { return }
-    let place = member.declName.baseName.text == "reduce" ? 1 : 0
-    var names: [String] = []
-    switch closure.signature?.parameterClause {
-    case .simpleInput(let list)?: names = list.map(\.name.text)
-    case .parameterClause(let clause)?:
-      names = clause.parameters.map { ($0.secondName ?? $0.firstName).text }
-    case nil: names = ["$0", "$1"]
-    }
-    guard names.indices.contains(place) else { return }
-    tell(
-      call, of: text, element: names[place], in: Syntax(closure.statements),
-      called: "\(member.declName.baseName.text)'s closure")
-  }
-
-  private func tell(
-    _ node: some SyntaxProtocol, of text: ExprSyntax, element: String, in body: Syntax,
-    called: String
-  ) {
+    else { return .visitChildren }
     let escapes = EscapesWritten(of: element)
-    escapes.walk(body)
-    if escapes.found.isEmpty { return }
-    let source = text.trimmedDescription
+    escapes.walk(node.body)
+    if escapes.found.isEmpty { return .visitChildren }
+    let source = node.sequence.trimmedDescription
     found.append(
       (
-        line(of: node), "\(called) over \(source) \(whatIsMissed(escapes.found))",
+        line(of: node), "the loop over \(source) \(whatIsMissed(escapes.found))",
         "go over \(source).unicodeScalars in place of \(source), and append \(element) to a String named out by "
-          + "out.unicodeScalars.append(\(element)); String(\(element)) stays as it is, and a list of Characters is one "
-          + "of scalars, [\(element)] or Array(\"…\".unicodeScalars), of which String(String.UnicodeScalarView(list)) "
-          + "makes a text"
+          + "out.unicodeScalars.append(\(element)); String(\(element)) stays as it is"
       ))
+    return .visitChildren
   }
 
   /// Whether the syntax tells that it is a String or a Substring: `self` in an extension of one, or a name that the
@@ -358,8 +250,8 @@ private final class Declarations: SyntaxVisitor {
   }
 }
 
-/// The quotes that a loop's body escapes where its element is one: in the branch of an `if`, a `switch` or a `? :` that
-/// compares the two, it writes a literal of quotes and backslashes alone.
+/// The quotes that a loop's body escapes where its element is one: in the branch of an `if` or a `switch` that compares
+/// the two, it writes a literal of quotes and backslashes alone.
 private final class EscapesWritten: SyntaxVisitor {
   private var compared: [Unicode.Scalar] = []
   private var holdsAnEscape = false
@@ -371,11 +263,6 @@ private final class EscapesWritten: SyntaxVisitor {
   }
 
   var found: [Unicode.Scalar] { holdsAnEscape ? compared : [] }
-
-  /// `$0` is another in a closure within.
-  override func visit(_: ClosureExprSyntax) -> SyntaxVisitorContinueKind {
-    element.hasPrefix("$") ? .skipChildren : .visitChildren
-  }
 
   override func visit(_ node: IfExprSyntax) -> SyntaxVisitorContinueKind {
     let compared = node.conditions.flatMap { condition -> [Unicode.Scalar] in
@@ -399,17 +286,7 @@ private final class EscapesWritten: SyntaxVisitor {
     return .visitChildren
   }
 
-  override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
-    let elements = Array(node.elements)
-    if let at = elements.firstIndex(where: { $0.is(UnresolvedTernaryExprSyntax.self) }),
-      let ternary = elements[at].as(UnresolvedTernaryExprSyntax.self)
-    {
-      add(quotesCompared(in: elements[..<at]), writing: literals(in: ternary.thenExpression))
-    }
-    return .visitChildren
-  }
-
-  /// `c == "'"`, `"'" == c`, `"'\"".contains(c)` and `["'", "\""].contains(c)`, one or more of them.
+  /// `c == "'"`, `"'" == c` and `"'\"".contains(c)`, one or more of them.
   private func quotesCompared(in elements: ArraySlice<ExprSyntax>) -> [Unicode.Scalar] {
     elements.indices.flatMap { at -> [Unicode.Scalar] in
       if elements[at].as(BinaryOperatorExprSyntax.self)?.operator.text == "==",
@@ -424,9 +301,6 @@ private final class EscapesWritten: SyntaxVisitor {
         member.declName.baseName.text == "contains", call.arguments.count == 1,
         call.arguments.first?.expression.trimmedDescription == element
       else { return [] }
-      if let list = member.base?.as(ArrayExprSyntax.self) {
-        return list.elements.compactMap { quote(in: $0.expression) }
-      }
       let text = member.base?.as(StringLiteralExprSyntax.self)?.representedLiteralValue ?? ""
       return text.unicodeScalars.filter(quotes.contains)
     }
@@ -437,9 +311,6 @@ private final class EscapesWritten: SyntaxVisitor {
   private func literals(writtenBy statements: CodeBlockItemListSyntax) -> [StringLiteralExprSyntax]
   {
     statements.flatMap { statement -> [StringLiteralExprSyntax] in
-      if let returned = statement.item.as(ReturnStmtSyntax.self)?.expression {
-        return literals(in: returned)
-      }
       guard let expression = statement.item.as(ExprSyntax.self) else { return [] }
       if let sequence = expression.as(SequenceExprSyntax.self)?.elements,
         sequence.dropFirst().first?.as(BinaryOperatorExprSyntax.self)?.operator.text == "+="
@@ -455,23 +326,17 @@ private final class EscapesWritten: SyntaxVisitor {
     }
   }
 
-  private func literals(inASum elements: some Sequence<ExprSyntax>) -> [StringLiteralExprSyntax] {
-    let operators = elements.compactMap { $0.as(BinaryOperatorExprSyntax.self)?.operator.text }
-    return operators.allSatisfy { $0 == "+" } ? elements.flatMap { literals(in: $0) } : []
+  private func literals(in value: ExprSyntax) -> [StringLiteralExprSyntax] {
+    literals(inASum: value.as(SequenceExprSyntax.self).map { Array($0.elements) } ?? [value])
   }
 
-  /// The literals that a value is made of.
-  private func literals(in value: ExprSyntax) -> [StringLiteralExprSyntax] {
-    if let literal = value.as(StringLiteralExprSyntax.self) { return [literal] }
-    if let sum = value.as(SequenceExprSyntax.self) { return literals(inASum: sum.elements) }
-    if let list = value.as(ArrayExprSyntax.self) {
-      return list.elements.flatMap { literals(in: $0.expression) }
+  /// The literals that are added up, none where the elements hold any other operator.
+  private func literals(inASum elements: some Collection<ExprSyntax>) -> [StringLiteralExprSyntax] {
+    let operators = elements.enumerated().filter { !$0.offset.isMultiple(of: 2) }
+    let isASum = operators.allSatisfy {
+      $0.element.as(BinaryOperatorExprSyntax.self)?.operator.text == "+"
     }
-    guard let call = value.as(FunctionCallExprSyntax.self),
-      ["Array", "String", "Substring", "Character"].contains(
-        call.calledExpression.trimmedDescription)
-    else { return [] }
-    return call.arguments.flatMap { literals(in: $0.expression) }
+    return isASum ? elements.compactMap { $0.as(StringLiteralExprSyntax.self) } : []
   }
 
   private func add(_ quotes: [Unicode.Scalar], writing literals: [StringLiteralExprSyntax]) {

@@ -466,13 +466,11 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     quoted text there. Whoever chooses the text, the name of a file, a branch or a column, then writes what is run after
     it. Found, in a test too, as a script or a statement that a test builds breaks the same way:
     - `replacing(_:with:)`, `replace(_:with:)` and `replacingOccurrences(of:with:)` whose first argument is a literal of
-      that one character, however it is written (`"\""`, `#"""#`, `"\u{27}"`, `/'/`), and whatever stands in its place;
-    - `components(separatedBy: "'").joined(separator: …)`, and `split(separator: "'", omittingEmptySubsequences: false)`
-      joined by a literal;
-    - a `for` over a text, or a closure given to its `map`, `flatMap`, `compactMap` or `reduce`, that compares the
-      Character with such a quote (`==`, a `case`, `"'\"".contains(c)`) and writes a literal of quotes and backslashes
-      alone there (`+=`, `append`, the branch's value). The text is `self` in an extension of String, Substring or
-      StringProtocol, or a name that the function declares once, as one of these or by a literal.
+      that one character, however it is written (`"\""`, `#"""#`, `"\u{27}"`), and whatever stands in its place;
+    - a `for` over a text, with an `if` or a `switch` that compares the Character with such a quote (`==`, a `case`,
+      `"'\"".contains(c)`) and writes a literal of quotes and backslashes alone there (`+=`, `append`, the branch's
+      value). The text is `self` in an extension of String, Substring or StringProtocol, or a name that the function
+      declares once, as one of these or by a literal.
 
     The finding of a call writes its mend, `text.unicodeScalars.split(…).map(String.init).joined(…)`, as
     `quotedForTheShell` in Sources/OneGate/Shell.swift has it. It looks for the quote among the scalars, needs no
@@ -481,15 +479,21 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     Sources/OneGate/EscapeByScalars.swift has the measures). A loop is mended by going over `text.unicodeScalars`, as
     what else it does stays then.
 
-    Passed over as right: a view of scalars or bytes (`text.unicodeScalars`, `Array(text.utf8)`), a literal of several
-    characters, which escapes nothing, and `replacingOccurrences` with `.literal` or `.regularExpression` among its
-    `options:`, which find the quote. Not seen, though it may have the fault: `replacingOccurrences` with any other
-    `options:` but `[]`; a quote given by a name (`replacing(quote, with: x)`) or in a list (`replacing(["'"], with:
-    x)`); a pattern of more than the one character (`/['"]/`), or one whose replacement is a closure; a `split` that
-    leaves empty parts out, or one joined by a name or by nothing; a loop over anything else, as a property, a call's
-    result or an index, whose type the syntax does not tell, or one that compares with `!=`, or that writes any other
-    escape (`&quot;`, `%27`); NSMutableString's `replaceOccurrences`; a text refused, not escaped, where it
-    `contains("'")`; and any other character that is escaped (`$`, a line's end, `&`).
+    Passed over as right: a literal of several characters, which escapes nothing, and `replacingOccurrences` with
+    `.literal` or `.regularExpression` among its `options:`, which find the quote. Not seen, though it may have the
+    fault:
+    - a replacement with a bound or a range (`maxReplacements:`, `subrange:`, `range:`), or with any `options:` but
+      `[]`;
+    - a quote given by a name (`replacing(quote, with: x)`), in a list (`replacing(["'"], with: x)`) or in a pattern
+      (`/'/`, `/['"]/`);
+    - a text cut at the quote and joined again (`components(separatedBy: "'")` or `split(separator: "'")`, then
+      `joined`);
+    - a closure that escapes (`map`, `flatMap`, `compactMap`, `reduce`), a `? :` in a loop, and one that compares by
+      `["'"].contains(c)` or `!=`;
+    - a loop over anything else, as a property, a call's result or an index, whose type the syntax does not tell;
+    - any other escape (`&quot;`, `%27`) that a loop writes, and any other character that is escaped (`$`, a line's end,
+      `&`);
+    - NSMutableString's `replaceOccurrences`, and a text refused, not escaped, where it `contains("'")`.
   - `swift-testing`: `import XCTest` outside a folder whose name ends in `UITests`.
   - `no-c-varargs`, in a gate whose `"systems"` name macOS: `String(format:…)` (`String.init(format:…)`,
     `Foundation.String(format:…)`, with `arguments:` too), which takes C's varargs. macOS's Foundation marks it unsafe
