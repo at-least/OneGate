@@ -1,8 +1,8 @@
 import Foundation
-import OneGate
 import OneGateFixtures
 import Testing
 
+@testable import OneGate
 @testable import OneGateSteps
 
 /// A test makes a socket in its temporary folder, and the system takes no longer path for one. macOS's temporary folder is
@@ -58,8 +58,8 @@ private func isThere(_ path: String) -> Bool { FileManager.default.fileExists(at
     )
     defer { close(goesOn.lock) }
     for run in [goesOn, ended, replaced] {
-      #expect(run.folders.map(\.path) == places.all.map { "\($0)/\(run.name)" })
-      for one in run.folders { try write(["made/a": "a"], in: one.path) }
+      #expect(run.folders.all.map(\.path) == places.all.map { "\($0)/\(run.name)" })
+      for one in run.folders.all { try write(["made/a": "a"], in: one.path) }
     }
     let another = "\(folder)/C/\(replaced.name)"
     try FileManager.default.moveItem(atPath: another, toPath: "\(folder)/its-own")
@@ -79,6 +79,44 @@ private func isThere(_ path: String) -> Bool { FileManager.default.fileExists(at
     }
     #expect(!isThere("\(folder)/T/\(replaced.name)"))
     #expect(try FileManager.default.contentsOfDirectory(atPath: files.path) == [goesOn.name])
+  }
+}
+
+/// The system makes the one in the cache folder again for the next program that asks, and the run would leave that. The
+/// step that removed it fails, and the next is refused by its name.
+@Test(arguments: [false, true])
+func aStepThatRemovesTheRunsCacheFolderAloneFails(isMadeAgain: Bool) throws {
+  try inRepository(["a": "1"]) { repository in
+    let places = PlacesOfARun(temporary: "\(repository)/../T", cache: "\(repository)/../C")
+    for place in places.all {
+      try FileManager.default.createDirectory(atPath: place, withIntermediateDirectories: false)
+    }
+    let files = try FilesOfTheRuns(in: places)
+    defer { close(files.descriptor) }
+    let its = try files.newFolder()
+    defer { close(its.lock) }
+    let cache = "\(repository)/../C/\(its.name)"
+    let part = Part("app") { (steps) throws(PartStopped) in
+      try steps.step("tidies") {
+        // moved and not deleted, as the system may give a new folder the inode of one that is gone
+        try FileManager.default.moveItem(atPath: cache, toPath: "\(repository)/../removed")
+        if isMadeAgain {
+          try FileManager.default.createDirectory(atPath: cache, withIntermediateDirectories: false)
+        }
+      }
+      try steps.step("next") { Issue.record("it ran") }
+    }
+    var said: [String] = []
+    let status = FolderOfTheRun.$current.withValue(its.folders) {
+      runGate([part], repository: repository, run: .all) { line in
+        if case .failed(let text) = line { said.append(text) }
+      }
+    }
+    #expect(status == 1)
+    let gone =
+      "is gone after app/tidies, and is not made again: let a step remove what it made there"
+    #expect(said.contains { $0.hasPrefix("app: tidies failed") && $0.contains(gone) }, "\(said)")
+    #expect(said.contains { $0.hasPrefix("app: next failed") && $0.contains(gone) }, "\(said)")
   }
 }
 

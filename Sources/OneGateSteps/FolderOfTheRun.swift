@@ -2,9 +2,9 @@ import Foundation
 
 /// The temporary folder of one run of this program, made by `inAFolderOfTheRun` and given to all the run starts.
 package enum FolderOfTheRun {
-  /// That of the run under way on this thread, none but in the program itself: a test that runs a gate's parts in its own
+  /// Those of the run under way on this thread, none but in the program itself: a test that runs a gate's parts in its own
   /// process has what every other test there makes beside it.
-  @TaskLocal static var current: FolderOfARun?
+  @TaskLocal static var current: FoldersOfARun?
 
   /// How each one's name begins, with a character that mkdtemp writes in no name, so that no other program makes one by
   /// chance, and one that a regular expression, a shell and a decoder of web forms each read as itself, as programs write
@@ -56,6 +56,24 @@ struct FolderOfARun: Sendable {
   var isThere: Bool {
     var its = stat()
     return unsafe lstat(path, &its) == 0 && IdentityOfAFolder(its) == identity
+  }
+}
+
+/// The folders of a run, one in each of `PlacesOfARun`.
+struct FoldersOfARun: Sendable {
+  let temporary: FolderOfARun
+  let cache: FolderOfARun?
+
+  var all: [FolderOfARun] { [temporary] + [cache].compactMap { $0 } }
+
+  /// What is told where one of them is gone, or another stands in its place: the system makes the one in the cache folder
+  /// again as soon as a program asks for it, and the run would not remove that.
+  func gone(after entry: String) -> String? {
+    if !temporary.isThere { return isGoneAndNotMadeAgain(temporary.path, after: entry) }
+    guard let cache, !cache.isThere else { return nil }
+    return
+      "the run's folder in the user's cache folder, \(cache.path), is gone after \(entry), and is not made again: "
+      + "let a step remove what it made there, and not the folder itself"
   }
 }
 
@@ -135,13 +153,14 @@ package func inAFolderOfTheRun(
   defer { close(files.descriptor) }
   let its = try files.newFolder()
   defer { close(its.lock) }
-  giveToAllItStarts(temporaryFolder: its.folders[0].path, isInTheSystems: its.folders.count > 1)
+  giveToAllItStarts(
+    temporaryFolder: its.folders.temporary.path, isInTheSystems: its.folders.cache != nil)
   files.removeFoldersOfEndedRuns(say: say)
   if let status = interruptedStatus {
     remove(its, of: files, say: say)
     return status
   }
-  let status = FolderOfTheRun.$current.withValue(its.folders[0], operation: work)
+  let status = FolderOfTheRun.$current.withValue(its.folders, operation: work)
   remove(its, of: files, say: say)
   return status
 }
@@ -152,9 +171,9 @@ private let whatIsRemovedLater = ": the next run of one-gate removes what then c
 private func remove(
   _ its: FilesOfTheRuns.Held, of files: FilesOfTheRuns, say: ((String) -> Void)?
 ) {
-  let folder = its.folders[0].path
+  let folder = its.folders.temporary.path
   do {
-    guard try files.remove(its.name, its.folders.map(\.identity)) else { return }
+    guard try files.remove(its.name, its.folders.all.map(\.identity)) else { return }
     tellOfTheEnd(deleted: "the run's temporary folder \(folder)")
   } catch {
     let left =
@@ -176,8 +195,8 @@ private func remove(
 /// No run waits for another. One that finds the file it made held, or gone from its name, met another that looked for what
 /// ended runs left, and takes another name.
 struct FilesOfTheRuns {
-  /// The folders of a run, that in the temporary folder first, and the descriptor of its file, by which a process holds it.
-  typealias Held = (name: String, folders: [FolderOfARun], lock: Int32)
+  /// The folders of a run, and the descriptor of its file, by which a process holds it.
+  typealias Held = (name: String, folders: FoldersOfARun, lock: Int32)
 
   let places: PlacesOfARun
   let path: String
@@ -252,7 +271,7 @@ struct FilesOfTheRuns {
 
   /// Nil where the name is another program's folder already. The file is there and held before a folder is, so a run that
   /// is killed between the two, or before it wrote which folders it made, leaves none but empty ones.
-  private func newFolders(_ name: String, toldIn file: Int32) throws -> [FolderOfARun]? {
+  private func newFolders(_ name: String, toldIn file: Int32) throws -> FoldersOfARun? {
     var made: [FolderOfARun] = []
     func undone(_ why: Refused) -> Refused {
       for one in made { unsafe rmdir(one.path) }
@@ -275,7 +294,7 @@ struct FilesOfTheRuns {
     guard unsafe write(file, bytes, bytes.count) == bytes.count else {
       throw undone(Self.refused("\(path)/\(name)"))
     }
-    return made
+    return FoldersOfARun(temporary: made[0], cache: made.dropFirst().first)
   }
 
   /// Whether this process holds the file it opened now, and that is the one under its name still.

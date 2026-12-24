@@ -1097,7 +1097,7 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 - A folder that a failure names as left, for its reader to look into or to delete, stays, and the run's folder around it,
   until it is deleted by hand.
 - A step that removes the folder itself (`rm -rf "$TMPDIR"`) fails, and each after it is refused by its name: it is not
-  made again.
+  made again. So does one that removes the one in the user's cache folder on macOS.
 - Where a check or a step left more entries there than `entriesLeftUnsaid` in Sources/OneGateSteps/EntriesLeft.swift, the
   part says how many as it ends, with what the most of their names begin with. It fails nothing.
 - **A step keeps nothing there from one run to the next**: a cache goes to a folder of its own, as one of `~/.cache`.

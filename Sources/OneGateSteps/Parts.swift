@@ -158,7 +158,9 @@ package final class Steps: ~Sendable {
 
   /// The names in the run's temporary folder now, none where this process has none (`FolderOfTheRun.current`).
   private func namesLeft(by entry: String) -> NamesInAFolder {
-    guard let folder = FolderOfTheRun.current, folder.isThere else { return NamesInAFolder() }
+    guard let folder = FolderOfTheRun.current?.temporary, folder.isThere else {
+      return NamesInAFolder()
+    }
     do { return try NamesInAFolder(in: folder.path) } catch {
       saidOfWhatWasLeft.append(
         "what \(entry) left in the run's temporary folder is not counted: \(error)")
@@ -167,7 +169,7 @@ package final class Steps: ~Sendable {
   }
 
   private func note(whatIsLeftBy entry: String, since before: NamesInAFolder) {
-    guard let folder = FolderOfTheRun.current,
+    guard let folder = FolderOfTheRun.current?.temporary,
       let said = namesLeft(by: entry).saidOfThoseLeft(since: before, in: folder.path)
     else { return }
     saidOfWhatWasLeft.append("\(entry) \(said)")
@@ -190,10 +192,10 @@ package final class Steps: ~Sendable {
   }
 
   private func goneTemporaryFolder(after entry: String) -> String? {
-    guard let folder = FolderOfTheRun.current, !folder.isThere else { return nil }
     let after = temporaryFolderIsGoneAfter ?? entry
+    guard let gone = FolderOfTheRun.current?.gone(after: after) else { return nil }
     temporaryFolderIsGoneAfter = after
-    return isGoneAndNotMadeAgain(folder.path, after: after)
+    return gone
   }
 
   /// The root of the checkout the parts run for.
