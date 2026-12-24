@@ -301,7 +301,8 @@ private let stopsInADo = [
 
 /// The rule in force cannot ask which targets those are, so it says the other mend at each place.
 @Test func theRuleInForceTellsOfTheThrow() {
-  let clause = "; where only tests depend on this target, throw an error that says the same"
+  let clause =
+    "; where only tests depend on this target, throw an error that says the same, past any catch around it"
   for stop in ["fatalError()", "precondition(n > 0, \"a\")", "preconditionFailure(\"a\")"] {
     let text = "func f(_ n: Int) { \(stop) }"
     let found = namedInTestSupport(text, by: SwiftRule.of(.refused))

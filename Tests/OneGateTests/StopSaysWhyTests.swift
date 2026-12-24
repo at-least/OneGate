@@ -51,7 +51,7 @@ private func fixes(_ line: String, of file: String = "Sources/A/A.swift") -> [St
 ])
 func aStopIsRefusedWithTheTextThatSaysWhy(line: String, fix: String) {
   let inTestSupport =
-    "; where only tests depend on this target, throw an error that says the same"
+    "; where only tests depend on this target, throw an error that says the same, past any catch around it"
   #expect(fixes(line) == [fix + inTestSupport])
 }
 

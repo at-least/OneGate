@@ -450,9 +450,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
     release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
-    else { fatalError("…") }`. In a target that tests alone depend on an error that says the same is thrown, as
-    `no-crash-in-test-support` wants, and each finding says so, as this rule does not ask which targets those are.
-    `assert` and `assertionFailure`, which stop no release build, are the next rule's.
+    else { fatalError("…") }`. In a target that tests alone depend on an error that says the same is thrown, past any
+    `catch` around it, as `no-crash-in-test-support` wants, and each finding says so, as this rule does not ask which
+    targets those are. `assert` and `assertionFailure`, which stop no release build, are the next rule's.
   - `no-assert`, which is coming, as `one-owner` is (below): `assert` and `assertionFailure` outside a test and a
     folder whose name ends in `Tests`, `Swift.` before them or not. A release build leaves both out, so the state they
     tell of goes on there and nobody is told. The finding writes both ways out: the `fatalError` that `stop-says-why`
