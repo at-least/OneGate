@@ -25,7 +25,7 @@ enum WhereAGateStopped: Codable, Equatable {
   /// In a folder made where it is not there, as a step of a container's may have deleted it with the home folder's rest.
   func write(to file: String) throws {
     try FileManager.default.createDirectory(
-      atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      atPath: folderHolding(file), withIntermediateDirectories: true)
     try JSONEncoder().encode(self).write(to: URL(fileURLWithPath: file), options: .atomic)
   }
 

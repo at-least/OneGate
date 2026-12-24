@@ -26,6 +26,21 @@ package func files(under folders: [String], endingIn suffix: String, repository:
     .sorted()
 }
 
+/// The folder that holds what `path` names: "" where the path has no folder, "/" for one at the root. On Linux
+/// NSString's `deletingLastPathComponent` ends the process, with no word, on a path of one letter ("a", "a/").
+func folderHolding(_ path: String) -> String {
+  let slash = UInt8(ascii: "/")
+  func withoutSlashesAtItsEnd(_ part: Substring.UTF8View) -> Substring.UTF8View {
+    part.prefix(upTo: part.lastIndex { $0 != slash }.map(part.index(after:)) ?? part.startIndex)
+  }
+  let named = withoutSlashesAtItsEnd(path[...].utf8)
+  guard let last = named.lastIndex(of: slash) else {
+    return named.isEmpty && !path.isEmpty ? "/" : ""
+  }
+  let folder = withoutSlashesAtItsEnd(named.prefix(upTo: last))
+  return folder.isEmpty ? "/" : String(Substring(folder))
+}
+
 /// A file whose bytes the system did not give, with the system's own words, which alone tell the cause (its rights, the
 /// volume it is on): the machine is to be mended and no file, so it ends the run and is no finding about the file.
 struct NotRead: Error, CustomStringConvertible {

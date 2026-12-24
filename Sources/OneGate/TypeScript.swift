@@ -229,7 +229,7 @@ func importedStylesheets(from files: [String]) -> [String] {
     guard FileManager.default.fileExists(atPath: file), reached.insert(file).inserted,
       let text = try? String(contentsOfFile: file, encoding: .utf8)
     else { continue }
-    let folder = (file as NSString).deletingLastPathComponent
+    let folder = folderHolding(file)
     for name in imports(in: text) where !name.contains("://") {
       if name.hasPrefix(".") || name.hasPrefix("/") {
         left.append(URL(fileURLWithPath: "\(folder)/\(name)").standardizedFileURL.path)
@@ -240,7 +240,7 @@ func importedStylesheets(from files: [String]) -> [String] {
       while above.count > 1 {
         let package = "\(above)/node_modules/\(name)"
         left.append(name.hasSuffix(".css") ? package : "\(package)/index.css")
-        above = (above as NSString).deletingLastPathComponent
+        above = folderHolding(above)
       }
     }
   }
@@ -562,7 +562,7 @@ func installPackagesOfTheLocks(repository: String, frozen: Set<String>) throws {
 private func installPackages(for checked: [String], repository: String) throws {
   let locked = try files(under: ["."], endingIn: "package-lock.json", repository: repository)
     .filter { ($0 as NSString).lastPathComponent == "package-lock.json" }
-    .map { ($0 as NSString).deletingLastPathComponent }
+    .map(folderHolding)
     .filter { folder in folder.isEmpty || checked.contains { $0.hasPrefix("\(folder)/") } }
   for folder in locked {
     let path = folder.isEmpty ? repository : "\(repository)/\(folder)"

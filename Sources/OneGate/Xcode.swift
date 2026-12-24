@@ -150,7 +150,7 @@ func xcodeProjectsHeld(repository: String, frozen: Set<String>) throws -> [Strin
             + "delete them")
       }
       try written.withoutPackages(
-        generatedIn: folder, ofASpecIn: (spec as NSString).deletingLastPathComponent
+        generatedIn: folder, ofASpecIn: folderHolding(spec)
       ).propertyList().write(to: URL(fileURLWithPath: pbxproj))
       let derived = ["-IDECustomDerivedDataLocation=\(folder)/derived"]
       let listed = try answer(["xcodebuild", "-list", "-json", "-project", project] + derived)

@@ -85,7 +85,7 @@ func withSimulator<Result>(
   let runtimes = try deviceTool(["list", "runtimes", "-j"], say: say)
   let chosen = try simulatorChosen(device, iOS: iOS, runtimes: Data(runtimes.utf8))
   try FileManager.default.createDirectory(
-    atPath: (places.turn as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    atPath: folderHolding(places.turn), withIntermediateDirectories: true)
   // before what a killed gate left on is deleted, and until this one's own is, or could not be
   return try whileHolding(places.turn, what: "this Mac's turn for an iOS simulator", say: say) {
     try withSimulatorInItsTurn(device, chosen, in: places, say: say, work)

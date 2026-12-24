@@ -472,7 +472,7 @@ private func reviewed(
         workdir: workdir, bound: reviewBound, home: home, folder: folder, say: say)
       let file = plan.answer(of: reviewer, home: home)
       try FileManager.default.createDirectory(
-        atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        atPath: folderHolding(file), withIntermediateDirectories: true)
       try Data(answer.kept.utf8).write(to: URL(fileURLWithPath: file))
       say(
         .passed(

@@ -174,9 +174,9 @@ func refuseWhatRuffReports(_ python: [String], repository: String) throws {
 /// Python git lists, as a module git ignores is in no other checkout.
 private func refuseWhatBasedpyrightReports(_ python: [String], repository: String) throws {
   let root = try answer(["pwd", "-P"], in: repository).trimmingCharacters(in: .newlines)
-  let projects = Set(try files(named: "pyproject.toml", repository: repository).map(folder(of:)))
-  let locks = Set(try files(named: "uv.lock", repository: repository).map(folder(of:)))
-  let byProject = Dictionary(grouping: python) { nearest(of: projects, above: $0) }
+  let projects = Set(try files(named: "pyproject.toml", repository: repository).map(folderHolding))
+  let locks = Set(try files(named: "uv.lock", repository: repository).map(folderHolding))
+  let byProject = Dictionary(grouping: python) { nearest(of: projects, from: folderHolding($0)) }
   var said: [String] = []
   // a lock's packages are installed, or refused, once for all the projects that share it
   var locksInstalled: [String: Bool] = [:]
@@ -198,7 +198,7 @@ private func refuseWhatBasedpyrightReports(_ python: [String], repository: Strin
       var environment: String?
       var workspace: [String] = []
       if let project {
-        guard let lock = nearest(of: locks, above: "\(project)/a") else {
+        guard let lock = nearest(of: locks, from: project) else {
           let place = project.isEmpty ? "the repository's root" : project
           said.append(
             "\(project.isEmpty ? "" : "\(project)/")pyproject.toml has no uv.lock beside it or above, so which packages it "
@@ -217,7 +217,7 @@ private func refuseWhatBasedpyrightReports(_ python: [String], repository: Strin
         }
         if locksInstalled[lock] == false { continue }
         environment = lock.isEmpty ? root : "\(root)/\(lock)"
-        workspace = projects.filter { nearest(of: locks, above: "\($0)/a") == lock }.sorted()
+        workspace = projects.filter { nearest(of: locks, from: $0) == lock }.sorted()
       }
       said += try basedpyright(
         files, project: project, workspace: workspace, environment: environment, copy: copy,
@@ -234,19 +234,14 @@ private func files(named name: String, repository: String) throws -> [String] {
     .filter { $0.split(separator: "/").last.map(String.init) == name }
 }
 
-/// The folder a path from the repository's root is in, "" the root. NSString's deletingLastPathComponent ends the process
-/// on a path of one letter, on Linux.
-private func folder(of path: String) -> String {
-  path.split(separator: "/").dropLast().joined(separator: "/")
-}
-
-private func nearest(of folders: Set<String>, above file: String) -> String? {
-  var above = file
-  while !above.isEmpty {
-    above = folder(of: above)
-    if folders.contains(above) { return above }
+/// The one of `folders` that is `folder`, a path from the repository's root, "" the root, or else the nearest above it.
+private func nearest(of folders: Set<String>, from folder: String) -> String? {
+  var folder = folder
+  while !folders.contains(folder) {
+    if folder.isEmpty { return nil }
+    folder = folderHolding(folder)
   }
-  return nil
+  return folder
 }
 
 private func basedpyright(
@@ -278,7 +273,7 @@ private func basedpyright(
     to: URL(fileURLWithPath: "\(scratch)/none/pyvenv.cfg"))
   // Python finds a script's neighbours in the script's folder, the deepest folder named first as the first that holds
   // the file is taken
-  let folders = Set(files.map { inCopy(folder(of: $0)) })
+  let folders = Set(files.map { inCopy(folderHolding($0)) })
     .sorted { ($0.count, $0) > ($1.count, $1) }
   var configuration: [String: Any] = [
     "typeCheckingMode": "all", "pythonVersion": pythonVersion, "enableTypeIgnoreComments": false,

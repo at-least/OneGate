@@ -635,3 +635,26 @@ private func inARepositoryOfManySwiftFiles(
     #expect(!refused.text.contains("written as a fatalError"), "\(refused.text)")
   }
 }
+
+/// NSString's deletingLastPathComponent ends the process on a path of one letter, on Linux.
+@Test(arguments: [
+  (
+    #"{"step": "unit", "run": ["a"], "in": "a", "always-runs": true, "fix": "b"}"#,
+    #"the step src/unit runs in "a", which names no folder of the repository: it is a file at the root"#
+  ),
+  (
+    #"{"step": "unit", "run": ["swift", "run", "judge"], "in": "e", "tested-by": ["tests"], "reads": ["e"], "fix": "b"}"#,
+    "the step src/unit runs a program built from Package.swift and Sources, which its \"reads\" do not hold"
+  ),
+])
+func aPathOfOneLetterInADescriptionIsReadAsAnyOther(step: String, says: String) throws {
+  let gate = describedGate(step, checks: [describedCheck("tests", "true")])
+  try inRepository([
+    "one-gate.json": gate, "a": "", "e/kite": "", "Package.swift": "",
+    "Sources/judge/main.swift": "",
+  ]) { folder in
+    let refused = try oneGate("systems", in: folder)
+    #expect(refused.end == .exited(1), "\(refused.end): \(refused.text)")
+    #expect(refused.text.contains(says), "\(refused.text)")
+  }
+}

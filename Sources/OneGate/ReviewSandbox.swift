@@ -277,7 +277,7 @@ func runReviewer(
   func placed(_ file: String) throws -> String {
     let path = "\(reviewersHome)/\(file)"
     try FileManager.default.createDirectory(
-      atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      atPath: folderHolding(path), withIntermediateDirectories: true)
     return path
   }
   // the file a link names, as the link's own path is not in the sandbox

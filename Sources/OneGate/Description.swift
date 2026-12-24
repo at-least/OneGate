@@ -444,7 +444,7 @@ struct DescriptionReader {
     guard var folder = fromTheRoot(named ?? ".", in: folder) else { return nil }
     while !files.contains(folder.isEmpty ? "Package.swift" : "\(folder)/Package.swift") {
       if folder.isEmpty { return nil }
-      folder = (folder as NSString).deletingLastPathComponent
+      folder = folderHolding(folder)
     }
     return folder
   }
@@ -706,7 +706,7 @@ struct DescriptionReader {
       return "a program runs at the root with no \"in\": delete the key"
     }
     guard files.contains(path) else { return pathToWrite(for: path, among: folders, of: "folder") }
-    let holding = (path as NSString).deletingLastPathComponent
+    let holding = folderHolding(path)
     return holding.isEmpty
       ? "it is a file at the root, where a program runs with no \"in\": delete the key"
       : "it is a file: write its folder, \"\(holding)\""

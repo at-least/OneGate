@@ -86,7 +86,7 @@ func refuseDependenciesOffTheImports(_ manifests: [String], repository: String) 
 func dependenciesOffTheImports(
   ofPackage manifest: String, repository: String, keptIn kept: String = packagesKeptFolder
 ) throws -> [String] {
-  let within = (manifest as NSString).deletingLastPathComponent
+  let within = folderHolding(manifest)
   let folder = within.isEmpty ? repository : "\(repository)/\(within)"
   let package = try SwiftPackage.described(in: folder, withEveryTrait: true)
   // SwiftPM itself has a snippet depend on every library of the package

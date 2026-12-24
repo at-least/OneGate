@@ -28,7 +28,7 @@ func lowestLimit(of group: String, reading limit: (_ group: String) -> String?) 
     if let bytes = limit(group).flatMap({ Int($0.split(separator: "\n").first ?? "") }) {
       limits.append(bytes)
     }
-    group = (group as NSString).deletingLastPathComponent
+    group = folderHolding(group)
   }
   return limits.min()
 }

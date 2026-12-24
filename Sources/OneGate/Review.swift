@@ -320,7 +320,7 @@ func withFindings<Made>(
   let origin = try findingsOrigin(home: home)
   let clone = "\(home)/\(findingsCloneInHome)"
   try FileManager.default.createDirectory(
-    atPath: (clone as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    atPath: folderHolding(clone), withIntermediateDirectories: true)
   return try whileHolding("\(clone).lock", what: "OneGate's clone of the findings", say: say) {
     try work(FindingsClone(origin: origin, clone: clone))
   }
@@ -393,14 +393,14 @@ struct FindingsClone {
   ) throws -> String {
     for finding in findings {
       try FileManager.default.createDirectory(
-        atPath: ("\(clone)/\(finding.id)" as NSString).deletingLastPathComponent,
+        atPath: folderHolding("\(clone)/\(finding.id)"),
         withIntermediateDirectories: true)
       try Data(finding.file.utf8).write(to: URL(fileURLWithPath: "\(clone)/\(finding.id).md"))
     }
     for proof in proofs {
       let to = "\(clone)/\(proof.to)"
       try FileManager.default.createDirectory(
-        atPath: (to as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        atPath: folderHolding(to), withIntermediateDirectories: true)
       if FileManager.default.fileExists(atPath: to) {
         try FileManager.default.removeItem(atPath: to)
       }

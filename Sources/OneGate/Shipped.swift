@@ -68,7 +68,7 @@ struct ShippedManifest: Equatable {
     entries = []
     files = []
     let fix =
-      "delete \((file as NSString).deletingLastPathComponent) and the record of its tree, then run one-gate test --all"
+      "delete \(folderHolding(file)) and the record of its tree, then run one-gate test --all"
     for line in text.split(separator: "\n").map(String.init) {
       if line.hasPrefix("entry ") {
         entries.append(String(line.dropFirst("entry ".count)))
@@ -144,7 +144,7 @@ private func store(
     for (file, from) in staying + files {
       let into = "\(making)/\(filesName)/\(file.path)"
       try FileManager.default.createDirectory(
-        atPath: (into as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        atPath: folderHolding(into), withIntermediateDirectories: true)
       // with its mode, and a link's file rather than the link
       try passing(["cp", "-pL", from, into], fix: "\(from) cannot be copied into \(into)")
       guard try sha256(of: into) == file.sha256 else {
@@ -374,7 +374,7 @@ package func giveShipped(
       try FileManager.default.removeItem(atPath: into)
     }
     try FileManager.default.createDirectory(
-      atPath: (into as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      atPath: folderHolding(into), withIntermediateDirectories: true)
     try passing(
       ["cp", "-p", "\(place)/\(filesName)/\(file.path)", into], fix: "\(into) cannot be written")
   }

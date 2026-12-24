@@ -48,6 +48,12 @@
           "fix": "write it by writeWhole(_:as:in:rest:), of Sources/OneGate/FilesWritten.swift"
         },
         {
+          "check": "the-folder-of-a-path-is-ours-to-find",
+          "why": "NSString's deletingLastPathComponent ends the process, with no word, on a path of one letter on Linux; URL's, which is a call, does not",
+          "refuse-lines": { "pattern": "\\.deletingLastPathComponent(?!\\()", "among": ["Sources"] },
+          "fix": "write folderHolding(path), of Sources/OneGate/Files.swift"
+        },
+        {
           "check": "machine-tests-are-apart",
           "why": "a run of the gate by itself runs none of MachineTests, and says so",
           "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],

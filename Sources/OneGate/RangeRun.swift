@@ -180,7 +180,7 @@ private struct RangeUnderReview {
         reviewer, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir,
         bound: rangeReviewBound, home: home, folder: folder, say: say)
       try FileManager.default.createDirectory(
-        atPath: (answer as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        atPath: folderHolding(answer), withIntermediateDirectories: true)
       try Data(given.kept.utf8).write(to: URL(fileURLWithPath: answer))
       switch given.end {
       case .points(let count):

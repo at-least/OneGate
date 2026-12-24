@@ -370,10 +370,10 @@ private func refuseInstructionsOfOneAgent(repository: String) throws {
   guard named.isEmpty else {
     // .claude/CLAUDE.md is the instructions of the folder that holds .claude
     let homes = named.sorted().map { file -> String in
-      let folder = (file as NSString).deletingLastPathComponent
+      let folder = folderHolding(file)
       let home =
         (folder as NSString).lastPathComponent == ".claude"
-        ? (folder as NSString).deletingLastPathComponent : folder
+        ? folderHolding(folder) : folder
       return "\(file) to \(home.isEmpty ? "" : "\(home)/")AGENTS.md"
     }
     throw Refused(
@@ -513,7 +513,7 @@ private func refusePackagesOffTheStandard(
   }
   let off = try times.taking("the packages' settings") {
     try manifests.flatMap { manifest in
-      let folder = (manifest as NSString).deletingLastPathComponent
+      let folder = folderHolding(manifest)
       let off = try swiftTargetsOffTheStandard(
         package: "\(repository)/\(folder)", systems: systems
       )

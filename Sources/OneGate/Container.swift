@@ -485,7 +485,7 @@ func linkReadsTheWorktreeLacks(repository folder: String, say: (Line) -> Void) t
         FileManager.default.fileExists(atPath: there)
       else { continue }
       try FileManager.default.createDirectory(
-        atPath: (here as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        atPath: folderHolding(here), withIntermediateDirectories: true)
       try FileManager.default.createSymbolicLink(atPath: here, withDestinationPath: there)
       linked.append(here)
       let (end, said) = try attempt(git(["check-ignore", "--quiet", path]), in: repository.root)
@@ -850,7 +850,7 @@ private struct Inside {
   func fetchPackagesReadWithAKey(say: (Line) -> Void) throws {
     for pins in try files(under: ["."], endingIn: "Package.resolved", repository: checkout) {
       let text = try String(contentsOfFile: "\(checkout)/\(pins)", encoding: .utf8)
-      let package = (pins as NSString).deletingLastPathComponent
+      let package = folderHolding(pins)
       guard text.contains("\"git@") || text.contains("\"ssh://"),
         FileManager.default.fileExists(atPath: "\(checkout)/\(package)/Package.swift")
       else { continue }
@@ -874,7 +874,7 @@ private struct Inside {
     var isFolder: ObjCBool = false
     _ = unsafe FileManager.default.fileExists(
       atPath: "\(read.from)/\(read.path)", isDirectory: &isFolder)
-    let folder = isFolder.boolValue ? place : (place as NSString).deletingLastPathComponent
+    let folder = isFolder.boolValue ? place : folderHolding(place)
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     if !isFolder.boolValue { try Data().write(to: URL(fileURLWithPath: place)) }
   }
