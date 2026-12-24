@@ -181,10 +181,10 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   @Test func aKeyInAnAnswerIsToldByItsKind() throws {
     try withWhatWaits(for: "plan") { reviewed in
       let ran = try reviewed.run(
-        "echo '### Of \(madeUpToken)'; echo 'Points raised: 1'")
+        "echo '### 1. Of \(madeUpToken)'; echo 'Points raised: 1'")
       #expect(ran.end == .exited(0))
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
-      #expect(told.hasSuffix("Its answer:\n\n### Of <a GitHub token>\nPoints raised: 1\n"))
+      #expect(told.hasSuffix("Its answer:\n\n### 1. Of <a GitHub token>\nPoints raised: 1\n"))
       #expect(!showsAnyOfTheToken(ran.text.asOneLog + told))
     }
   }
@@ -195,13 +195,37 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
     try withWhatWaits(for: kind) { reviewed in
       let points = kind == "plan" ? 1 : 0
       let ran = try reviewed.run(
-        "echo '### The answer'; echo 'Points raised: \(points)'; echo 'a warning of its own' >&2")
+        "echo '### 1. The answer'; echo 'Points raised: \(points)'; echo 'a warning of its own' >&2"
+      )
       #expect(ran.end == .exited(0), "\(ran.text)")
       #expect(try reviewed.noted().hasSuffix(" \(points)"), "\(ran.text)")
-      #expect(try reviewed.kept() == "### The answer\nPoints raised: \(points)", "\(ran.text)")
+      #expect(try reviewed.kept() == "### 1. The answer\nPoints raised: \(points)", "\(ran.text)")
       guard kind == "plan" else { return }
       let told = try String(contentsOfFile: "\(reviewed.home)/told", encoding: .utf8)
-      #expect(told.hasSuffix("Its answer:\n\n### The answer\nPoints raised: 1\n"), "\(told)")
+      #expect(told.hasSuffix("Its answer:\n\n### 1. The answer\nPoints raised: 1\n"), "\(told)")
+    }
+  }
+
+  /// A plan about quotas may be quoted in its review: one that a signal ended then is no spent quota, by which the work on
+  /// the plan would pass, nor is a range's.
+  @Test(arguments: ["plan", "range"])
+  func aReviewCutShortAfterItQuotedTheWordsOfASpentQuotaFailed(kind: String) throws {
+    try withWhatWaits(for: kind) { reviewed in
+      let ran = try reviewed.run("echo 'The plan says QUOTA SPENT'; kill -9 $$")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(try reviewed.noted().hasSuffix(": the reviewer ended with signal 9"), "\(ran.text)")
+    }
+  }
+
+  /// A reviewer that is told of a point by its heading alone, and of none by its count, is no finished review.
+  @Test func aPlansReviewWhoseCountItsHeadingsContradictFailed() throws {
+    try withWhatWaits(for: "plan") { reviewed in
+      let ran = try reviewed.run("echo '### 1. A kite'; echo 'Points raised: 0'")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(
+        try reviewed.noted().hasSuffix(
+          " failed: its last line says 0 points, and it holds 1 headings ### <n>. <title>"),
+        "\(ran.text)")
     }
   }
 

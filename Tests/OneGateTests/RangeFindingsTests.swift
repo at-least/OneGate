@@ -71,6 +71,12 @@ private func read(
   #expect(
     try read([:], raised: 1)
       == .refused("its last line says 1 points, and found/ holds the point files of none"))
+  // of which no list is made, as it would take all the memory there is
+  #expect(
+    try read(files, raised: .max)
+      == .refused(
+        "its last line says 9223372036854775807 points, and found/ holds the point files 1.md, 2.md"
+      ))
   #expect(
     try read(["1.md": "One\n"], raised: 1)
       == .refused("found/1.md begins with no title line # <title>"))

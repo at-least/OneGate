@@ -184,15 +184,54 @@ func planNoteLine(
     "\(reviewer.name) \(reviewer.model) plan \(isFirst ? "none" : "\(commit)^")..\(commit) \(given)"
 }
 
-/// How a review ended, from its answer, which is its standard output: the count its last line gives where it exited 0,
-/// else a spent quota where either stream says so, as which one an agent says it on is its own, else a failure in
-/// OneGate's words. A finished answer may quote the words of a spent quota.
-func reviewEnd(_ ended: End, answer: String, errors: String, quotaSpent: String) -> ReviewEnd {
-  let last = answer.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
-  if ended == .exited(0), let count = last.wholeMatch(of: /\s*Points raised: ([0-9]+)\s*/) {
-    return .points(Int(count.output.1) ?? 0)
+/// Where a review's points stand, by which the count of its last line is checked.
+enum PointsOfAReview {
+  /// Each under a heading `### <n>. <title>` of the answer, as `planPrompt` asks.
+  case headings
+  /// Each in a file of its own, which `foundAnswer` counts.
+  case files
+}
+
+/// Whether a reviewer came to its own end: no bound and no signal ended it. Its sandbox gives a signal's end as a status,
+/// 128 and the signal's number by catatonit, and 255 by systemd-run where the signal ended the unit's first program. The
+/// unit's own time is past this program's bound, so none ends by it.
+private func endedByItself(_ end: End) -> Bool {
+  switch end {
+  case .exited(let status): status <= 128
+  case .signaled, .stopped: false
   }
-  if answer.contains(quotaSpent) || errors.contains(quotaSpent) { return .quotaSpent }
+}
+
+/// How a review ended, from its answer, which is its standard output: the count its last line gives where it exited 0,
+/// which has to be that of its points where they are `headings`; else a spent quota where it ended by itself and the last
+/// lines of either stream say so, as which one an agent says it on is its own; else a failure in OneGate's words. A
+/// finished answer may quote the words of a spent quota, and so may one that was cut short, whose text decides nothing.
+func reviewEnd(
+  _ ended: End, answer: String, errors: String, quotaSpent: String, pointsAre place: PointsOfAReview
+) -> ReviewEnd {
+  func linesSaid(_ text: String) -> [Substring] {
+    text.split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }
+  }
+  let said = linesSaid(answer)
+  let last = said.last ?? ""
+  if ended == .exited(0), let count = last.wholeMatch(of: /\s*Points raised: ([0-9]+)\s*/) {
+    guard let points = Int(count.output.1) else {
+      return .failed(
+        "its last line gives a count of \(count.output.1.count) digits, which is no count of points"
+      )
+    }
+    let headings = said.count { $0.wholeMatch(of: /### [0-9]+\. .*\S.*/) != nil }
+    guard place == .files || headings == points else {
+      return .failed(
+        "its last line says \(points) points, and it holds \(headings) headings ### <n>. <title>")
+    }
+    return .points(points)
+  }
+  // the last thing such a reviewer says, while a review quotes the words of its plan anywhere
+  let saysSo = [said, linesSaid(errors)].contains { stream in
+    stream.suffix(3).contains { $0.contains(quotaSpent) }
+  }
+  if endedByItself(ended), saysSo { return .quotaSpent }
   guard ended == .exited(0) else { return .failed("the reviewer ended with \(ended)") }
   guard !last.isEmpty else {
     return .failed(
@@ -211,7 +250,8 @@ func planPrompt(own: String, repository: String, commit: String, plans: [String]
     \(plans.joined(separator: ", ")). Your working folder is the repository at that commit, read-only, with the paths \
     that may hold secrets left out (\(leftOut)).
 
-    Start each point with a heading line of its own, `### <n>. <one-line title>`, numbered from 1 in order. Nothing \
+    Start each point with a heading line of its own, `### <n>. <one-line title>`, numbered from 1 in order, and write no \
+    other line of that form: an answer with more or fewer of them than its last line says is a failed review. Nothing \
     found is a normal answer. The last line of your answer is `Points raised: <n>`, the number of points (0 for \
     nothing found).
     """
@@ -467,7 +507,8 @@ private func reviewed(
       let answer = try runReviewer(
         reviewer, prompt: prompt, shown: shown,
         mounts: [Mount(on: tree, at: workdir, readOnly: true)],
-        workdir: workdir, bound: reviewBound, home: home, folder: folder, say: say)
+        workdir: workdir, pointsAre: .headings, bound: reviewBound, home: home, folder: folder,
+        say: say)
       let file = plan.answer(of: reviewer, home: home)
       try FileManager.default.createDirectory(
         atPath: (file as NSString).deletingLastPathComponent, withIntermediateDirectories: true)

@@ -241,8 +241,12 @@ struct ReviewersAnswer {
   let keptOfAFailure: String
 
   /// `output` and `errors` are what the program wrote on each stream.
-  init(_ ended: End, output: String, errors: String, quotaSpent: String) {
-    end = reviewEnd(ended, answer: output, errors: errors, quotaSpent: quotaSpent)
+  init(
+    _ ended: End, output: String, errors: String, quotaSpent: String,
+    pointsAre place: PointsOfAReview
+  ) {
+    end = reviewEnd(
+      ended, answer: output, errors: errors, quotaSpent: quotaSpent, pointsAre: place)
     let answer =
       output.isEmpty
       ? "(the reviewer wrote nothing on standard output, where its answer is read)" : output
@@ -267,7 +271,7 @@ struct ReviewersAnswer {
 /// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names.
 func runReviewer(
   _ reviewer: Reviewer, prompt: String, shown: [String], mounts: [Mount], workdir: String,
-  bound: Int, home: String, folder: String, say: (Line) -> Void
+  pointsAre place: PointsOfAReview, bound: Int, home: String, folder: String, say: (Line) -> Void
 ) throws -> ReviewersAnswer {
   let reviewersHome = "\(folder)/home"
   let temporary = "\(folder)/tmp"
@@ -330,7 +334,7 @@ func runReviewer(
     return ReviewersAnswer(keepingNothingAs: why)
   }
   return ReviewersAnswer(
-    ended, output: output, errors: errors, quotaSpent: reviewer.quotaSpent)
+    ended, output: output, errors: errors, quotaSpent: reviewer.quotaSpent, pointsAre: place)
 }
 
 /// The first of `values`' names whose value stands in `data`.

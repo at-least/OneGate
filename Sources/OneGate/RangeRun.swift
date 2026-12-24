@@ -178,7 +178,7 @@ private struct RangeUnderReview {
         own: try String(contentsOfFile: reviewer.rangePrompt, encoding: .utf8),
         repository: repository, in: clone, range: range, form: answered.form)
       let given = try runReviewer(
-        reviewer, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir,
+        reviewer, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir, pointsAre: .files,
         bound: rangeReviewBound, home: home, folder: folder, say: say)
       try FileManager.default.createDirectory(
         atPath: (answer as NSString).deletingLastPathComponent, withIntermediateDirectories: true)

@@ -276,7 +276,8 @@ if place == "review" {
       let answered = exitOnError {
         try withAReviewsFolder(home: NSHomeDirectory(), say: say) { folder in
           let answer = try runReviewer(
-            reviewer, prompt: "", shown: [], mounts: [], workdir: "/", bound: 900,
+            reviewer, prompt: "", shown: [], mounts: [], workdir: "/",
+            pointsAre: .files, bound: 900,
             home: NSHomeDirectory(), folder: folder, say: say)
           say(.passed("the reviewer answered"))
           return answer

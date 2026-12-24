@@ -68,7 +68,8 @@ func foundAnswer(
     }
   }
   let numbers = files.keys.sorted()
-  guard numbers == Array(stride(from: 1, through: count, by: 1)) else {
+  // each is 1 or more and stands once, and nothing is made as long as the count, which the reviewer gives
+  guard numbers.count == count, numbers.last ?? 0 == count else {
     throw Refused(
       "its last line says \(count) points, and found/ holds the point files "
         + (numbers.isEmpty ? "of none" : numbers.map { "\($0).md" }.joined(separator: ", ")))

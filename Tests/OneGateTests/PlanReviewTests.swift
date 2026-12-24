@@ -38,9 +38,37 @@ private let reviewer = Reviewer(
     (.exited(1), "QUOTA SPENT, resets Monday", "", .quotaSpent),
     (.exited(3), "", "QUOTA SPENT, resets Monday", .quotaSpent),
     // a finished answer may quote the words, as of a plan about quotas
-    (.exited(0), "QUOTA SPENT is said\nPoints raised: 2", "", .points(2)),
+    (
+      .exited(0), "### 1. QUOTA SPENT is said\n\n### 2. B\nPoints raised: 2", "", .points(2)
+    ),
     (.exited(0), "QUOTA SPENT", "", .quotaSpent),
     (.exited(3), "Points raised: 1", "", .failed("the reviewer ended with exit status 3")),
+    // a count and points that contradict each other
+    (
+      .exited(0), "### 1. A\n\nIt breaks.\n\nPoints raised: 0", "",
+      .failed("its last line says 0 points, and it holds 1 headings ### <n>. <title>")
+    ),
+    (
+      .exited(0), "### 1. A\n### B\n#### 2. C\nPoints raised: 2", "",
+      .failed("its last line says 2 points, and it holds 1 headings ### <n>. <title>")
+    ),
+    (
+      .exited(0), "Points raised: 99999999999999999999", "",
+      .failed("its last line gives a count of 20 digits, which is no count of points")
+    ),
+    // a review of a plan about quotas that quoted the words, then was cut short or broke
+    (
+      .stopped(after: 2700), "QUOTA SPENT", "",
+      .failed("the reviewer ended with \(End.stopped(after: 2700))")
+    ),
+    (.signaled(9), "", "QUOTA SPENT", .failed("the reviewer ended with \(End.signaled(9))")),
+    (.exited(137), "QUOTA SPENT", "", .failed("the reviewer ended with exit status 137")),
+    (.exited(255), "", "QUOTA SPENT", .failed("the reviewer ended with exit status 255")),
+    (
+      .exited(1), "The plan says QUOTA SPENT.\none\ntwo\nthree", "a\n\nb\nc",
+      .failed("the reviewer ended with exit status 1")
+    ),
+    (.exited(1), "one\ntwo\nQUOTA SPENT\n\nthree\n", "", .quotaSpent),
     (
       .exited(0), "### 1. A\n", "Points raised: 1",
       .failed("its answer does not end with the line Points raised: <n>")
@@ -59,7 +87,10 @@ private let reviewer = Reviewer(
     ),
   ])
 func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, end: ReviewEnd) {
-  #expect(reviewEnd(ended, answer: answer, errors: errors, quotaSpent: "QUOTA SPENT") == end)
+  #expect(
+    reviewEnd(
+      ended, answer: answer, errors: errors, quotaSpent: "QUOTA SPENT", pointsAre: .headings) == end
+  )
 }
 
 /// The machine's reviewer is refused with what to write where a key is missing or unknown, where a name
