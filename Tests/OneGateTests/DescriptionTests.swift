@@ -281,6 +281,22 @@ private func smoke(_ keys: String) -> String {
   }
 }
 
+/// Such a description is refused for that, and is read to its end first.
+@Test func stepsThatNeedThemselvesOrEachOtherAreRefused() {
+  let reads = #""reads": ["server", "scripts"]"#
+  func smokeAfter(_ middleNeeds: String, _ needs: String) -> String? {
+    let middle =
+      "{\"step\": \"middle\", \"run\": [\"a\"], \"needs\": [\"\(middleNeeds)\"], \(reads), \"fix\": \"b\"}"
+    return refusal(
+      file(
+        steps: "\(releaseBuild), \(middle), \(smoke("\"needs\": [\"\(needs)\"], \(reads)"))"))
+  }
+  for (middleNeeds, needs) in [("smoke", "middle"), ("release-build", "smoke")] {
+    let refused = smokeAfter(middleNeeds, needs)
+    #expect(refused?.contains("which names no earlier step") == true, "\(refused ?? "")")
+  }
+}
+
 /// One of another part as well, whether that part is skipped or not; one that always runs builds of these files.
 @Test func aStepThatRunsOnTheBuildOfAStepOfAnotherPartIsRefused() {
   let always = #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b"}"#

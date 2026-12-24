@@ -49,13 +49,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "d97590fafbd07e84cc3e43de2c7fda51c8c491d0664218a3444dc5a403031bce"
+package let hashOfWhatRunsAStep = "646a6282dd4e7f359b08ad8396d1a3f12e259384d24ae4fdfa27cbc26e1e3177"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "d97590fa: whose crash failed the tests of a step of \"xcodebuild-test\" is told beside the refusal, "
+  "646a6282: whose crash failed the tests of a step of \"xcodebuild-test\" is told beside the refusal, "
   + "by one reading of what Xcode holds, which is read only where macOS wrote or dated a report since the "
   + "tests began, and with the libraries of a simulator left out, and which run is refused is as the "
   + "raised count says; a check has reads and passes of its own beside the steps, a part that every check "

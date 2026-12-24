@@ -213,7 +213,8 @@ extension DescriptionReader {
     let part = description.parts[at]
     let entry = (part.checks + part.steps)[index]
     var found: Maker?
-    if ([entry] + part.checks.prefix(index)).contains(where: { made(by: $0, of: part) != nil }) {
+    let checksBefore = part.checks[..<min(index, part.checks.count)]
+    if ([entry] + checksBefore).contains(where: { made(by: $0, of: part) != nil }) {
       return nil
     }
     let needed = needs(of: entry, in: part)
@@ -252,9 +253,11 @@ extension DescriptionReader {
     return found
   }
 
-  /// The steps that run before `entry` where it runs: those it needs, and those that these need.
+  /// The steps that run before `entry` where it runs: those it needs, and those that these need. Only those that stand
+  /// before it are looked at, as a description that says otherwise is read to its end too, and refused for that.
   private func needs(of entry: DescribedEntry, in part: DescribedPart) -> Set<String> {
-    part.steps.filter { entry.needs.contains($0.name) }.reduce(into: Set(entry.needs)) {
+    let before = part.steps.prefix { $0.name != entry.name }
+    return before.filter { entry.needs.contains($0.name) }.reduce(into: Set(entry.needs)) {
       $0.formUnion(needs(of: $1, in: part))
     }
   }
@@ -348,7 +351,8 @@ extension DescriptionReader {
         } else {
           let at = words.firstIndex(of: "swift")
           let swift = at.flatMap { SwiftWords(Array(words[($0 + 1)...])) }
-          let others = swift.map { words.prefix(at ?? 0) + $0.ofItsProgram } ?? words
+          let others =
+            if let at, let swift { Array(words[..<at]) + swift.ofItsProgram } else { words }
           var command = CommandOfAnEntry(swift: swift, others: others, folder: here)
           let isPrinted = index > 0 && parts[index - 1].opensASubstitution
           if swift?.showsItsFolder == true, isPrinted, parts.indices.contains(index + 1) {
