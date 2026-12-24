@@ -136,16 +136,21 @@ enum RangeReviewEnd: Equatable {
   case failed(at: String, why: String)
 }
 
-/// A day: how long a range waits for more commits, and how long a range whose review failed waits to be tried again.
+/// A day: how long a range that one review can still take more commits into waits for them, and how long a range whose review
+/// failed waits to be tried again.
 let rangeWait: TimeInterval = 24 * 60 * 60
 
-/// When a range is due: once its first commit's or its tip's committer time is `rangeWait` old, the older of the two
+/// When a range is due. One that is `full`, as more commits wait than one review takes, waits for none and is due from its
+/// first commit's time on, so that of several the one that waits longest is first. Any other is due once its first commit's
+/// or its tip's committer time is `rangeWait` old, the older of the two
 /// (committer times need not grow along a history), as no commit then came on top for a day or the range waited a day;
 /// a range whose tip has a failed line of the reviewer `rangeWait` after the time noted there, as only a new tip or a
 /// day tries a failed review again. The old program's failed lines give no time, and a line of a spent quota tells of no
 /// failure: neither waits for a day, and the range is due as one never tried.
-func rangeDue(firstCommitted: Date, tipCommitted: Date, failedOnTipAt: Date?) -> Date {
+func rangeDue(firstCommitted: Date, tipCommitted: Date, failedOnTipAt: Date?, isFull: Bool) -> Date
+{
   if let failedOnTipAt { return failedOnTipAt.addingTimeInterval(rangeWait) }
+  if isFull { return firstCommitted }
   return min(firstCommitted, tipCommitted).addingTimeInterval(rangeWait)
 }
 
@@ -365,7 +370,8 @@ func rangeToReview(
       .split(separator: "\n").map(String.init)
   }
   var commits = try waiting(upTo: tip)
-  if commits.count > bound {
+  let isFull = commits.count > bound
+  if isFull {
     let all = commits.count
     let line = try answer(
       git(["rev-list", "--reverse", "--first-parent", tip] + after), in: clone
@@ -390,7 +396,8 @@ func rangeToReview(
   }
   let due = rangeDue(
     firstCommitted: try timeCommitted(first, in: clone),
-    tipCommitted: try timeCommitted(tip, in: clone), failedOnTipAt: failedAt)
+    tipCommitted: try timeCommitted(tip, in: clone), failedOnTipAt: failedAt,
+    isFull: isFull)
   return (
     .range(ReviewRange(branch: branch, tip: tip, excluded: excluded, commits: commits, due: due)),
     said

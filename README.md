@@ -213,7 +213,8 @@ system does not let it.
   `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews in each
   clone each plan, by each reviewer with no review of it noted (`plansToReview` in Sources/OneGate/PlanReview.swift says
   which are left to a reviewer that is new there), then by each reviewer one range of all, the one due longest
-  (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is), or where none is due one part of a path, a day after
+  (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is, which is at once where more commits wait than one
+  review takes), or where none is due one part of a path, a day after
   the commit it is read at.
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`

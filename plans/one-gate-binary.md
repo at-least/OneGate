@@ -434,7 +434,8 @@ hold where this says nothing.
   read the word `plan`), so a range's line on a commit that added a plan, and a `start` line, release no plan; a test
   holds that.
 - **When a range is taken.** Its last commit is the branch's tip, once the tip's committer date or that of the range's
-  first commit is 24 hours old, as the old program waited for no commit to come on top for a day. One range of a
+  first commit is 24 hours old, as the old program waited for no commit to come on top for a day; where more commits
+  wait than one review is given, the range waits for none and is due at once. One range of a
   repository at a time; one turn of a reviewer at a time, under the lock R1 has. Each run of `one-gate review waiting
   --each <folder of clones> [--repository <folder>]…`, the timer's one command in place of `plans --each`, reviews the
   plans waiting first, as a plan holds work back, then one range of each reviewer, the one due longest, so that a plan

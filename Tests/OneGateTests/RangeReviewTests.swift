@@ -109,14 +109,19 @@ private let reviewer = Reviewer(
   let older = Date(timeIntervalSince1970: 1_000_000)
   let newer = older.addingTimeInterval(5_000)
   #expect(
-    rangeDue(firstCommitted: newer, tipCommitted: older, failedOnTipAt: nil) == older + rangeWait)
+    rangeDue(firstCommitted: newer, tipCommitted: older, failedOnTipAt: nil, isFull: false) == older
+      + rangeWait)
   #expect(
-    rangeDue(firstCommitted: older, tipCommitted: newer, failedOnTipAt: nil) == older + rangeWait)
+    rangeDue(firstCommitted: older, tipCommitted: newer, failedOnTipAt: nil, isFull: false) == older
+      + rangeWait)
   let failed = try #require(rangeLineTime("2026-12-22T07:00:00+0800"))
   #expect(failed == Date(timeIntervalSince1970: 1_797_894_000))
   #expect(
-    rangeDue(firstCommitted: older, tipCommitted: older, failedOnTipAt: failed) == failed
-      + rangeWait)
+    rangeDue(firstCommitted: older, tipCommitted: older, failedOnTipAt: failed, isFull: false)
+      == failed + rangeWait)
+  #expect(
+    rangeDue(firstCommitted: older, tipCommitted: older, failedOnTipAt: failed, isFull: true)
+      == failed + rangeWait)
 }
 
 /// A clone whose origin's default branch has the commits `messages` on its first, each changing a file, with origin's
@@ -565,6 +570,31 @@ private func copied(
     }
     #expect(merged.tip == merge)
     #expect(merged.commits.count == 4)
+  }
+}
+
+/// Where more commits wait than one review takes, no commit is waited for: the range is due from its first commit's time on,
+/// and only the rest, once it is what one review takes, waits its day. A failure on its tip has it wait a day all the same.
+@Test func aFullRangeIsDueAtOnceAndOnlyTheRestWaitsADay() throws {
+  try cloneWithCommits(["two", "three", "four"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    func range() throws -> ReviewRange {
+      let found = try rangeToReview(in: clone, by: "fake", commitsAtMost: 2).found
+      guard case .range(let range) = found else { throw Refused("a range was wanted: \(found)") }
+      return range
+    }
+    let full = try range()
+    #expect(full.tip == commits[2])
+    #expect(try full.due == timeCommitted(commits[1], in: clone))
+    let failedAt = "2100-12-22T07:00:00+0800"
+    try noted(
+      "fake m range \(commits[0])..\(commits[2]) failed at \(failedAt): it broke", on: commits[2],
+      in: clone)
+    #expect(try range().due == rangeLineTime(failedAt)?.addingTimeInterval(rangeWait))
+    try noted("fake m range \(commits[0])..\(commits[2]) 0", on: commits[2], in: clone)
+    let rest = try range()
+    #expect(rest.commits == [commits[3]])
+    #expect(try rest.due == timeCommitted(commits[3], in: clone) + rangeWait)
   }
 }
 
