@@ -134,6 +134,8 @@ private struct Sent {
         [try besideTheTests("interrupted-gate"), "unattended"], in: clone,
         environment: .ofThisProcess(adding: [
           "ONE_GATE_CONTAINER": "a test", "HOME": home, "CFFIXED_USER_HOME": home,
+          // the program makes a folder of the run's own, which this one does not
+          "TMPDIR": home,
           "PATH": "\(home)/bin:\(path)", "RAN": "\(home)/ran",
         ]))
     }
@@ -1257,6 +1259,45 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       #expect(sent.timesRan() == 2, "\(ran.text.asOneLog)")
       #expect(try sent.failure() == ["gate: failed at src/unit"], "\(ran.text.asOneLog)")
       #expect(sent.note(undecided) == nil)
+    }
+  }
+
+  /// Whoever waits for the checkout sees by the step whether the longest run there is moves, and so does whoever reads the
+  /// lines of the signal that ended it. Its step goes on until the other run is told of it.
+  @Test(arguments: [false, true])
+  func theStepInTheContainerOfAnUnattendedRunIsNamed(isSignalled: Bool) throws {
+    let script =
+      "echo ran >>\"$RAN\"; while [ -e \"$RAN\" ] && [ ! -e \"$RAN.go\" ]; do sleep 0.05; done"
+    try withAGate(script, files: ofAnImage) { sent in
+      let other = try Running(
+        [
+          "sh", "-c",
+          #"""
+          until [ -s "$RAN" ]; do [ -d "$HOME" ] || exit 9; sleep 0.05; done
+          "$1" test src >"$2" 2>&1 &
+          until grep -q "waiting for the checkout" "$2"; do [ -d "$HOME" ] || exit 9; sleep 0.05; done
+          if [ "$3" = true ]; then
+            kill -TERM "$(sed 's/.*"process":\([0-9]*\).*/\1/' .git/gate-run.holder)"
+          fi
+          : >"$RAN.go"; wait $!
+          """#, "sh", "\(try folderOfOneGate())/one-gate", "\(sent.home)/other", "\(isSignalled)",
+        ], in: sent.clone,
+        environment: .ofThisProcess(adding: [
+          "ONE_GATE_CONTAINER": "a test", "HOME": sent.home, "RAN": "\(sent.home)/ran",
+        ]), output: .file("\(sent.home)/watcher"), errors: .file("\(sent.home)/watcher"))
+      let ran = try sent.unattendedInAContainer(passesInside: true)
+      #expect(ran.end == .exited(isSignalled ? 128 + SIGTERM : 0), "\(ran.text.asOneLog)")
+      let ofTheOther = said(in: "\(sent.home)/other")
+      #expect(try other.wait() == .exited(0), "\(said(in: "\(sent.home)/watcher"))")
+      #expect(
+        ofTheOther.contains(
+          #/it has been in the first try of the gate \(there, in the run in the container gate-[^ ]+ \(there, in the step src\/unit\)\)/#
+        ), "\(ofTheOther)")
+      guard isSignalled else { return }
+      #expect(
+        ran.text.asOneLog.contains(
+          #/s into the first try of the gate \(which was in the run in the container gate-[^ ]+ \(which was in the step src\/unit\)\)/#
+        ), "\(ran.text.asOneLog)")
     }
   }
 

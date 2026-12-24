@@ -8,8 +8,16 @@ struct HolderOfALock: Codable, Equatable, Sendable {
     /// `in the step app/unit`, `after the check app/build`.
     let text: String
     let since: Date
-    /// The file in which a gate in a container of the holder's says what that one does.
+    /// The file in which a gate that the holder started says what that one does.
     let inside: String?
+
+    /// What each gate that goes on for the holder says of itself, the one in a container within that of the one that started
+    /// it: ` (there, in the run in the container gate-7-a (there, in the step app/unit))`.
+    var saidInside: String {
+      guard let inside else { return "" }
+      return [inside, placeFurtherIn(than: inside)].compactMap { firstLines(ofFile: $0).first }
+        .reversed().reduce("") { " (there, \($1)\($0))" }
+    }
   }
 
   /// As it was typed, with no variable of the environment, each key in it told by its kind, and cut where it is long.
@@ -51,10 +59,8 @@ struct HolderOfALock: Codable, Equatable, Sendable {
   /// has been in the step app/unit`.
   func said(at now: Date) -> String {
     func seconds(_ since: Date) -> String { "\(Int64(max(0, now.timeIntervalSince(since))))s" }
-    let does = work.map { work in
-      let inside = work.inside.flatMap { firstLines(ofFile: $0).first }
-      return "; for \(seconds(work.since)) it has been \(work.text)"
-        + (inside.map { " (there, \($0))" } ?? "")
+    let does = work.map {
+      "; for \(seconds($0.since)) it has been \($0.text)\($0.saidInside)"
     }
     return
       "since \(since.formatted(.iso8601)), \(seconds(since)) ago, by \(command) in \(folder), process "

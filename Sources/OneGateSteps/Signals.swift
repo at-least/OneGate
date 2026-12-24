@@ -65,15 +65,25 @@ private let toldByTheGate: Void = {
   let text: UnsafePointer<CChar>
   let since: Int64
   let isOver: Bool
-  /// The file that a gate in a container writes its own place to.
+  /// The file that a gate which this one started writes its own place to.
   let inside: UnsafePointer<CChar>?
+  /// What leads to the file of the one that gate started, where it did (`placeFurtherIn`).
+  let furtherIn: UnsafePointer<CChar>?
+
+  init(text: String, since: Int64, isOver: Bool, inside file: String?) {
+    self.since = since
+    self.isOver = isOver
+    unsafe self.text = copy(text)
+    unsafe inside = file.map { unsafe copy($0) }
+    unsafe furtherIn = file.map { unsafe copy(placeFurtherIn(than: $0)) }
+  }
 
   var said: String { unsafe String(cString: text) }
 }
 
 /// The address of the newest.
 private let place = Atomic<UInt>(
-  unsafe kept(Place(text: copy("its start"), since: milliseconds(), isOver: true, inside: nil)))
+  kept(Place(text: "its start", since: milliseconds(), isOver: true, inside: nil)))
 
 private func kept(_ new: Place) -> UInt {
   let made = UnsafeMutablePointer<Place>.allocate(capacity: 1)
@@ -110,28 +120,33 @@ package func during<Made, Failure: Error>(
   let now = placeNow()
   let outer = now?.isOver == true ? nil : now
   let text = outer.map { "\(what) in \($0.said)" } ?? what
-  unsafe stand(
-    at: Place(
-      text: copy(text), since: milliseconds(), isOver: false, inside: file.map { unsafe copy($0) }))
+  stand(at: Place(text: text, since: milliseconds(), isOver: false, inside: file))
   defer {
     if !isInterrupted {
-      unsafe stand(
-        at: outer ?? Place(text: copy(text), since: milliseconds(), isOver: true, inside: nil))
+      stand(at: outer ?? Place(text: text, since: milliseconds(), isOver: true, inside: nil))
     }
   }
   return try work()
 }
 
-/// The variable that names the file a gate in a container says its place in, for the gate outside to read: a signal's
-/// lines of the one inside may never come out.
+/// The variable that names the file a gate that another started says its place in, for that one to read: a signal's lines of
+/// one in a container may never come out.
 package let placeVariable = "ONE_GATE_PLACE"
+
+/// The link beside the place file `file` that leads to the place of the gate that the one of `file` started itself, there
+/// for as long as that one runs: a try of `--unattended` starts one in a container, whose step is what goes on.
+func placeFurtherIn(than file: String) -> String { "\(file).inside" }
 
 private func stand(at new: Place) {
   place.store(kept(new), ordering: .sequentiallyConsistent)
   tellThoseThatWait(work(at: new))
   if let file = environmentOfTheGate[placeVariable] {
+    let link = placeFurtherIn(than: file)
+    // before the words change, as it is of those that stand there
+    unsafe unlink(link)
     try? Data("\(new.isOver ? "after" : "in") \(new.said)".utf8).write(
       to: URL(fileURLWithPath: file), options: .atomic)
+    if let inside = unsafe new.inside { unsafe symlink(inside, link) }
   }
 }
 
@@ -325,14 +340,20 @@ private let secondLine = RawLine()
     add(max(0, milliseconds() - place.since) / 1000)
     add(place.isOver ? " s after " : " s into ")
     unsafe add(from: place.text)
-    guard let file = unsafe place.inside else { return }
+    guard let file = unsafe place.inside, unsafe beginAPlace(readFrom: file) else { return }
+    if let file = unsafe place.furtherIn, unsafe beginAPlace(readFrom: file) { add(")") }
+    add(")")
+  }
+
+  /// Whether what the file says of a gate stands in the line now, with no bracket after it.
+  private func beginAPlace(readFrom file: UnsafePointer<CChar>) -> Bool {
     let descriptor = unsafe open(file, O_RDONLY | O_CLOEXEC)
-    guard descriptor >= 0 else { return }
+    guard descriptor >= 0 else { return false }
     defer { close(descriptor) }
     add(" (which was ")
     let length = unsafe read(descriptor, bytes + count.pointee, Self.longestCommand)
     unsafe add(bytes + count.pointee, upTo: max(length, 0))
-    add(")")
+    return true
   }
 
   /// To the errors, and not waited for longer than a second, as a reader that reads no more would hold the cleanup.
