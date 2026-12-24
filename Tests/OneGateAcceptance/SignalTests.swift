@@ -11,10 +11,13 @@ private struct Ended {
 }
 
 /// A gate whose step `held/waits` is under way when the signal comes, its lines and its errors in one file.
-private func ended(by word: String) throws -> Ended {
+private func ended(by word: String, first: [String] = [], stoppingAfter seconds: Int = programBound)
+  throws -> Ended
+{
   try inRepository(["a": "a"]) { folder in
     let (end, text) = try attempt(
-      [try besideTheTests("interrupted-gate"), "ended-by", word], in: folder)
+      first + [try besideTheTests("interrupted-gate"), "ended-by", word], in: folder,
+      stoppingAfter: seconds)
     return Ended(
       end: end, text: text.asOneLog, records: try recordsOfPasses(in: folder))
   }
@@ -45,6 +48,16 @@ func aGateEndedByASignalSaysWhichWhoSentItWhereItWasAndWhatItDid(name: String, s
   #expect(last.hasSuffix("Recorded as passed: no step and no part."), "\(last)")
   #expect(!FileManager.default.fileExists(atPath: String(folder)))
   #expect(ran.records == [])
+}
+
+/// A script starts what it runs by `&` with SIGINT ignored, and a test run started so hands that on: its gate takes the
+/// signal all the same, as else the program that sent it would spin for good.
+@Test func aGateOfARunThatWasStartedWithSIGINTIgnoredIsEndedByItAllTheSame() throws {
+  let ran = try ended(
+    by: "INT", first: ["sh", "-c", #"trap "" INT; exec "$@""#, "sh"],
+    stoppingAfter: secondsUntilATestGivesUp)
+  #expect(ran.end == .exited(128 + SIGINT), "\(ran.text)")
+  #expect(ran.text.contains("gate: ended by SIGINT, exit status 130, "), "\(ran.text)")
 }
 
 #if os(Linux)
