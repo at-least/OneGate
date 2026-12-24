@@ -373,9 +373,9 @@ private func hook(_ name: String, _ script: String, in repository: String) throw
     let isSkipped = lines.contains {
       $0.contains("server: a skipped: nothing it reads changed since")
     }
-    #expect(isSkipped)
+    #expect(isSkipped, "\(lines)")
     let isRun = lines.contains { $0.contains("server: any passed") }
-    #expect(isRun)
+    #expect(isRun, "\(lines)")
 
     // the program of another machine, or of GitHub's run, is of other bytes, though of one version
     let own = try toolchain()
