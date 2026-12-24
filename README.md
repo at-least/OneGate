@@ -1535,7 +1535,8 @@ lacking is no failure of the commit:
 - a home folder it can keep its output in
 
 With no Swift on the `PATH` none of this is come to, and it ends the same way. All that the gate prints goes into files
-of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift, named as each run begins. After a failure the failed
+of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift, named as each run begins, each with a file `<name>.stopped`
+beside it in which the gate says where it stopped, by which this run judges its end. After a failure the failed
 steps run once more, as after `one-gate test-main`'s, and that second try records no pass either. The end of what each
 run printed comes first, so that a program that keeps the last lines alone has all that is to be known: what failed each
 time, what is wanted, where it is noted, the commits since the last pass noted, and the files with the whole output.

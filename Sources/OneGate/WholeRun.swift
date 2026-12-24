@@ -33,6 +33,8 @@ package struct GateRun {
   package let log: String
   /// It ended for another run, or with the machine's SIGTERM.
   package let gaveWay: Bool
+  /// By the gate's own word.
+  let stopped: WhereAGateStopped
 
   /// The status of a run that ended by itself; nil where a signal or its bound ended it, or a program of its that was
   /// ended by a signal.
@@ -40,11 +42,22 @@ package struct GateRun {
     guard case .exited(let status) = end, status <= 128 else { return nil }
     return status
   }
+
+  /// What its steps did after which the gate, though each of them passed, gave no pass; nil where it stopped elsewhere or
+  /// did not end by itself.
+  var didAtTheEnd: StopAfterTheParts? {
+    guard ownStatus != nil, case .afterItsLastPart(let why) = stopped else { return nil }
+    return why
+  }
 }
 
 /// Runs `words`, a gate's, in `folder`, all it prints in a new file of the folder `logs`; `name` is the repository's.
 /// `began` is told that file once the gate has started, as where a signal comes there is no run to answer. `bound` is
 /// `longestRun` but in a test, which gives a shorter one.
+///
+/// The gate is given a file beside that one to say in where it stopped, which is read here, so that no caller starts one
+/// without it. The file stays as long as the output does: a folder of this call's own could not be removed where the
+/// process has no file left to open, and the run would be lost with that error.
 package func runOfAGate(
   _ words: [String], of name: String, in folder: String, environment: [String: String] = [:],
   logs: String, stoppingAfter bound: Int = longestRun,
@@ -62,9 +75,12 @@ package func runOfAGate(
   }
   say(.passed("\(name): \(words.joined(separator: " ")) began, its output in \(path)"))
   let began = ContinuousClock.now
+  let whereItStopped = "\(path).stopped"
   let running = try Running(
-    gate: words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(path),
-    errors: .file(path), endingWithin: graceOfAGate)
+    gate: words, in: folder,
+    environment: .ofThisProcess(
+      adding: environment.merging([whereItStoppedVariable: whereItStopped]) { $1 }),
+    output: .file(path), errors: .file(path), endingWithin: graceOfAGate)
   isTold(path)
   // one that hangs is judged by its bound where the processes cannot be read too, or it would be run again as one that
   // told nothing
@@ -77,7 +93,9 @@ package func runOfAGate(
   if gaveWay {
     say(.passed("\(name): it gave way, and is begun again at a later look"))
   }
-  return GateRun(end: end, log: path, gaveWay: gaveWay)
+  return GateRun(
+    end: end, log: path, gaveWay: gaveWay, stopped: try WhereAGateStopped.read(from: whereItStopped)
+  )
 }
 
 package func removeOldLogs(
@@ -112,27 +130,16 @@ package struct WholeRun {
 }
 
 /// Runs a whole gate by `run`, which is given the words and the variables the gate is started with beside them, and after
-/// a failure the failed steps once more; nil where a run gave way. The variables name a file in which the gate says
-/// where it stopped, and tell the second try that it is one (`SecondTry`), which records no pass. `oneGate` is the
-/// program's file, and `recordBefore` what the record held before the run. `firstEnded` is told, before a second run begins, whether the first passed and has no note: the
+/// a failure the failed steps once more; nil where a run gave way. The variables tell the second try that it is one
+/// (`SecondTry`), which records no pass. `oneGate` is the program's file, and `recordBefore` what the record held before the run. `firstEnded` is told, before a second run begins, whether the first passed and has no note: the
 /// second may give way or not come to an end.
 package func wholeRun(
   by oneGate: String, recordBefore: RecordBefore, givesWay: Bool = false,
   firstEnded: (_ isNotNoted: Bool) -> Void = { _ in },
   _ run: (_ words: [String], _ variables: [String: String]) throws -> GateRun
 ) throws -> WholeRun? {
-  func ran(_ words: [String], as secondTry: SecondTry? = nil) throws -> (
-    run: GateRun, stopped: WhereAGateStopped
-  ) {
-    try inFolder { folder in
-      let file = "\(folder)/stopped"
-      var variables = [whereItStoppedVariable: file]
-      if let secondTry { variables[secondTryVariable] = try secondTry.value() }
-      return (try run([oneGate] + words, variables), try WhereAGateStopped.read(from: file))
-    }
-  }
   let gives = givesWay ? ["--give-way"] : []
-  let (first, stopped) = try ran(["test", "--all", "--note"] + gives)
+  let first = try run([oneGate, "test", "--all", "--note"] + gives, [:])
   if first.gaveWay { return nil }
   let isNotNoted = first.end == .exited(passedWithNoNote)
   firstEnded(isNotNoted)
@@ -143,31 +150,32 @@ package func wholeRun(
   if case .stopped(let seconds) = first.end {
     let bound = "its bound of \(seconds)s, where it was ended"
     let failure = Failure(
-      key: bound, told: bound, isSaidByItsOutput: false, run: first, stopped: stopped)
+      key: bound, told: bound, isSaidByItsOutput: false, run: first)
     return WholeRun(
       end: .failed(at: bound), isNotNoted: false, failures: [failure], logs: [first.log])
   }
-  let failed = failure(of: first, stopped: stopped)
+  let failed = failure(of: first)
   // the steps that failed, and of the others those this clone knows no pass of: on Linux the first try ran in a container,
   // so what a step that failed uses of one that passed may not be built here. A run that named no step is run again too: a
   // file that is not there and a docker that does not answer end it with the same exit status, and docker may answer by
   // then. Never with --note: a pass at the second run is left to chance, and GitHub is not to take it as a pass
   let secondTry = SecondTry(
-    steps: first.ownStatus == nil ? nil : stopped.stepsToRunAgain,
+    steps: first.ownStatus == nil ? nil : first.stopped.stepsToRunAgain,
     // one that ran nothing for a pass found no fault in what that pass says
-    notCounted: stopped == .atARecordedPass ? nil : recordBefore)
-  let (second, stoppedAgain) = try ran(
-    secondTry.words + (secondTry.steps == nil ? gives : []), as: secondTry)
+    notCounted: first.stopped == .atARecordedPass ? nil : recordBefore)
+  let second = try run(
+    [oneGate] + secondTry.words + (secondTry.steps == nil ? gives : []),
+    [secondTryVariable: try secondTry.value()])
   if second.gaveWay { return nil }
   let logs = [first.log, second.log]
   if second.end == .exited(0) {
     // it ends with 0 only once each step it was told to run did run, or at a pass
     return WholeRun(
-      end: stoppedAgain == .atARecordedPass
+      end: second.stopped == .atARecordedPass
         ? .foundAPass(failed: failed.key) : .passedAtTheSecondRun(failed: failed.key),
       isNotNoted: false, failures: [failed], logs: logs)
   }
-  let failedAgain = failure(of: second, stopped: stoppedAgain)
+  let failedAgain = failure(of: second)
   return WholeRun(
     end: .failed(at: failedAgain.key), isNotNoted: false, failures: [failed, failedAgain],
     logs: logs)
@@ -188,8 +196,8 @@ package struct Failure {
   /// The gate ended by itself and named no step, so what it printed last says why.
   let isSaidByItsOutput: Bool
   let run: GateRun
-  /// By the gate's own word.
-  let stopped: WhereAGateStopped
+
+  var stopped: WhereAGateStopped { run.stopped }
 
   /// What is said of the pass that the second try found after it.
   var whosePass: String {
@@ -199,22 +207,21 @@ package struct Failure {
   }
 }
 
-private func failure(of run: GateRun, stopped: WhereAGateStopped) -> Failure {
-  if run.ownStatus != nil, case .afterItsLastPart(let why) = stopped {
-    return Failure(
-      key: why.said, told: why.said, isSaidByItsOutput: true, run: run, stopped: stopped)
+private func failure(of run: GateRun) -> Failure {
+  if let why = run.didAtTheEnd {
+    return Failure(key: why.said, told: why.said, isSaidByItsOutput: true, run: run)
   }
   var isSaidByItsOutput = false
   let key = whatFailed(run) { log in
-    isSaidByItsOutput = stopped.steps == nil
-    let key = failureKey(of: stopped.steps, inEndOf: log)
+    isSaidByItsOutput = run.stopped.steps == nil
+    let key = failureKey(of: run.stopped.steps, inEndOf: log)
     // another failure than the same step's own, which is told though this one was
-    return stopped.isOfAnothersCrash
+    return run.stopped.isOfAnothersCrash
       ? "\(key), for the crash of another repository's test program" : key
   }
   return Failure(
     key: key, told: isSaidByItsOutput ? noStepNamed : key, isSaidByItsOutput: isSaidByItsOutput,
-    run: run, stopped: stopped)
+    run: run)
 }
 
 /// What a run is said to have failed at where neither it nor its last lines name a step or say what kept its pass from it
@@ -319,26 +326,26 @@ package func message(
     run.failures.allSatisfy(\.stopped.isOfAnothersCrash)
     ? "Nothing of it is to be mended: UI tests failed as another repository's test program crashed on the Mac while they "
       + "ran, which the lines of their steps name." : nil
+  // what a step did in the first run is no chance, whether the steps passed since or a pass was found
+  let didAtTheEnd = run.failures.first?.run.didAtTheEnd
+  let ofTheFirstRun =
+    didAtTheEnd.map { whatAStepDid($0, saidIn: "what the first run printed, \(output),") }
+    ?? teller.inPlaceOfAMend ?? nothingToMend ?? chance
   let what: String
   let wanted: String
   switch run.end {
   case .passed, .notForThisSystem: return ""
-  case .passedAtTheSecondRun
-  where run.failures.first?.stopped == .afterItsLastPart(.filesChanged):
-    what = "\(failed), and every step passed when it ran once more"
-    wanted =
-      "A step writes files of the checkout, which what the first run printed, \(output), names, and a run in which it does "
-      + "is given no pass: it is to write them elsewhere, as in the folder {folder} of its command, or git is to ignore "
-      + "them. \(noNoteOfAPass)"
   case .passedAtTheSecondRun:
     what =
-      "\(failed), and the same files passed when \(namesNoStep ? "every step" : "those steps") ran once more"
-    wanted = "\(teller.inPlaceOfAMend ?? nothingToMend ?? chance) \(noNoteOfAPass)"
+      didAtTheEnd == nil
+      ? "\(failed), and the same files passed when \(namesNoStep ? "every step" : "those steps") ran once more"
+      : "\(failed), and every step passed when it ran once more"
+    wanted = "\(ofTheFirstRun) \(noNoteOfAPass)"
   case .foundAPass:
     let whose = run.failures[0].whosePass
     what = "\(failed), and nothing ran once more, as \(whose)"
     wanted =
-      "\(teller.inPlaceOfAMend ?? nothingToMend ?? chance) This run gives the commit no note of a pass, which a release of it needs: where "
+      "\(ofTheFirstRun) This run gives the commit no note of a pass, which a release of it needs: where "
       + "it has none by now, one-gate test --all --note in this clone notes the pass recorded"
   case .failed:
     what = failed
@@ -362,6 +369,22 @@ package func message(
     (isReadFromItsEnd
     ? printed + told + [commits(), files] : told + [files, commits()] + printed)
     .joined(separator: "\n")
+}
+
+/// What is to be mended of a run whose steps each passed and did `why`; `output` is where the reader finds its lines, which
+/// name the file or the folder.
+private func whatAStepDid(_ why: StopAfterTheParts, saidIn output: String) -> String {
+  switch why {
+  case .filesChanged:
+    "A step writes files of the checkout, which \(output) names, and a run in which it does is given no pass: it is to "
+      + "write them elsewhere, as in the folder {folder} of its command, or git is to ignore them."
+  case .shippedFilesChanged:
+    "A part wrote or deleted a file that a step before it ships, which \(output) names, and a run in which it does is "
+      + "given no pass: it is to leave that file as it is and write elsewhere, as in the folder {folder} of its command."
+  case .folderLeft:
+    "A step left a folder that cannot be removed, which \(output) names, and a run in which it does is given no pass: it "
+      + "is to end what it started there and give back each right to a folder it took away, before it ends."
+  }
 }
 
 /// What each run printed last that named no step, and with `each` that did too, said once where both printed the same.

@@ -16,11 +16,11 @@ private func ran(
   try inFolder { folder in
     try write(["log": "\(printed)\n"], in: folder)
     var began = 0
-    let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { _, variables in
+    let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { _, _ in
       began += 1
-      try stopped.dropFirst(began - 1).first?.write(
-        to: try #require(variables[whereItStoppedVariable]))
-      return GateRun(end: ends[began - 1], log: "\(folder)/log", gaveWay: false)
+      return GateRun(
+        end: ends[began - 1], log: "\(folder)/log", gaveWay: false,
+        stopped: stopped.dropFirst(began - 1).first ?? .nowhereItNames)
     }
     return (try #require(run), began)
   }
@@ -124,8 +124,8 @@ private func ran(
       var ran: [(words: [String], told: String?)] = []
       let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { words, variables in
         ran.append((words, variables[secondTryVariable]))
-        try stopped.write(to: try #require(variables[whereItStoppedVariable]))
-        return GateRun(end: .exited(1), log: "\(folder)/log", gaveWay: false)
+        return GateRun(
+          end: .exited(1), log: "\(folder)/log", gaveWay: false, stopped: stopped)
       }
       #expect(run?.end == .failed(at: key))
       #expect(ran.count == 2)
@@ -229,6 +229,38 @@ private func ran(
     let said = saidInPlaceOfAMend(ofUndecided: run.failures)
     #expect(said.contains("mend nothing of it") == !mayBeTheCommits, "\(said)")
     #expect(said.contains("which may be the commit's") == mayBeTheCommits, "\(said)")
+  }
+}
+
+/// What a step did in the first try is told as that, by the second try's pass and by one it found alike: docker, the network
+/// and the load have no part in it.
+@Test func whatAStepDidInTheFirstTryIsToldAndNotLeftToChance() throws {
+  for why in StopAfterTheParts.allCases {
+    let mend =
+      switch why {
+      case .filesChanged: "A step writes files of the checkout, which what the first run printed, "
+      case .shippedFilesChanged:
+        "A part wrote or deleted a file that a step before it ships, which what the first run printed, "
+      case .folderLeft:
+        "A step left a folder that cannot be removed, which what the first run printed, "
+      }
+    for (second, how) in [
+      (WhereAGateStopped.onceItsPassWasRecorded, "and every step passed when it ran once more."),
+      (.atARecordedPass, "and nothing ran once more, as another run passed every step."),
+    ] {
+      let run = try ran(
+        [.exited(1), .exited(0)], stopped: [.afterItsLastPart(why), second]
+      ).run
+      let told = message(
+        of: run,
+        by: ToldBy(
+          run: "A run", onceMended: "it runs again", inPlaceOfAMend: nil, whatGivesAPass: "A pass.",
+          also: "", readFrom: .itsTop), commits: "")
+      #expect(
+        told.contains("A run did not pass: \(why.said), \(how)\n\(mend)below, names, "), "\(told)")
+      #expect(!told.contains("chance"), "\(told)")
+      #expect(!told.contains("docker"), "\(told)")
+    }
   }
 }
 

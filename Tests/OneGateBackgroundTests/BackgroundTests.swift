@@ -210,6 +210,28 @@ private final class Said: Sendable {
   }
 }
 
+/// By the gate's own word, which it is given a file for as each whole gate is.
+@Test func filesAStepChangedAreToldAsThatThoughThePassOfAnotherRunWasFound() throws {
+  let script = """
+    if [ -e again ]; then echo '{"atARecordedPass":{}}' >"$ONE_GATE_STOPPED"; exit 0; fi
+    touch again
+    echo 'gate: the pass is recorded for no tree, as files changed while it ran: src/made'
+    echo '{"afterItsLastPart":{"_0":"files of the checkout changed while the steps ran"}}' >"$ONE_GATE_STOPPED"
+    exit 1
+    """
+  try withApp(gate: script) { folder, background in
+    try runLate(background)
+    let told = text("\(folder)/told")
+    #expect(
+      told.contains(
+        "did not pass: stopped at the end, after its last part, as files of the checkout changed while the steps ran, and "
+          + "nothing ran once more, as another run passed every step.\nA step writes files of the checkout, which "
+      ),
+      "\(told)")
+    #expect(!told.contains("left to chance"), "\(told)")
+  }
+}
+
 @Test func aFailureThatPassesTheSecondTimeIsToldAsLeftToChance() throws {
   let script = "case $* in *--all*)\n\(gateStopped("failed at p/a")) ;; esac"
   try withApp(gate: script) { folder, background in
