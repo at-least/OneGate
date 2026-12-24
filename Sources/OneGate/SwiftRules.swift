@@ -8,8 +8,10 @@ import SwiftSyntax
 func refuseWhatTheSwiftRulesFind(
   _ files: [String], repository: String, builtOnMacOS: Bool
 ) throws {
+  // no rule in force hangs on what tests alone depend on, so SwiftPM is asked of nothing
   let (findings, notRead) = try whatTheSwiftRulesFind(
-    SwiftRule.of(.refused), in: files, repository: repository, builtOnMacOS: builtOnMacOS)
+    SwiftRule.of(.refused), in: files, repository: repository, builtOnMacOS: builtOnMacOS,
+    describedBy: PackagesDescribed())
   try refuseTogether([
     {
       if !notRead.isEmpty {
@@ -26,22 +28,64 @@ func refuseWhatTheSwiftRulesFind(
   ])
 }
 
-/// What `rules` find in `files`, and which of them are no text in UTF-8.
+/// The rules that find another thing, or write another mend, in a file of a target that tests alone are built of.
+private let rulesOfTestSupport: [SwiftRule] = [
+  .noCrashInTestSupport, .noAssert, .hostNameIsTheKernels,
+]
+
+/// What `rules` find in `files`, and which of them are no text in UTF-8. A package whose targets SwiftPM does not tell is a
+/// finding of its own, and its files are read as a program's.
 func whatTheSwiftRulesFind(
-  _ rules: [SwiftRule], in files: [String], repository: String, builtOnMacOS: Bool
+  _ rules: [SwiftRule], in files: [String], repository: String, builtOnMacOS: Bool,
+  describedBy packages: PackagesDescribed
 ) throws -> (findings: [String], notRead: [String]) {
-  let support =
-    !Set(rules).isDisjoint(with: [.noCrashInTestSupport, .noAssert, .hostNameIsTheKernels])
-    ? try filesOfTestSupport(among: files, repository: repository) : [:]
-  let read = try fromEachText(files, in: repository) {
+  let ofTestSupport = rules.filter(rulesOfTestSupport.contains)
+  let read = try fromEachText(files, in: repository) { file, text in
+    // parsed once for both, as that is what takes the time
+    let tree = Parser.parse(source: text)
+    return (
+      found: swiftFindings(
+        in: tree, of: file, builtOnMacOS: builtOnMacOS, by: rules, onlyTestsDependOn: nil),
+      hangsOnItsTarget: namesWhatTestSupportIsAskedOf(text)
+        && hangsOnItsTarget(tree, of: file, by: ofTestSupport)
+    )
+  }
+  let (support, notTold) = try filesOfTestSupport(
+    among: zip(files, read).filter { $1?.hangsOnItsTarget == true }.map(\.0),
+    ofPackages: files.filter { ($0 as NSString).lastPathComponent == "Package.swift" },
+    repository: repository, describedBy: packages)
+  let supporting = support.keys.sorted()
+  let foundInSupport = try fromEachText(supporting, in: repository) {
     swiftFindings(
       in: $1, of: $0, builtOnMacOS: builtOnMacOS, by: rules, onlyTestsDependOn: support[$0])
   }
+  let found = zip(files, read).filter { support[$0.0] == nil }.compactMap { $1?.found }
   return (
-    read.compactMap(\.self).flatMap(\.self)
-      .sorted { $0.localizedStandardCompare($1) == .orderedAscending },
+    (found + foundInSupport.compactMap(\.self)).flatMap(\.self)
+      .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+      + notTold.map { manifest, error in
+        "\(manifest): what tests alone depend on is not judged, as SwiftPM did not answer: \(error) "
+          + "[\(ofTestSupport.map(\.rawValue).joined(separator: ", "))]\n  fix: mend the package until swift package "
+          + "describe answers in its folder; until then its files are read as a program's, not as test support"
+      },
     zip(files, read).filter { $1 == nil }.map(\.0).sorted()
   )
+}
+
+/// Whether a stop, an assert or a host may be named there: most files name none, and are not walked for it.
+private func namesWhatTestSupportIsAskedOf(_ text: String) -> Bool {
+  ["fatalError", "precondition", "assert", "hostName", "Host"].contains { text.contains($0) }
+}
+
+/// Whether `rules` say another thing of the file where tests alone are built of its target.
+private func hangsOnItsTarget(
+  _ tree: SourceFileSyntax, of file: String, by rules: [SwiftRule]
+) -> Bool {
+  func found(onlyTestsDependOn target: String?) -> [String] {
+    swiftFindings(
+      in: tree, of: file, builtOnMacOS: true, by: rules, onlyTestsDependOn: target)
+  }
+  return !rules.isEmpty && found(onlyTestsDependOn: nil) != found(onlyTestsDependOn: "its target")
 }
 
 /// A finding before its file and its rule are written beside it: its line, what is wrong there, and its mend.
@@ -53,7 +97,15 @@ func swiftFindings(
   in text: String, of file: String, builtOnMacOS: Bool,
   by rules: [SwiftRule] = SwiftRule.allCases, onlyTestsDependOn target: String? = nil
 ) -> [String] {
-  let tree = Parser.parse(source: text)
+  swiftFindings(
+    in: Parser.parse(source: text), of: file, builtOnMacOS: builtOnMacOS, by: rules,
+    onlyTestsDependOn: target)
+}
+
+private func swiftFindings(
+  in tree: SourceFileSyntax, of file: String, builtOnMacOS: Bool, by rules: [SwiftRule],
+  onlyTestsDependOn target: String?
+) -> [String] {
   let reader = SwiftRules(
     file: file, tree: tree, builtOnMacOS: builtOnMacOS, rules: rules, onlyTestsDependOn: target)
   reader.walk(tree)

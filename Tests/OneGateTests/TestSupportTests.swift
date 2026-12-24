@@ -20,11 +20,13 @@ private func manifest(_ products: String, _ targets: String) -> String {
   """
 }
 
-private func found(in files: [String: String]) throws -> [String] {
+private func found(
+  in files: [String: String], by rules: [SwiftRule] = [.noCrashInTestSupport]
+) throws -> [String] {
   try inRepository(files) { folder in
     try whatTheSwiftRulesFind(
-      [.noCrashInTestSupport], in: files.keys.filter { $0.hasSuffix(".swift") }.sorted(),
-      repository: folder, builtOnMacOS: false
+      rules, in: files.keys.filter { $0.hasSuffix(".swift") }.sorted(),
+      repository: folder, builtOnMacOS: false, describedBy: PackagesDescribed()
     ).findings
   }
 }
@@ -69,9 +71,61 @@ private func found(in files: [String: String]) throws -> [String] {
   #expect(found == [])
 }
 
-/// A package whose code names none is not asked of SwiftPM, which here would refuse its manifest.
-@Test func aPackageWithNoStopIsNotDescribed() throws {
-  #expect(try found(in: ["Package.swift": "torn", "Sources/A/a.swift": "let a = 1\n"]) == [])
+/// SwiftPM, which here would refuse the manifest, is not asked of a package in which nothing hangs on its answer: a test
+/// has its own rule, a comment stops nothing, and a stop that no error can replace stands in test support too.
+@Test(arguments: [
+  "let a = 1", "// a fatalError or an assert", "import Testing\nfunc f() { assert(true, \"a\") }",
+  "import XCTest\nfunc f() { fatalError(\"a\") }", "let a: Int = { fatalError(\"a\") }()",
+])
+func aPackageThatHoldsNothingToAskOfIsNotDescribed(text: String) throws {
+  #expect(try found(in: ["Package.swift": "torn", "Sources/A/a.swift": "\(text)\n"]) == [])
+}
+
+private let twoPackages = [
+  "app/Package.swift": manifest(
+    "",
+    """
+    .target(name: "Support"), .executableTarget(name: "kite"),
+    .testTarget(name: "KitesTests", dependencies: ["Support"]),
+    """),
+  "app/Sources/Support/a.swift": stops, "app/Sources/kite/main.swift": "print(1)\n",
+  "app/Tests/KitesTests/a.swift": "import Support\nimport Testing\n",
+  "torn/Package.swift": "// swift-tools-version: 6.2\nimport NoSuchModule\n",
+  "torn/Sources/A/a.swift": "func f(_ a: Int) { assert(a > 0, \"a\") }\n",
+]
+
+/// What is wrong with one package hides nothing of the others, nor what another rule finds in its own files.
+@Test func aPackageThatSwiftPMDoesNotTellOfIsAFindingAndTheLookGoesOn() throws {
+  let found = try found(in: twoPackages, by: SwiftRule.of(.coming))
+  try #require(found.count == 3, "\(found)")
+  #expect(found[0].hasPrefix("app/Sources/Support/a.swift:2: fatalError(…) ends the test process"))
+  #expect(found[1].hasPrefix("torn/Sources/A/a.swift:1: a release build leaves assert out"))
+  #expect(
+    found[2].hasPrefix(
+      "torn/Package.swift: what tests alone depend on is not judged, as SwiftPM did not answer: "))
+  #expect(found[2].contains("NoSuchModule"))
+  #expect(
+    found[2].hasSuffix(
+      " [no-crash-in-test-support, no-assert, host-name-is-the-kernels]\n  fix: mend the package until swift package "
+        + "describe answers in its folder; until then its files are read as a program's, not as test support"
+    ))
+}
+
+/// The manifest is torn once SwiftPM has told of it, so that asked again it would refuse.
+@Test func aPackageThatTheStandardAskedOfIsNotAskedOfAgain() throws {
+  try inRepository(twoPackages.filter { $0.key.hasPrefix("app/") }) { folder in
+    let packages = PackagesDescribed()
+    try refuseDependenciesOffTheImports(
+      ["app/Package.swift"], repository: folder, describedBy: packages)
+    try write(["app/Package.swift": "torn"], in: folder)
+    let found = try whatTheSwiftRulesFind(
+      [.noCrashInTestSupport], in: ["app/Package.swift", "app/Sources/Support/a.swift"],
+      repository: folder, builtOnMacOS: false, describedBy: packages
+    ).findings
+    #expect(found.count == 1)
+    #expect(
+      found.first?.hasPrefix("app/Sources/Support/a.swift:2: fatalError(…)") == true, "\(found)")
+  }
 }
 
 private func namedInTestSupport(_ text: String, by rules: [SwiftRule]) -> [String] {

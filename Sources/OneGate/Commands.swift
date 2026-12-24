@@ -322,12 +322,14 @@ private func gateAnswer(
       // before the words of a refusal too, which the caller says
       var last: LookAtTheFiles?
       defer { began.sayWhichChanged(asOf: last, say) }
+      let packages = PackagesDescribed()
       var refusal: Refused?
       do {
         last = try during("the check of the standard") {
           try refuseWhatIsNotTheStandardOnce(
             repository: repository, systems: systems, frozen: frozen,
-            simulatorKeepers: simulatorKeepers, on: on, asOf: began.look, say: say)
+            simulatorKeepers: simulatorKeepers, on: on, asOf: began.look, describedBy: packages,
+            say: say)
         }
       } catch let refused as Refused where isHeldToWhatIsComing {
         // one look shows all there is to mend, but after a signal, which says nothing of the files
@@ -340,7 +342,7 @@ private func gateAnswer(
         left = try during("the look for what the rules that are coming find") {
           try placesLeft(
             by: SwiftRule.of(.coming), afterTheStandard: refusal, repository: repository,
-            systems: systems, frozen: Set(frozen.keys))
+            systems: systems, frozen: Set(frozen.keys), describedBy: packages)
         }
       }
       return 0
@@ -403,7 +405,7 @@ private func noted(
 private func refuseWhatIsNotTheStandardOnce(
   repository folder: String, systems: [GateSystem], frozen: [String: String],
   simulatorKeepers: [String], on toolchain: String, asOf look: LookAtTheFiles?,
-  say: @escaping (Line) -> Void
+  describedBy packages: PackagesDescribed = PackagesDescribed(), say: @escaping (Line) -> Void
 ) throws -> LookAtTheFiles? {
   let began = ContinuousClock.now
   let repository = try Repository(holding: folder)
@@ -416,7 +418,7 @@ private func refuseWhatIsNotTheStandardOnce(
   }
   try refuseWhatIsNotTheStandard(
     repository: folder, systems: systems, frozen: frozen, simulatorKeepers: simulatorKeepers,
-    say: say)
+    describedBy: packages, say: say)
   #if !os(macOS)
     if !(try xcodeSpecs(repository: folder, frozen: Set(frozen.keys))).isEmpty {
       say(

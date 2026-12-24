@@ -93,37 +93,43 @@ private func asksForNoFunction(_ type: TypeSyntax) -> Bool {
   return ["Sendable", "Swift.Sendable"].contains(named.trimmedDescription)
 }
 
-/// Those of `files`, Swift files of `repository`, that are of a target which tests alone are built of, and that name a stop
-/// or a host, as the rules on test support ask of, by the name of that target: SwiftPM is asked only of a package that
-/// holds one that does.
+/// Those of `files`, Swift files of `repository`, that are of a target which tests alone are built of, by the name of that
+/// target, and of which of the packages of `manifests` SwiftPM does not tell the targets, with its words. It is asked only
+/// of a package that holds one of `files`, of all of these at once.
 func filesOfTestSupport(
-  among files: [String], repository: String
-) throws -> [String: String] {
-  let packages = Set(
-    files.filter { ($0 as NSString).lastPathComponent == "Package.swift" }.map(folderHolding))
-  let naming = try fromEachText(files, in: repository) {
-    $1.contains(/fatalError|precondition|assert|\bhostName\b|\bHost\b/)
-  }
-  let asked = zip(files, naming).filter { $1 == true && !$0.hasSuffix("Package.swift") }.map(\.0)
-  let held = Dictionary(grouping: asked) { file -> String? in
+  among files: [String], ofPackages manifests: [String], repository: String,
+  describedBy packages: PackagesDescribed
+) throws -> (files: [String: String], notTold: [(manifest: String, error: any Error)]) {
+  let holding = Set(manifests.map(folderHolding))
+  let held = Dictionary(grouping: files.filter { !manifests.contains($0) }) { file -> String? in
     var folder = folderHolding(file)
-    while !packages.contains(folder), !folder.isEmpty { folder = folderHolding(folder) }
-    return packages.contains(folder) ? folder : nil
+    while !holding.contains(folder), !folder.isEmpty { folder = folderHolding(folder) }
+    return holding.contains(folder) ? folder : nil
   }
+  func path(of folder: String) -> String {
+    folder.isEmpty ? repository : "\(repository)/\(folder)"
+  }
+  let asked = held.keys.compactMap(\.self).sorted()
+  try packages.ask(of: asked.map(path))
+  try refuseIfInterrupted()
   var found: [String: String] = [:]
-  for (folder, files) in held {
-    guard let folder else { continue }
-    let package = try SwiftPackage.described(
-      in: folder.isEmpty ? repository : "\(repository)/\(folder)", withEveryTrait: true)
-    let names = package.targetsOfTestsAlone
-    for target in package.targets where names.contains(target.name) {
-      let within = (folder.isEmpty ? "" : "\(folder)/") + target.path
-      for source in target.sources where files.contains("\(within)/\(source)") {
-        found["\(within)/\(source)"] = target.name
+  var notTold: [(manifest: String, error: any Error)] = []
+  for folder in asked {
+    let within = folder.isEmpty ? "" : "\(folder)/"
+    do {
+      let package = try packages.package(in: path(of: folder))
+      let names = package.targetsOfTestsAlone
+      for target in package.targets where names.contains(target.name) {
+        for source in target.sources.map({ "\(within)\(target.path)/\($0)" })
+        where held[folder]?.contains(source) == true {
+          found[source] = target.name
+        }
       }
+    } catch {
+      notTold.append(("\(within)Package.swift", error))
     }
   }
-  return found
+  return (found, notTold)
 }
 
 extension SwiftPackage {

@@ -244,11 +244,14 @@ package let checkToldOver: Duration = .seconds(1)
 ///
 /// `frozen` is `one-gate.json`'s: those files are held to their SHA-256 and to nothing else. `simulatorKeepers` is
 /// its `simulator-keepers`, which the rule on simulators leaves, and `systems` its `systems`. A check that took longer
-/// than `limit` is said with its time, whether it refused or not, as a total tells nobody where to look.
+/// than `limit` is said with its time, whether it refused or not, as a total tells nobody where to look. `packages` keeps
+/// what SwiftPM said of each package, for a look after this one.
 package func refuseWhatIsNotTheStandard(
   repository: String, systems: [GateSystem] = GateSystem.allCases,
   frozen sums: [String: String] = [:], simulatorKeepers: [String] = [],
-  tellingOver limit: Duration = checkToldOver, say: @escaping (Line) -> Void = { _ in }
+  tellingOver limit: Duration = checkToldOver,
+  describedBy packages: PackagesDescribed = PackagesDescribed(),
+  say: @escaping (Line) -> Void = { _ in }
 ) throws {
   let frozen = Set(sums.keys)
   let times = CheckTimes(limit: limit, say: say)
@@ -285,7 +288,8 @@ package func refuseWhatIsNotTheStandard(
     "shell": { try refuseShellOffTheStandard(repository: repository, frozen: frozen) },
     nil: {
       try refusePackagesOffTheStandard(
-        repository: repository, frozen: frozen, systems: systems, times: times)
+        repository: repository, frozen: frozen, systems: systems, times: times,
+        describedBy: packages)
     },
     "the Package.resolved files": {
       try refusePinsOfAnotherManifest(repository: repository, frozen: frozen)
@@ -527,7 +531,8 @@ func refuseKotlinOffTheStandard(repository: String, frozen: Set<String>) throws 
 }
 
 private func refusePackagesOffTheStandard(
-  repository: String, frozen: Set<String>, systems: [GateSystem], times: CheckTimes
+  repository: String, frozen: Set<String>, systems: [GateSystem], times: CheckTimes,
+  describedBy packages: PackagesDescribed
 ) throws {
   let manifests = try times.taking("the list of the packages") {
     try filesWrittenByHand(endingIn: ["Package.swift"], repository: repository, frozen: frozen)
@@ -560,7 +565,8 @@ private func refusePackagesOffTheStandard(
     },
     {
       try times.taking("the packages' dependencies") {
-        try refuseDependenciesOffTheImports(manifests, repository: repository)
+        try refuseDependenciesOffTheImports(
+          manifests, repository: repository, describedBy: packages)
       }
     },
   ])

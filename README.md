@@ -388,20 +388,22 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   - `no-crash-in-test-support`, which is coming, as `one-owner` is (below): a `fatalError`, `precondition` or
     `preconditionFailure` in a target that only test targets depend on, in a file that imports neither Testing nor
     XCTest, by which `no-crash-in-tests` passes it over. It ends the same process, and the finding writes the throw that
-    says the same. Which targets these are SwiftPM says, asked of a package whose code names a stop: a library that at
-    least one target depends on, each of these being a test's or such a library itself. One that a program is built of
-    too stands, as the program is a process of its own, and so does one that a product of the package gives, and each of
-    a package with no product and no program, where what is tested is such a target too. A stop stands where no error
-    can leave (`anErrorMayLeave` in Sources/OneGate/TestSupport.swift): in a function that does not throw and whose type
-    says what it conforms to or inherits, or that is in an extension, as a protocol may hold it to that, but not in a
-    `private` one, which meets no protocol's, nor by `Sendable`, which asks for no function; and in what is no function
-    that can throw any error, as a setter, a `deinit`, a `defer` or one that `rethrows`. Not seen: a stop in a closure
-    or in the value of a stored variable (`let kites: URL = { … fatalError("…") }()`), as the syntax does not tell where
-    an error may leave a closure, and none leaves the other; test support in an Xcode project, a target that no other
-    depends on, and a trap that is no call (`list[9]`). A function made to end the process, which a test calls in
-    `#expect(processExitsWith:)`, is named too, as nothing in its own file tells it from another. Its stop is written in
-    the closure of that `#expect` instead, where `no-crash-in-tests` lets it stand; where several tests need the
-    function, it ends by `exit(1)`, or by `abort()` where the test is of a signal.
+    says the same. Which targets these are SwiftPM says, asked once a run and only of a package in which a finding hangs
+    on the answer; one of which it does not tell is a finding of its own, and its files are read as a program's. They
+    are: a library that at least one target depends on, each of these being a test's or such a library itself. One that
+    a program is built of too stands, as the program is a process of its own, and so does one that a product of the
+    package gives, and each of a package with no product and no program, where what is tested is such a target too. A
+    stop stands where no error can leave (`anErrorMayLeave` in Sources/OneGate/TestSupport.swift): in a function that
+    does not throw and whose type says what it conforms to or inherits, or that is in an extension, as a protocol may
+    hold it to that, but not in a `private` one, which meets no protocol's, nor by `Sendable`, which asks for no
+    function; and in what is no function that can throw any error, as a setter, a `deinit`, a `defer` or one that
+    `rethrows`. Not seen: a stop in a closure or in the value of a stored variable (`let kites: URL = { …
+    fatalError("…") }()`), as the syntax does not tell where an error may leave a closure, and none leaves the other;
+    test support in an Xcode project, a target that no other depends on, and a trap that is no call (`list[9]`). A
+    function made to end the process, which a test calls in `#expect(processExitsWith:)`, is named too, as nothing in
+    its own file tells it from another. Its stop is written in the closure of that `#expect` instead, where
+    `no-crash-in-tests` lets it stand; where several tests need the function, it ends by `exit(1)`, or by `abort()`
+    where the test is of a signal.
   - `error-is-named`, which is coming, as `one-owner` is (below): an expectation that any error meets, a misspelt file
     name's among them, so that the test passes for another reason than its own. Found are `#expect` and `#require` with
     `throws: (any Error).self` or `Error.self`, `Swift.` before the name or not; with `throws: { _ in true }`; and a

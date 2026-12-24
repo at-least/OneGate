@@ -657,7 +657,8 @@ private func left(
 ) throws -> String {
   try inRepository(files) { folder in
     try placesLeft(
-      by: rules, afterTheStandard: refusal, repository: folder, systems: [.linux], frozen: [])
+      by: rules, afterTheStandard: refusal, repository: folder, systems: [.linux], frozen: [],
+      describedBy: PackagesDescribed())
   }
 }
 

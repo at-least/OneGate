@@ -47,6 +47,32 @@ struct SwiftPackage: Decodable {
   }
 }
 
+/// What SwiftPM said of each package it was asked of, with every trait: the standard's look at the dependencies and the look
+/// at what is coming ask of the same ones, one after the other, and SwiftPM takes a second for each. A run makes one, which
+/// one task uses.
+package final class PackagesDescribed {
+  /// By the package's folder. A failure is kept too, as SwiftPM would only say it again.
+  private var answers: [String: Result<SwiftPackage, any Error>] = [:]
+
+  package init() {}
+
+  /// Asks at once of those of `folders` that it was not asked of yet.
+  func ask(of folders: [String]) throws {
+    let left = folders.filter { answers[$0] == nil }
+    let given = try atOnce(left) { folder in
+      Result { try SwiftPackage.described(in: folder, withEveryTrait: true) }
+    }
+    for (folder, answer) in zip(left, given) { answers[folder] = answer }
+  }
+
+  func package(in folder: String) throws -> SwiftPackage {
+    let answer =
+      answers[folder] ?? Result { try SwiftPackage.described(in: folder, withEveryTrait: true) }
+    answers[folder] = answer
+    return try answer.get()
+  }
+}
+
 /// Refuses a target of the packages of `manifests` that imports what it does not depend on, or depends on what none of
 /// its files imports. A package that cannot be judged is refused beside what the others are refused for.
 ///
@@ -55,13 +81,16 @@ struct SwiftPackage: Decodable {
 /// import of a target or a product that the target does not depend on, and passes one that a dependency brings along,
 /// and neither tells of a dependency nobody imports. The imports are SwiftPM's to refuse, and this half of the check
 /// goes, once the default build system refuses those that a dependency brings along too.
-func refuseDependenciesOffTheImports(_ manifests: [String], repository: String) throws {
+func refuseDependenciesOffTheImports(
+  _ manifests: [String], repository: String, describedBy packages: PackagesDescribed
+) throws {
   var off: [String] = []
   var notJudged: [String] = []
   for manifest in manifests {
     do {
-      off += try dependenciesOffTheImports(ofPackage: manifest, repository: repository)
-        .map { "\(manifest): \($0)" }
+      off += try dependenciesOffTheImports(
+        ofPackage: manifest, repository: repository, describedBy: packages
+      ).map { "\(manifest): \($0)" }
     } catch let refused as Refused {
       try refuseIfInterrupted()
       notJudged.append(
@@ -84,11 +113,12 @@ func refuseDependenciesOffTheImports(_ manifests: [String], repository: String) 
 /// dependency no file of its target imports, with the mend of each, by the targets' names. `kept` is the folder of
 /// `PackagesKept`.
 func dependenciesOffTheImports(
-  ofPackage manifest: String, repository: String, keptIn kept: String = packagesKeptFolder
+  ofPackage manifest: String, repository: String, describedBy packages: PackagesDescribed,
+  keptIn kept: String = packagesKeptFolder
 ) throws -> [String] {
   let within = folderHolding(manifest)
   let folder = within.isEmpty ? repository : "\(repository)/\(within)"
-  let package = try SwiftPackage.described(in: folder, withEveryTrait: true)
+  let package = try packages.package(in: folder)
   // SwiftPM itself has a snippet depend on every library of the package
   let targets = package.targets.filter { $0.type != "snippet" }.sorted { $0.name < $1.name }
   let modules = try package.modulesOfTargets(in: folder)
