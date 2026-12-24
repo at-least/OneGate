@@ -135,7 +135,7 @@ func withAReviewedRepository(
          "reviewers": [{"name": "fake", "model": "a-model", "program": "/bin/sh", "words": ["{prompt}"],
            "copied": [], "marks": [], "environment": {}, "plan-prompt": "\(home)/prompt.md",
            "range-prompt": "\(home)/prompt.md", "quota-spent": "QUOTA SPENT",
-           "tell": ["\(home)/tell", "{repository}", "{message}"]}]}
+           "tell": ["\(home)/tell", "{repository}", "{message}"], "at-once": 1}]}
         """,
       ], in: home)
     try makeExecutable("\(home)/tell")

@@ -33,7 +33,8 @@
           ".config/one-gate/review.json": """
           {"reviewers": [{"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
             "words": ["{prompt}"], "copied": ["sign/in", "rules.md"], "marks": ["sign/mark"], "environment": {}, "plan-prompt": "\(home)/prompt.md", "range-prompt": "\(home)/prompt.md",
-            "quota-spent": "QUOTA SPENT", "tell": ["\(tell)", "{repository}", "{message}"]}],
+            "quota-spent": "QUOTA SPENT", "tell": ["\(tell)", "{repository}", "{message}"],
+            "at-once": 1}],
            "shown": []}
           """,
         ], in: home)

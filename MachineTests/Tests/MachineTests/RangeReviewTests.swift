@@ -40,7 +40,8 @@
           {"findings": "\(findings)",
            "reviewers": [{"name": "fake", "model": "a-model", "program": "\(home)/reviewer.sh",
             "words": ["{prompt}"], "copied": ["sign/in"], "marks": [], "environment": {}, "plan-prompt": "\(home)/plan.md",
-            "range-prompt": "\(home)/range.md", "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"]}],
+            "range-prompt": "\(home)/range.md", "quota-spent": "QUOTA SPENT", "tell": ["true", "{repository}", "{message}"],
+            "at-once": 1}],
            "shown": ["\(home)/tools"]}
           """,
         ], in: home)

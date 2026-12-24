@@ -345,7 +345,8 @@ if place == "asks-why-simctl-hangs" {
 /// One that runs no program of its own, as the stand-ins of a test take its place.
 let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/sh", words: ["{prompt}"], copied: [], marks: [],
-  environment: [:], planPrompt: "/p", rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"])
+  environment: [:], planPrompt: "/p", rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"],
+  atOnce: 1)
 if place == "asks-docker" {
   // for its cgroup driver, as a run does before it makes its container, but gives it the seconds of the word after
   let word = CommandLine.arguments.dropFirst(2).first ?? ""

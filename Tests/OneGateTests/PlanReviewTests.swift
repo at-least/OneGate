@@ -9,7 +9,7 @@ private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
   environment: [:],
   planPrompt: "/dev/null", rangePrompt: "/dev/null", quotaSpent: "QUOTA SPENT",
-  tell: ["true", "{repository}", "{message}"])
+  tell: ["true", "{repository}", "{message}"], atOnce: 1)
 
 /// Each line a plan's review notes is one the gate's check of plans reads as the end it was: a count of points as a
 /// finished review, a spent quota as one that holds nothing back, and any other failure as neither.
@@ -121,7 +121,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     "name": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
     "marks": [], "environment": ["A_KEY": "ITS_KEY"], "plan-prompt": "/p", "range-prompt": "/r",
     "quota-spent": "q",
-    "tell": ["t", "{repository}", "{message}"],
+    "tell": ["t", "{repository}", "{message}"], "at-once": 2,
   ]
   func refusal(_ change: (inout [String: Any]) -> Void) -> String {
     var object = all
@@ -154,6 +154,11 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
       { object in object["environment"] = ["PATH": "A_PATH", "LANG": "LANG", "A_KEY": "A_KEY"] }
     ),
     ("is no path under the home folder", { object in object["copied"] = ["../x"] }),
+    ("gives no at-once", { object in object["at-once"] = nil }),
+    ("has the at-once 0, which is no whole number from 1 on", { object in object["at-once"] = 0 }),
+    ("has the at-once 1.5, which is no", { object in object["at-once"] = 1.5 }),
+    ("has the at-once \"two\", which is no", { object in object["at-once"] = "two" }),
+    ("has the at-once true, which is no", { object in object["at-once"] = true }),
   ] as [(String, (inout [String: Any]) -> Void)] {
     let refused = refusal(change)
     #expect(refused.contains(said), "\(refused)")
@@ -181,7 +186,7 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     let reviewer = Reviewer(
       name: "fake", model: "a-model", program: "\(home)/fake", words: ["{prompt}"], copied: [],
       marks: [], environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null",
-      quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"])
+      quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"], atOnce: 1)
     let refused = #expect(throws: Refused.self) {
       try refuseWhatIsMissing(for: [reviewer], shown: [], home: home)
     }
@@ -773,7 +778,7 @@ func aKeyWrittenAmongTheVariablesIsNotRepeated(environment: [String: String]) th
       [
         "name": "fake", "model": "m", "program": "/x", "words": ["{prompt}"], "copied": [],
         "marks": [], "environment": environment, "plan-prompt": "/p", "range-prompt": "/r",
-        "quota-spent": "q", "tell": ["{repository}", "{message}"],
+        "quota-spent": "q", "tell": ["{repository}", "{message}"], "at-once": 1,
       ], number: 1, in: "review.json")
   }
   #expect(refused?.description.contains("the-key") == false)
@@ -802,7 +807,7 @@ private func reviewersOf(_ file: String) throws -> Result<[String], Refused> {
 private func reviewerNamed(_ name: String) -> String {
   "{\"name\": \"\(name)\", \"model\": \"m\", \"program\": \"/x\", \"words\": [\"{prompt}\"], \"copied\": [], "
     + "\"marks\": [], \"environment\": {}, \"plan-prompt\": \"/p\", \"range-prompt\": \"/r\", \"quota-spent\": \"q\", "
-    + "\"tell\": [\"{repository}\", \"{message}\"]}"
+    + "\"tell\": [\"{repository}\", \"{message}\"], \"at-once\": 1}"
 }
 
 /// A machine's file gives its reviewers as a list, in whose order they review; one of the version before, an empty list,

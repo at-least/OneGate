@@ -11,7 +11,8 @@ private let c = "0b0f9de0b0f9de0b0f9de0b0f9de0b0f9de0b0f9"
 private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
   environment: [:],
-  planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t", "{repository}", "{message}"])
+  planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q", tell: ["t", "{repository}", "{message}"],
+  atOnce: 1)
 
 /// Each shape of a range's line that the old program or R2 writes is read for what it covers, and a plan's line, or
 /// one of no such shape, is none.
@@ -258,7 +259,7 @@ func aSpentQuotaNotedOnTheTipDelaysNoRange(whys: [String], failure: Int?) throws
     let reviewer = Reviewer(
       name: "fake", model: "m", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
       environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null", quotaSpent: "q",
-      tell: ["true", "{repository}", "{message}"])
+      tell: ["true", "{repository}", "{message}"], atOnce: 1)
     func said(after line: String?, on commit: String) throws -> String {
       if let line {
         try git(["notes", "--ref", ref, "append", "--message", line, commit], in: clone)

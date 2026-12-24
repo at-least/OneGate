@@ -7,7 +7,8 @@ import Testing
 private let commit = String(repeating: "ab12", count: 10)
 private let reviewer = Reviewer(
   name: "fake", model: "a-model", program: "/bin/sh", words: [], copied: [], marks: [],
-  environment: [:], planPrompt: "", rangePrompt: "", quotaSpent: "QUOTA SPENT", tell: [])
+  environment: [:], planPrompt: "", rangePrompt: "", quotaSpent: "QUOTA SPENT", tell: [],
+  atOnce: 1)
 
 /// Each line of what is not reviewed and of a path's parts, as OneGate writes them beside the ranges'.
 private func newLines() throws -> [String] {

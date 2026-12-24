@@ -30,18 +30,21 @@ struct Reviewer: Equatable {
   let quotaSpent: String
   /// The program that tells a repository's session: `{repository}` and `{message}` in its words.
   let tell: [String]
+  /// How many of its reviews of ranges and plans a run of `one-gate review waiting` has under way at the most.
+  let atOnce: Int
 
   static let wanted =
     "{\"name\": \"<name>\", \"model\": \"<model>\", \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
     + "\"{prompt}\"], \"copied\": [\"<path under the home>\", …], \"marks\": [\"<path under the home>\", …], "
     + "\"environment\": {\"<variable>\": \"<the variable of one-gate's environment that holds it>\", …}, "
     + "\"plan-prompt\": \"<absolute path>\", \"range-prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
-    + "\"{repository}\", \"{message}\"]}"
+    + "\"{repository}\", \"{message}\"], \"at-once\": <how many reviews of ranges and plans it has under way at the most, "
+    + "from 1 on>}"
 
   init(
     name: String, model: String, program: String, words: [String], copied: [String],
     marks: [String], environment: [String: String], planPrompt: String, rangePrompt: String,
-    quotaSpent: String, tell: [String]
+    quotaSpent: String, tell: [String], atOnce: Int
   ) {
     self.name = name
     self.model = model
@@ -54,6 +57,7 @@ struct Reviewer: Equatable {
     self.rangePrompt = rangePrompt
     self.quotaSpent = quotaSpent
     self.tell = tell
+    self.atOnce = atOnce
   }
 
   /// The `number`th of the list that `path` gives.
@@ -66,7 +70,7 @@ struct Reviewer: Equatable {
       "\(path)'s reviewer " + (object["name"].flatMap { $0 as? String } ?? "number \(number)")
     let keys = [
       "name", "model", "program", "words", "copied", "marks", "environment", "plan-prompt",
-      "range-prompt", "quota-spent", "tell",
+      "range-prompt", "quota-spent", "tell", "at-once",
     ]
     if let other = object.keys.sorted().first(where: { !keys.contains($0) }) {
       throw Refused(
@@ -124,11 +128,22 @@ struct Reviewer: Equatable {
         "\(which) has in its environment a word that is no variable's name, of A-Z, 0-9 and _: each value is read from "
           + "the environment one-gate is started with, and stands in no file: \(wanted)")
     }
+    guard let given = object["at-once"] else {
+      throw Refused("\(which) gives no at-once: \(wanted)")
+    }
+    // by the text JSON writes it as, since its true passes for the number 1
+    let written = String(
+      decoding: try JSONSerialization.data(withJSONObject: given, options: .fragmentsAllowed),
+      as: UTF8.self)
+    guard written.wholeMatch(of: /[1-9][0-9]*/) != nil, let atOnce = Int(written) else {
+      throw Refused(
+        "\(which) has the at-once \(written), which is no whole number from 1 on: \(wanted)")
+    }
     self.init(
       name: name, model: model, program: try text("program"), words: words,
       copied: try texts("copied"), marks: try texts("marks"), environment: environment,
       planPrompt: try text("plan-prompt"), rangePrompt: try text("range-prompt"),
-      quotaSpent: try text("quota-spent"), tell: tell)
+      quotaSpent: try text("quota-spent"), tell: tell, atOnce: atOnce)
   }
 
   /// The variables it is given with their values, from the environment one-gate was started with (`refuseWhatIsMissing`).

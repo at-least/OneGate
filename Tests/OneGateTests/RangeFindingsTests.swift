@@ -118,7 +118,7 @@ private func aReview(ofCommits commits: [String]) -> RangeReviewed {
       name: "fake", model: "a-model", program: "/x", words: ["{prompt}"], copied: [], marks: [],
       environment: [:],
       planPrompt: "/p", rangePrompt: "/r", quotaSpent: "q",
-      tell: ["t", "{repository}", "{message}"]),
+      tell: ["t", "{repository}", "{message}"], atOnce: 1),
     form: .history, commits: commits, machine: "a-machine",
     answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
     raised: "2026-12-22T07:00:00+0800")
