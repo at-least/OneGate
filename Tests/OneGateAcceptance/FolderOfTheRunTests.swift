@@ -225,15 +225,21 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
 }
 
 /// Its daemon goes on after the run, and would have the run's folder for its own by what the system answers on macOS. On
-/// Linux the variable says nothing to anyone, and is given here.
+/// Linux the variable says nothing to anyone, and is given here. The Java that the start looks for is a stand-in as the
+/// wrapper is, so that this holds on a Mac with none.
 @Test func gradleIsStartedWithoutTheSystemsVariable() throws {
   try inRepository([
     "src/a": "1", "one-gate.json": describedGate(describedStep("unit", "true")),
     "sdk/gradlew": "#!/bin/sh\necho \"its variable: ${DIRHELPER_USER_DIR_SUFFIX:-none}\"\n",
+    "jdk/bin/java": "#!/bin/sh\n",
   ]) { repository in
     try makeExecutable("\(repository)/sdk/gradlew")
+    try makeExecutable("\(repository)/jdk/bin/java")
     let run = try oneGate(
-      "gradle", "sdk", "tasks", in: repository, environment: ["DIRHELPER_USER_DIR_SUFFIX": "kite"])
+      "gradle", "sdk", "tasks", in: repository,
+      environment: [
+        "DIRHELPER_USER_DIR_SUFFIX": "kite", "JAVA_HOME": "\(repository)/jdk",
+      ])
     #expect(run.end == .exited(0), "\(run.text.asOneLog)")
     #expect(run.text.asOneLog.contains("its variable: none"), "\(run.text.asOneLog)")
   }
