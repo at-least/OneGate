@@ -481,12 +481,13 @@ private final class SwiftRules: SyntaxVisitor {
         ["Darwin", "Glibc", "Foundation", "Swift"].contains($0.base?.trimmedDescription)
           ? $0.declName.baseName.text : nil
       }
-    let asked = node.calledExpression.as(MemberAccessExprSyntax.self)
-    if asked?.declName.baseName.text == "currentDirectory",
-      let type = asked?.base?.trimmedDescription, ["URL", "Foundation.URL"].contains(type)
+    if let asked = node.calledExpression.as(MemberAccessExprSyntax.self),
+      asked.declName.baseName.text == "currentDirectory",
+      asked.base.map({ Self.namesAURL($0) }) ?? Self.isWrittenForAURL(node)
     {
       refuseArguments(
-        node, "\(type).currentDirectory() is read", type: "URL", told: Self.whereTheFolderChanges)
+        node, "\(asked.trimmedDescription)() is read", type: "URL",
+        told: Self.whereTheFolderChanges)
     }
     guard let called else { return .visitChildren }
     if ["getenv", "setenv", "unsetenv"].contains(called) {
@@ -507,6 +508,28 @@ private final class SwiftRules: SyntaxVisitor {
           : "throw an error that says what was wanted, or Issue.record(\"…\") and return")
     }
     return .visitChildren
+  }
+
+  private static func namesAURL(_ type: some SyntaxProtocol) -> Bool {
+    ["URL", "Foundation.URL"].contains(type.trimmedDescription)
+  }
+
+  /// Whether what stands where the node does is a URL, as `.currentDirectory()` is another type's function elsewhere: an
+  /// argument that a URL is made of, or the value of a variable or of a parameter with that type written.
+  private static func isWrittenForAURL(_ node: FunctionCallExprSyntax) -> Bool {
+    if let given = node.parent?.as(LabeledExprSyntax.self),
+      let call = given.parent?.parent?.as(FunctionCallExprSyntax.self)
+    {
+      let made = call.calledExpression.as(MemberAccessExprSyntax.self)
+      return made?.declName.baseName.text == "init"
+        ? made?.base.map(namesAURL) ?? (given.label?.text == "relativeTo")
+        : namesAURL(call.calledExpression)
+    }
+    guard let value = node.parent?.as(InitializerClauseSyntax.self) else { return false }
+    let type =
+      value.parent?.as(PatternBindingSyntax.self)?.typeAnnotation?.type
+      ?? value.parent?.as(FunctionParameterSyntax.self)?.type
+    return type.map { namesAURL($0.as(OptionalTypeSyntax.self)?.wrappedType ?? $0) } ?? false
   }
 
   private func refuse(_ stop: Stop, _ node: FunctionCallExprSyntax, in target: String) {
