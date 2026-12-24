@@ -370,3 +370,34 @@ func theRefusalOfACommandAloneGivesLinesThatPass(gate: String, command: String?)
     #expect(!showsAnyOfTheToken(said))
   }
 }
+
+/// git shows an object under the id of another where refs/replace holds one for it, in this clone alone: a push sends the
+/// object itself, so it is what is looked at for trailers, keys and private names, and not what stands in its place.
+@Test func aCommitThatAnotherReplacesHereIsReadAsAPushSendsIt() throws {
+  let trailers = "Title\n\nGate: swift test\nUntested: none\n\(attribution)"
+  // put together as the tests run, as GitHub refuses the push of a key
+  let key = "ghp_" + String(repeating: "q7Zk3X", count: 6)
+  try withUnpushed([trailers]) { folder in
+    try write(["notes.md": "of nothing\nas kite does\nby \(key)\n"], in: folder)
+    try commit("Of kite", in: folder)
+    let sent = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["reset", "--quiet", "--hard", "origin/main"], in: folder)
+    try write(["notes.md": "of nothing\n"], in: folder)
+    try commit(trailers, in: folder)
+    let inItsPlace = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["reset", "--quiet", "--hard", sent], in: folder)
+    try git(["replace", sent, inItsPlace], in: folder)
+    #expect(
+      try gitAnswer(["log", "-1", "--format=%s", "HEAD"], in: folder) == "Title",
+      "git by itself shows the commit in its place")
+
+    let refused = ": git reads no Gate: and Untested: trailer"
+    #expect(asked([sent], in: folder).refused?.contains(refused) == true)
+    #expect(refusal(folder)?.contains(refused) == true)
+    let read = try #require(
+      try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite"]))
+    let short = String(try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder))
+    #expect(read.found == ["commit \(short)'s message: kite", "commit \(short), notes.md:2: kite"])
+    #expect(read.keys == ["commit \(short), notes.md:3: a GitHub token"])
+  }
+}

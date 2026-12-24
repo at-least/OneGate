@@ -278,7 +278,7 @@ private func names(in folder: String) throws -> [String] {
       try write(["cgroup-driver": "systemd"], in: home)
       let ran = try run("whole-run-in-a-container")
       #expect(ran.end == .exited(1), "\(ran.text)")
-      #expect(ran.last.hasSuffix(" git and 3 more words ended with signal 9"), "\(ran.text)")
+      #expect(ran.last.hasSuffix(" git and 4 more words ended with signal 9"), "\(ran.text)")
       #expect(!(try names(in: home).contains { $0.hasPrefix("container-") }), "\(ran.text)")
     }
   }

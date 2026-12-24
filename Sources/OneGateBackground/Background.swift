@@ -659,6 +659,4 @@ package struct Background: Sendable {
   }
 
   private func log(_ text: String) { say(.passed(text)) }
-
-  private func git(_ words: [String]) -> [String] { ["git"] + words }
 }

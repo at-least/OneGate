@@ -276,7 +276,7 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
     QuestionAtASignal(
       testDescription: "of the commit that holds the files that shipped", gate: gateThatShips,
       before: [["test", "--all"]], words: ["test", "--all"],
-      question: "rev-parse --verify --quiet HEAD^{commit}*",
+      question: "* rev-parse --verify --quiet HEAD^{commit}*",
       untrue: "no commit holds the files, so it runs again"),
     QuestionAtASignal(
       testDescription: "of the files a step failed for at the last commit",
@@ -285,7 +285,7 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
           describedStep("unit", "exit 1").replacingOccurrences(
             of: #""fix""#, with: "\"only-in-all\": true,\n          \"fix\""))
       ], before: [["test", "--all"]], written: ["src/a": "2"], words: ["test"],
-      question: "rev-parse --verify --quiet HEAD^{commit}^{tree}",
+      question: "* rev-parse --verify --quiet HEAD^{commit}^{tree}",
       untrue: "it runs in one-gate test --all alone"),
     QuestionAtASignal(
       testDescription: "of the note a pass has, asked by a run that notes none",
@@ -295,16 +295,16 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
         "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n",
       ],
       before: [["test", "--all", "--note"]], words: ["test", "--all"], isInside: false,
-      question: "notes --ref=refs/notes/gate/* show *",
+      question: "* notes --ref=refs/notes/gate/* show *",
       untrue: "this clone knows no note of this pass"),
     // another run's note is there after each push, and this one's own ref never holds one, so it is pushed three times
     QuestionAtASignal(
       testDescription: "of the note that was pushed", words: ["test", "--all", "--note"],
-      question: "notes --ref=refs/notes/gate/* show *",
+      question: "* notes --ref=refs/notes/gate/* show *",
       answers: """
         case "$*" in
-          "notes --ref=refs/notes/gate/"*" show "*) echo another; exit 0 ;;
-          "notes --ref=refs/notes/gate-unpushed/"*" show "*) exit 1 ;;
+          *" notes --ref=refs/notes/gate/"*" show "*) echo another; exit 0 ;;
+          *" notes --ref=refs/notes/gate-unpushed/"*" show "*) exit 1 ;;
         esac
         """,
       untrue: "origin does not give back the note pushed"),
@@ -390,7 +390,7 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
   try withAGate("true") { sent in
     let commit = try gitAnswer(["rev-parse", "HEAD"], in: sent.clone)
     let git =
-      "case \"$*\" in \"log \"*) kill -TERM $PPID; sleep 900 ;; esac; exec /usr/bin/git \"$@\""
+      "case \"$*\" in *\" log \"*) kill -TERM $PPID; sleep 900 ;; esac; exec /usr/bin/git \"$@\""
     let ran = try sent.running(
       try besideTheTests("interrupted-gate"), beside: ["git": git], ["commits-said", commit])
     #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
