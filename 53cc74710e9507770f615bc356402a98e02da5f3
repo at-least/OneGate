@@ -1,0 +1,3 @@
+-- macOS
+one-gate test --all --note --unattended, OneGate 0.45.1, ended 2026-12-24T21:41:43Z
+gate: failed at one-gate/acceptance
