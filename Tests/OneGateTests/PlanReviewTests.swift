@@ -224,8 +224,10 @@ func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws 
       ],
       in: home)
     do {
-      _ = try ReviewMachineFile(home: home)
-      Issue.record("the reviewer under plans was taken")
+      let taken = try ReviewMachineFile(home: home)
+      Issue.record(
+        "ReviewMachineFile(home:) took the file whose reviewer stands under plans, and gave \(taken)"
+      )
     } catch {
       #expect(
         "\(error)".contains(

@@ -152,16 +152,27 @@ private func noted(_ line: String, on commit: String, in clone: String) throws {
     ["notes", "--ref", "\(reviewNotesFetched)fake", "append", "--message", line, commit], in: clone)
 }
 
+/// The range of `clone` that the reviewer fake has to review, or an error with what `rangeToReview` gave in its place and what
+/// it said beside that.
+private func theRange(foundIn clone: String, commitsAtMost bound: Int = rangeCommitsBound) throws
+  -> ReviewRange
+{
+  let (found, said) = try rangeToReview(in: clone, by: "fake", commitsAtMost: bound)
+  guard case .range(let range) = found else {
+    throw Refused(
+      "rangeToReview(in: \(clone), by: \"fake\", commitsAtMost: \(bound)) gave no range but \(found), and said \(said)"
+    )
+  }
+  return range
+}
+
 /// A reviewer with no finished line has its ranges begin at the tip; with one, its range is the commits after its B,
 /// and is reviewed once a finished line stands on the tip.
 @Test func aClonesRangeBeginsAtTheTipOrAfterTheFinishedLine() throws {
   try cloneWithCommits(["two", "three", "four"]) { clone, commits in
     #expect(try rangeToReview(in: clone, by: "fake").found == .start(tip: commits[3]))
     try noted("fake m start \(commits[1])", on: commits[1], in: clone)
-    guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
-      Issue.record("a range was wanted")
-      return
-    }
+    let range = try theRange(foundIn: clone)
     #expect(range.branch == "refs/remotes/origin/main")
     #expect(range.tip == commits[3])
     #expect(range.excluded == [commits[1]])
@@ -193,10 +204,7 @@ private func noted(_ line: String, on commit: String, in clone: String) throws {
       ])
     try noted("fake m start \(commits[0])", on: commits[0], in: clone)
     try noted("fake m range \(commits[0])..\(commits[1]) 0", on: commits[1], in: clone)
-    guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
-      Issue.record("a range was wanted")
-      return
-    }
+    let range = try theRange(foundIn: clone)
     #expect(range.excluded == [commits[1]])
     #expect(range.commits == [commits[2]])
   }
@@ -209,10 +217,7 @@ private func noted(_ line: String, on commit: String, in clone: String) throws {
     try noted(
       "fake m range \(commits[0])..\(commits[1]) failed at 2026-12-22T07:00:00+0800: it broke",
       on: commits[1], in: clone)
-    guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
-      Issue.record("a range was wanted")
-      return
-    }
+    let range = try theRange(foundIn: clone)
     #expect(range.due == Date(timeIntervalSince1970: 1_797_894_000) + rangeWait)
   }
 }
@@ -230,20 +235,14 @@ private func noted(_ line: String, on commit: String, in clone: String) throws {
 func aSpentQuotaNotedOnTheTipDelaysNoRange(whys: [String], failure: Int?) throws {
   try cloneWithCommits(["two"]) { clone, commits in
     try noted("fake m start \(commits[0])", on: commits[0], in: clone)
-    guard case .range(let untried) = try rangeToReview(in: clone, by: "fake").found else {
-      Issue.record("a range was wanted")
-      return
-    }
+    let untried = try theRange(foundIn: clone)
     let times = ["2100-12-22T07:00:00+0800", "2100-12-22T09:00:00+0800"]
     for (why, time) in zip(whys, times) {
       try noted(
         "fake m range \(commits[0])..\(commits[1]) failed at \(time): \(why)", on: commits[1],
         in: clone)
     }
-    guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
-      Issue.record("a range was wanted")
-      return
-    }
+    let range = try theRange(foundIn: clone)
     #expect(range.commits == [commits[1]])
     let failed = try failure.map { try #require(rangeLineTime(times[$0])) }
     #expect(range.due == failed?.addingTimeInterval(rangeWait) ?? untried.due)
@@ -341,10 +340,7 @@ private func copied(
     try git(["fetch", "--quiet", "origin"], in: folder)
     try git(["remote", "set-head", "origin", "main"], in: folder)
     try noted("fake m start \(a)", on: a, in: folder)
-    guard case .range(let range) = try rangeToReview(in: folder, by: "fake").found else {
-      Issue.record("a range was wanted")
-      return
-    }
+    let range = try theRange(foundIn: folder)
     let copy = "\(folder)/../copy/repository"
     let beside = "\(folder)/../copy/range"
     try before(folder)
@@ -551,27 +547,18 @@ private func copied(
 @Test func aRangeIsCutAtTheMostCommitsOfAReview() throws {
   try cloneWithCommits(["two", "three", "four"]) { clone, commits in
     try noted("fake m start \(commits[0])", on: commits[0], in: clone)
-    let (found, said) = try rangeToReview(in: clone, by: "fake", commitsAtMost: 2)
-    guard case .range(let range) = found else {
-      Issue.record("a range was wanted")
-      return
-    }
+    let range = try theRange(foundIn: clone, commitsAtMost: 2)
     #expect(range.tip == commits[2])
     #expect(range.commits == [commits[1], commits[2]])
     #expect(
-      said == [
+      try rangeToReview(in: clone, by: "fake", commitsAtMost: 2).said == [
         "3 commits wait, so the range ends at \(commits[2].prefix(12)), 2 of them, and the rest are the next range"
       ])
     try git(["switch", "--quiet", "--create", "side", commits[0]], in: clone)
     try git(["merge", "--quiet", "--no-ff", "--message", "merge", commits[3]], in: clone)
     let merge = try gitAnswer(["rev-parse", "HEAD"], in: clone)
     try git(["update-ref", "refs/remotes/origin/main", merge], in: clone)
-    guard
-      case .range(let merged) = try rangeToReview(in: clone, by: "fake", commitsAtMost: 2).found
-    else {
-      Issue.record("a range was wanted")
-      return
-    }
+    let merged = try theRange(foundIn: clone, commitsAtMost: 2)
     #expect(merged.tip == merge)
     #expect(merged.commits.count == 4)
   }
@@ -582,11 +569,7 @@ private func copied(
 @Test func aFullRangeIsDueAtOnceAndOnlyTheRestWaitsADay() throws {
   try cloneWithCommits(["two", "three", "four"]) { clone, commits in
     try noted("fake m start \(commits[0])", on: commits[0], in: clone)
-    func range() throws -> ReviewRange {
-      let found = try rangeToReview(in: clone, by: "fake", commitsAtMost: 2).found
-      guard case .range(let range) = found else { throw Refused("a range was wanted: \(found)") }
-      return range
-    }
+    func range() throws -> ReviewRange { try theRange(foundIn: clone, commitsAtMost: 2) }
     let full = try range()
     #expect(full.tip == commits[2])
     #expect(try full.due == timeCommitted(commits[1], in: clone))
