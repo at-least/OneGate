@@ -8,19 +8,26 @@
   /// with no file left to open from when that was asked for its stacks, or, "unnamed", from before its processes were
   /// named. It lets itself be ended.
   private func endedWithNoFileLeft(
-    _ more: String..., work: (_ end: End, _ text: String) throws -> Void
+    _ more: String..., before: String = ":", asked: String = ":",
+    work: (_ end: End, _ text: String) throws -> Void,
+    output: (_ printed: String) -> Void = { _ in }
   )
     throws
   {
     try inRepository(["a": "a"]) { folder in
       // Linux tells of a process by the file it runs, which of a script is its shell
       let tests = "\(folder)/kite-test-runner"
-      try FileManager.default.copyItem(
-        atPath: URL(fileURLWithPath: "/bin/bash").resolvingSymlinksInPath().path, toPath: tests)
+      // the other waits as Swift's own does while it prints the stacks of one of them
+      for (program, name) in [("/bin/bash", tests), ("/bin/sleep", "\(folder)/swift-backtrace")] {
+        try FileManager.default.copyItem(
+          atPath: URL(fileURLWithPath: program).resolvingSymlinksInPath().path, toPath: name)
+      }
       // found in the folder it is started in, as Linux reads no more of this line than some paths are long
       let hangs = """
         #!./kite-test-runner
-        trap ': >"$1.asked"' QUIT
+        asked() { \(asked); : >"$1.asked"; }
+        trap 'asked "$1"' QUIT
+        \(before)
         echo "the last line before it hung"
         : >"$1.ready"
         while :; do sleep 0.05 & wait $!; done
@@ -34,6 +41,7 @@
         ]
           + more, in: folder, stoppingAfter: secondsUntilATestGivesUp)
       try work(end, text.asOneLog)
+      output(try String(contentsOfFile: "\(folder)/output", encoding: .utf8))
     }
   }
 
@@ -48,6 +56,67 @@
       #expect(text.contains("look for it with ps "), "\(text)")
       #expect(
         text.contains("\nwhether they were still being printed is not known, as "), "\(text)")
+    }
+  }
+
+  /// A test may print what Swift does as it is asked for its stacks, and the tests go on after theirs.
+  @Test func theOutputOfAHungRunIsWholeButForTheStacksItWasAskedFor() throws {
+    let header = "*** Signal 3: Backtracing from 0x7f954409b247... done ***"
+    try endedWithNoFileLeft(
+      before: "echo '\(header)'; echo planted",
+      asked:
+        "echo '\(header)'; echo 'Thread 0 crashed:'; echo 'Backtrace took 0.00s'; echo it went on"
+    ) { end, text in
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        text.contains("printed: \(header)\nplanted\nthe last line before it hung\nit went on\n"),
+        "\(text)")
+      #expect(text.contains("seen: as it hung, no thread stood in a file"), "\(text)")
+      #expect(!text.contains("the end of those stacks was not printed"), "\(text)")
+    }
+  }
+
+  /// The second begins once the first is done, as Swift reads much before it prints, and is waited for as that was.
+  @Test func theStacksOfEachProcessOfItsTestsAreWaitedFor() throws {
+    func stacks(of name: String) -> String {
+      "echo '*** Signal 3: Backtracing from 0x7f954409b247... done ***'; echo 'Thread 0 \"\(name)\" crashed:'; "
+        + "./swift-backtrace 0.2; echo; echo 'Backtrace took 0.20s'"
+    }
+    try endedWithNoFileLeft(
+      "reads-files",
+      before: """
+        # in a group of its own, as `swift test` starts each, which is ended alone
+        set -m
+        ( set +m; trap 'sleep 1; \(stacks(of: "second").replacing("'", with: #"'\''"#)); echo it went on' QUIT
+          : >"$1.second"; while :; do sleep 0.05 & wait $!; done ) &
+        set +m
+        until [ -e "$1.second" ]; do sleep 0.02; done
+        """,
+      asked: stacks(of: "first")
+    ) { end, text in
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("printed: the last line before it hung\n"), "\(text)")
+      #expect(!text.contains("the end of those stacks was not printed"), "\(text)")
+      let kept = try #require(
+        text.firstMatch(of: /the stacks of every thread as it hung: .*?(\/.+)/)?.output.1, "\(text)"
+      )
+      let stacks = try String(contentsOfFile: String(kept), encoding: .utf8)
+      #expect(stacks.contains("\"first\""), "\(stacks)")
+      #expect(stacks.contains("\"second\""), "\(stacks)")
+    }
+  }
+
+  /// A gate that this one runs inside gives it less than the seconds of the stacks, and kills it then with its cleanup undone.
+  @Test func theStacksAreWaitedForNoLongerOnceASignalCame() throws {
+    try endedWithNoFileLeft(
+      "reads-files", "signalled",
+      // which the signal does not end, and which says that it was let come to its own end
+      asked: "trap '' TERM; : >\"$1.asked\"; ./swift-backtrace 40 && echo it came to its end"
+    ) { end, text in
+      #expect(end == .exited(128 + SIGTERM), "\(text)")
+      #expect(!text.contains("printed: "), "\(text)")
+    } output: {
+      #expect(!$0.contains("it came to its end"), "\($0)")
     }
   }
 

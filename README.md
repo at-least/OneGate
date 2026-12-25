@@ -1007,17 +1007,22 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   `refuseDependenciesOffTheImports` in Sources/OneGate/PackageDependencies.swift says what SwiftPM's own check lacks.
   Each finding names the entry to add or to delete, and for a package that only another package takes also the
   `.package(…)` to add, at the version resolved. A module that the toolchain has too (`Testing`) is the toolchain's
-  unless a target depends on a product of that name. An import counts in every clause of an `#if`, and a dependency
+  unless a target depends on a product that holds one of that name. An import
+  counts in every clause of an `#if`, and a dependency
   under a trait counts whether the trait is on or not; one the manifest gives in an `#if` of its own is not seen on
   another system, and is written with a condition, `.when(platforms:)`, instead. A program, which a test starts, a
   macro, a plugin and a binary may be depended on and not imported. A target of C, by the `module.modulemap` beside its
   public headers, and a system library, by its own, are imported by the names that map declares, and by the target's
-  name where there is none, in this package and in another's product. A product is known by the modules it holds: where
-  one is not imported by its own name, or an import is of no target, no product depended on and no module of the
-  toolchain, SwiftPM resolves the package's dependencies to tell them, in a copy in the temporary folder, so nothing is
+  name where there is none, in this package and in another's product. A module that an entry renames (`moduleAliases`) is
+  imported by its old name all the same, as SwiftPM has it, and by the new one alone where another module of the old name
+  comes to the target too. A product is known by the modules it holds: where one is not imported by its own name, or that
+  is the name of a target's module or of the toolchain's too, or stands twice among a target's products, or an import is
+  of no target, no product depended on and no module of the toolchain, SwiftPM resolves
+  the package's dependencies to tell them, in a copy in the temporary folder, so nothing is
   written into the package, and fetches what the package's build folder does not hold already. What it resolved is kept
   in `~/.cache/one-gate/packages` for as long as `secondsKept` in Sources/OneGate/PackageDependencies.swift says, by what
-  the manifest gives and by the `Package.resolved`, so the next look resolves and fetches nothing; a full run on Linux,
+  the manifest gives, by the `Package.resolved` and by the program of OneGate that read it, so the
+  next look resolves and fetches nothing; a full run on Linux,
   whose container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
   Where no file of a target imports what it needs (code a plugin writes does), one of its files imports it too.
   SwiftPM's snippets and the targets of an Xcode project are not held to this.
@@ -1892,13 +1897,14 @@ the lines it adds) for keys that give access to a service and for files that git
 every repository, and for the names of the owner's private repositories, in a public one. `one-gate private-names
 --commit <commit> <commit>…` reads several so in one pass, and `one-gate private-names --commit --stdin` those whose
 names stand on its standard input, one a line, of which there may be any number: the way for a hook before each push
-(below). `one-gate private-names --text <file>` reads a file's text for both, for a text about to be published where the
-repository's readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each key and each name
-written as the words, saying on standard error, as a line of JSON, how many places of each name and how many keys of
-each kind were. Each runs inside the checkout of the repository the words go to, a mirror of it (`git clone --mirror`),
-or a bare repository with origin's branch fetched into origin/…: `privateNamesMain` in
-Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with. It needs git alone for
-the keys, and gh too for the names, and no `one-gate.json`.
+(below). `one-gate private-names --text <file>` reads a file's text for both, for a text about to be published where
+the repository's readers see it (an issue), of no more bytes than `mostBytesOfAText` of
+[Sources/OneGate/PrivateNames.swift](Sources/OneGate/PrivateNames.swift) says, and with `--replaced-by "<words>"`
+prints that text with each key and each name written as the words, saying on standard error, as a line of JSON, how
+many places of each name and how many keys of each kind were. Each runs inside the checkout of the repository the
+words go to, a mirror of it (`git clone --mirror`), or a bare repository with origin's branch fetched into origin/…:
+`privateNamesMain` in Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with.
+It needs git alone for the keys, and gh too for the names, and no `one-gate.json`.
 
 A push of many commits is one call. GitHub is asked for the names once and origin's tree is read once, git prints all
 the commits in one pass, and each is read to the end, whatever another holds. Each commit that is refused has one line

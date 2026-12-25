@@ -55,10 +55,9 @@ func textWithKeysAndPrivateNamesReplaced(
     throw Refused("the words given to --replaced-by hold \(key.kind): give others")
   }
   let (text, bytes) = try textToRead(of: file, in: folder)
-  guard Data(text.utf8) == bytes else {
-    let same = zip(text.utf8, bytes).prefix { $0 == $1 }.count
+  if let before = bytesBeforeTheFirstOfNoUTF8(in: bytes, readAs: text) {
     throw Refused(
-      "\(file) holds bytes that are no UTF-8, the first after \(same) bytes, which could not be given back: write it in "
+      "\(file) holds bytes that are no UTF-8, the first after \(before) bytes, which could not be given back: write it in "
         + "UTF-8")
   }
   let (withoutItsKeys, keys) = replacingKeys(in: text) { _, _ in words }
@@ -78,9 +77,8 @@ func textWithKeysAndPrivateNamesReplaced(
     (written, counts) = try replacingPrivateNames(
       in: withoutItsKeys, among: sought.all, by: words)
     saidOfNames =
-      " and the names of \(sought.current.count) private repositories"
-      + (sought.former.isEmpty ? "" : " and \(sought.former.count) former names")
-      + " were looked for" + butFor(ordinary) + saidOfNamesThatMayBeSaid(names.mayBeSaid)
+      " and \(names.saidOfWhatIsLookedFor) were looked for" + butFor(ordinary)
+      + saidOfNamesThatMayBeSaid(names.mayBeSaid)
   }
   if let key = keysOfServices(in: written.utf8).first {
     throw Refused(
@@ -94,6 +92,19 @@ func textWithKeysAndPrivateNamesReplaced(
   )
 }
 
+/// How many of `bytes`, which were read as `text`, stand before the first that is no UTF-8, nil where all are: it was read
+/// as U+FFFD, whose own bytes may begin as what stands there does, so the two are held against each other by the character.
+func bytesBeforeTheFirstOfNoUTF8(in bytes: Data, readAs text: String) -> Int? {
+  if text.utf8.elementsEqual(bytes) { return nil }
+  var at = bytes.startIndex
+  for scalar in text.unicodeScalars {
+    let its = String(scalar).utf8
+    guard bytes[at...].starts(with: its) else { break }
+    at += its.count
+  }
+  return at - bytes.startIndex
+}
+
 /// `text` with each of `names` it holds written as `words`, and how many places of each were.
 func replacingPrivateNames(in text: String, among names: Set<String>, by words: String) throws -> (
   text: String, counts: [String: Int]
@@ -104,19 +115,25 @@ func replacingPrivateNames(in text: String, among names: Set<String>, by words: 
   }
   var (text, counts): (String, [String: Int]) = (text, [:])
   for _ in 0..<mostReplacings {
-    let places = placesOfPrivateNames(in: text, among: names)
-    if places.isEmpty { break }
     var written = ""
     var end = text.startIndex
-    // of two that share a word the first is taken, and of two that begin together the longer
-    for (name, range) in places.sorted(by: {
-      ($0.range.lowerBound, $1.range.upperBound) < ($1.range.lowerBound, $0.range.upperBound)
-    }) where range.lowerBound >= end {
-      written += text[end..<range.lowerBound] + words
+    var next: (name: String, at: Range<String.Index>)?
+    func writeTheNext() {
+      guard let (name, range) = next, range.lowerBound >= end else { return }
+      written += text[end..<range.lowerBound]
+      written += words
       end = range.upperBound
       counts[name, default: 0] += 1
     }
-    text = written + text[end...]
+    // of two that share a word the first is taken, and of two that begin together the longer, which comes after the other
+    eachPlaceOfAPrivateName(in: text, among: names) { name, range in
+      if next?.at.lowerBound != range.lowerBound { writeTheNext() }
+      next = (name, range)
+    }
+    writeTheNext()
+    if next == nil { break }
+    written += text[end...]
+    text = written
   }
   if let name = privateNamesIn(text, among: names).first {
     throw Refused(

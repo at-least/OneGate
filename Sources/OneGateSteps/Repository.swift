@@ -224,11 +224,11 @@ package func append(_ line: String, to path: String) throws {
     at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
   let descriptor = unsafe open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {
-    throw Refused(unsafe "cannot open \(path): \(String(cString: strerror(errno)))")
+    throw Refused("cannot open \(path): \(systemsWords())")
   }
   defer { close(descriptor) }
   let bytes = Array("\(line)\n".utf8)
   guard unsafe write(descriptor, bytes, bytes.count) == bytes.count else {
-    throw Refused(unsafe "cannot write \(path): \(String(cString: strerror(errno)))")
+    throw Refused("cannot write \(path): \(systemsWords())")
   }
 }

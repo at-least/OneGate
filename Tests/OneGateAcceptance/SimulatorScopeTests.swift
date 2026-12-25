@@ -234,8 +234,8 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
       ran.log.split(separator: "\n").count { $0.hasPrefix("simctl delete ") } == 1, "\(ran.log)")
     #expect(!ran.text.contains("simulator: try "), "\(ran.text)")
   }
-  // the one asked for was seen, so none can come
-  if ["clone", "delete", "work"].contains(at) { #expect(ran.holds == [], "\(ran.text)") }
+  // the one asked for was seen or none was asked for, so none can come
+  #expect(ran.holds == [], "\(ran.text)")
   if at == "work" {
     #expect(last.contains(" s into the program sh -c kill -TERM $PPID; sleep 900 id-"), "\(last)")
     #expect(last.contains("Deleted: the simulator one-gate-repository-repository-"), "\(last)")
@@ -268,6 +268,17 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   }
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(!ran.text.contains("simulator: makes "), "\(ran.text)")
+  #expect(ran.holds == [], "\(ran.text)")
+}
+
+/// Its simulator is not made, as simctl refuses the settled one it would be a copy of, by an answer.
+@Test func aRunWhoseSimulatorWasNeverAskedForLeavesNoHold() throws {
+  let ran = try onTheStandIn(["true", "{udid}"]) {
+    try write(["create-does": "echo no >&2; exit 5"], in: $0)
+  }
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.holds == [], "\(ran.text)")
+  #expect(!ran.text.contains("may be left"), "\(ran.text)")
 }
 
 /// The signal comes as what a refused copy left is deleted, which is done to its end: simctl is then not started for the
@@ -641,6 +652,21 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
       + asked("2", "com.example.gone", by: "2147483000"))
   #expect(
     none.contains("macOS's log tells of no question that waits on this Mac's screen"), "\(none)")
+}
+
+/// Two tccd run at once, the system's and the user's, and each counts for itself what it asks: a result of the one answers
+/// no question of the other.
+@Test func anotherTccdsResultOfTheSameNumberAnswersNoQuestion() throws {
+  let ran = try onTheStandIn(["one-gate-a-b-1"], place: "deletes-simulator") {
+    try write(
+      [
+        "devices/stuck": "one-gate-a-b-1\n", "delete-does": hangsOnce("delete"),
+        "macos-log": questionThatWaits
+          + "2026-12-22 12:19:01.100 Df tccd[2:a] [com.apple.TCC:access] AUTHREQ_RESULT: msgID=9.1, authValue=2, \n",
+      ], in: $0)
+  }
+  #expect(
+    ran.text.contains("whether com.example.runner may have kTCCServiceCamera, "), "\(ran.text)")
 }
 
 /// The same of one that hangs once a signal came, in the deletion that is the cleanup.

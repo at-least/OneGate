@@ -700,7 +700,7 @@ func createIfMissing(_ path: String) throws {
     at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
   let descriptor = unsafe open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {
-    throw Refused(unsafe "cannot open \(path): \(String(cString: strerror(errno)))")
+    throw Refused("cannot open \(path): \(systemsWords())")
   }
   close(descriptor)
 }

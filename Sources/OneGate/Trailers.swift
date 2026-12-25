@@ -69,9 +69,11 @@ func refuseCommitsWithoutTheirTrailers(_ words: [String], in folder: String, say
 
 /// Whether what a trailer says stands there until its writer knows better: `GATE1`, `TODO: the count`, `to be written`.
 /// Of a `Gate:` one word alone is no command with its end, nor is what begins as one yet to run; `none` is an answer to
-/// either.
+/// either. What stands round one is no part of it, `<TBD>`: some of those marks are punctuation to Foundation (`*`, `"`),
+/// the others symbols (`<`, a backtick, `~`).
 private func isAPlaceholder(_ value: String, of trailer: String) -> Bool {
-  let said = value.lowercased().trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+  let said = value.lowercased().trimmingCharacters(
+    in: .whitespaces.union(.punctuationCharacters).union(.symbols))
   if said == "none" { return false }
   // GATE1, or GATE1, GATE2
   let isTheTrailersName = said.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).allSatisfy {
@@ -147,7 +149,8 @@ private func refuseWithoutTheirTrailers(_ commits: [String], in repository: Stri
     for (key, value) in trailers
     where trailersOfACommit.contains(key) && isAPlaceholder(value, of: key) {
       off.append(
-        "commit \(parts[0]): \(key): says \(value), which stands in place of an answer: "
+        "commit \(parts[0]): \(key): "
+          + (value.isEmpty ? "is empty: " : "says \(value), which stands in place of an answer: ")
           + (key == "Gate"
             ? "write the commands that ran and the line of their output that tells how they ended (Gate: one-gate test "
               + "(exit 0: 12 tests)); \(whereNoGateRan)"

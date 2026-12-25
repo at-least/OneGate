@@ -30,8 +30,8 @@ private let readBySample = """
       794 Thread_179260648   DispatchQueue_15: com.apple.root.default-qos.cooperative  (concurrent)
         794 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x19a7d1b9c]
           794 $s9KiteTests4TestfMp_@Sendable ()  (in KiteTests) + 1  [0x1029fe9a9]  /var/folders/v9/T/swift-generated-sources/@__swiftmacro_9KiteTests.swift:6
-            794 closure #1 in Kite.hang(in:)  (in KiteTests) + 12  [0x1029fed54]  /private/home/a/kite/Tests/KiteTests/T.swift:4
-              794 waitForTheString()  (in KiteTests) + 40  [0x1029ff170]  /private/home/a/kite/Sources/Kite/Kite.swift:2
+            794 closure #1 in Kite.hang(in:)  (in KiteTests) + 12  [0x1029fed54]  /home/a/kite/Tests/KiteTests/T.swift:4
+              794 waitForTheString()  (in KiteTests) + 40  [0x1029ff170]  /home/a/kite/Sources/Kite/Kite.swift:2
                 794 __semwait_signal  (in libsystem_kernel.dylib) + 8  [0x19a79a4c8]
   """
 
@@ -44,6 +44,81 @@ private let readBySample = """
   ]
   #expect(framesByThread(printedBySwift: printedBySwift, root: "/home/a/kite") == [[], stood])
   #expect(framesByThread(readBySample: readBySample, root: "/home/a/kite") == [[], stood])
+}
+
+/// Another folder that ends as the repository's path does holds none of its files. The compiler writes a path as it was
+/// given it, or with its links followed.
+@Test func aFileIsTheRepositorysWhereItsPathBeginsWithTheRepositorys() throws {
+  func stood(at file: String, root: String) -> [[String]] {
+    let sampled = "8 Thread_1\n  8 waits()  (in A) + 1  [0x1]  \(file):2"
+    let printed = "Thread 0 crashed:\n0 0x1 waits() + 1 in A at \(file):2:1"
+    let bySample = framesByThread(readBySample: sampled, root: root)
+    #expect(bySample == framesByThread(printedBySwift: printed, root: root), "\(file)")
+    return bySample
+  }
+  #expect(stood(at: "/app/Sources/A.swift", root: "/app") == [["waits() (Sources/A.swift:2)"]])
+  #expect(stood(at: "/external/app/Sources/A.swift", root: "/app") == [[]])
+  #expect(stood(at: "/apple/A.swift", root: "/app") == [[]])
+  #expect(stood(at: "/a/A.swift", root: "/") == [["waits() (a/A.swift:2)"]])
+  try inFolder { folder in
+    try write(["real/A.swift": ""], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/link", withDestinationPath: "\(folder)/real")
+    for way in ["link", "real"] {
+      #expect(
+        stood(at: "\(folder)/\(way)/A.swift", root: "\(folder)/link") == [["waits() (A.swift:2)"]])
+    }
+  }
+}
+
+private let header = "*** Signal 3: Backtracing from 0x7f954409b247... done ***"
+
+/// What Swift prints of a process that was sent SIGQUIT, `named` in its thread's name.
+private func backtrace(of named: String) -> String {
+  "\(header)\n\n*** Program crashed: Terminated at 0x00007f954409b247 ***\n\nThread 0 \"\(named)\" crashed:\n\n"
+    + "Backtrace took 0.00s\n"
+}
+
+/// `before` was printed when the stacks were asked for, of `asked` processes, and `after` since.
+private func parted(_ before: String, _ after: String, asked: Int = 1) -> StacksAmongTheOutput {
+  StacksAmongTheOutput(
+    of: Data((before + after).utf8), askedAt: before.utf8.count, processes: asked)
+}
+
+/// The tests go on beside the stacks and after them, and swift test tells last how they ended.
+@Test func whatTheTestsPrintedAroundTheirStacksStaysTheirText() {
+  let made = parted(
+    "✔ Test one() passed\ntick 2", "0\n\n\(backtrace(of: "kite"))\n✘ Test two() failed\nended\n")
+  #expect(made.text == "✔ Test one() passed\ntick 20\n\n\n✘ Test two() failed\nended")
+  #expect(made.stacks == backtrace(of: "kite"))
+  #expect(made.areWhole)
+}
+
+/// Such a line of a test's own, as of one that tests a program which prints its stacks, ends nothing.
+@Test func aBacktraceThatATestPrintedIsItsText() {
+  let planted = "\(header)\n\(backtrace(of: "planted"))"
+  let first = parted("\(planted)one\n", "two\n\(backtrace(of: "kite"))three\n")
+  #expect(first.text == "\(planted)one\ntwo\nthree")
+  #expect(first.stacks == backtrace(of: "kite"))
+  let since = parted("one\n", "\(planted)two\n\(backtrace(of: "kite"))three\n")
+  #expect(since.text == "one\n\(planted)two\nthree")
+  #expect(since.stacks == backtrace(of: "kite"))
+  let none = parted("\(planted)one\n", "two\n")
+  #expect(none.text == "\(planted)one\ntwo")
+  #expect(none.stacks == nil)
+}
+
+@Test func theStacksOfEachProcessAskedAreTakenAndThoseCutOffAreSaidToBe() {
+  let (one, two) = (backtrace(of: "one"), backtrace(of: "two"))
+  let both = parted("", "\(one)between\n\(two)", asked: 2)
+  #expect(both.stacks == one + two)
+  #expect(both.text == "between")
+  #expect(both.areWhole)
+  let begun = "\(header)\n\nThread 0 \"two\" crashed:\n"
+  let cut = parted("a\n", "\(one)between\n\(begun)", asked: 2)
+  #expect(cut.stacks == one + begun)
+  #expect(cut.text == "a\nbetween")
+  #expect(!cut.areWhole)
 }
 
 /// Those a busy thread went by in turn called each other nowhere, and the sums that follow the threads are of none.

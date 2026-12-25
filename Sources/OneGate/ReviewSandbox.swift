@@ -193,10 +193,16 @@ struct ReviewSandbox {
   }
 }
 
-/// The names of the variables the user's service manager holds now.
+/// The names of the variables the user's service manager holds now. It is the first thing asked of it for a sandbox, so a
+/// machine with none is told here what one needs.
 private func variablesOfTheManager() throws -> [String] {
-  try answer(["systemctl", "--user", "show-environment"]).split(separator: "\n").map {
-    String($0.prefix { $0 != "=" })
+  do {
+    return try answer(["systemctl", "--user", "show-environment"]).split(separator: "\n").map {
+      String($0.prefix { $0 != "=" })
+    }
+  } catch {
+    try refuseIfInterrupted()
+    throw Refused("\(error): \(whatASandboxNeeds)")
   }
 }
 

@@ -58,10 +58,10 @@ public func takeTheLock(_ path: String) throws -> Int32 {
   let held = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
   guard held >= 0 else {
     throw Refused(
-      unsafe "the test cannot open the lock \(path): \(String(cString: strerror(errno)))")
+      "the test cannot open the lock \(path): \(systemsWords())")
   }
   guard flock(held, LOCK_EX | LOCK_NB) == 0 else {
-    let why = unsafe String(cString: strerror(errno))
+    let why = systemsWords()
     close(held)
     throw Refused("the test does not get the lock \(path): \(why)")
   }

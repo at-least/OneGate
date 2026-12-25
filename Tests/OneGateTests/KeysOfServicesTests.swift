@@ -256,9 +256,7 @@ private func inAClone(
   of address: String = "git@github.com:owner/tool.git", _ work: (String) throws -> Void
 ) throws {
   try inRepository(files) { folder in
-    try git(["remote", "add", "origin", address], in: folder)
-    // no test asks GitHub
-    try git(["config", "core.sshCommand", "false"], in: folder)
+    try setOriginOnGitHub(address, in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try work(folder)
   }

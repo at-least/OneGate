@@ -19,14 +19,16 @@ private func manifest(_ name: String, _ arguments: String) -> String {
   """
 }
 
-/// `kept` is where what SwiftPM resolved is kept, a folder that is gone after this look where none is given.
+/// `kept` is where what SwiftPM resolved is kept, a folder that is gone after this look where none is given, and `program`
+/// the start of the hash of the program that looks.
 private func off(
-  _ folder: String, package manifest: String = "Package.swift", keptIn kept: String? = nil
+  _ folder: String, package manifest: String = "Package.swift", keptIn kept: String? = nil,
+  by program: String = "0123456789ab"
 ) throws -> [String] {
   try inFolder { empty in
     try dependenciesOffTheImports(
       ofPackage: manifest, repository: folder, describedBy: PackagesDescribed(atMost: 2),
-      keptIn: kept ?? "\(empty)/packages")
+      keptIn: kept ?? "\(empty)/packages", by: .success(program))
   }
 }
 
@@ -310,6 +312,42 @@ private let one = "public let one = 1\n"
   }
 }
 
+/// clang reads a comment as C's, and what stands in one or in the name of a file opens and closes nothing.
+@Test func theCommentsOfAModuleMapNameNoModuleAndCloseNone() throws {
+  let map = """
+    /* once
+    module old { */ module zipper [system] { /* } */
+      header "}.h" // }
+      module inner { export * } }
+    /* { */ framework
+    module "second" { header "b.h" }
+
+    """
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      targets: [
+        .target(name: "CNamed"), .target(name: "First", dependencies: ["CNamed"]),
+        .target(name: "Second", dependencies: ["CNamed"]), .target(name: "Unused", dependencies: ["CNamed"]),
+      ]
+      """),
+    "Sources/CNamed/a.c": "int a = 1;\n",
+    "Sources/CNamed/include/}.h": "extern int a;\n",
+    "Sources/CNamed/include/module.modulemap": map,
+    "Sources/First/a.swift": "import zipper\n",
+    "Sources/Second/a.swift": "import second\n",
+    "Sources/Unused/a.swift": "import inner\nimport old\n",
+  ]) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Unused depends on the target CNamed, and none of its files imports second or zipper: delete \"CNamed\" "
+          + "from its dependencies"
+      ])
+  }
+}
+
 @Test func whatIsNotThereToBeImportedMayBeDependedOn() throws {
   try inRepository([
     "Package.swift": manifest(
@@ -503,6 +541,172 @@ private let one = "public let one = 1\n"
       found == [
         "target Unused depends on the product Utils of the package verbs, and none of its files imports Moods: delete "
           + ".product(name: \"Utils\", package: \"verbs\") from its dependencies"
+      ])
+  }
+}
+
+/// A package named `name` with one library, `product`, of one module.
+private func package(_ name: String, product: String, module: String) -> [String: String] {
+  [
+    "\(name)/Package.swift": manifest(
+      name,
+      "products: [.library(name: \"\(product)\", targets: [\"\(module)\"])], targets: [.target(name: \"\(module)\")]"
+    ),
+    "\(name)/Sources/\(module)/a.swift": one,
+  ]
+}
+
+/// SwiftPM builds a target whose one module of the name is renamed with the old name for the new, so the target imports
+/// it by the old, and the compiler refuses the new. Where another of that name comes to the target, a product's or the
+/// package's own, the old name is that one's and the renamed module has the new alone.
+@Test func aRenamedModuleHasItsNewNameAloneWhereAnotherHasTheOldOne() throws {
+  let renamed =
+    ".product(name: \"Words\", package: \"words\", moduleAliases: [\"Nouns\": \"Names\"])"
+  let other = ".product(name: \"Other\", package: \"other\")"
+  let files = [
+    "Package.swift": manifest(
+      "P",
+      """
+      products: [.library(name: "All", targets: ["Alone", "AloneUnused", "Beside", "BesideUnused"])],
+      dependencies: [.package(path: "words"), .package(path: "other")],
+      targets: [
+        .target(name: "Alone", dependencies: [\(renamed)]), .target(name: "AloneUnused", dependencies: [\(renamed)]),
+        .target(name: "Beside", dependencies: [\(renamed), \(other)]),
+        .target(name: "BesideUnused", dependencies: [\(renamed), \(other)]),
+      ]
+      """),
+    "Sources/Alone/a.swift": "import Nouns\n",
+    "Sources/AloneUnused/a.swift": one,
+    "Sources/Beside/a.swift": "import Names\nimport Nouns\n",
+    "Sources/BesideUnused/a.swift": "import Nouns\n",
+  ].merging(package("words", product: "Words", module: "Nouns")) { $1 }
+    .merging(package("other", product: "Other", module: "Nouns")) { $1 }
+  func unused(_ target: String, _ module: String) -> String {
+    "target \(target) depends on the product Words of the package words, and none of its files imports \(module): delete "
+      + ".product(name: \"Words\", package: \"words\") from its dependencies"
+  }
+  try inRepository(files) { folder in
+    let found = try off(folder)
+    #expect(found == [unused("AloneUnused", "Nouns"), unused("BesideUnused", "Names")])
+  }
+  let ofItsOwn = [
+    "Package.swift": manifest(
+      "P",
+      """
+      products: [.library(name: "All", targets: ["Beside"])], dependencies: [.package(path: "words")],
+      targets: [.target(name: "Nouns"), .target(name: "Beside", dependencies: ["Nouns", \(renamed)])]
+      """),
+    "Sources/Nouns/a.swift": one,
+    "Sources/Beside/a.swift": "import Nouns\n",
+  ].merging(package("words", product: "Words", module: "Nouns")) { $1 }
+  try inRepository(ofItsOwn) { folder in
+    let found = try off(folder)
+    #expect(found == [unused("Beside", "Names")])
+  }
+}
+
+/// Two packages have a product of one name, whose modules have one name too: what an entry renames is of its own package,
+/// and each is told once.
+@Test func theNewNamesOfAnEntryAreOfTheProductOfItsOwnPackage() throws {
+  func renamed(_ package: String, _ name: String) -> String {
+    ".product(name: \"Utils\", package: \"\(package)\", moduleAliases: [\"Nouns\": \"\(name)\"])"
+  }
+  let files = [
+    "Package.swift": manifest(
+      "P",
+      """
+      products: [.library(name: "All", targets: ["Pages"])],
+      dependencies: [.package(path: "words"), .package(path: "Verbs")],
+      targets: [
+        .target(name: "Pages", dependencies: [\(renamed("words", "Names")), \(renamed("Verbs", "Moods"))])
+      ]
+      """),
+    "Sources/Pages/a.swift": "import Names\n",
+  ].merging(package("words", product: "Utils", module: "Nouns")) { $1 }
+    .merging(package("Verbs", product: "Utils", module: "Nouns")) { $1 }
+  try inRepository(files) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Pages depends on the product Utils of the package verbs, and none of its files imports Moods: delete "
+          + ".product(name: \"Utils\", package: \"verbs\") from its dependencies"
+      ])
+    // each has its new name alone, and which of them is meant is not known
+    try write(["Sources/Pages/a.swift": "import Nouns\n"], in: folder)
+    let byTheOldName = try off(folder)
+    #expect(
+      byTheOldName == [
+        "target Pages imports Nouns (Sources/Pages/a.swift:1), and its dependencies give each module of that name another: "
+          + "import Names, the one of .product(name: \"Utils\", package: \"words\"), or Moods, the one of "
+          + ".product(name: \"Utils\", package: \"verbs\")"
+      ])
+  }
+}
+
+/// A product has the name of the package's own target or of a module of the toolchain, and holds neither: the import of
+/// that name is none of the product.
+@Test func aProductNamedAsAnotherModuleIsNotImportedByThatName() throws {
+  let files = [
+    "Package.swift": manifest(
+      "P",
+      """
+      dependencies: [.package(path: "words"), .package(path: "tests")],
+      targets: [
+        .target(name: "Letters"), .target(name: "ByOwn", dependencies: [.product(name: "Letters", package: "words")]),
+        .target(name: "ByToolchain", dependencies: [.product(name: "Testing", package: "tests")]),
+      ]
+      """),
+    "Sources/Letters/a.swift": one,
+    "Sources/ByOwn/a.swift": "import Letters\n",
+    "Sources/ByToolchain/a.swift": "import Testing\n",
+  ].merging(package("words", product: "Letters", module: "Nouns")) { $1 }
+    .merging(package("tests", product: "Testing", module: "Moods")) { $1 }
+  let told = [
+    "target ByOwn imports Letters (Sources/ByOwn/a.swift:1) and does not depend on it: add \"Letters\" to its "
+      + "dependencies",
+    "target ByOwn depends on the product Letters of the package words, and none of its files imports Nouns: delete "
+      + ".product(name: \"Letters\", package: \"words\") from its dependencies",
+    "target ByToolchain depends on the product Testing of the package tests, and none of its files imports Moods: "
+      + "delete .product(name: \"Testing\", package: \"tests\") from its dependencies",
+  ]
+  try inRepository(files) { folder in
+    let found = try off(folder)
+    #expect(found == told)
+  }
+  // nor is it for that name that another package's module of it is the one to import
+  let another = files.merging(package("more", product: "More", module: "Testing")) { $1 }.mapValues
+  {
+    $0.replacingOccurrences(
+      of: ".package(path: \"tests\")]", with: ".package(path: \"tests\"), .package(path: \"more\")]"
+    )
+  }
+  try inRepository(another) { folder in
+    let found = try off(folder)
+    #expect(found == told)
+  }
+}
+
+/// It is then the one to add to each other target that imports the module.
+@Test func aProductThatHoldsTheModuleOfTheToolchainsNameIsImportedByIt() throws {
+  let files = [
+    "Package.swift": manifest(
+      "P",
+      """
+      dependencies: [.package(path: "tests")],
+      targets: [
+        .target(name: "Declared", dependencies: [.product(name: "Testing", package: "tests")]),
+        .target(name: "Undeclared"),
+      ]
+      """),
+    "Sources/Declared/a.swift": "import Testing\n",
+    "Sources/Undeclared/a.swift": "import Testing\n",
+  ].merging(package("tests", product: "Testing", module: "Testing")) { $1 }
+  try inRepository(files) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Undeclared imports Testing (Sources/Undeclared/a.swift:1) and does not depend on it: add "
+          + ".product(name: \"Testing\", package: \"tests\") to its dependencies"
       ])
   }
 }
@@ -824,6 +1028,31 @@ func whatSwiftPMAddedNoPinForIsKeptForItsTimeAndNoLonger(_ pins: [String: String
   }
 }
 
+/// Another build of OneGate, of the same version too, may read a package otherwise or write what it kept another way.
+@Test func whatWasKeptIsOfTheProgramThatReadIt() throws {
+  try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
+    let kept = "\(folder)/.git/kept"
+    func filesKept(by program: String) throws -> Set<String> {
+      _ = try off(folder, package: "app/Package.swift", keptIn: kept, by: program)
+      return Set(try FileManager.default.contentsOfDirectory(atPath: kept))
+    }
+    let first = try filesKept(by: "aaaaaaaaaaaa")
+    #expect(first.count == 1)
+    #expect(try filesKept(by: "aaaaaaaaaaaa") == first)
+    let both = try filesKept(by: "bbbbbbbbbbbb")
+    #expect(both.count == 2, "\(both)")
+    #expect(both.isSuperset(of: first))
+  }
+}
+
+/// Another gate deletes a file that is over its time at any moment, between the look for it and its reading too.
+@Test func whatWasKeptAndIsGoneAsItIsReadIsNotThere() throws {
+  try inFolder { (folder) throws in
+    #expect(try PackagesKept.reading("\(folder)/gone.json") == nil)
+    #expect(try PackagesKept.isOver("\(folder)/gone.json"))
+  }
+}
+
 @Test func whatWasKeptAndCannotBeReadIsRefusedWithTheFileToDelete() throws {
   try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
     let kept = "\(folder)/.git/kept"
@@ -879,6 +1108,34 @@ func whatSwiftPMAddedNoPinForIsKeptForItsTimeAndNoLonger(_ pins: [String: String
     #expect(
       found.joined().contains(
         "and .package(url: \"../letters\", from: \"1.0.0\") to the package's"), "\(found)")
+  }
+}
+
+/// The copy that SwiftPM resolves stands in another folder, from which the way to one named from the root is another. The
+/// package judged takes `words` so, and that one `letters`; what was kept is of the same folders.
+@Test func aPackageTakenByAnAbsolutePathIsToldByThatPath() throws {
+  try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
+    // as SwiftPM names it, where the temporary folder has two paths
+    let root = try realPath(folder)
+    for (package, other) in [("app", "words"), ("words", "letters")] {
+      let text = try String(contentsOfFile: "\(folder)/\(package)/Package.swift", encoding: .utf8)
+      try write(
+        [
+          "\(package)/Package.swift": text.replacingOccurrences(
+            of: "path: \"../\(other)\"", with: "path: \"\(root)/\(other)\"")
+        ], in: folder)
+    }
+    let kept = "\(folder)/.git/kept"
+    for _ in 1...2 {
+      let found = try off(folder, package: "app/Package.swift", keptIn: kept)
+      #expect(
+        found == [
+          "target Pages imports Letters (app/Sources/Pages/a.swift:2) and does not depend on it: add "
+            + ".product(name: \"Letters\", package: \"letters\") to its dependencies and .package(path: "
+            + "\"\(root)/letters\") to the package's"
+        ])
+      #expect(try FileManager.default.contentsOfDirectory(atPath: kept).count == 1)
+    }
   }
 }
 

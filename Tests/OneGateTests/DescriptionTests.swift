@@ -851,6 +851,17 @@ private let wrong: [Wrong] = [
         #"{"step": "unit", "run": ["a"], "always-runs": true, "fix": "b", "prints-its-fix": true}"#),
     "2: the step server/unit has both \"fix\" and \"prints-its-fix\", which says that the run prints what to do: delete "
       + "one"),
+  // the key of a program's own fix goes with "run" alone
+  Wrong(
+    file(checks: #"{"check": "lines", "refuse-lines": {"pattern": "a", "among": ["server"]}}"#),
+    "2: the check server/lines does not say what to do when it fails: add \"fix\": \"mend what the compiler says above\", in "
+      + "words of this check"),
+  Wrong(
+    file(
+      checks:
+        #"{"check": "lines", "refuse-lines": {"pattern": "a", "among": ["server"]}, "prints-its-fix": true, "fix": "b"}"#
+    ),
+    "2: the check server/lines has \"prints-its-fix\", which goes with \"run\" alone: delete it"),
   Wrong(
     file(steps: #"{"step": "unit", "run": ["a"], "fix": "b"}"#),
     "2: the step server/unit does not say which files it reads: add \"reads\" with each file and folder a change of which "
@@ -1020,4 +1031,20 @@ private func eachMistakeIsRefusedWithItsLineAndTheTextToWrite(_ given: Wrong) {
     }
     #expect(members.map(\.key) == [key.rawValue], "\(key.example)")
   }
+}
+
+/// Both are told at once, as the first alone would send its writer round again.
+@Test func aRuleOnLinesWithTheKeyOfAProgramsFixAloneIsToldToDeleteItAndToSayItsOwn() throws {
+  let refused = try #require(
+    refusal(
+      file(
+        checks:
+          #"{"check": "lines", "refuse-lines": {"pattern": "a", "among": ["server"]}, "prints-its-fix": true}"#
+      )))
+  #expect(refused.contains("which goes with \"run\" alone: delete it"), "\(refused)")
+  #expect(
+    refused.contains(
+      "does not say what to do when it fails: add \"fix\": \"mend what the compiler says above\", in words of this check"
+    ), "\(refused)")
+  #expect(!refused.contains("prints its own"), "\(refused)")
 }

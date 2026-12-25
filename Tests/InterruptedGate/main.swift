@@ -67,7 +67,7 @@ let wereIgnored = [SIGINT, SIGTERM, SIGHUP].filter {
 if !wereIgnored.isEmpty {
   let program = exitOnError { try ownProgram() }
   unsafe execv(program, CommandLine.unsafeArgv)
-  fatalError("\(program) did not begin anew: \(unsafe String(cString: strerror(errno)))")
+  fatalError("\(program) did not begin anew: \(systemsWords())")
 }
 
 // Nothing here asks for the signals to be handled: the gate does.
@@ -450,8 +450,8 @@ if place == "asks-why-simctl-hangs" {
   if place == "ends-hung-tests" {
     // starts the program given, the file that its output goes to its one word, and ends it as a swift test that hangs once
     // it has made `<file>.ready`. When it was asked for its stacks, which it says by the file `<file>.asked`, this process
-    // has no file left to open from there; with "signalled" after the two it is then sent a signal too. With "unnamed" it
-    // has none from before that end, so that the run's processes are never named
+    // has no file left to open from there, but with "reads-files" after the two; with "signalled" as the last word it is
+    // then sent a signal too. With "unnamed" it has none from before that end, so that the run's processes are never named
     let words = Array(CommandLine.arguments.dropFirst(2))
     let output = words[1]
     @Sendable nonisolated func wait(for file: String) {
@@ -466,7 +466,7 @@ if place == "asks-why-simctl-hangs" {
           if words.last == "unnamed" { leaveNoFileToOpen() }
           Thread.detachNewThread {
             wait(for: "\(output).asked")
-            leaveNoFileToOpen()
+            if !words.contains("reads-files") { leaveNoFileToOpen() }
             if words.last == "signalled" { kill(getpid(), SIGTERM) }
           }
           return try endOfHungSwiftTests(hung, printingTo: printed, root: "/")
@@ -688,6 +688,16 @@ if place == "private-names" {
     privateNamesMain(
       Array(CommandLine.arguments.dropFirst(2)), say: say,
       privateRepositories: { [PrivateRepository("owner/kite", nameMayBeSaid: false)] }))
+}
+if place == "memory-of-private-names" {
+  // one-gate private-names with the words after, GitHub's list given, how many bytes it printed of a text, and the most
+  // memory
+  var printed = 0
+  let status = privateNamesMain(
+    Array(CommandLine.arguments.dropFirst(2)), say: say, print: { printed = $0.utf8.count },
+    privateRepositories: { [PrivateRepository("owner/kite", nameMayBeSaid: false)] })
+  print("ended with \(status) after \(printed) bytes\nheld at most \(mostMemoryHeld())")
+  exit(0)
 }
 if place == "reader-gone" {
   // a gate of a step whose program ignores SIGPIPE and writes the file given as it is asked to end, and which writes a

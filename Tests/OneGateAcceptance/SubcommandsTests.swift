@@ -443,8 +443,7 @@ import Testing
         }
       }
       try git(["clone", "--quiet", origin, "\(home)/\(place)"], in: home)
-      try git(
-        ["remote", "set-url", "origin", "git@github.com:o/\(name).git"], in: "\(home)/\(place)")
+      try setOriginOnGitHub("git@github.com:o/\(name).git", in: "\(home)/\(place)")
     }
     // GitHub's list, and its ssh, which is given the host and git-upload-pack '<owner>/<name>.git'
     let tools = "\(home)/tools"
@@ -504,7 +503,7 @@ import Testing
 @Test func aTextWithItsPrivateNamesReplacedStandsAloneOnStandardOutput() throws {
   let program = try besideTheTests("one-gate")
   try inRepository(["README.md": "a tool\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:o/tool.git"], in: folder)
+    try setOriginOnGitHub("git@github.com:o/tool.git", in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     let beside = "\(folder)/../beside"
     try write(

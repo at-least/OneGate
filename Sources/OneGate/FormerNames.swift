@@ -145,11 +145,20 @@ struct NamesOfPrivateRepositories: Equatable {
     return left
   }
 
-  /// "none of the 2 private repositories GitHub gave", and how many former names were looked for where there are any.
+  /// "none of the 2 private repositories GitHub gave", and how many former names they have where there are any. It counts
+  /// all, as what is said after it names those that were left out (`butFor`).
   var saidThatNoneIsNamed: String {
-    "none of the \(current.count) private repositories GitHub gave"
-      + (former.isEmpty ? "" : ", by its name or by one of the \(former.count) former names")
+    "none of \(theRepositories)"
+      + (former.isEmpty ? "" : ", by its name or by one of \(theFormerNames)")
   }
+
+  /// The same of a text whose names are replaced, which may hold some.
+  var saidOfWhatIsLookedFor: String {
+    "the names of \(theRepositories)" + (former.isEmpty ? "" : " and \(theFormerNames)")
+  }
+
+  private var theRepositories: String { "the \(current.count) private repositories GitHub gave" }
+  private var theFormerNames: String { "the \(former.count) former names" }
 
   /// A line for each former name that a place of `found` (`<place>: <name>`) ends with, as GitHub lists none of that name.
   func saidOfTheFormer(in found: [String]) -> String {

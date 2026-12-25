@@ -16,10 +16,10 @@ typealias EndOfOneThatHangs = (_ program: consuming Running, _ output: FileHandl
 
 /// Ends `program`, a `swift test` that hangs, and tells the threads of its test processes by the frames that stand in
 /// files of `root`, with the file that keeps them whole. On Linux each process is sent SIGQUIT, by which Swift prints
-/// every thread's stack among the tests' own lines and goes on. On macOS, where Swift prints none unless its process was
-/// started to, `sample` reads them. A test that is suspended stands on no thread. Where the system's processes cannot be
-/// read, no stack is, and `seen` says why, and that what the run started may still run where it could not be looked for as
-/// the run was ended.
+/// every thread's stack among the tests' own lines and goes on: `text` is what the run printed before the stacks and after
+/// them. On macOS, where Swift prints none unless its process was started to, `sample` reads them. A test that is
+/// suspended stands on no thread. Where the system's processes cannot be read, no stack is, and `seen` says why, and that
+/// what the run started may still run where it could not be looked for as the run was ended.
 func endOfHungSwiftTests(
   _ program: consuming Running, printingTo output: FileHandle, root: String
 ) throws -> (text: String, seen: String) {
@@ -50,7 +50,10 @@ func endOfHungSwiftTests(
     )
   }
   #if os(Linux)
-    let notLookedAt = tests.isEmpty ? "" : try askForTheStacks(of: tests, in: program)
+    let askedAt = Int(try output.seekToEnd())
+    let notLookedAt =
+      tests.isEmpty
+      ? "" : try askForTheStacks(of: tests, in: program, printingTo: output, askedAt: askedAt)
   #else
     let seen = tests.isEmpty ? "" : stacksReadBySample(of: tests, root: root)
   #endif
@@ -65,30 +68,89 @@ func endOfHungSwiftTests(
     // the run is ended, and what it printed is what tells why it hung: what may still run is said beside it
     mayStillRun += "\n\(refused)"
   }
-  let printed = try trimmedText(of: output)
   if let notNamed {
-    return (printed, "no stack was read \(asItHung), as \(notNamed)" + mayStillRun)
+    return (
+      try trimmedText(of: output), "no stack was read \(asItHung), as \(notNamed)" + mayStillRun
+    )
   }
   #if os(Linux)
-    guard let start = printed.range(of: "*** Signal \(SIGQUIT): Backtracing from") else {
+    try output.seek(toOffset: 0)
+    let printed = StacksAmongTheOutput(
+      of: try output.readToEnd() ?? Data(), askedAt: askedAt, processes: tests.count)
+    guard let stacks = printed.stacks else {
       return (
-        printed,
+        printed.text,
         "no stack was printed \(asItHung): Swift prints those of a process sent SIGQUIT unless SWIFT_BACKTRACE turns "
           + "it off" + notLookedAt + mayStillRun
       )
     }
-    let stacks = String(printed[start.lowerBound...])
-    let text = printed[..<start.lowerBound].trimmingCharacters(in: .newlines)
     let threads = framesByThread(printedBySwift: stacks, root: root)
-    let isWhole = stacks.contains("\nBacktrace took ")
     return (
-      text,
+      printed.text,
       said(of: stacks, threads: threads)
-        + (isWhole ? "" : "\nthe end of those stacks was not printed" + notLookedAt) + mayStillRun
+        + (printed.areWhole ? "" : "\nthe end of those stacks was not printed" + notLookedAt)
+        + mayStillRun
     )
   #else
-    return (printed, seen + mayStillRun)
+    return (try trimmedText(of: output), seen + mayStillRun)
   #endif
+}
+
+/// What Swift prints last of a process that was sent SIGQUIT, with the seconds after it.
+private let endOfStacks = Data("\nBacktrace took ".utf8)
+
+/// What Swift printed of the threads of processes that were sent SIGQUIT, apart from what the tests and `swift test`
+/// printed before it and after it, as how each test ended.
+struct StacksAmongTheOutput {
+  /// All that was printed but `stacks`.
+  let text: String
+  /// Nil where none was printed.
+  let stacks: String?
+  /// Whether each that was begun has its end.
+  let areWhole: Bool
+
+  /// `askedAt` is how many bytes `output` had when `processes` of them were asked. Swift names no process in what it
+  /// prints, and a test may print the same, as one that tests a program which does: so what stands before that place is a
+  /// test's, and of what follows the last ones are taken, as many as were asked. One begins at the last line of its
+  /// beginning before its end, as a test may print that line alone.
+  init(of output: Data, askedAt: Int, processes: Int) {
+    let beginning = Data("*** Signal \(SIGQUIT): Backtracing from".utf8)
+    var whole: [Range<Int>] = []
+    var left = min(askedAt, output.count)..<output.count
+    while let found = output.range(of: endOfStacks, in: left) {
+      let after = output[found.upperBound...].firstIndex(of: UInt8(ascii: "\n")).map { $0 + 1 }
+      let next = after ?? output.count
+      if let start = output.range(
+        of: beginning, options: .backwards, in: left.lowerBound..<found.lowerBound)
+      {
+        whole.append(start.lowerBound..<next)
+      }
+      left = next..<output.count
+    }
+    var places = whole
+    places.removeFirst(max(places.count - processes, 0))
+    var begun: Int?
+    for _ in places.count..<max(processes, places.count) {
+      guard
+        let start = output.range(
+          of: beginning, options: .backwards, in: left.lowerBound..<(begun ?? left.upperBound))
+      else { break }
+      begun = start.lowerBound
+    }
+    if let begun { places.append(begun..<output.count) }
+
+    var others = Data()
+    var at = 0
+    for place in places {
+      others += output[at..<place.lowerBound]
+      at = place.upperBound
+    }
+    text = trimmedText(of: others + output[at...])
+    stacks =
+      places.isEmpty
+      ? nil : places.map { String(decoding: output[$0], as: UTF8.self) }.joined()
+    areWhole = begun == nil
+  }
 }
 
 /// Whether it is what SwiftPM starts to run a package's tests: a program of each target, one of them all by the native
@@ -122,19 +184,27 @@ func programOf(_ process: Int32) -> ProgramOfAProcess {
 }
 
 #if os(Linux)
-  /// Each of `tests` has then printed its stacks, or had the seconds for it, which are fewer where no look saw them being
-  /// printed. Answered is, where the last look could not read the processes, that these may have been cut off, and why;
-  /// else "".
+  /// Each of `tests` has then printed its stacks to `output`, or had the seconds for it: `secondsForTheStacks` for all of
+  /// them, and 2 from the last look that saw any of it, as one may begin once another is done. Answered is, where the last
+  /// look could not read the processes, that these may have been cut off, and why; else "". A signal to this process ends
+  /// it, as the gate that this one runs inside gives it less than these seconds (`secondsAGateHasToEnd`).
   private func askForTheStacks(
-    of tests: [Int32], in program: borrowing Running
+    of tests: [Int32], in program: borrowing Running, printingTo output: FileHandle, askedAt: Int
   ) throws -> String {
     for process in tests { kill(process, SIGQUIT) }
     // the program that prints them is started a moment after the signal, and that of a small one may be over between
-    // two looks
+    // two looks, so what it printed is looked at too
     let began = ContinuousClock.now
-    var isSeen = false
+    var lastSeen = began
+    var ends = EndsOfStacks(in: output, from: askedAt)
     var notRead = ""
-    while ContinuousClock.now - began < .seconds(isSeen ? secondsForTheStacks : 2) {
+    while ContinuousClock.now - began < .seconds(secondsForTheStacks),
+      ContinuousClock.now - lastSeen < .seconds(2)
+    {
+      try refuseIfInterrupted()
+      let before = ends.count
+      try ends.look()
+      if ends.count > before { lastSeen = .now }
       do {
         let isPrinting = try program.processes().contains {
           // one whose program is not read is no backtracer, which runs as this user
@@ -145,8 +215,7 @@ func programOf(_ process: Int32) -> ProgramOfAProcess {
           }
         }
         notRead = ""
-        if isSeen, !isPrinting { return "" }
-        isSeen = isPrinting
+        if isPrinting { lastSeen = .now } else if ends.count >= tests.count { return "" }
       } catch let refused as Refused {
         try refuseIfInterrupted()
         // looked for again, as they are printed all the same and the next look may read the processes
@@ -155,6 +224,31 @@ func programOf(_ process: Int32) -> ProgramOfAProcess {
       usleep(20_000)
     }
     return notRead
+  }
+
+  /// How many of Swift's backtraces have ended in what is printed from a place on, read as it grows.
+  private struct EndsOfStacks {
+    private(set) var count = 0
+    private let output: FileHandle
+    private var at: UInt64
+    /// The last bytes read, in which an end may have begun.
+    private var before = Data()
+
+    init(in output: FileHandle, from place: Int) { (self.output, at) = (output, UInt64(place)) }
+
+    mutating func look() throws {
+      try output.seek(toOffset: at)
+      while let new = try output.read(upToCount: bytesReadAtOnce), !new.isEmpty {
+        at += UInt64(new.count)
+        let held = before + new
+        var left = held.startIndex..<held.endIndex
+        while let end = held.range(of: endOfStacks, in: left) {
+          count += 1
+          left = end.upperBound..<held.endIndex
+        }
+        before = Data(held[left].suffix(endOfStacks.count - 1))
+      }
+    }
   }
 #else
   private func stacksReadBySample(of tests: [Int32], root: String) -> String {
@@ -204,6 +298,7 @@ private func said(of stacks: String, threads: [[String]]) -> String {
 /// The frames of each thread that Swift's backtrace says a file of `root` for, the innermost first, as
 /// `waitForIt() (Sources/A/A.swift:2)`.
 func framesByThread(printedBySwift stacks: String, root: String) -> [[String]] {
+  let folders = foldersWritten(of: root)
   var threads: [[String]] = []
   for line in stacks.split(whereSeparator: \.isNewline) {
     if line.contains(/^Thread \d/) { threads.append([]) }
@@ -211,7 +306,7 @@ func framesByThread(printedBySwift stacks: String, root: String) -> [[String]] {
     guard !threads.isEmpty,
       let (_, name, path, number) = line.firstMatch(
         of: /0x[0-9a-f]+ (.+) in .+? at (\/.+):(\d+):\d+/)?.output,
-      let frame = frame(of: name.replacing(/\ \+ \d+$/, with: ""), at: path, number, root: root)
+      let frame = frame(of: name.replacing(/\ \+ \d+$/, with: ""), at: path, number, in: folders)
     else { continue }
     threads[threads.count - 1].append(frame)
   }
@@ -222,6 +317,7 @@ func framesByThread(printedBySwift stacks: String, root: String) -> [[String]] {
 /// in, from the outermost in, each with how many of the looks met it there: the way most of them met is taken, as a
 /// thread that is busy goes by several.
 func framesByThread(readBySample stacks: String, root: String) -> [[String]] {
+  let folders = foldersWritten(of: root)
   var threads: [[(depth: Int, looks: Int, frame: Substring)]] = []
   for line in stacks.split(whereSeparator: \.isNewline) {
     // the sums over all threads follow, in the form of a frame
@@ -244,7 +340,7 @@ func framesByThread(readBySample stacks: String, root: String) -> [[String]] {
     {
       if let (_, name, path, number) = rest[most].frame.firstMatch(
         of: /^(.+?)  \(in .+?\).*  (\/.+?):(\d+)[\d,.]*$/)?.output,
-        let frame = frame(of: name, at: path, number, root: root)
+        let frame = frame(of: name, at: path, number, in: folders)
       {
         way.insert(frame, at: 0)
       }
@@ -254,17 +350,21 @@ func framesByThread(readBySample stacks: String, root: String) -> [[String]] {
   }
 }
 
-/// Nil where the file is none of `root`'s own: another package's or one that a macro wrote. A line of 0 is of code the
-/// compiler put together from several.
-private func frame(of name: Substring, at path: Substring, _ line: Substring, root: String)
-  -> String?
-{
-  // a link of the system's in the path to it, as macOS's /tmp, stands resolved in a path the compiler wrote
-  let real = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
-  guard let folder = [root, real].lazy.compactMap({ path.firstRange(of: "\($0)/") }).first else {
-    return nil
-  }
-  let file = path[folder.upperBound...]
+/// The beginnings of the paths of `root`'s files, as the compiler may have written them: by its own path, and by that with
+/// the links in it followed, as macOS's /tmp is one to /private/tmp.
+private func foldersWritten(of root: String) -> Set<String> {
+  // where nothing stands at it, as a test's, no link of it is there to follow
+  let real = (try? realPath(root)) ?? root
+  return Set([root, real].map { $0.hasSuffix("/") ? $0 : "\($0)/" })
+}
+
+/// Nil where the file is none of those in `folders`: another package's or one that a macro wrote. A line of 0 is of code
+/// the compiler put together from several.
+private func frame(
+  of name: Substring, at path: Substring, _ line: Substring, in folders: Set<String>
+) -> String? {
+  guard let folder = folders.first(where: path.hasPrefix) else { return nil }
+  let file = path.dropFirst(folder.count)
   if file.contains(".build/") { return nil }
   return "\(name) (\(file)\(line == "0" ? "" : ":\(line)"))"
 }

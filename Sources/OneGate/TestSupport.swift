@@ -25,13 +25,9 @@ func mendInPlace(of stop: Stop, by ending: String, short: String, told: String =
     "write "
     + (isCut ? (stop.held == nil ? short : "guard … else { \(short) }") : ending)
     + " in place of it"
-    + (stop.stopsWhatFollows
-      ? ", and delete the statements after it, which never run and which the compiler then warns of"
-      : "")
+    + stop.mendOfWhatFollows
     + told
-    + (stop.isAStatement
-      ? ""
-      : "; it is a statement of its own, so the expression that holds this one is written as an if first")
+    + (stop.isAStatement ? "" : "; it is \(stop.toBeAStatement)")
     + (isCut ? "; each … in it is what stands there now, in its order" : "")
     + (stop.saysWhy
       ? ""

@@ -273,6 +273,26 @@ func theProjectXcodebuildIsAskedOfHasNoPackages(folderOfThePackage: String) thro
   }
 }
 
+/// It is told whatever a comment of it is written in, and one that is not read is not known to be none.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func anXcodeSpecNamedOtherwiseIsFoundWhereItIsNoUTF8AndRefusedWhereItIsNotRead() throws {
+  try inRepository(["ios/App.yml": ""]) { folder in
+    let place = "\(folder)/ios/App.yml"
+    try (Data([0x23, 0x20, 0xE9, 0x0A]) + Data("name: App\ntargets: {}\n".utf8)).write(
+      to: URL(fileURLWithPath: place))
+    #expect(try xcodeSpecsMisnamed(repository: folder, frozen: []) == ["ios/App.yml"])
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: place)
+    let refused = #expect(throws: NotRead.self) {
+      try xcodeSpecsMisnamed(repository: folder, frozen: [])
+    }
+    #expect(refused?.path == place)
+  }
+}
+
 /// An xcodebuild given a setting or an xcconfig would build apart from the spec the standard read.
 @Test func xcodebuildIsGivenNoSettingApartFromTheSpec() {
   for words in [

@@ -74,7 +74,7 @@ func runUnattended(
       }
     } catch {
       let status = interruptedStatus
-      if status == nil { say(.failed("\(error)")) }
+      if status == nil { say(.failed(saidOfAnEnd(by: error))) }
       if !logs.isEmpty { say(.failed(lineOfTheFiles(logs))) }
       if let status { return status }
       say(

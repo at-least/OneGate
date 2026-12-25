@@ -102,7 +102,7 @@ func writeWhole(
       throw cannot(systemsWords(of: error))
     }
     try refuseOneSavedMeanwhile(file, in: repository, while: tool, rest: rest, isWhatWasRead)
-    if unsafe rename(new, place) != 0 { throw cannot(unsafe String(cString: strerror(errno))) }
+    if unsafe rename(new, place) != 0 { throw cannot(systemsWords()) }
   } catch {
     // one that was never made is not there to remove, and one that stays is the next run's to clear
     try? files.removeItem(atPath: new)

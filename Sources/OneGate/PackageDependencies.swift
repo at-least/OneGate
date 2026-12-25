@@ -132,10 +132,10 @@ func refuseDependenciesOffTheImports(
 
 /// Each import of the package of `manifest`, a path in `repository`, that its target does not depend on, and each
 /// dependency no file of its target imports, with the mend of each, by the targets' names. `kept` is the folder of
-/// `PackagesKept`.
+/// `PackagesKept`, and `program` the start of the hash of the program that reads and writes them.
 func dependenciesOffTheImports(
   ofPackage manifest: String, repository: String, describedBy packages: PackagesDescribed,
-  keptIn kept: String = packagesKeptFolder
+  keptIn kept: String = packagesKeptFolder, by program: Result<String, any Error> = hashOfTheProgram
 ) throws -> [String] {
   let within = folderHolding(manifest)
   let folder = within.isEmpty ? repository : "\(repository)/\(within)"
@@ -150,22 +150,24 @@ func dependenciesOffTheImports(
   let hasConditions =
     try textInUTF8(ofFile: "\(repository)/\(manifest)")?.contains(/(?m)^\s*#if\s/) ?? false
 
-  // a module of the toolchain is a package's only where a target says so by depending on the product of its name
-  let named = Set(targets.flatMap { $0.productDependencies ?? [] }.map(moduleName(ofProduct:)))
-  let ofTheToolchain = modulesOfTheToolchain.subtracting(named)
-  let known = ofTheToolchain.union(own.flatMap(\.modules))
-
   func told(by products: [ProductTaken], entries: [String: [Manifest.Entry]]) -> [String] {
-    zip(swiftTargets, imports).flatMap { target, imports in
+    let taken = swiftTargets.map { target in
+      productsTaken(
+        by: target, entries: entries[target.name] ?? [], among: products,
+        beside: own.filter { target.targetDependencies?.contains($0.target.name) == true }
+          .flatMap(\.modules))
+    }
+    // a module of the toolchain is a package's only where a target says so by depending on a product that holds it
+    let ofTheToolchain = modulesOfTheToolchain.subtracting(taken.joined().flatMap(\.modules))
+    return zip(zip(swiftTargets, taken), imports).flatMap { of, imports in
       offTheImports(
-        target, imports: imports, own: own, ofTheToolchain: ofTheToolchain, products: products,
-        productsOfIt: productsTaken(
-          by: target, entries: entries[target.name] ?? [], among: products),
-        manifestHasConditions: hasConditions)
+        of.0, imports: imports, own: own, ofTheToolchain: ofTheToolchain, products: products,
+        productsOfIt: of.1, manifestHasConditions: hasConditions)
     }
   }
   guard !package.dependencies.isEmpty,
-    let why = whyItsPackagesAreResolved(swiftTargets, imports: imports, known: known)
+    let why = whyItsPackagesAreResolved(
+      swiftTargets, imports: imports, own: Set(own.flatMap(\.modules)))
   else { return told(by: [], entries: [:]) }
 
   let manifestGiven = try Manifest.text(in: folder)
@@ -173,7 +175,8 @@ func dependenciesOffTheImports(
     try Manifest(parsing: manifestGiven).targets.map { ($0.name, $0.dependencies) },
     uniquingKeysWith: { first, _ in first })
   let taken = try PackagesKept.packages(
-    takenBy: manifestGiven, in: folder, resolvedAs: why, keptIn: kept, describedBy: packages)
+    takenBy: manifestGiven, in: folder, resolvedAs: why, keptIn: kept, by: try program.get(),
+    describedBy: packages)
   return told(
     by: taken.flatMap { package in package.products.map { ProductTaken($0, of: package) } },
     entries: entries)
@@ -195,13 +198,28 @@ private let modulesOfTheToolchain: Set = [
 ]
 
 /// Why the modules of the products a package takes are to be known, nil where each product is imported by its own name,
-/// as most are, and nothing else is imported but what is `known`: SwiftPM tells a product's modules only of a package it
-/// has resolved.
+/// as most are, which is no other module's too, and nothing else is imported but modules of the package's `own` targets and
+/// of the toolchain: SwiftPM tells a product's modules only of a package it has resolved.
 private func whyItsPackagesAreResolved(
-  _ targets: [SwiftPackage.Target], imports: [ImportsOfTarget], known: Set<String>
+  _ targets: [SwiftPackage.Target], imports: [ImportsOfTarget], own: Set<String>
 ) -> String? {
+  let known = modulesOfTheToolchain.union(own)
   for (target, imports) in zip(targets, imports) {
     let products = target.productDependencies ?? []
+    if let product = products.first(where: { own.contains(moduleName(ofProduct: $0)) }) {
+      return
+        "target \(target.name) depends on the product \(product), whose name is that of a module of the package's own"
+    }
+    if let product = products.first(where: {
+      modulesOfTheToolchain.contains(moduleName(ofProduct: $0))
+    }) {
+      return
+        "target \(target.name) depends on the product \(product), whose name is that of a module of the toolchain"
+    }
+    if let product = products.first(where: { name in products.count { $0 == name } > 1 }) {
+      return
+        "target \(target.name) names the product \(product) more than once, as of two packages that each have one"
+    }
     if let product = products.first(where: { imports.places[moduleName(ofProduct: $0)] == nil }) {
       return
         "target \(target.name) depends on the product \(product) and imports no module of that name"
@@ -233,7 +251,19 @@ private func offTheImports(
       + notKnown.map(moduleName(ofProduct:)))
 
   var toAdd: [String] = []
+  // of products the target has, which are not told as unused beside it
+  var byTheOldName: Set<String> = []
   for module in imports.places.keys.sorted() where !declared.contains(module) {
+    let renamed = productsOfIt.compactMap { product in
+      product.newNames[module].map { "\($0), the one of \(product.written)" }
+    }
+    if !renamed.isEmpty {
+      byTheOldName.insert(module)
+      toAdd.append(
+        "target \(target.name) imports \(module) (\(imports.places[module] ?? "")), and its dependencies give each module of "
+          + "that name another: import \(renamed.joined(separator: ", or "))")
+      continue
+    }
     var mend: String
     let underACondition: String
     if let found = own.first(where: { $0.modules.contains(module) })?.target {
@@ -274,6 +304,7 @@ private func offTheImports(
     }
     + productsOfIt.filter {
       $0.isThereToBeImported && nothingImports($0.modulesBrought)
+        && byTheOldName.isDisjoint(with: $0.newNames.keys)
     }.map {
       told(
         "the product \($0.name) of the package \($0.package)", of: $0.modules, delete: $0.written)
@@ -362,34 +393,65 @@ struct Manifest: Decodable {
   }
 }
 
-/// Those of `products` that `target` depends on, each with the names its entry gives its modules too. A product of a
-/// name that several packages have is of the one its entry names.
+/// Those of `products` that `target` depends on, each once, with the names that the entry of its own package gives its
+/// modules. A product of a name that several packages have is of those its entries name. `own` are the modules of the
+/// package's own targets that `target` depends on.
+///
+/// SwiftPM builds a target that a module renamed comes to with the old name for the new, so that it is imported by the old
+/// and the compiler refuses the new. Where another module of the old name comes to the target too, that name is the
+/// other's, or nobody's where that one is renamed as well, and the module has the new name alone.
 private func productsTaken(
-  by target: SwiftPackage.Target, entries: [Manifest.Entry], among products: [ProductTaken]
+  by target: SwiftPackage.Target, entries: [Manifest.Entry], among products: [ProductTaken],
+  beside own: [String]
 ) -> [ProductTaken] {
-  (target.productDependencies ?? []).flatMap { name -> [ProductTaken] in
-    let named = products.filter { $0.packageToAdd == nil && $0.name == name }
-    let ofIt = entries.filter { $0.product == name }
-    let packages = Set(ofIt.compactMap { $0.package?.lowercased() })
-    let ofThePackage = named.filter { packages.contains($0.package) }
-    return (ofThePackage.isEmpty ? named : ofThePackage).map { product in
-      var product = product
-      product.modulesBrought += ofIt.flatMap(\.aliases)
-        .filter { product.modulesBrought.contains($0.key) }.map(\.value)
-      return product
+  let names = target.productDependencies ?? []
+  let taken = names.enumerated().filter { !names[..<$0.offset].contains($0.element) }
+    .flatMap { _, name -> [(product: ProductTaken, aliases: [String: String])] in
+      let named = products.filter { $0.packageToAdd == nil && $0.name == name }
+      let ofIt = entries.filter { $0.product == name }
+      let ofTheirPackages = named.compactMap { product in
+        ofIt.first { $0.package?.lowercased() == product.package }.map { (product, $0.aliases) }
+      }
+      return ofTheirPackages.isEmpty
+        ? named.map { ($0, ofIt.first?.aliases ?? [:]) } : ofTheirPackages
     }
+  return taken.map { product, aliases in
+    let others =
+      own
+      + taken.filter { $0.product.package != product.package }
+      .flatMap(\.product.modulesBrought)
+    var product = product
+    product.newNames = aliases.filter {
+      product.modulesBrought.contains($0.key) && others.contains($0.key)
+    }
+    let newNames = product.newNames
+    product.modules = product.modules.map { newNames[$0] ?? $0 }
+    // of one renamed alone the new name counts too, whose import the compiler refuses with the name to write
+    product.modulesBrought = product.modulesBrought.flatMap { module in
+      newNames[module].map { [$0] } ?? [module] + [aliases[module]].compactMap(\.self)
+    }
+    return product
   }
 }
 
-/// The modules a module map declares, without those inside another (`module zip { module io { … } }`).
+/// The modules a module map declares, without those inside another (`module zip { module io { … } }`), which alone may be
+/// `explicit`, as clang refuses that of one at the top. A brace in a comment, of either form, or in the name of a file is
+/// none.
 private func modulesDeclared(inMap text: String) -> [String] {
+  let words = text.matches(of: /\/\*(?s:.*?)(?:\*\/|\z)|\/\/.*|(".*?"|\w+|[{}])/).compactMap(
+    \.output.1)
   var depth = 0
-  return text.split(whereSeparator: \.isNewline).compactMap { written in
-    let line = written.prefix(upTo: written.firstRange(of: "//")?.lowerBound ?? written.endIndex)
-    defer { depth += line.count { $0 == "{" } - line.count { $0 == "}" } }
-    guard depth == 0 else { return nil }
-    return line.firstMatch(of: /^\s*(?:framework\s+)?module\s+"?(\w+)/).map { String($0.1) }
+  var modules: [String] = []
+  for (word, next) in zip(words, words.dropFirst() + [""]) {
+    switch word {
+    case "{": depth += 1
+    case "}": depth -= 1
+    case "module" where depth == 0:
+      if let name = next.wholeMatch(of: /"?(\w+)"?/)?.output.1 { modules.append(String(name)) }
+    default: break
+    }
   }
+  return modules
 }
 
 /// A product as its package describes it.
@@ -432,9 +494,12 @@ private struct ProductTaken {
   let package: String
   /// The entry of the package for the dependencies of the one judged, nil where that has it.
   let packageToAdd: String?
-  let modules: [String]
-  /// `ProductDescribed`'s, and the names an entry gives them.
+  /// `ProductDescribed`'s, by the names that the target judged imports them by.
+  var modules: [String]
+  /// `ProductDescribed`'s, with the names an entry gives them.
   var modulesBrought: [String]
+  /// The name an entry gives a module, by the old one, where the target cannot import it by that.
+  var newNames: [String: String] = [:]
   let isThereToBeImported: Bool
 
   init(_ product: ProductDescribed, of package: PackageTaken) {
@@ -456,10 +521,17 @@ private func isTakenBefore(_ one: ProductTaken, _ other: ProductTaken) -> Bool {
     < (other.packageToAdd == nil ? 0 : 1, other.modules.count, other.name)
 }
 
-/// Where a package is: at a URL, or in a folder, by its way from the folder of the package judged.
+/// Where a package is: at a URL, or in a folder, by its way from the folder of the package judged, or by its path from the
+/// root where a manifest names it by that.
 enum PlaceOfAPackage: Codable, Equatable {
   case url(String)
   case folder(String)
+
+  /// Its folder where it is in one, for the package judged in `folder`.
+  func path(from folder: String) -> String? {
+    guard case .folder(let way) = self else { return nil }
+    return way.hasPrefix("/") ? way : "\(folder)/\(way)"
+  }
 }
 
 /// The way from `folder` to `path`, `../words`.
@@ -505,7 +577,8 @@ let packagesKeptFolder = "\(NSHomeDirectory())/\(packagesFolderInHome)"
 /// packages a server takes is seconds, and to fetch them for a clone that was never built many more.
 ///
 /// It is of all the package's manifest gives here, of its Package.resolved, by both of which SwiftPM resolves it, and of
-/// the Swift and the OneGate that read them. It holds for `secondsKept`, as a package that has no pin, where git ignores the
+/// the Swift and the OneGate that read them, this one by its program's hash, as two builds of one version may read a
+/// package otherwise. It holds for `secondsKept`, as a package that has no pin, where git ignores the
 /// Package.resolved or a trait that is off takes it, is resolved at its newest version. A package in a folder is described
 /// at each look, as its files change with no version, and one whose manifest changed has all resolved again, as it may
 /// take others.
@@ -518,24 +591,24 @@ struct PackagesKept: Codable {
   /// resolved for.
   fileprivate static func packages(
     takenBy manifest: String, in folder: String, resolvedAs why: String, keptIn kept: String,
-    describedBy asked: PackagesDescribed
+    by program: String, describedBy asked: PackagesDescribed
   ) throws -> [PackageTaken] {
     let pins = "\(folder)/Package.resolved"
     let isPinned = FileManager.default.fileExists(atPath: pins)
     let name = try inFolder { scratch in
       // it names the package's own folder, and another clone's is of the same packages
       let given = manifest.replacingOccurrences(of: "\"\(folder)\"", with: "\".\"")
-      var of = Data("\(try toolchain())\n\(given)\n\(isPinned ? "" : "not ")pinned\n".utf8)
+      var of = Data(
+        "OneGate \(program)\n\(try toolchain())\n\(given)\n\(isPinned ? "" : "not ")pinned\n".utf8)
       if isPinned { of += try bytes(ofFile: pins) }
       try of.write(to: URL(fileURLWithPath: "\(scratch)/of"))
       return try sha256(of: "\(scratch)/of")
     }
     let file = "\(kept)/\(name).json"
-    if FileManager.default.fileExists(atPath: file), try !isOver(file) {
-      let read = try reading(file)
-      if try read.packages.allSatisfy({ try $0.hasItsManifest(from: folder) }) {
-        return try describingFolders(read.packages, from: folder, describedBy: asked)
-      }
+    if try !isOver(file), let read = try reading(file),
+      try read.packages.allSatisfy({ try $0.hasItsManifest(from: folder) })
+    {
+      return try describingFolders(read.packages, from: folder, describedBy: asked)
     }
     return try inACopy(ofPackage: folder, resolvedAs: why) { copy in
       let resolved = try PackageResolved.forThePackage(in: copy)
@@ -557,12 +630,15 @@ struct PackagesKept: Codable {
             takenBy: by, manifest: nil,
             products: try ProductDescribed.all(ofPackageIn: package.path, describedBy: asked))
         }
-        // both as SwiftPM names them, as macOS's temporary folder has two paths
-        let its = way(from: resolved.path, to: package.path)
+        // both as SwiftPM names them, as macOS's temporary folder has two paths; one outside the copy was named from the
+        // root, and the way to it from the copy leads elsewhere from the package's own folder
+        let isInTheCopy = copied.map(package.path.hasPrefix) ?? true
+        let place = PlaceOfAPackage.folder(
+          isInTheCopy ? way(from: resolved.path, to: package.path) : package.path)
         return PackageTaken(
-          identity: package.identity, place: .folder(its),
-          version: package.version, takenBy: by,
-          manifest: try sha256(of: "\(folder)/\(its)/Package.swift"), products: [])
+          identity: package.identity, place: place, version: package.version, takenBy: by,
+          manifest: try place.path(from: folder).map { try sha256(of: "\($0)/Package.swift") },
+          products: [])
       }
       try FileManager.default.createDirectory(atPath: kept, withIntermediateDirectories: true)
       try deleteThoseOver(in: kept)
@@ -573,8 +649,10 @@ struct PackagesKept: Codable {
     }
   }
 
-  private static func reading(_ file: String) throws -> PackagesKept {
-    let held = try bytes(ofFile: file)
+  /// Nil where the file is not there, as another gate that found it over its time may have deleted it since it was looked
+  /// for.
+  static func reading(_ file: String) throws -> PackagesKept? {
+    guard let held = try bytesIfThere(ofFile: file) else { return nil }
     do {
       return try JSONDecoder().decode(PackagesKept.self, from: held)
     } catch {
@@ -584,8 +662,9 @@ struct PackagesKept: Codable {
     }
   }
 
-  private static func isOver(_ file: String) throws -> Bool {
-    let made = try FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date
+  /// Whether the file is of no use any more, as is one that is not there.
+  static func isOver(_ file: String) throws -> Bool {
+    let made = try attributesIfThere(at: file)?[.modificationDate] as? Date
     return made.map { Date().timeIntervalSince($0) > secondsKept } ?? true
   }
 
@@ -607,15 +686,11 @@ struct PackagesKept: Codable {
     _ packages: [PackageTaken], from folder: String, describedBy asked: PackagesDescribed
   ) throws -> [PackageTaken] {
     asked.ask(
-      of: packages.compactMap {
-        guard case .folder(let way) = $0.place else { return nil }
-        return "\(folder)/\(way)"
-      })
+      of: packages.compactMap { $0.place.path(from: folder) })
     return try packages.map { package in
-      guard case .folder(let way) = package.place else { return package }
+      guard let its = package.place.path(from: folder) else { return package }
       var package = package
-      package.products = try ProductDescribed.all(
-        ofPackageIn: "\(folder)/\(way)", describedBy: asked)
+      package.products = try ProductDescribed.all(ofPackageIn: its, describedBy: asked)
       return package
     }
   }
@@ -624,8 +699,8 @@ struct PackagesKept: Codable {
 extension PackageTaken {
   /// Whether it is as it was when it was resolved, for one in a folder, whose way starts at `folder`.
   func hasItsManifest(from folder: String) throws -> Bool {
-    guard case .folder(let way) = place else { return true }
-    let path = "\(folder)/\(way)/Package.swift"
+    guard let its = place.path(from: folder) else { return true }
+    let path = "\(its)/Package.swift"
     return try FileManager.default.fileExists(atPath: path) && sha256(of: path) == manifest
   }
 }

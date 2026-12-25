@@ -526,7 +526,9 @@ private final class SwiftRules: SyntaxVisitor {
         refuse(stop, node, in: target)
       }
     }
-    if tests, !isInAnExitTest(node), Stop.functions.contains(called) {
+    if tests, !isInAnExitTest(node), Stop.functions.contains(called),
+      Stop.isGivenAsSwifts(node.arguments, of: called)
+    {
       refuse(
         node, "\(called)(…) ends the test process, and with it every other test's result",
         rule: .noCrashInTests,
@@ -631,7 +633,7 @@ private final class SwiftRules: SyntaxVisitor {
     let written = stop.written(calling: "fatalError")
     let text =
       written.contains("\n")
-      ? "\(stop.function == "precondition" ? "guard … else { fatalError(…) }" : "fatalError(…)") of the same arguments"
+      ? "\(stop.held == nil ? "fatalError(…)" : "guard … else { fatalError(…) }") of the same arguments"
       : written
     refuse(
       node,
@@ -639,12 +641,10 @@ private final class SwiftRules: SyntaxVisitor {
         ? "fatalError stops the program and does not say why"
         : "a release build stops at \(stop.function) and prints no message", rule: .stopSaysWhy,
       fix: "write \(text)"
-        + (stop.function == "precondition" && !stop.isAStatement ? ", a statement of its own" : "")
+        + (stop.held != nil && !stop.isAStatement ? ", a statement of its own" : "")
         + (stop.saysWhy
           ? "" : " with why the program stops there in place of …, which nothing here says")
-        + (stop.stopsWhatFollows
-          ? ", and delete the statements after it, which never run and which the compiler then warns of"
-          : "")
+        + stop.mendOfWhatFollows
         + (stop.isWrittenByTheFormat ? ", which one-gate format writes too" : "")
         + "; where only tests depend on this target, throw an error that says the same, past any catch around it"
     )

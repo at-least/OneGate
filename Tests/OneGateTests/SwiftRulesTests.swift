@@ -442,3 +442,25 @@ func aStringOfCVarargsInAClauseNoAppleSDKBuildsPasses(text: String, found: [Stri
     #expect(read == ["b.swift/c.swift: \(text)", "a.swift: \(text)"])
   }
 }
+
+/// Which of the threads that read them ends last is chance.
+@Test func ofSeveralFilesThatAreNotReadTheFirstInTheOrderGivenIsTold() throws {
+  try inFolder { folder in
+    let files = (0..<64).map { "\($0).swift" }
+    #expect {
+      try fromEachText(files, in: folder) { $1 }
+    } throws: {
+      ($0 as? NotRead)?.path == "\(folder)/0.swift"
+    }
+  }
+}
+
+/// Each thread is given the words of the error it asked for.
+@Test func theSystemsWordsOfAnErrorAreItsOwnOnSeveralThreadsAtOnce() {
+  let wanted = [
+    ENOENT: "No such file or directory", EACCES: "Permission denied", EISDIR: "Is a directory",
+  ]
+  let codes = (0..<3000).map { [ENOENT, EACCES, EISDIR][$0 % 3] }
+  let said = atOnce(codes) { systemsWords(of: $0) }
+  #expect(zip(codes, said).allSatisfy { wanted[$0] == $1 })
+}

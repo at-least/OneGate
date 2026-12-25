@@ -70,7 +70,7 @@ package func passingOn(
       }
       guard errno == EAGAIN || errno == EINTR else {
         throw Refused(
-          unsafe "cannot read what \(named(words)) prints: \(String(cString: strerror(errno)))")
+          "cannot read what \(named(words)) prints: \(systemsWords())")
       }
       return nil
     }

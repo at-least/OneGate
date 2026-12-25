@@ -143,7 +143,9 @@ package func privateNamesMain(
       return 0
     } catch {
       if let status = interruptedStatus { return status }
-      say(.failed("one-gate private-names: \(error) (\(seconds(since: began))s)"))
+      say(
+        .failed(
+          "one-gate private-names: \(saidOfAnEnd(by: error)) (\(seconds(since: began))s)"))
       return switch error {
       case is NotJudged: notJudged
       case is KeyFound: keyFound
@@ -289,10 +291,15 @@ private func refuseKeysAndPrivateNamesInTheText(
   }
 }
 
+/// The most bytes of a text that `--text` reads, which is held whole, with `--replaced-by` some times over: two hundred
+/// times what GitHub takes for an issue.
+let mostBytesOfAText = 16 << 20
+
 /// textToRead: the text of a file as `--text` reads it, and its bytes: a regular file, or a link to
 /// one, read whole as bytes, each byte that is no UTF-8 read as U+FFFD, which is of no word, so a name beside one is still found, as a
 /// commit's message and a patch's lines are read. A file that holds a zero byte anywhere is refused, as text in UTF-16
-/// or UTF-32 writes a zero between a name's letters, so no name would be found in it.
+/// or UTF-32 writes a zero between a name's letters, so no name would be found in it. One of more bytes than
+/// `mostBytesOfAText` is refused too, as it is held whole.
 func textToRead(of file: String, in folder: String) throws -> (text: String, bytes: Data) {
   let path = URL(fileURLWithPath: file.hasPrefix("/") ? file : "\(folder)/\(file)").standardized
     .path
@@ -306,7 +313,7 @@ func textToRead(of file: String, in folder: String) throws -> (text: String, byt
   guard unsafe stat(path, &held) == 0 else {
     let error = errno
     guard error == ENOENT else {
-      throw refused(unsafe "cannot be looked at (\(String(cString: strerror(error))))")
+      throw refused("cannot be looked at (\(systemsWords(of: error)))")
     }
     let target = try? FileManager.default.destinationOfSymbolicLink(atPath: path)
     throw refused(target.map { "is a link to \($0), which leads to no file" } ?? "does not exist")
@@ -318,9 +325,17 @@ func textToRead(of file: String, in folder: String) throws -> (text: String, byt
   }
   let bytes: Data
   do {
-    bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+    let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+    defer { try? file.close() }
+    // as long as it is when it is read, whatever stat said of it, and no further than tells that it is too long
+    bytes = try file.read(upToCount: mostBytesOfAText + 1) ?? Data()
   } catch {
     throw refused("cannot be read (\(error.localizedDescription))")
+  }
+  if bytes.count > mostBytesOfAText {
+    throw Refused(
+      "\(path) holds more than the \(mostBytesOfAText) bytes that --text reads, as it holds the text in memory, and none "
+        + "of it was looked at: give it in files of fewer bytes, each cut at a line's end")
   }
   if let zero = bytes.firstIndex(of: 0) {
     throw Refused(
@@ -805,8 +820,9 @@ func isOfAWord(_ character: Character) -> Bool {
 /// holds `kite` and `kite.json` no `kite.js`.
 func privateNamesIn(_ text: String, among names: Set<String>) -> [String] {
   var found: [String] = []
-  for (name, _) in placesOfPrivateNames(in: text, among: names) where !found.contains(name) {
-    found.append(name)
+  var held: Set<String> = []
+  eachPlaceOfAPrivateName(in: text, among: names) { name, _ in
+    if held.insert(name).inserted { found.append(name) }
   }
   return found
 }
@@ -818,7 +834,7 @@ func withoutHyphensAtItsEnds(_ word: Substring) -> Substring {
   return begun[...last]
 }
 
-/// `name` as `placesOfPrivateNames` reads it where a text holds it, each of its words between dots without the hyphens at
+/// `name` as `eachPlaceOfAPrivateName` reads it where a text holds it, each of its words between dots without the hyphens at
 /// its ends: looked for with them, `kite-` would be found nowhere. One of nothing but hyphens and dots stays as it is, and
 /// is found nowhere, as what is left of it stands wherever two dots do.
 func asReadInAText(_ name: some StringProtocol) -> String {
@@ -835,29 +851,43 @@ func mostWordsOfAName(among names: Set<String>) -> Int {
 /// Whether a character is of words that stand joined by dots.
 func isOfARunOfWords(_ character: Character) -> Bool { isOfAWord(character) || character == "." }
 
-/// Each place where `privateNamesIn` finds one. Two may share a word, as those of `kite` and of `kite.js`.
-func placesOfPrivateNames(in text: String, among names: Set<String>) -> [(
-  name: String, range: Range<String.Index>
-)] {
-  var found: [(name: String, range: Range<String.Index>)] = []
+/// How many times longer than a name, in bytes of UTF-8, a word may be that is read as it: `KITE` with the sign of kelvin
+/// for its K, of three bytes, is `kite` in small letters, and no letter is written in more for one of a byte.
+private let mostBytesForOneOfAName = 3
+
+/// Gives `found` each place where `privateNamesIn` finds one, by the word it begins with, and of those of one word the
+/// shorter first. Two may share a word, as those of `kite` and of `kite.js`. Held are as many words as a name has: neither
+/// a list of a text's words, which may be a stranger's, nor of its finds, and no word is copied that is longer than a name.
+func eachPlaceOfAPrivateName(
+  in text: String, among names: Set<String>,
+  _ found: (_ name: String, _ at: Range<String.Index>) -> Void
+) {
   let mostWords = mostWordsOfAName(among: names)
-  // a run at a time, never a list of all the words: a text of 40 MB split into one held 370 MB
+  let mostBytes = mostBytesForOneOfAName * (names.map(\.utf8.count).max() ?? 0)
   var rest = text[...]
   while let start = rest.firstIndex(where: isOfARunOfWords) {
-    let end = rest[start...].firstIndex(where: { !isOfARunOfWords($0) }) ?? rest.endIndex
-    let words = rest[start..<end].split(separator: ".", omittingEmptySubsequences: false)
-      .map(withoutHyphensAtItsEnds)
-    for first in words.indices {
-      for last in first..<min(first + mostWords, words.endIndex) {
-        let name = words[first...last].joined(separator: ".").lowercased()
-        if names.contains(name) {
-          found.append((name, words[first].startIndex..<words[last].endIndex))
-        }
+    var at = start
+    var isRunOver = false
+    // from the one that a name may begin with on
+    var words: [Substring] = []
+    repeat {
+      while !isRunOver, words.count < mostWords {
+        let end = rest[at...].firstIndex(where: { !isOfAWord($0) }) ?? rest.endIndex
+        words.append(withoutHyphensAtItsEnds(rest[at..<end]))
+        isRunOver = end == rest.endIndex || rest[end] != "."
+        at = isRunOver ? end : rest.index(after: end)
       }
-    }
-    rest = rest[end...]
+      var bytes = 0
+      for last in words.indices {
+        bytes += words[last].utf8.count + (last > 0 ? 1 : 0)
+        if bytes > mostBytes { break }
+        let name = words[...last].joined(separator: ".").lowercased()
+        if names.contains(name) { found(name, words[0].startIndex..<words[last].endIndex) }
+      }
+      words.removeFirst()
+    } while !words.isEmpty || !isRunOver
+    rest = rest[at...]
   }
-  return found
 }
 
 /// Each of `names` that each line of `text` holds, as `privateNamesIn` reads a line, with the line's number from 1, in

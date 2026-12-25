@@ -383,7 +383,7 @@ private func checked(
     ]
   }
   try inRepository(["README.md": "a tool\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try setOriginOnGitHub(in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try write(
       ["../texts/a.md": "As kite and heron say\n", "../texts/b.md": "Of none\n"], in: folder)
@@ -412,7 +412,8 @@ private func checked(
     #expect(printed == "As an app and an app say\n")
     #expect(
       replaced.line.contains(
-        "the names of 1 private repositories and 1 former names were looked for"),
+        "the names of the 1 private repositories GitHub gave and the 1 former names were looked for"
+      ),
       "\(replaced)")
   }
 }
@@ -432,7 +433,7 @@ private func checked(
   try inFolder { folder in
     let new = "\(folder)/new"
     try git(["init", "--quiet", "--initial-branch=main", new], in: folder)
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: new)
+    try setOriginOnGitHub(in: new)
     try reachAnEmptyOrigin(in: new)
     try write(["added.md": "of reed\n"], in: new)
     try git(["add", "added.md"], in: new)
@@ -466,7 +467,7 @@ func loseTheObject(_ id: String, in folder: String) throws {
     #expect(try headOrNoFile(of: folder) == "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
   }
   try inRepository(["README.md": "a tool\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try setOriginOnGitHub(in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try write(["notes.md": "of kite\n"], in: folder)
     try commit("Tell of kite", in: folder)
@@ -492,7 +493,7 @@ func loseTheObject(_ id: String, in folder: String) throws {
 @Test(arguments: ["", "\0\0\0\0", "no commit\n"])
 func aBranchWhoseRefGitCannotReadIsNoRepositoryWithoutACommit(ref: String) throws {
   try inRepository(["README.md": "a tool\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try setOriginOnGitHub(in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try write(["notes.md": "of kite\n"], in: folder)
     try commit("Tell of kite", in: folder)
@@ -521,7 +522,7 @@ private func checkedOnceItsRefsChanged(_ changes: (String) throws -> Void) throw
     try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
     // git's own address in place of the one the look reads, so that origin answers
     try git(["config", "url.\(origin).insteadOf", "git@github.com:owner/tool.git"], in: folder)
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try setOriginOnGitHub(in: folder)
     // a fetch of git 2.48 or later makes origin's HEAD, an earlier one none
     try git(["config", "remote.origin.followRemoteHEAD", "never"], in: folder)
     try git(["fetch", "--quiet", "origin"], in: folder)
@@ -762,8 +763,7 @@ private func messageChecked(
 /// A commit is read whole, as a push publishes it: its message, the paths it adds and the lines it adds.
 @Test func aCommitIsReadForItsMessageItsPathsAndItsLines() throws {
   try inRepository(["README.md": "a tool, with reed\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
-    try reachOrigin(by: "false", in: folder)
+    try setOriginOnGitHub(in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try write(["docs/kite/notes.md": "a\n", "b.md": "one\nas kite does\n"], in: folder)
     try commit("Of nothing", in: folder)
@@ -817,8 +817,7 @@ private func messageChecked(
 /// GitHub gave no list or origin's branch is not fetched, each said in one `Line` ending with its time.
 @Test func oneGatePrivateNamesEndsWithAStatusForEachOutcome() throws {
   try inRepository(["README.md": "a tool\n", "docs/a.md": "a\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
-    try reachOrigin(by: "false", in: folder)
+    try setOriginOnGitHub(in: folder)
     try write(["a.md": "a\n"], in: folder)
     try commit("As kite says", in: folder)
     try write(["b.md": "b\n"], in: folder)
@@ -888,7 +887,7 @@ private func ended(
 /// names. Each line names the bytes read.
 @Test func aFilesTextIsReadForTheNamesAsAMessageIs() throws {
   try inRepository(["README.md": "a tool, with reed\n", "docs/a.md": "a\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try setOriginOnGitHub(in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     let texts = "\(folder)/../texts"
     try write(
@@ -995,7 +994,7 @@ private func ended(
   try inRepository(["README.md": "a tool\n"]) { folder in
     let mirror = "\(folder)/../mirror.git"
     try git(["clone", "--quiet", "--mirror", folder, mirror], in: folder)
-    try git(["remote", "set-url", "origin", "git@github.com:owner/tool.git"], in: mirror)
+    try setOriginOnGitHub(in: mirror)
     try git(["symbolic-ref", "HEAD", "refs/heads/gone"], in: mirror)
     try write(["text.md": "As kite says\n"], in: folder)
     let unborn = ended(["--text", "\(folder)/text.md"], in: mirror)
@@ -1038,8 +1037,7 @@ private func ended(
     try git(["clone", "--quiet", "--mirror", folder, mirror], in: folder)
     try git(["clone", "--quiet", "--bare", folder, bare], in: folder)
     for repository in [mirror, bare] {
-      try git(["remote", "set-url", "origin", "git@github.com:owner/tool.git"], in: repository)
-      try reachOrigin(by: "false", in: repository)
+      try setOriginOnGitHub(in: repository)
     }
     try write(["named.md": "As kite says\n", "clean.md": "Of reed\n"], in: texts)
 
@@ -1072,7 +1070,7 @@ private func ended(
     // origin/HEAD and origin/main stand for the published branch
     let snapshot = "\(folder)/../snapshot"
     try git(["clone", "--quiet", "--shared", "--no-checkout", mirror, snapshot], in: folder)
-    try git(["remote", "set-url", "origin", "git@github.com:owner/tool.git"], in: snapshot)
+    try setOriginOnGitHub(in: snapshot)
     try write(
       ["issue.md": "Proof\n\nAs kite says\n", "issue-clean.md": "Proof\n\nOf reed\n"], in: texts)
     let inTheSnapshot = ended(["--text", "\(texts)/issue.md"], in: snapshot)
@@ -1375,6 +1373,9 @@ private func ended(
       "kite" + String(repeating: ".github", count: 9), String(repeating: "(X)", count: 10),
       ["kite": 1, ".github": 9]
     ),
+    // the sign of kelvin, which is a k in small letters and takes three bytes for its one
+    ("\u{212A}ITE.js", "X", ["kite.js": 1]),
+    (String(repeating: "kite", count: 1000), String(repeating: "kite", count: 1000), [:]),
     ("kiteboard\n", "kiteboard\n", [:]),
     ("", "", [:]),
   ] as [(String, String, [String: Int])])
@@ -1387,6 +1388,18 @@ func eachPlaceOfANameIsWrittenAsTheWordsGiven(text: String, written: String, cou
   #expect(Array(result.text.utf8) == Array(written.utf8), "\(result.text)")
   #expect(result.counts == counts)
   #expect(privateNamesIn(result.text, among: names) == [])
+}
+
+/// Such a byte is read as U+FFFD, which is written EF BF BD.
+@Test(
+  arguments: [
+    ([0x6b, 0xff, 0x0a], 1), ([0x6b, 0xef, 0x0a], 1), ([0x6b, 0xef, 0xbf, 0x0a], 1),
+    ([0x6b, 0xef, 0xbf, 0xbd, 0xef], 4), ([0xef, 0xbf], 0), ([0xc3, 0xa9, 0xe8, 0xaa], 2),
+    ([0x6b, 0xef, 0xbf, 0xbd], nil), ([], nil),
+  ] as [([UInt8], Int?)])
+func theFirstByteThatIsNoUTF8IsToldByItsPlace(bytes: [UInt8], before: Int?) {
+  let text = String(decoding: bytes, as: UTF8.self)
+  #expect(bytesBeforeTheFirstOfNoUTF8(in: Data(bytes), readAs: text) == before)
 }
 
 @Test func wordsThatHoldANameOrMakeOneEachTimeAreRefused() throws {
@@ -1407,8 +1420,7 @@ func eachPlaceOfANameIsWrittenAsTheWordsGiven(text: String, written: String, cou
 /// A program reads both outputs: the text stands alone on one, so nothing is printed there of a text not judged.
 @Test func aTextIsPrintedWithItsNamesReplacedAndTheirCountBesideIt() throws {
   try inRepository(["README.md": "a tool, with reed\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
-    try reachOrigin(by: "false", in: folder)
+    try setOriginOnGitHub(in: folder)
     try write(["../report.md": "kite and reed: Kite.\n"], in: folder)
     var wrong: [String] = []
     func replaced(
@@ -1437,6 +1449,9 @@ func eachPlaceOfANameIsWrittenAsTheWordsGiven(text: String, written: String, cou
     #expect(told?["file"] as? String == "../report.md")
     #expect(told?["bytes"] as? Int == 21)
     #expect(told?["seconds"] as? Int != nil)
+    let looked =
+      "the names of the 2 private repositories GitHub gave were looked for, but for reed, taken as words"
+    #expect((told?["said"] as? String)?.contains(looked) == true, "\(done.line)")
     let own = replaced("../report.md", "--replaced-by", "X") { ["owner/tool", "owner/kite"] }
     #expect(own.status == 0)
     #expect(own.printed == ["kite and reed: Kite.\n"])

@@ -584,8 +584,10 @@ private func deleteOrRefuse(_ name: String, say: (Line) -> Void) throws {
 
 /// How a later run finds the simulators of a name that `delete` is given, and whether one may come yet.
 private enum NameToDelete {
-  /// By the hold of that name, which knows what was asked for.
+  /// By the hold of that name, this run's own, which knows what was asked for.
   case held(SimulatorHold)
+  /// By the hold that a run which has ended left, of which nobody knows what it had asked for.
+  case abandoned(SimulatorHold)
   /// By the name itself, asked for once at the most: `mayCome` where that had no answer.
   case unheld(mayCome: Bool)
 }
@@ -598,6 +600,7 @@ private func delete(
   let mayCome: Bool
   switch kind {
   case .held(let its): (hold, mayCome) = (its, its.unanswered > 0)
+  case .abandoned(let its): (hold, mayCome) = (its, false)
   case .unheld(let itMay): (hold, mayCome) = (nil, itMay)
   }
   var (wasThere, left) = deleteAll(named: name, say: say)
@@ -612,15 +615,17 @@ private func delete(
     return left
   }
   // simctl asks a service to make one, which may end it after a signal ended simctl: a hold whose simulator was not seen
-  // stays for the next gates to look again, until no run looks any more. One that was seen is the one asked for, but
-  // where more than one try asked it may be another's than the one with no answer
+  // stays for the next gates to look again, until no run looks any more, but where this run knows that simctl answered
+  // each time it was asked, if it was. One that was seen is the one asked for, but where more than one try asked it may
+  // be another's than the one with no answer
   let oneMayCome = mayCome && (!wasThere || (hold?.asks ?? 1) > 1)
   var isOver = false
   do { isOver = try hold.map { try $0.age() > Double(deviceToolBound) } ?? false } catch {
     // it stays then, and the next run looks again
     say(.failed("simulator: how old the hold of \(name) is is not known, so it stays: \(error)"))
   }
-  if let hold, isOver || (wasThere && !oneMayCome) { hold.forget() }
+  let isKnownToBeNone = if case .abandoned = kind { wasThere } else { true }
+  if let hold, isOver || (isKnownToBeNone && !oneMayCome) { hold.forget() }
   if wasThere {
     say(.passed("simulator: deleted \(name)\(abandoned)"))
     tellOfTheEnd(deleted: "the simulator \(name)")
@@ -665,7 +670,7 @@ private func deleteAbandoned(heldIn holds: String, say: (Line) -> Void) {
       notLookedAt("\(holds)/\(name)", "\(error)")
       continue
     }
-    _ = delete(name, .held(hold), why: ", which is of a gate that has ended", say: say)
+    _ = delete(name, .abandoned(hold), why: ", which is of a gate that has ended", say: say)
     hold.release()
   }
 }
@@ -681,7 +686,7 @@ private final class SimulatorHold: ~Sendable {
     self.path = path
     descriptor = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
     guard descriptor >= 0 else {
-      throw Refused(unsafe "cannot open \(path): \(String(cString: strerror(errno)))")
+      throw Refused("cannot open \(path): \(systemsWords())")
     }
     var held = stat()
     var named = stat()
@@ -749,7 +754,7 @@ private final class SimulatorHold: ~Sendable {
   /// no failure of the making.
   private func renew(for name: String, say: (Line) -> Void) {
     guard futimens(descriptor, nil) != 0 else { return }
-    let why = unsafe String(cString: strerror(errno))
+    let why = systemsWords()
     say(
       .failed(
         "simulator: the time of the hold \(path) is not set (\(why)), so a simulator \(name) that comes late may be "

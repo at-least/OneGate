@@ -237,6 +237,15 @@ private let whereNoGateRan =
   ("todo once it ran", "none", "Gate: says todo once it ran"),
   ("swift test", "to be determined", "Untested: says to be determined"),
   ("swift test", "todo later", "Untested: says todo later"),
+  // marks round it that CharacterSet has for symbols, and that Markdown or a template writes
+  ("<to be written>", "none", "Gate: says <to be written>"),
+  ("swift test", "<TBD>", "Untested: says <TBD>"),
+  ("swift test", "<TODO>", "Untested: says <TODO>"),
+  ("`TODO`", "none", "Gate: says `TODO`"), ("swift test", "`TBD`", "Untested: says `TBD`"),
+  ("swift test", "**TBD**", "Untested: says **TBD**"),
+  ("swift test", "\u{201C}to be written\u{201D}", "Untested: says \u{201C}to be written\u{201D}"),
+  ("swift test", "~TODO~", "Untested: says ~TODO~"),
+  ("swift test", "=> TBD <=", "Untested: says => TBD <="),
 ])
 func aPlaceholderIsNoTrailer(gate: String, untested: String, said: String) throws {
   try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)\n\(attribution)"]) { folder in
@@ -249,8 +258,20 @@ func aPlaceholderIsNoTrailer(gate: String, untested: String, said: String) throw
   }
 }
 
+/// git reads a key with nothing after it as a trailer.
+@Test(arguments: [("", "none", "Gate"), ("swift test", "", "Untested")])
+func aTrailerWithNoValueIsToldAsEmpty(gate: String, untested: String, key: String) throws {
+  try withUnpushed(["Title\n\nGate: \(gate)\nUntested: \(untested)\n\(attribution)"]) { folder in
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    let line = try #require(refusal(folder)?.split(separator: "\n").first)
+    #expect(line.hasPrefix("commit \(short) Title: \(key): is empty: write "), "\(line)")
+    #expect(!line.contains("stands in place of"), "\(line)")
+  }
+}
+
 @Test(arguments: [
-  ("none", "none"), ("make test", "macOS"), ("swift test (exit 0: 12 tests)", "todo lists on iOS"),
+  ("none", "none"), ("make test", "macOS"), ("<none>", "`none`"),
+  ("swift test (exit 0: 12 tests)", "todo lists on iOS"),
   ("swift test (exit 0: 12 tests)", "MachineTests, to be written about nowhere"),
   ("swift test (exit 0: 12 tests)", "TODO comments in the editor"),
   ("swift test (exit 0: 12 tests)", "to be run on a Mac: the iOS tests"),

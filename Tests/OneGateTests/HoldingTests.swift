@@ -34,11 +34,11 @@ private func real(_ path: String, whichIs made: () throws -> Void) throws -> Str
     let held = try takeTheLock(path)
     defer { close(held) }
     let again = #expect(throws: Refused.self) { _ = try takeTheLock(path) }
-    let busy = unsafe String(cString: strerror(EWOULDBLOCK))
+    let busy = systemsWords(of: EWOULDBLOCK)
     #expect(again?.description == "the test does not get the lock \(path): \(busy)")
     // a folder is no file to be written
     let unopened = #expect(throws: Refused.self) { _ = try takeTheLock(home) }
-    let isAFolder = unsafe String(cString: strerror(EISDIR))
+    let isAFolder = systemsWords(of: EISDIR)
     #expect(unopened?.description == "the test cannot open the lock \(home): \(isAFolder)")
   }
 }
@@ -139,7 +139,7 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
         }, say: { said.append($0) }
       ) { said.append(.passed("worked")) }
     }
-    let words = unsafe String(cString: strerror(why))
+    let words = systemsWords(of: why)
     #expect(
       refused?.description.contains(/cannot hold [^ ]*\/a\.line\/[0-9]+-/) == true, "\(refused)")
     #expect(refused?.description.contains(": \(words): ") == true, "\(refused)")
@@ -283,7 +283,7 @@ private func descriptorsOfThisProcess(onTheFileOf descriptor: Int32) throws -> I
     let error = errno
     if error == EBADF { return nil }
     throw Refused(
-      unsafe "cannot read the file of the descriptor \(descriptor): \(String(cString: strerror(error)))"
+      "cannot read the file of the descriptor \(descriptor): \(systemsWords(of: error))"
     )
   }
   guard let wanted = try file(of: descriptor) else {

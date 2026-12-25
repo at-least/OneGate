@@ -256,7 +256,7 @@ struct RunByHand {
       return 1
     } catch {
       if let status = interruptedStatus { return status }
-      say(.failed("gate: \(error)"))
+      say(.failed("gate: \(saidOfAnEnd(by: error))"))
       return 1
     }
   }

@@ -5,7 +5,8 @@ let rangeReviewBound = 90 * 60
 
 /// The end of the prompt of a review of `commit` of `clone` whose copy the reviewer builds in: what it may do there, and
 /// how each point is written, which OneGate reads. The tests are run by the program whose description the commit has, as a
-/// repository that has not moved from the former one is reviewed too.
+/// repository that has not moved from the former one is reviewed too, and by hand: a run by hand is the machine's own and in
+/// no container (`RunByHand`), where `--all` makes one on Linux by docker, which no sandbox has.
 func howToReviewInACopy(of commit: String, in clone: String, closed: ClosedHosts?) throws -> String
 {
   let holding = try Repository(holding: clone)
@@ -16,7 +17,8 @@ func howToReviewInACopy(of commit: String, in clone: String, closed: ClosedHosts
     The folder is yours to build and write in, and the tools of this machine are on the PATH. Prove a point by running \
     it where you can, and say in it the command and the end of its output, or that you ran none and why. A repository \
     with a \(file) runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and `\(program) test \
-    --all` runs every one, which may take longer than you have. You are in a sandbox with the internet and without docker, \
+    <part>` runs every check and step of a part, which may take longer than you have; `\(program) test --all` does not run \
+    here, as it needs docker. You are in a sandbox with the internet and without docker, \
     keys and the services of this machine: a test that fails for want of those is no fault of what you review.\(closed.map { "\n\n\($0.told)" } ?? "")
 
     Write each point as a file of its own: /review/found/<n>.md, numbered from 1, its first line `# <one-line \

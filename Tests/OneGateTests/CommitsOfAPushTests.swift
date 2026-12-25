@@ -40,8 +40,7 @@ private struct Ended {
 /// A clone of a public repository whose origin holds its first commit.
 private func inAClone(_ work: (String) throws -> Void) throws {
   try inRepository(["README.md": "a tool\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
-    try git(["config", "core.sshCommand", "false"], in: folder)
+    try setOriginOnGitHub(in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try work(folder)
   }

@@ -11,7 +11,7 @@ package let markOfWhatStays = ".one-gate-keeps"
 func keep(_ folder: String) -> String {
   if unsafe mkdir("\(folder)\(markOfWhatStays)", 0o700) == 0 || errno == EEXIST { return "" }
   return
-    "; it goes as the run ends, as it cannot be marked as one that stays: \(wordsOfTheSystem())"
+    "; it goes as the run ends, as it cannot be marked as one that stays: \(systemsWords())"
 }
 
 /// Which folder one is, whatever its name: no other on the machine has both while it is there.
@@ -60,7 +60,7 @@ func removeFolder(
   let parent = unsafe open(holding, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
   guard parent >= 0 else {
     if errno == ENOENT { return true }
-    throw Refused("\(holding), which holds it, cannot be opened: \(wordsOfTheSystem())")
+    throw Refused("\(holding), which holds it, cannot be opened: \(systemsWords())")
   }
   defer { close(parent) }
   var removal = Removal(
@@ -72,8 +72,6 @@ func removeFolder(
   throw Refused(removal.left.said(of: folder))
 }
 
-private func wordsOfTheSystem() -> String { unsafe String(cString: strerror(errno)) }
-
 /// A call that the system refused as this user has no right to it, in its words after what was asked.
 struct DeniedByTheSystem: Error, CustomStringConvertible {
   let description: String
@@ -81,7 +79,7 @@ struct DeniedByTheSystem: Error, CustomStringConvertible {
   /// Of the call that has just failed: any other failure is a `Refused` in the same words.
   static func orRefused(_ beginning: String = "") -> any Error {
     let isDenied = errno == EACCES || errno == EPERM
-    let words = beginning + wordsOfTheSystem()
+    let words = beginning + systemsWords()
     return isDenied ? DeniedByTheSystem(description: words) : Refused(words)
   }
 }
@@ -135,7 +133,7 @@ private func mount(of descriptor: Int32) throws -> UInt64 {
     let file = "/proc/self/fdinfo/\(descriptor)"
     let information = unsafe open(file, O_RDONLY | O_CLOEXEC)
     guard information >= 0 else {
-      throw Refused("\(file), which tells its mount, cannot be opened: \(wordsOfTheSystem())")
+      throw Refused("\(file), which tells its mount, cannot be opened: \(systemsWords())")
     }
     defer { close(information) }
     // pos, flags, mnt_id and ino, a line each
@@ -149,7 +147,7 @@ private func mount(of descriptor: Int32) throws -> UInt64 {
   #else
     var its = stat()
     guard unsafe fstat(descriptor, &its) == 0 else {
-      throw Refused("the device it is on cannot be told: \(wordsOfTheSystem())")
+      throw Refused("the device it is on cannot be told: \(systemsWords())")
     }
     return UInt64(bitPattern: Int64(its.st_dev))
   #endif
@@ -168,7 +166,7 @@ func eachName(inFolderOf descriptor: Int32, _ look: (_ name: [CChar]) -> Bool) t
 /// to read the folder alone, where the other asks for that to look into it too.
 func eachName(closing own: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
   guard let listing = unsafe fdopendir(own) else {
-    let why = wordsOfTheSystem()
+    let why = systemsWords()
     close(own)
     throw Refused("it cannot be listed: \(why)")
   }
@@ -179,7 +177,7 @@ func eachName(closing own: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
   while true {
     errno = 0
     guard let entry = unsafe readdir(listing) else {
-      if errno != 0 { throw Refused("it cannot be listed to its end: \(wordsOfTheSystem())") }
+      if errno != 0 { throw Refused("it cannot be listed to its end: \(systemsWords())") }
       return
     }
     // read where it stands: a copy of the entry would read past the end of a short one
@@ -256,7 +254,7 @@ private struct Removal {
     guard unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0 else {
       // whose it is cannot be told
       return errno == ENOENT
-        ? true : leave(path, because: Refused(wordsOfTheSystem()), of: geteuid())
+        ? true : leave(path, because: Refused(systemsWords()), of: geteuid())
     }
     if let identity, identity != IdentityOfAFolder(its) { return true }
     guard its.st_mode & S_IFMT == S_IFDIR else {
@@ -367,7 +365,7 @@ private struct Removal {
   private func identity(of descriptor: Int32) throws -> IdentityOfAFolder {
     var its = stat()
     guard unsafe fstat(descriptor, &its) == 0 else {
-      throw Refused("which folder it is cannot be told: \(wordsOfTheSystem())")
+      throw Refused("which folder it is cannot be told: \(systemsWords())")
     }
     return IdentityOfAFolder(its)
   }

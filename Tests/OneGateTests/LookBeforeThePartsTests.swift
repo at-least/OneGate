@@ -28,9 +28,7 @@ private func withCloneOfGitHubs(
   _ files: [String: String], _ work: (String) throws -> Void
 ) throws {
   try inRepository(files) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
-    // no test asks GitHub
-    try git(["config", "core.sshCommand", "false"], in: folder)
+    try setOriginOnGitHub("git@github.com:owner/app.git", in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     try work(folder)
   }

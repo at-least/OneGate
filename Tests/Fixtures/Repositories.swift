@@ -41,6 +41,18 @@ private func gitWords(_ words: [String], in folder: String) -> [String] {
     + ["-c", "commit.gpgsign=false"] + words
 }
 
+/// Gives a repository an origin at GitHub, in place of the one it has, that git cannot ask: no test asks the network. What
+/// is judged by the origin's address reads it, and a question of git's to it ends at once, unanswered.
+public func setOriginOnGitHub(
+  _ address: String = "git@github.com:owner/tool.git", in folder: String
+) throws {
+  let has = try gitAnswer(["remote"], in: folder).split(whereSeparator: \.isNewline)
+    .contains("origin")
+  try git(["remote", has ? "set-url" : "add", "origin", address], in: folder)
+  try git(["config", "core.sshCommand", "false"], in: folder)
+  try git(["config", "protocol.https.allow", "never"], in: folder)
+}
+
 public func commit(_ message: String, in folder: String) throws {
   try git(["add", "--all"], in: folder)
   try git(["commit", "--quiet", "--message", message], in: folder)

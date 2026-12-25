@@ -174,7 +174,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
       #expect(text == "one-gate: \(refusal) \(name) 'iPhone 17 $x' -- '{udid}'", "\(text)")
     }
     // what a run that nobody watches looks at before the description
-    try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
+    try setOriginOnGitHub("git@github.com:owner/app.git", in: folder)
     let unattended = try oneGateOnAMachineOfItsOwn(
       "test", "--all", "--note", "--unattended", in: folder)
     // it ends as one that lacks what it needs, so nothing is noted on the commit

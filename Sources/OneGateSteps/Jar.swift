@@ -46,7 +46,7 @@ package struct Jar: Sendable {
       )
     }
     guard unsafe rename(part, kept) == 0 else {
-      throw Refused(unsafe "\(kept) cannot be kept: \(String(cString: strerror(errno)))")
+      throw Refused("\(kept) cannot be kept: \(systemsWords())")
     }
     return kept
   }

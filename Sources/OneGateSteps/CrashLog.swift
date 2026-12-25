@@ -155,7 +155,7 @@ extension CrashesInTheLog {
     // fails for another user or tells of nothing is not known, and nothing may not be taken for no crash
     guard unsafe access(questions.filesOfTheLog, R_OK) == 0 else {
       throw Refused(
-        unsafe "this process may not read \(questions.filesOfTheLog), which macOS lets its administrators alone read, and which a sandbox may hide: \(String(cString: strerror(errno)))"
+        "this process may not read \(questions.filesOfTheLog), which macOS lets its administrators alone read, and which a sandbox may hide: \(systemsWords())"
       )
     }
     self = try reading(

@@ -67,7 +67,7 @@ private func looked(
 /// the four that ask of each further 500 whether a .gitattributes names git-crypt.
 @Test func aPushOfManyCommitsIsReadInOneCallThatAsksGitHubOnce() throws {
   try inRepository(["README.md": "a tool\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+    try setOriginOnGitHub(in: folder)
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     let commits = try addCommits(
       600, first: "let key = \"\(madeUpToken)\"", last: "a\nas kite says", in: folder)
@@ -167,7 +167,7 @@ private func memoryHeld(
       ], in: folder)
     try makeExecutable("\(folder)/../bin/gh")
     if text.names {
-      try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+      try setOriginOnGitHub(in: folder)
       try git(["update-ref", "refs/remotes/origin/main", "HEAD~1"], in: folder)
     }
     let programs = ProcessInfo.processInfo.environment["PATH"] ?? ""

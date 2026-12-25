@@ -389,6 +389,26 @@ func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) 
   }
 }
 
+/// Whatever a comment is written in, GitHub is given the workflow, and one that is not read is not known to be right.
+@Test func aWorkflowThatIsNoUTF8OrIsNotReadIsNotPassedOver() throws {
+  try inFolder { folder in
+    let place = "\(folder)/.github/workflows/gate.yml"
+    func check() throws {
+      try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.linux])
+    }
+    try check()
+    try write([".github/workflows/gate.yml": ""], in: folder)
+    try (Data([0x23, 0x20, 0xE9, 0x0A]) + Data("on: pull_request\njobs: {}\n".utf8)).write(
+      to: URL(fileURLWithPath: place))
+    let refused = #expect(throws: Refused.self) { try check() }
+    #expect(refused?.description.contains("names pull_request") == true, "\(refused as Any)")
+    // what stands there is no file to read
+    try FileManager.default.removeItem(atPath: place)
+    try write([".github/workflows/gate.yml/a": ""], in: folder)
+    #expect(throws: NotRead.self) { try check() }
+  }
+}
+
 /// A gate of macOS alone has no workflow, as GitHub's machines run Linux alone.
 @Test func aWorkflowOfAGateOfMacOSAloneIsRefused() throws {
   try inRepository([".github/workflows/gate.yml": gateWorkflow()]) { folder in
@@ -408,7 +428,7 @@ private let renamedFromApp = PrivateRepository(
 /// where GitHub lists nothing the check says so and passes.
 @Test func aWorkflowOfAPrivateRepositoryIsRefused() throws {
   try inRepository([".github/workflows/gate.yml": gateWorkflow()]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
+    try setOriginOnGitHub("git@github.com:owner/app.git", in: folder)
     var said: [String] = []
     func check(_ listed: @escaping () throws -> [PrivateRepository]) throws {
       try refuseAWorkflowOfAPrivateRepository(
@@ -457,7 +477,7 @@ private let renamedFromApp = PrivateRepository(
     }
     try check()
     #expect(said.last?.contains("origin is no repository on GitHub") == true, "\(said)")
-    try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
+    try setOriginOnGitHub("git@github.com:owner/app.git", in: folder)
     try check(on: [.macOS])
     #expect(said.last?.contains("the gate names no Linux") == true, "\(said)")
     #expect(asked == 0, "GitHub is asked where its answer decides alone")
@@ -503,7 +523,7 @@ private let renamedFromApp = PrivateRepository(
 /// The gate asks GitHub once in a run, for the workflow and for the private repositories' names alike.
 @Test func aRunAsksGitHubOnceForThePrivateRepositories() throws {
   try inRepository(["src": "1\n"]) { folder in
-    try git(["remote", "add", "origin", "git@github.com:owner/app.git"], in: folder)
+    try setOriginOnGitHub("git@github.com:owner/app.git", in: folder)
     func end(_ listed: [PrivateRepository]) -> (status: Int32, asked: Int, said: String) {
       var asked = 0
       var said: [Line] = []
