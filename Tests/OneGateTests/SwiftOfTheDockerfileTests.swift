@@ -5,8 +5,8 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
-/// Which Swift a whole run on Linux is of, by its Dockerfile alone or by the image built from it, and which recorded
-/// passes count for it.
+/// Which Swift a whole run on Linux is of, by its Dockerfile alone or by the image built from it, which recorded passes
+/// count for it, and what is held to it where the machine has another.
 
 /// Puts a program of the shell's lines `script` first on the PATH of this whole process, a test's own
 /// (`processExitsWith`), so that a test meets it in place of the machine's.
@@ -204,6 +204,181 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
         let ofToday = try run(printing: "6.5-dev (LLVM 2a9d, Swift 0d9f)")
         try #require(ofToday.status == 3, "\(ofToday)")
         try #require(ofToday.calls.contains("\nrun --name "), "\(ofToday)")
+      }
+    }
+  }
+
+  /// A package with a manifest for the image's Swift, which this machine's does not read: a file of that one goes through
+  /// the look before the container and the one in there, by the image's Swift, and a file of the machine's is refused by the
+  /// second alone, with the Swift to mend it by. One that is of neither is refused before the image is built. In a process
+  /// of its own, on whose PATH a swift is put that answers its version alone.
+  @Test func pinsAreHeldToTheManifestThatTheSwiftOfTheContainerReads() async {
+    await #expect(processExitsWith: .success) {
+      let manifests = [
+        "Package.swift": "// swift-tools-version: 6.2\n",
+        "Package@swift-6.4.swift": "// swift-tools-version: 6.2\n// of the image\n",
+      ]
+      try inRepository(manifests) { folder in
+        let bin = "\(folder)/../bin"
+        try putOnThePath("swift", "cat \"${0%/*}\"/version", in: bin)
+        func by(_ swift: String) throws {
+          try write(["version": "Swift version \(swift) (swift-\(swift)-RELEASE)\n"], in: bin)
+        }
+        func pin(to hash: String) throws {
+          try write(
+            ["Package.resolved": "{\"originHash\": \"\(hash)\", \"pins\": [], \"version\": 3}\n"],
+            in: folder)
+        }
+        /// The gate goes on to the Dockerfile, which is not there, where this look refuses nothing.
+        func outside() throws -> String {
+          try by("6.5.0")
+          var said: [Line] = []
+          let status = gateRun(
+            ["test", "--all"], on: [.linux], repository: folder, inAContainer: false,
+            say: { said.append($0) }, privateRepositories: { [] }
+          ) { [Part("src") { (steps) throws(PartStopped) in try steps.step("unit") {} }] }
+          try #require(status == 1, "\(said)")
+          return "\(said)"
+        }
+        func inside() throws -> String? {
+          try by("6.4.3")
+          do {
+            try refusePinsOfAnotherManifest(repository: folder, frozen: [])
+            return nil
+          } catch let refused as Refused { return "\(refused)" }
+        }
+        func isLeft(_ manifest: String) -> String {
+          "gate: Package.resolved is of \(manifest): whether the container"
+        }
+        let goesOn = "one-gate.Dockerfile is not there"
+
+        try pin(to: try sha256(of: "\(folder)/Package@swift-6.4.swift"))
+        let ofTheImages = try outside()
+        try #require(ofTheImages.contains(isLeft("Package@swift-6.4.swift")), "\(ofTheImages)")
+        try #require(ofTheImages.contains(goesOn), "\(ofTheImages)")
+        let held = try inside()
+        try #require(held == nil, "\(held ?? "")")
+
+        try pin(to: try sha256(of: "\(folder)/Package.swift"))
+        let ofTheMachines = try outside()
+        try #require(ofTheMachines.contains(isLeft("Package.swift")), "\(ofTheMachines)")
+        try #require(ofTheMachines.contains(goesOn), "\(ofTheMachines)")
+        let refused = try #require(try inside())
+        try #require(refused.contains("the SHA-256 of the Package@swift-6.4.swift beside it is "))
+        try #require(
+          refused.contains(
+            ": by Swift 6.4.3, as another version may read another manifest here and write the hash of that (a file is of "
+              + "one manifest alone: where a machine that runs the gate and the image of one-gate.Dockerfile have two "
+              + "versions that read different ones, give both the same version), run: if [ -e "),
+          "\(refused)")
+
+        try pin(to: "00")
+        let ofNeither = try outside()
+        try #require(!ofNeither.contains(goesOn), "\(ofNeither)")
+        try #require(
+          ofNeither.contains(
+            #/its originHash is 00…, and the SHA-256 of the Package\.swift beside it is [0-9a-f]+…, the SHA-256 of the Package@swift-6\.4\.swift beside it is [0-9a-f]+…: by the Swift that builds the steps, in a full run on Linux that of the image of one-gate\.Dockerfile, as /#
+          ), "\(ofNeither)")
+
+        // which of the two is read is not known, and SwiftPM writes no hash for one of them
+        try write(["Package.swift": "// swift-tools-version: 5.9\n"], in: folder)
+        let ofAnOldOne = try outside()
+        try #require(
+          ofAnOldOne.contains(
+            ": where that Swift reads Package.swift, raise the swift-tools-version of Package.swift to 5.10 or later first, "
+              + "as SwiftPM writes no originHash for 5.9, then by the Swift that builds the steps, "
+          ),
+          "\(ofAnOldOne)")
+      }
+    }
+  }
+
+  /// This machine's SwiftPM reads a manifest that takes nothing, and the pins are of the one the image's Swift reads: what
+  /// they name is fetched for the container all the same, a version that came since the last fetch too, and the container is
+  /// given the file as the commit has it. SwiftPM itself is asked, with a git that finds the package's address in a folder:
+  /// first that of the pins, then that of the mirror which the package configures for it alone. A file whose name only ends
+  /// as that of the pins names an address no git finds, and is not fetched by.
+  /// In a process of its own, as it puts a docker first on the PATH of the whole process and gives it another home.
+  @Test func thePackagesReadWithAKeyAreThoseThePinsNameWhicheverManifestIsReadHere() async {
+    await #expect(processExitsWith: .success) {
+      let docker = """
+        home=${0%/bin/*}
+        case "$1 $2" in
+          "info "*) echo systemd ;;
+          "build "*)
+            while [ "$1" != --iidfile ]; do shift; done
+            echo sha256:made >"$2" ;;
+          "run --rm")
+            case "$*" in *" cat "*) echo "root:x:0:0" ;; *) echo "Swift version 6.0.1" ;; esac ;;
+          "run --name") cp "$home"/.cache/one-gate/containers/*/checkout/Package.resolved "$home/given"; exit 3 ;;
+          "rm --force") echo "$4" ;;
+        esac
+        """
+      let running = try versionOfTheSwift(printing: try answer(["swift", "--version"]))
+      let address = "git@example.com:o/kit.git"
+      let mirror = "git@example.com:mirror/kit.git"
+      func pins(at revision: String, version: String, of address: String, hash: String) -> String {
+        #"{"originHash": "\#(hash)", "pins": [{"identity": "kit", "kind": "remoteSourceControl", "#
+          + #""location": "\#(address)", "state": {"revision": "\#(revision)", "version": "\#(version)"}}], "#
+          + #""version": 3}"#
+      }
+      func manifest(taking packages: String) -> String {
+        "// swift-tools-version: 6.0\nimport PackageDescription\n"
+          + "let package = Package(name: \"P\", dependencies: [\(packages)])\n"
+      }
+      let own = "Package@swift-\(running.0).\(running.1).swift"
+      try inRepository([
+        containerFile: "FROM swift:6.0.1-trixie\n", own: manifest(taking: ""),
+        "Package.swift": manifest(taking: ".package(url: \"\(address)\", from: \"1.0.0\")"),
+        "OldPackage.resolved": pins(
+          at: String(repeating: "0", count: 40), version: "1.0.0", of: "git@example.com:o/gone.git",
+          hash: "00"),
+      ]) { folder in
+        let home = "\((folder as NSString).deletingLastPathComponent)/home"
+        let kit = "\(home)/kit"
+        try write(
+          [
+            "kit/Package.swift":
+              "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"kit\")\n"
+          ], in: home)
+        try git(["init", "--quiet"], in: kit)
+        try commit("first", in: kit)
+        try putOnThePath("docker", docker, in: "\(home)/bin")
+        for name in ["HOME", "CFFIXED_USER_HOME"] { unsafe setenv(name, home, 1) }
+        unsafe setenv("GIT_CONFIG_GLOBAL", "\(home)/gitconfig", 1)
+        let repository = try Repository(holding: folder)
+        for (version, found) in [("1.0.0", address), ("1.1.0", address), ("1.2.0", mirror)] {
+          try write(["gitconfig": "[url \"\(kit)\"]\n\tinsteadOf = \(found)\n"], in: home)
+          if found == mirror {
+            try write(
+              [
+                ".swiftpm/configuration/mirrors.json":
+                  #"{"object": [{"mirror": "\#(mirror)", "original": "\#(address)"}], "version": 1}"#
+              ], in: folder)
+          }
+          try git(["commit", "--quiet", "--allow-empty", "--message", version], in: kit)
+          try git(["tag", version], in: kit)
+          let revision = try gitAnswer(["rev-parse", "HEAD"], in: kit)
+          let pins = pins(
+            at: revision, version: version, of: address,
+            hash: try sha256(of: "\(folder)/Package.swift"))
+          try write(["Package.resolved": pins], in: folder)
+          var said: [Line] = []
+          let ran = try runInAContainer(
+            repository: repository, names: ["src"], program: { "/bin/sh" },
+            say: { said.append($0) })
+          try #require(ran.status == 3, "\(said)")
+          try #require(
+            "\(said)".contains("fetched the packages of Package.resolved for the container"))
+          let given = try? String(contentsOfFile: "\(home)/given", encoding: .utf8)
+          try #require(given == pins, "the container was given \(given ?? "no such file"): \(said)")
+          let fetched = "\(try repository.recordFile(of: "packages"))/repositories"
+          let held = try FileManager.default.contentsOfDirectory(atPath: fetched)
+            .filter { $0.hasPrefix("kit-") }.map {
+              try gitAttempt(["cat-file", "-e", revision], in: "\(fetched)/\($0)").end
+            }
+          try #require(held.contains(.exited(0)), "\(version): \(said)")
+        }
       }
     }
   }

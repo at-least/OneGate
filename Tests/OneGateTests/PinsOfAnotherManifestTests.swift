@@ -835,6 +835,27 @@ func theHashIsOfTheManifestSwiftPMReads(isOfThisSwift: Bool, tools: String, isRe
   }
 }
 
+/// A layout writes a manifest that no Swift here reads, as one for the Swift of a container: the pins that were of it are
+/// told as stale by that, though this machine's SwiftPM never went by them.
+@Test func pinsOfAManifestForAnotherSwiftAreStaleOnceALayoutWroteIt() throws {
+  let other = "Package@swift-99.0.swift"
+  let tools = "// swift-tools-version: 6.2\n"
+  try inRepository(["Package.swift": tools, other: "\(tools)// of 99\n"]) { folder in
+    let hash = try sha256(of: "\(folder)/\(other)")
+    try write(
+      ["Package.resolved": #"{"originHash": "\#(hash)", "pins": [], "version": 3}"#], in: folder)
+    let before = try PinsBeforeALayout(in: folder, frozen: [])
+    var said: [Line] = []
+    #expect(try !before.sayWhichAreStaleNow { said.append($0) })
+    #expect(said.isEmpty, "\(said)")
+    try write([other: "\(tools)// of 99, laid out\n"], in: folder)
+    #expect(try before.sayWhichAreStaleNow { said.append($0) })
+    #expect(said.count == 1, "\(said)")
+    #expect(
+      "\(said)".contains("the manifest beside each of these changed during this run"), "\(said)")
+  }
+}
+
 /// As `ManifestLoader.findManifest` of SwiftPM chooses, for versions of Swift that are not installed.
 @Test func theManifestOfAVersionIsChosenAsSwiftPMDoes() throws {
   func read(_ others: [String: String], regular: String = "6.0", by swift: SwiftVersionNumbers)

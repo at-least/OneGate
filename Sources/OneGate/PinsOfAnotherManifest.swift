@@ -11,9 +11,14 @@ typealias SwiftVersionNumbers = (Int, Int, Int)
 /// One with no `Package.swift` beside it is an Xcode project's or workspace's, whose `originHash` is of no manifest. Either
 /// file may be a link, as SwiftPM reads through it. One that git-crypt keeps encrypted here is refused with the words to
 /// unlock it, as a command that makes a file anew would put another in place of one that may be right.
-func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws {
+///
+/// `reader` is the Swift the file is held to, the one that builds the steps. Where that is not known yet, a file that is
+/// of any manifest there stands.
+func refusePinsOfAnotherManifest(
+  repository: String, frozen: Set<String>, readBy reader: ReaderOfAManifest = .theSwiftThatRuns
+) throws {
   let (read, locked) = try pinsBesideAManifest(repository: repository, frozen: frozen)
-  let stale = try read.compactMap { try stalePins($0, repository: repository) }
+  let stale = try read.compactMap { try stalePins($0, repository: repository, readBy: reader) }
   var refused = locked.map {
     "\($0): it cannot be read, and SwiftPM stops at it, as git-crypt encrypts it and this checkout is locked: unlock it by "
       + "git-crypt unlock, or git-crypt unlock <the key's file> where its key is in a file, and do not delete it, as what "
@@ -21,6 +26,61 @@ func refusePinsOfAnotherManifest(repository: String, frozen: Set<String>) throws
   }
   if !stale.isEmpty { refused.append(saidOf(stale)) }
   if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
+}
+
+/// Whose choice among a package's manifests a `Package.resolved` is held to.
+enum ReaderOfAManifest {
+  /// The one on the PATH, which builds the steps where the gate runs them itself.
+  case theSwiftThatRuns
+  /// One whose version is not known here, as before the image of a whole run on Linux is built.
+  case oneNotKnownHere
+
+  /// The manifests in `folder` that it may read, the one alone where it is known which.
+  fileprivate func manifests(in folder: String) throws -> [String] {
+    switch self {
+    case .theSwiftThatRuns: [try manifestSwiftPMReads(in: folder)]
+    case .oneNotKnownHere: ["Package.swift"] + (try manifestsOfAVersion(in: folder)).map(\.name)
+    }
+  }
+
+  /// As a refusal names it.
+  fileprivate func said() throws -> String {
+    switch self {
+    case .theSwiftThatRuns:
+      let version = try versionOfTheSwiftThatRuns()
+      return "Swift \(version.0).\(version.1).\(version.2),"
+    case .oneNotKnownHere:
+      return
+        "the Swift that builds the steps, in a full run on Linux that of the image of \(containerFile),"
+    }
+  }
+}
+
+/// The look before the container of a whole run, whose Swift may be another than this machine's. A package with a
+/// `Package@swift-….swift` may have another manifest for each, so what is refused here is wrong whichever is read, and which
+/// one the file is to be of is left to the look at the standard in the container. That is said of each such file. No
+/// version is read of `containerFile`, as a line of it may install another Swift over its image's, and then no file would
+/// pass both looks.
+func refusePinsOfNoManifest(
+  repository: String, frozen: Set<String>, say: (Line) -> Void
+) throws {
+  try refusePinsOfAnotherManifest(
+    repository: repository, frozen: frozen, readBy: .oneNotKnownHere)
+  for pins in try pinsBesideAManifest(repository: repository, frozen: frozen).read {
+    let package = folder(of: pins, in: repository)
+    if try manifestsOfAVersion(in: package).isEmpty { continue }
+    let its = try JSONDecoder().decode(
+      FormAndHash.self, from: try bytes(ofFile: "\(repository)/\(pins)")
+    ).originHash
+    let manifest = try ReaderOfAManifest.oneNotKnownHere.manifests(in: package).first {
+      try sha256(of: "\(package)/\($0)") == its
+    }
+    say(
+      .passed(
+        "gate: \(pins) is of \(manifest ?? "a manifest that changed meanwhile"): whether the container's Swift reads that "
+          + "one is not known before its image is built, so the check of the standard in the container decides it"
+      ))
+  }
 }
 
 /// Each `Package.resolved` that is to be of the `Package.swift` beside it, and those of them that git-crypt keeps encrypted
@@ -72,24 +132,33 @@ private func saidOf(_ stale: [StalePins]) -> String {
 struct PinsBeforeALayout {
   private let repository: String
   private let frozen: Set<String>
-  /// The SHA-256 of the manifest beside each, by the pins' file.
-  private let manifests: [String: String]
+  /// The SHA-256 of each manifest beside each, by the pins' file: one that another Swift reads, as a container's, is laid
+  /// out too.
+  private let manifests: [String: [String]]
   private let stale: Set<String>
 
   init(in repository: String, frozen: Set<String>) throws {
     (self.repository, self.frozen) = (repository, frozen)
     let read = try pinsBesideAManifest(repository: repository, frozen: frozen).read
     manifests = try Self.hashesOfTheManifests(beside: read, in: repository)
-    stale = Set(try read.compactMap { try stalePins($0, repository: repository)?.file })
+    stale = Set(
+      try read.compactMap {
+        try stalePins($0, repository: repository, readBy: .oneNotKnownHere)?.file
+      })
   }
 
   private static func hashesOfTheManifests(
     beside pins: [String], in repository: String
-  ) throws -> [String: String] {
+  ) throws -> [String: [String]] {
     try Dictionary(
       uniqueKeysWithValues: pins.map { file in
         let package = folder(of: file, in: repository)
-        return (file, try sha256(of: "\(package)/\(try manifestSwiftPMReads(in: package))"))
+        return (
+          file,
+          try ReaderOfAManifest.oneNotKnownHere.manifests(in: package).map {
+            try sha256(of: "\(package)/\($0)")
+          }
+        )
       })
   }
 
@@ -99,7 +168,9 @@ struct PinsBeforeALayout {
     let read = try pinsBesideAManifest(repository: repository, frozen: frozen).read
     let now = try Self.hashesOfTheManifests(beside: read, in: repository)
     if now == manifests { return false }
-    let staleNow = try read.compactMap { try stalePins($0, repository: repository) }
+    let staleNow = try read.compactMap {
+      try stalePins($0, repository: repository, readBy: .oneNotKnownHere)
+    }
     let made = staleNow.filter { !stale.contains($0.file) }
     let before = staleNow.filter { stale.contains($0.file) }
     if !made.isEmpty {
@@ -129,30 +200,46 @@ private func isLockedByGitCrypt(_ file: String) throws -> Bool {
   try bytes(ofFile: file).starts(with: Data("\0GITCRYPT\0".utf8))
 }
 
-/// The file `pins` with what is wrong with it; nil where SwiftPM goes by it.
-private func stalePins(_ pins: String, repository: String) throws -> StalePins? {
+/// The file `pins` with what is wrong with it; nil where SwiftPM goes by it, as `reader` runs it.
+private func stalePins(
+  _ pins: String, repository: String, readBy reader: ReaderOfAManifest = .theSwiftThatRuns
+) throws -> StalePins? {
   let package = folder(of: pins, in: repository)
-  let manifest = try manifestSwiftPMReads(in: package)
-  let now = try sha256(of: "\(package)/\(manifest)")
+  let manifests = try reader.manifests(in: package).map {
+    (name: $0, hash: try sha256(of: "\(package)/\($0)"))
+  }
   let text = try bytes(ofFile: "\(repository)/\(pins)")
   // a newer SwiftPM's form, whose pins are not known here, passes by its hash alone
   if let its = try? JSONDecoder().decode(FormAndHash.self, from: text), its.version > 3,
-    its.originHash == now
+    manifests.contains(where: { $0.hash == its.originHash })
   {
     return nil
   }
   let read = originHash(in: text)
-  if case .hash(now) = read { return nil }
-  let version = try toolsVersion(ofManifest: "\(package)/\(manifest)")
+  if case .hash(let its) = read, manifests.contains(where: { $0.hash == its }) { return nil }
   // SwiftPM writes the form a manifest's tools version had, and the one with the hash came after 5.9
+  let old = try manifests.map {
+    (name: $0.name, tools: try toolsVersion(ofManifest: "\(package)/\($0.name)"))
+  }.filter { $0.tools <= (5, 9, 0) }
+  let names = old.map(\.name).joined(separator: " or ")
   let raised =
-    version > (5, 9, 0)
+    old.isEmpty
     ? ""
-    : "raise the swift-tools-version of \(manifest) to 5.10 or later first, as SwiftPM writes no originHash for "
-      + "\(version.0).\(version.1), then "
+    : (old.count == manifests.count ? "" : "where that Swift reads \(names), ")
+      + "raise the swift-tools-version of \(names) to 5.10 or later first, as SwiftPM writes no originHash for "
+      + old.map { "\($0.tools.0).\($0.tools.1)" }.joined(separator: " or ") + ", then "
+  let by =
+    try manifestsOfAVersion(in: package).isEmpty
+    ? ""
+    : "by \(try reader.said()) as another version may read another manifest here and write the hash of that (a file is of "
+      + "one manifest alone: where a machine that runs the gate and the image of \(containerFile) have two versions that "
+      + "read different ones, give both the same version), "
   let linkedTo = try? FileManager.default.destinationOfSymbolicLink(
     atPath: "\(repository)/\(pins)")
-  let ofTheManifest = "and the SHA-256 of the \(manifest) beside it is \(now.prefix(12))…"
+  let ofTheManifest =
+    "and "
+    + manifests.map { "the SHA-256 of the \($0.name) beside it is \($0.hash.prefix(12))…" }
+    .joined(separator: ", ")
   let found: String
   switch read {
   case .notRead(let error):
@@ -160,7 +247,7 @@ private func stalePins(_ pins: String, repository: String) throws -> StalePins? 
       try isASecretOfGitCrypts(pins, repository: repository)
       ? "the reason is not shown, as git-crypt encrypts the file and the reason may hold a value of a pin"
       : error
-    let mend = wordsForPinsThatCannotBeRead(pins, linkedTo: linkedTo, raised: raised)
+    let mend = wordsForPinsThatCannotBeRead(pins, linkedTo: linkedTo, first: raised + by)
     return StalePins(
       file: pins,
       line: "\(pins): it cannot be read, and SwiftPM stops at it (\(why)): \(mend)",
@@ -178,7 +265,8 @@ private func stalePins(_ pins: String, repository: String) throws -> StalePins? 
   let command = commandKeepingTheVersions(of: pins, isALink: linkedTo != nil)
   return StalePins(
     file: pins,
-    line: "\(pins): \(found)\(ofTheLink): \(raised)\(raised.isEmpty ? "" : "run: ")\(command)",
+    line:
+      "\(pins): \(found)\(ofTheLink): \(raised)\(by)\((raised + by).isEmpty ? "" : "run: ")\(command)",
     keepsVersions: true
   )
 }
@@ -218,9 +306,10 @@ private func commandKeepingTheVersions(of pins: String, isALink: Bool) -> String
     ]).joined(separator: " && ")
 }
 
-/// With neither the file nor a build folder SwiftPM takes the newest version of each package.
+/// With neither the file nor a build folder SwiftPM takes the newest version of each package. `first` is what goes before
+/// the command.
 private func wordsForPinsThatCannotBeRead(
-  _ pins: String, linkedTo: String?, raised: String
+  _ pins: String, linkedTo: String?, first: String
 ) -> String {
   let folder = folderHolding(pins)
   let held =
@@ -233,7 +322,7 @@ private func wordsForPinsThatCannotBeRead(
     + typedInAShell(["git", "log", "--oneline", "--", held]) + " names the commits, and "
     + "git checkout <commit> -- \(typedInAShell([held])) puts back one's"
     + (linkedTo == nil ? "" : ", in the target of the link that \(pins) is")
-    + ". Only where no commit has a text that can be read, \(raised)take the newest version of each package that the "
+    + ". Only where no commit has a text that can be read, \(first)take the newest version of each package that the "
     + "manifest allows"
     + (linkedTo == nil
       ? "" : ", in a file that takes the link's place and leaves its target as it is")
@@ -365,6 +454,17 @@ private func isAVersion(_ text: String) -> Bool {
   return [match.1, match.2, match.3].allSatisfy { Int($0) != nil }
 }
 
+/// The manifests of the package in `folder` that are for a version of Swift, `Package@swift-6.4.swift`, by their names.
+private func manifestsOfAVersion(
+  in folder: String
+) throws -> [(version: SwiftVersionNumbers, name: String)] {
+  try FileManager.default.contentsOfDirectory(atPath: folder).sorted().compactMap { name in
+    name.wholeMatch(of: /Package@swift-(\d+(?:\.\d+){0,2})\.swift/).map {
+      (version: numbers(of: $0.1), name: name)
+    }
+  }
+}
+
 /// The name of the manifest that SwiftPM reads of the package in `folder`, as `ManifestLoader.findManifest` of SwiftPM
 /// 6.4.3 chooses it: the `Package@swift-….swift` of the Swift that runs, by its whole version, its first two numbers or
 /// its first; else the newest one of an older Swift, where its tools version is above `Package.swift`'s or that asks for
@@ -374,13 +474,7 @@ func manifestSwiftPMReads(
   swift: () throws -> SwiftVersionNumbers = versionOfTheSwiftThatRuns
 ) throws -> String {
   let regular = "Package.swift"
-  var ofAVersion: [(version: SwiftVersionNumbers, name: String)] = []
-  for name in try FileManager.default.contentsOfDirectory(atPath: folder).sorted() {
-    guard let match = name.wholeMatch(of: /Package@swift-(\d+(?:\.\d+){0,2})\.swift/) else {
-      continue
-    }
-    ofAVersion.append((version: numbers(of: match.1), name: name))
-  }
+  let ofAVersion = try manifestsOfAVersion(in: folder)
   if ofAVersion.isEmpty { return regular }
   let running = try swift()
   for key in [

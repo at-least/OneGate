@@ -219,11 +219,13 @@ private func gateAnswer(
         {
           (status, on, times) = (0, earlier, nil)
         } else {
-          // the container's gate holds it too, but only once the image is built and the packages read with a key are
-          // fetched by these files: the fetch would fail as if the machine lacked the key, or write the file anew in the copy
+          // the container's gate holds them too, but only once the image is built, which takes minutes, and once the packages
+          // read with a key are fetched by these files: a file SwiftPM cannot read fails that fetch, whose refusal asks for
+          // the user's key
           try looking(at: .standard) {
             try during("the look at the Package.resolved files") {
-              try refusePinsOfAnotherManifest(repository: repository, frozen: Set(frozen.keys))
+              try refusePinsOfNoManifest(
+                repository: repository, frozen: Set(frozen.keys), say: say)
             }
           }
           (status, on, times) = try runInAContainer(

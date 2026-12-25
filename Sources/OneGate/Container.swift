@@ -865,22 +865,45 @@ private struct Inside {
 
   /// A package whose address is ssh's needs a key, and none goes into the container: it is fetched here, by each
   /// `Package.resolved` that names one. SwiftPM there takes the revision it names from what was fetched and asks no
-  /// address, but only where the file is of the manifest beside it, which is looked at before the container is begun,
-  /// but for one frozen or in a `testdata` folder (`refusePinsOfAnotherManifest`): with one of another it asks the
-  /// address first, and fails where that refuses it.
+  /// address, but only where the file is of the manifest that the container's Swift reads, which the look at the standard
+  /// there holds, but for one frozen or in a `testdata` folder (`refusePinsOfAnotherManifest`): with one of another it asks
+  /// the address first, and fails where that refuses it.
+  ///
+  /// This machine's Swift may read another manifest of the package than the container's. SwiftPM then resolves by that one:
+  /// it writes the file anew, or deletes it, and fetches none of what the file names where that one takes nothing. So it is
+  /// given the file beside a manifest that takes no package, in a folder of its own, and is told to go by the file alone
+  /// (`--force-resolved-versions`): it fetches each package the file names and writes nothing. The mirrors and registries
+  /// that the package configures (`.swiftpm/configuration`) go with it.
   func fetchPackagesReadWithAKey(say: (Line) -> Void) throws {
     for pins in try files(under: ["."], endingIn: "Package.resolved", repository: checkout) {
       let text = try String(contentsOfFile: "\(checkout)/\(pins)", encoding: .utf8)
-      let package = folderHolding(pins)
-      guard text.contains("\"git@") || text.contains("\"ssh://"),
-        FileManager.default.fileExists(atPath: "\(checkout)/\(package)/Package.swift")
+      let package = "\(checkout)/\(folderHolding(pins))"
+      guard (pins as NSString).lastPathComponent == "Package.resolved",
+        text.contains("\"git@") || text.contains("\"ssh://"),
+        FileManager.default.fileExists(atPath: "\(package)/Package.swift")
       else { continue }
-      let scratch = "\(checkout)-packages"
-      defer { try? FileManager.default.removeItem(atPath: scratch) }
+      let asking = "\(checkout)-packages"
+      defer { try? FileManager.default.removeItem(atPath: asking) }
+      try FileManager.default.createDirectory(atPath: asking, withIntermediateDirectories: false)
+      for (name, text) in [
+        (
+          "Package.swift",
+          "// swift-tools-version: 5.10\nimport PackageDescription\nlet package = Package(name: \"asking\")\n"
+        ), ("Package.resolved", text),
+      ] {
+        try text.write(toFile: "\(asking)/\(name)", atomically: true, encoding: .utf8)
+      }
+      let configuration = ".swiftpm/configuration"
+      if FileManager.default.fileExists(atPath: "\(package)/\(configuration)") {
+        try FileManager.default.createDirectory(
+          atPath: "\(asking)/.swiftpm", withIntermediateDirectories: false)
+        try FileManager.default.copyItem(
+          atPath: "\(package)/\(configuration)", toPath: "\(asking)/\(configuration)")
+      }
       try passing(
         [
-          "swift", "package", "--package-path", "\(checkout)/\(package)", "--cache-path", downloads,
-          "--scratch-path", scratch, "resolve",
+          "swift", "package", "--package-path", asking, "--cache-path", downloads,
+          "--force-resolved-versions", "resolve",
         ],
         fix:
           "the packages of \(pins) are fetched on this machine, as one is read by ssh and no key goes into the "
@@ -1212,8 +1235,10 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
         : .failed(
           "gate: the container \(words[0]), whose run is gone, is not deleted: \(said.asOneLog)"))
   }
+  // a run's image has no tag, and docker names none such unless it is asked for all, since version 29. All are also those
+  // that another image was made from, and an image made from a run's has its label and goes as that does
   let images = try answer([
-    "docker", "images", "--quiet", "--no-trunc", "--filter", "label=\(ownerLabel)",
+    "docker", "images", "--all", "--quiet", "--no-trunc", "--filter", "label=\(ownerLabel)",
   ])
   for image in Set(images.split(separator: "\n").map(String.init)) {
     let (asked, owner) = try attempt([
@@ -1230,10 +1255,21 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
     }
     guard isLeft("the image \(image)", by: owner.asOneLog[...], say: say) else { continue }
     let (end, said) = try attempt(["docker", "rmi", image])
-    say(
-      end == .exited(0)
-        ? .passed("gate: deleted the image \(image), whose run is gone")
-        : .failed("gate: the image \(image), whose run is gone, is not deleted: \(said.asOneLog)"))
+    if end == .exited(0) {
+      say(.passed("gate: deleted the image \(image), whose run is gone"))
+    } else if said.asOneLog.localizedCaseInsensitiveContains("no such image") {
+      // another run deleted it meanwhile, or docker did, with the last image that was made from it
+      continue
+    } else if said.asOneLog.contains("conflict: unable to delete") {
+      say(
+        .passed(
+          "gate: the image \(image), whose run is gone, stays while a container or another image uses it, and there is "
+            + "nothing to mend: a run of one-gate test --all after that deletes it: \(said.asOneLog)"
+        ))
+    } else {
+      say(
+        .failed("gate: the image \(image), whose run is gone, is not deleted: \(said.asOneLog)"))
+    }
   }
   for name in try namesIfThere(inFolder: containersFolder) ?? []
   where !isInterrupted

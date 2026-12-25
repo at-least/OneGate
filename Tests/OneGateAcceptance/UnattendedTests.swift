@@ -808,6 +808,24 @@ func aSecondTryThatFindsAnotherRunsPassSaysThatNothingRanOnceMore(afterACheck: B
   }
 }
 
+/// The step that failed writes the description anew, so the second try has no such step and passes each it has: that says
+/// nothing of the commit, whose note says that the try stopped at no step it names.
+@Test func aSecondTryWithoutTheStepThatFailedIsNotedAsUndecided() throws {
+  try withAGate("cp \"$HOME\"/next one-gate.json; exit 1") { sent in
+    try write(["next": describedGate(describedStep("other", "true"))], in: sent.home)
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(78), "\(ran.text)")
+    let second = try sent.outputOfTheSecondTry(in: ran.text)
+    #expect(
+      second.contains("gate: src/unit failed in the first try and did not run in this one, "),
+      "\(second)")
+    #expect(sent.note("gate-failed") == nil)
+    let note = try #require(sent.note(undecided), "\(ran.text)")
+    #expect(note.contains(" failed at src/unit"), "\(note)")
+    #expect(note.contains(" stopped at no step it names, with exit status 1"), "\(note)")
+  }
+}
+
 /// The gate records its pass and ends by a signal before it has noted it: the second try finds that pass, which is told
 /// as its own, and not as another run's.
 @Test func aPassThatTheFirstTryRecordedBeforeItWasEndedIsNotToldAsAnotherRuns() throws {
@@ -1474,6 +1492,31 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
         ran.text.asOneLog.contains(
           #/s into the first try of the gate \(which was in the run in the container gate-[^ ]+ \(which was in the step src\/unit\)\)/#
         ), "\(ran.text.asOneLog)")
+    }
+  }
+
+  /// The gate outside records the pass of its container in this clone and is killed as it deletes that container: the second
+  /// try finds that pass, which is told as its own, and not as another run's. The Dockerfile fixes no Swift, so it is
+  /// looked for once the image is built.
+  @Test func aPassOfAContainerThatTheFirstTryRecordedBeforeItWasKilledIsNotToldAsAnotherRuns()
+    throws
+  {
+    let killed = """
+      if [ "$1 $2" = "rm --force" ] && [ ! -e "$home/killed" ]; then
+        touch "$home/killed"; kill -KILL $PPID
+      fi
+      """
+    try withAGate("echo ran >>\"$RAN\"", files: ["one-gate.Dockerfile": "FROM debian:13\n"]) {
+      sent in
+      let ran = try sent.unattendedInAContainer(passesInside: true, before: killed)
+      let text = ran.text.asOneLog
+      #expect(ran.end == .exited(78), "\(text)")
+      #expect(sent.timesRan() == 1, "\(text)")
+      let note = try #require(sent.note(undecided), "\(text)")
+      let whose = "every step had passed before that, by the pass recorded"
+      #expect(note.hasSuffix("; then \(whose)"), "\(note)")
+      #expect(text.hasSuffix(", and \(whose) (exit status 78)"), "\(text)")
+      #expect(!text.contains("another run"), "\(text)")
     }
   }
 

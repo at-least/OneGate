@@ -148,6 +148,8 @@ private func names(in folder: String) throws -> [String] {
 
   /// Each names the run that made it by its process's number and that process's start: here the number is this process's,
   /// which another had before it. What a running one made stays, by a number alone too, as an earlier OneGate wrote it.
+  /// The docker names its images with no tag, as a run's are, where it is asked for all alone, as version 29 does. One that
+  /// something uses is no failure, and one that went with an image made from it is not told of.
   @Test func whatAKilledRunLeftGoesThoughAnotherProcessHasItsNumberNow() throws {
     let (gone, running) = ("\(getpid())_1b00000000", "\(getpid())")
     let there = docker.replacing("kill -TERM $PPID", with: "exit 0")
@@ -156,8 +158,16 @@ private func names(in folder: String) throws -> [String] {
         with: """
           case "$1 $2 $5" in
             "ps --all "*) printf '%s\\n' "gate-gone \(gone)" "gate-running \(running)" ;;
-            "images --quiet "*) printf '%s\\n' sha256:gone sha256:running sha256:unread sha256:deleted ;;
-            "image inspect sha256:gone") echo \(gone) ;;
+            "images "*)
+              case " $* " in
+                *" --all "*) printf '%s\\n' sha256:gone sha256:used sha256:pruned sha256:running sha256:unread sha256:deleted ;;
+              esac ;;
+            "image inspect sha256:gone" | "image inspect sha256:used" | "image inspect sha256:pruned") echo \(gone) ;;
+            "rmi sha256:gone ") exit 0 ;;
+            "rmi sha256:used ")
+              echo "Error response from daemon: conflict: unable to delete 0123 (cannot be forced) - image has dependent child images" >&2
+              exit 1 ;;
+            "rmi sha256:pruned ") echo "Error response from daemon: No such image: $2" >&2; exit 1 ;;
             "image inspect sha256:running") echo \(running) ;;
             "image inspect sha256:unread") echo "the daemon's words" >&2; exit 1 ;;
             "image inspect sha256:deleted") echo "Error: No such image: $5" >&2; exit 1 ;;
@@ -178,8 +188,16 @@ private func names(in folder: String) throws -> [String] {
       #expect(calls.contains("rm --force --volumes gate-gone"), "\(ran.text)")
       #expect(!calls.contains("rm --force --volumes gate-running"), "\(ran.text)")
       #expect(
-        calls.filter { $0.hasPrefix("rmi ") } == ["rmi sha256:gone", "rmi sha256:made"],
+        calls.filter { $0.hasPrefix("rmi ") }.sorted()
+          == ["rmi sha256:gone", "rmi sha256:made", "rmi sha256:pruned", "rmi sha256:used"],
         "\(calls)")
+      #expect(
+        ran.text.contains("gate: deleted the image sha256:gone, whose run is gone"), "\(ran.text)")
+      #expect(
+        ran.text.contains(
+          "gate: the image sha256:used, whose run is gone, stays while a container or another image uses it, and there is "
+            + "nothing to mend: "), "\(ran.text)")
+      #expect(!ran.text.contains("sha256:pruned"), "\(ran.text)")
       #expect(
         ran.text.contains(
           "gate: the image sha256:unread stays, as docker did not say which run made it: the daemon's words"

@@ -991,11 +991,15 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   build whose build folder does not hold the packages yet, as in a clone or a container, resolves anew and asks every
   package's address for updates: it fails with no network or key, and where the manifest no longer allows a version in
   the file it takes another. Any byte changed in the manifest is enough, a comment's too, as SwiftPM hashes the
-  file. Of a package with a `Package@swift-….swift` the hash is of the manifest that the machine's Swift reads, as `manifestSwiftPMReads` in
-  Sources/OneGate/PinsOfAnotherManifest.swift chooses it. The refusal gives the command that mends the file and says
+  file. Of a package with a `Package@swift-….swift` the hash is of the manifest that is read by the Swift that builds the
+  steps, as `manifestSwiftPMReads` in Sources/OneGate/PinsOfAnotherManifest.swift chooses it: the container's in a full
+  run on Linux, and the machine's in every other run and in `one-gate standard`. The file can be of one manifest alone, so
+  where those two Swifts read different ones either refuses what the other takes, and the machine is to have the image's
+  Swift. The refusal gives the command that mends the file, for such a package with the Swift to run it by, and says
   what it keeps and what may move, and for a file that SwiftPM cannot read how to put back a text that it can. `one-gate
-  test --all` on Linux looks at this before it begins the container too, as the packages read by ssh are fetched by
-  these files. One with no `Package.swift` beside it, as an Xcode workspace's, is passed over; one in a hidden folder
+  test --all` on Linux looks at this before it builds the container's image too, and refuses there a file that is of no
+  manifest beside it; for a package with a `Package@swift-….swift` it says that the container's look tells which it is to
+  be of. One with no `Package.swift` beside it, as an Xcode workspace's, is passed over; one in a hidden folder
   and one that is a link, or whose manifest is, are held to this too, as SwiftPM reads them. One that git-crypt keeps
   encrypted, as the checkout is locked, is refused with the words to unlock it.
 - A `Package.swift` whose `platforms` name no macOS (but of a package with no library whose gate runs on Linux alone), a
@@ -1198,8 +1202,9 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   no other file of the home folder, no key, no service, and no docker, so a step that needs another image's programs
   copies them from it in `one-gate.Dockerfile`. A package read by ssh is fetched before it starts, with the user's own
   key, which stays outside. SwiftPM in the container takes it from what was fetched, and asks its address nothing, only
-  where the `Package.resolved` that names it is of the `Package.swift` beside it, which the standard asks (above)
-  of each but one in a `testdata` folder and a frozen one.
+  where the `Package.resolved` that names it is of the manifest beside it that the container's Swift reads, which the
+  standard asks (above) of each but one in a `testdata` folder and a frozen one. What is fetched is what that file names,
+  whichever manifest the machine's Swift reads.
 - What stays on the machine after it: Swift packages, OneGate's pinned tools and its jars as fetched (in the clone's git
   folder, so no other repository's run reads them, and the next run of this one fetches none of them again), what failed
   programs printed (`~/.cache/one-gate/failures`), and the pass and the times, recorded in the
