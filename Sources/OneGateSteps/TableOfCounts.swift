@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "71a5b7272d4c5f803c77f8e4206963a78e04f0b22e5df9b13eb9426acabfdcca"
+package let hashOfWhatRunsAStep = "ee199192cc116323f452188f29e0eba0a41a7a93fa50a5457594b78e6b4ed79f"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "71a5b727: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "ee199192: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -93,4 +93,5 @@ package let whyNoOtherCountIsRaised =
   + "no step's work does: every line is given to who reads it as before; a step that runs is "
   + "started, ended and judged as before, for the same reads, words, counts and tools; "
   + "what a program printed may be read from its file's end too, and a line of it by its first bytes alone, which only what tells of a run's end does, and no step's work; "
-  + "a record of a step that cannot be read stops its part as one whose tools cannot be asked does, where it was taken for none, which no step that runs meets, and the ends of the other steps are recorded all the same"
+  + "a record of a step that cannot be read stops its part as one whose tools cannot be asked does, where it was taken for none, which no step that runs meets, and the ends of the other steps are recorded all the same; "
+  + "an error of a git that gave no answer holds how that git ended, which no step's work asks"

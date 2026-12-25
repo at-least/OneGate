@@ -284,6 +284,58 @@ func theCommandThatNotesAPassSaysWhatItRunsWhereTheSwiftIsOpen(image: String) th
   }
 }
 
+/// Has the clone start `script` in place of the program of origin's that `side` of git's names, each start counted, and
+/// answers how many there were.
+private func counting(
+  _ side: String, of clone: Repository, in folder: String, running script: String,
+  _ work: () throws -> Void
+) throws -> Int {
+  let count = "\(folder)/starts-of-\(side)"
+  try write(["starts-of-\(side)": ""], in: folder)
+  try git(["config", "remote.origin.\(side)", "echo 1 >>'\(count)'; \(script)"], in: clone.root)
+  try work()
+  return try String(contentsOfFile: count, encoding: .utf8).split(separator: "\n").count
+}
+
+/// What a second try mends is a ref of origin's that another run moved: an origin that does not answer is asked once, and
+/// its answer is the refusal.
+@Test func aNoteIsTriedAgainForNoOriginThatDoesNotAnswer() throws {
+  for side in ["uploadpack", "receivepack"] {
+    try withPassedClone(of: [server]) { clone, folder in
+      let head = try #require(try clone.commit("HEAD"))
+      var said: [Line] = []
+      var refusal: String?
+      let starts = try counting(side, of: clone, in: folder, running: "false") {
+        refusal = try pushed(head, to: readsRef, in: clone, say: { said.append($0) }) { _ in "x" }
+      }
+      #expect(starts == 1, "\(side)")
+      #expect(said.isEmpty, "\(said)")
+      let why = try #require(refusal)
+      #expect(why.contains(side == "uploadpack" ? "git fetch " : "git push "), "\(why)")
+    }
+  }
+}
+
+/// Each try is said as it comes, and how many there were with the refusal.
+@Test func aPushThatOriginRefusesIsTriedThreeTimesAndEachTryIsSaid() throws {
+  try withPassedClone(of: [server]) { clone, folder in
+    try hook("update", "echo 1 >>\(folder)/refused; exit 1", in: "\(folder)/repository")
+    let head = try #require(try clone.commit("HEAD"))
+    var said: [String] = []
+    let refusal = try pushed(head, to: readsRef, in: clone, say: { said.append("\($0)") }) { _ in
+      "x"
+    }
+    let refused = try String(contentsOfFile: "\(folder)/refused", encoding: .utf8)
+    #expect(refused == "1\n1\n1\n")
+    #expect(said.count == 2, "\(said)")
+    for (line, number) in zip(said, 1...) {
+      #expect(line.contains("gate: origin did not take the note of "), "\(line)")
+      #expect(line.contains("at try \(number) of 3, and it is made and pushed anew"), "\(line)")
+    }
+    #expect(refusal?.hasPrefix("after 3 tries, git push ") == true, "\(refusal ?? "none")")
+  }
+}
+
 @Test func aPushRefusedOnceIsTriedAgain() throws {
   try withPassedClone(of: [server]) { clone, folder in
     try hook("update", "[ -e again ] || { touch again; exit 1; }", in: "\(folder)/repository")

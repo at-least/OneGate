@@ -95,6 +95,12 @@ func toolchain(printedBy words: [String] = ["swift", "--version"]) throws -> Str
 /// The seconds git has to fetch or push a note.
 let networkBound = 120
 
+/// A push that origin answered and whose ref it did not take, as one that moved since it was fetched or that a hook of its
+/// keeps: git push ends with 1 then, and with 128 where origin gave no answer.
+struct PushRefused: Error, CustomStringConvertible {
+  let description: String
+}
+
 extension Repository {
   /// HEAD, nil when the files are not all as it has them.
   func commitOfTheFiles() throws -> String? {
@@ -189,8 +195,8 @@ extension Repository {
 
   /// Gives the commit the note that `text` makes of the one origin's `ref` has, as last fetched, nil where that is to
   /// stay, pushes it and answers it. It is read from a ref of this run's own and built there, as any fetch of the notes
-  /// in this clone moves `ref` meanwhile: a note made of the older one would take the place of the newer. Refused when
-  /// origin's has moved.
+  /// in this clone moves `ref` meanwhile: a note made of the older one would take the place of the newer. It throws
+  /// `PushRefused` where origin answered and did not take it, as when origin's has moved.
   @discardableResult
   func pushNote(
     of commit: String, to ref: String, say: (Line) -> Void, _ text: (_ noted: String?) -> String?
@@ -203,7 +209,11 @@ extension Repository {
     }
     guard let wanted = text(try note(of: commit, in: own)) else { return nil }
     try read(["notes", "--ref=\(own)", "add", "--force", "--message", wanted, commit])
-    try read(["push", "--quiet", "origin", "\(own):\(ref)"], stoppingAfter: networkBound)
+    do {
+      try read(["push", "--quiet", "origin", "\(own):\(ref)"], stoppingAfter: networkBound)
+    } catch let error as Refused where error.end == .exited(1) {
+      throw PushRefused(description: error.description)
+    }
     return wanted
   }
 }

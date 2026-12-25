@@ -99,7 +99,9 @@ package struct Repository {
   }
 
   private func failure(of words: [String], _ error: any Error) -> Refused {
-    Refused("git \(words.joined(separator: " ")) failed in \(root): \(error)")
+    Refused(
+      "git \(words.joined(separator: " ")) failed in \(root): \(error)",
+      end: (error as? Refused)?.end)
   }
 
   package func paths(_ output: String) -> [String] {

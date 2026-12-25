@@ -273,6 +273,8 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
   var answers = ""
   /// What is not to be said, as it would be the answer "there is none".
   let untrue: String
+  /// It is true of each time that git answered before the signal, and said of it as it comes.
+  var isSaidOfTheTimesBefore = false
 
   static let all = [
     QuestionAtASignal(
@@ -309,7 +311,7 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
           *" notes --ref=refs/notes/gate-unpushed/"*" show "*) exit 1 ;;
         esac
         """,
-      untrue: "origin does not give back the note pushed"),
+      untrue: "origin does not give back the note pushed", isSaidOfTheTimesBefore: true),
   ]
 }
 
@@ -345,8 +347,10 @@ private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtA
         break
       }
       #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
+      let said = ran.text.asOneLog.components(separatedBy: asked.untrue).count - 1
       #expect(
-        !ran.text.asOneLog.contains(asked.untrue), "at the time \(time): \(ran.text.asOneLog)")
+        said == (asked.isSaidOfTheTimesBefore ? time - 1 : 0),
+        "at the time \(time): \(ran.text.asOneLog)")
       #expect(
         !ran.text.asOneLog.contains("was not started"), "at the time \(time): \(ran.text.asOneLog)")
       try #require(time < 20, "\(ran.text.asOneLog)")

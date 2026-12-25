@@ -266,7 +266,12 @@ jobs:
             fi
           } >"$RUNNER_TEMP/head.txt"
           for attempt in 1 2 3; do
-            git fetch --quiet origin '+refs/notes/gate-failed:refs/notes/gate-failed' || echo "origin has no refs/notes/gate-failed yet"
+            # by a pattern, as a fetch of one ref that origin does not hold is refused as one that failed is
+            if ! git fetch --quiet --prune origin '+refs/notes/gate-failed*:refs/notes/gate-failed*'; then
+              echo "::error::origin's refs/notes/gate-failed could not be fetched, for what git says above, so the failure is not noted, as what a machine noted there may be lost, and no session is told of it"
+              exit 1
+            fi
+            git show-ref --quiet --verify refs/notes/gate-failed || echo "origin has no refs/notes/gate-failed yet"
             # what a machine of the owner's noted of a system this run did not have. A section of Linux's is never kept,
             # though SYSTEMS is empty where the first job failed: Linux is GitHub's to run, so the section is of a run
             # before this one, and kept it would be read as what this one failed at

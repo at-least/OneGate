@@ -100,6 +100,33 @@ private func failureNote(printed: String, status: String?) throws -> String {
   }
 }
 
+/// An origin that does not answer is not one that has no such note, and nothing is pushed over what it may have.
+@Test func aFetchOfTheFailuresThatFailedIsNotToldAsNoNoteYet() throws {
+  try inFolder { temp in
+    try git(["init", "--quiet", "--initial-branch=main", "\(temp)/origin"], in: temp)
+    try git(["commit", "--quiet", "--allow-empty", "-m", "a"], in: "\(temp)/origin")
+    let noting = try script(ofStep: "the failure is noted on the commit")
+    for isThere in [true, false] {
+      let clone = "\(temp)/clone-\(isThere)"
+      try git(["clone", "--quiet", "\(temp)/origin", clone], in: temp)
+      if !isThere { try git(["remote", "set-url", "origin", "\(temp)/gone"], in: clone) }
+      // of a run whose first job failed, which fetches no other notes before
+      let (end, text) = try attempt(
+        ["bash", "-c", noting], in: clone,
+        environment: .ofThisProcess(adding: [
+          "RUNNER_TEMP": temp, "HOME": temp, "DUE": "failure", "SYSTEMS": "",
+          "RUN": "the run's page",
+        ]))
+      let said = text.asOneLog
+      #expect(end == .exited(isThere ? 0 : 1), "\(said)")
+      #expect(said.contains("origin has no refs/notes/gate-failed yet") == isThere, "\(said)")
+      #expect(
+        said.contains("::error::origin's refs/notes/gate-failed could not be fetched") == !isThere,
+        "\(said)")
+    }
+  }
+}
+
 /// A machine of the owner's noted the failure of macOS's gate on the commit: the note of GitHub's Linux keeps it, and has
 /// its own gate's end last.
 @Test func theFailureOfAnotherSystemStaysInTheNoteOfGitHubsRun() throws {

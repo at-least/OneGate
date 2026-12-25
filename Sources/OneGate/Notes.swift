@@ -140,15 +140,18 @@ func sayWhereThePassHasNoNote(
     ))
 }
 
+/// How often a note is made and pushed, as another run may push its own between the fetch and the push.
+private let triesOfANote = 3
+
 /// Gives the commit the note that `text` makes of what origin's has, nil where that is to stay, and answers why origin
-/// does not have it, nil once it has.
+/// does not have it, nil once it has. It is made and pushed anew, `triesOfANote` times in all and each said, where origin
+/// refused the push or has another note after it: anything else that fails, as a fetch, ends it.
 func pushed(
   _ commit: String, to ref: String, in repository: Repository, say: (Line) -> Void,
   _ text: (_ noted: String?) -> String?
 ) throws -> String? {
   var refusal = ""
-  // another run of this system may push its own between the fetch and the push
-  for _ in 0..<3 {
+  for number in 1...triesOfANote {
     do {
       try repository.fetchNotes([ref])
       guard let wanted = try repository.pushNote(of: commit, to: ref, say: say, text) else {
@@ -157,12 +160,23 @@ func pushed(
       try repository.fetchNotes([ref])
       if try repository.note(of: commit, in: ref) == wanted { return nil }
       refusal = "origin does not give back the note pushed"
-    } catch {
+    } catch let error as PushRefused {
       try refuseIfInterrupted()
       refusal = "\(error)"
+    } catch {
+      try refuseIfInterrupted()
+      return number == 1
+        ? "\(error)" : "at try \(number), \(error)\nafter this at the one before: \(refusal)"
+    }
+    if number < triesOfANote {
+      say(
+        .passed(
+          "gate: origin did not take the note of \(commit.prefix(12)) in \(ref) at try \(number) of \(triesOfANote), and it is "
+            + "made and pushed anew of what origin has now, as another run may have pushed its own meanwhile: \(refusal)"
+        ))
     }
   }
-  return refusal
+  return "after \(triesOfANote) tries, \(refusal)"
 }
 
 /// Adds a line to those the commit's note has, as `pushed` gives it one.
