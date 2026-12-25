@@ -806,6 +806,25 @@ private func reviewersOf(_ file: String) throws -> Result<[String], Refused> {
   }
 }
 
+/// A mistake in the machine's JSON is told with its line and why, as one of one-gate.json is, and is not taken for a file
+/// that holds something else than an object.
+@Test(arguments: [
+  ("{\n  \"findings\": \"x\"\n  \"shown\": []\n}\n", 3), ("{\n  \"shown\": [],\n}\n", 2),
+  ("{\n  \"findings\": \"x\",\n  \"findings\": \"y\"\n}\n", 3), ("", 1),
+])
+func aMistakeInTheMachinesFileIsToldWithItsLine(file: String, line: Int) throws {
+  let refused = try #require(throws: Refused.self) { try reviewersOf(file).get() }
+  let words = "\(refused)"
+  #expect(words.contains("/\(reviewFileInHome):\(line): "), "\(words)")
+  #expect(!words.contains("is no JSON object"), "\(words)")
+}
+
+@Test(arguments: ["[]", "\"a text\"", "3"])
+func aMachinesFileThatHoldsNoObjectIsToldSo(file: String) throws {
+  let refused = try #require(throws: Refused.self) { try reviewersOf(file).get() }
+  #expect("\(refused)".contains("\(reviewFileInHome) is no JSON object: write "), "\(refused)")
+}
+
 private func reviewerNamed(_ name: String) -> String {
   "{\"name\": \"\(name)\", \"model\": \"m\", \"program\": \"/x\", \"words\": [\"{prompt}\"], \"copied\": [], "
     + "\"marks\": [], \"environment\": {}, \"plan-prompt\": \"/p\", \"range-prompt\": \"/r\", \"quota-spent\": \"q\", "
