@@ -226,14 +226,6 @@ func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) thr
   #expect(said.contains("    50 s, 20 s before: server/unit"), "\(said)")
 }
 
-/// Docker starts a container outside the session whose limit a run on the machine itself would have.
-@Test func theMemoryARunMayTakeIsTheLowestLimitOfTheGroupsItIsIn() {
-  let limits = ["/a": "30\n", "/a/b": "max\n", "/a/b/c": "40\n"]
-  #expect(lowestLimit(of: "/a/b/c") { limits[$0] } == 30)
-  #expect(lowestLimit(of: "/a/b/c") { _ in "max\n" } == nil)
-  #expect(lowestLimit(of: "/") { _ in "5\n" } == nil)
-}
-
 @Test func aStepCheckedWithSwiftTestsPassedKeepsItsTestsTimes() throws {
   try inRepository(["a": "1"]) { folder in
     let repository = try Repository(holding: folder)

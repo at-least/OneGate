@@ -42,7 +42,7 @@ private let openFilesOfARun = 65536
 
 /// Docker's words for what a run may take. `memory` is this session's limit, as docker starts the container outside the
 /// session, whose limit would hold it no more.
-package func limitsOfARun(memory: Int? = memoryLimit()) -> [String] {
+package func limitsOfARun(memory: Int?) -> [String] {
   [
     // tests that open many databases at once need more than docker's own
     "--ulimit", "nofile=\(openFilesOfARun):\(openFilesOfARun)",
@@ -62,22 +62,36 @@ package let rightsOfABootedContainer = [
   "writable-cgroups=true",
 ]
 
-/// The memory this process's cgroup may take, in bytes, as the lowest limit of it and those it is in; nil when none has.
-package func memoryLimit() -> Int? {
-  guard let own = try? String(contentsOfFile: "/proc/self/cgroup", encoding: .utf8),
-    let group = own.split(separator: "\n").first(where: { $0.hasPrefix("0::") })?.dropFirst(3)
-  else { return nil }
-  return lowestLimit(of: String(group)) {
-    try? String(contentsOfFile: "/sys/fs/cgroup\($0)/memory.max", encoding: .utf8)
-  }
+/// The cgroup this process stands in, as version 2 names it, and where its files are; nil where the system has none.
+func folderOfTheCgroup(
+  ofProcess listed: String = "/proc/self/cgroup", in cgroups: String = cgroupsFolder
+) throws -> String? {
+  try textIfThere(ofFile: listed)?.split(separator: "\n").first { $0.hasPrefix("0::") }
+    .map { cgroups + $0.dropFirst(3) }
 }
 
-func lowestLimit(of group: String, reading limit: (_ group: String) -> String?) -> Int? {
-  var group = group
+package let cgroupsFolder = "/sys/fs/cgroup"
+
+/// The memory this process's cgroup may take, in bytes, as the lowest limit of it and those it is in; nil where none has
+/// one. A limit that is there and cannot be read is an error, as a container begun without it would take the memory of the
+/// whole machine.
+package func memoryLimit(
+  ofProcess listed: String = "/proc/self/cgroup", in cgroups: String = cgroupsFolder
+) throws -> Int? {
+  guard var group = try folderOfTheCgroup(ofProcess: listed, in: cgroups) else { return nil }
   var limits: [Int] = []
-  while group.hasPrefix("/"), group != "/" {
-    // one without a limit says max
-    if let bytes = limit(group).flatMap({ Int($0.split(separator: "\n").first ?? "") }) {
+  while group.hasPrefix("\(cgroups)/"), group != "\(cgroups)/" {
+    let file = "\(group)/memory.max"
+    // a cgroup whose memory is not controlled has none
+    if let said = try textIfThere(ofFile: file)?.trimmingCharacters(in: .whitespacesAndNewlines),
+      said != "max"
+    {
+      guard let bytes = Int(said) else {
+        throw Refused(
+          "\(file) holds \(said), which is neither max nor a number of bytes, so the memory this session may take is not "
+            + "known, and nothing begins without that limit: look at the cgroup, which systemctl --user status names"
+        )
+      }
       limits.append(bytes)
     }
     group = folderHolding(group)

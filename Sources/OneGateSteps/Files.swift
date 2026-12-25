@@ -64,6 +64,39 @@ package func bytes(ofFile path: String) throws(NotRead) -> Data {
   }
 }
 
+/// The bytes of a file, nil where nothing stands at the path. One that stands there and is not read is an error, as nil
+/// would tell its reader that there is none.
+package func bytesIfThere(ofFile path: String) throws(NotRead) -> Data? {
+  do throws(NotRead) { return try bytes(ofFile: path) } catch {
+    if error.isGone { return nil }
+    throw error
+  }
+}
+
+/// As `bytesIfThere`, read as UTF-8.
+package func textIfThere(ofFile path: String) throws(NotRead) -> String? {
+  try bytesIfThere(ofFile: path).map { String(decoding: $0, as: UTF8.self) }
+}
+
+/// What the system says of a file, a folder or a link itself, nil where nothing stands at the path.
+package func attributesIfThere(at path: String) throws(NotRead) -> [FileAttributeKey: Any]? {
+  try ifThere(path) { try FileManager.default.attributesOfItem(atPath: $0) }
+}
+
+/// The names in a folder, nil where nothing stands at the path.
+package func namesIfThere(inFolder path: String) throws(NotRead) -> [String]? {
+  try ifThere(path) { try FileManager.default.contentsOfDirectory(atPath: $0) }
+}
+
+private func ifThere<Answer>(_ path: String, _ ask: (String) throws -> Answer) throws(NotRead)
+  -> Answer?
+{
+  do { return try ask(path) } catch {
+    if [.ENOENT, .ENOTDIR].contains(systemsCode(of: error)) { return nil }
+    throw NotRead(path: path, why: systemsWords(of: error), isGone: false)
+  }
+}
+
 private func systemsCode(of error: any Error) -> POSIXErrorCode? {
   (error as? POSIXError ?? (error as? CocoaError)?.underlying as? POSIXError)?.code
 }

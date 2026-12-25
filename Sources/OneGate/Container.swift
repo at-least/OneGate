@@ -41,6 +41,8 @@ func runInAContainer(
   let standing = try looking(at: .image) {
     standingOfAContainer(cgroupDriver: try dockersCgroupDriver(), user: getuid())
   }
+  // before the image is built, as one that cannot be read ends the run
+  let memory = try memoryLimit()
   try removeWhatEndedRunsLeft(say: say)
   let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"
@@ -82,7 +84,7 @@ func runInAContainer(
   say(
     .passed(
       "gate: \(failedBefore == nil ? "every step runs" : "the steps that failed run") in a container of its own, \(name), made from \(containerFile) and gone once it ends"
-        + (memoryLimit().map { "; it has \(gigabytes($0)) of memory, as this session has" } ?? "")
+        + (memory.map { "; it has \(gigabytes($0)) of memory, as this session has" } ?? "")
         + (asked.boots ? "; it is booted by systemd, with the rights that needs" : "")
         + (asked.devices.isEmpty
           ? "" : "; it is given this machine's \(asked.devices.map(\.path).joined(separator: " "))")
@@ -106,7 +108,8 @@ func runInAContainer(
           )
           .value()
         ]
-      } ?? [:], in: name, of: image, inside: inside, standing: standing.words, asked: asked,
+      } ?? [:], in: name, of: image, heldTo: memory, inside: inside, standing: standing.words,
+      asked: asked,
       repository: repository
     ).wait(stoppingAfter: containerBound)
   }
@@ -572,7 +575,8 @@ func standingOfAContainer(cgroupDriver: String, user: uid_t) -> (words: [String]
 /// Starts `program` in a new container `name` of `image`, its output this process's. `told` are the variables that tell it
 /// what this run is, and `standing` is what `standingOfAContainer` answers.
 private func started(
-  _ program: [String], told: [String: String], in name: String, of image: String, inside: Inside,
+  _ program: [String], told: [String: String], in name: String, of image: String,
+  heldTo memory: Int?, inside: Inside,
   standing: [String],
   asked: ContainerLabels, repository: Repository
 ) throws -> Running {
@@ -598,7 +602,7 @@ private func started(
   }
   let run =
     ["docker", "run", "--name", name, "--label", "\(ownerLabel)=\(getpid())"]
-    + standing + limitsOfARun()
+    + standing + limitsOfARun(memory: memory)
     + volumes.flatMap { ["--volume", $0] }
     + asked.devices.flatMap { ["--device", $0.path, "--group-add", "\($0.group)"] }
   if !asked.boots {
