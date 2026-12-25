@@ -451,10 +451,8 @@ private func plantASettled(in state: String) throws {
   try besideTheStandIn { folder, state in
     try plantASettled(in: state)
     let held = "\(state)/holds-settled/\(settled)"
-    let holding = unsafe open(held, O_RDWR | O_CLOEXEC)
-    try #require(holding >= 0)
+    let holding = try takeTheLock(held)
     defer { close(holding) }
-    try #require(flock(holding, LOCK_EX | LOCK_NB) == 0)
     // the test holds the file throughout, so a run that waited for it without end would not end with this refusal
     let (end, text) = try runOfTrue(in: folder, state)
     #expect(end == .exited(1), "\(text.asOneLog)")
@@ -827,9 +825,8 @@ func aSimulatorThatEitherProgramLeftIsDeletedByTheNextRun(name: String) throws {
   var held: Int32 = -1
   defer { close(held) }
   let ran = try onTheStandIn(["sh", "-c", "echo worked", "{udid}"]) { state in
-    try write(["devices/other": "one-gate-a-b-3\n", "holds/one-gate-a-b-3": ""], in: state)
-    held = unsafe open("\(state)/holds/one-gate-a-b-3", O_RDWR | O_CLOEXEC)
-    #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
+    try write(["devices/other": "one-gate-a-b-3\n"], in: state)
+    held = try takeTheLock("\(state)/holds/one-gate-a-b-3")
   }
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(ran.left == ["one-gate-a-b-3\n"])
@@ -842,12 +839,7 @@ private let waits =
 
 /// Holds the turn of the stand-in's simulators, as another run would, until the descriptor it answers is closed.
 private func turnHeld(in state: String) throws -> Int32 {
-  try write(["holds-turn/one simulator.lock": ""], in: state)
-  let turn = unsafe open("\(state)/holds-turn/one simulator.lock", O_RDWR | O_CLOEXEC)
-  guard flock(turn, LOCK_EX | LOCK_NB) == 0 else {
-    throw Refused("the test does not hold the turn in \(state): errno \(errno)")
-  }
-  return turn
+  try takeTheLock("\(state)/holds-turn/one simulator.lock")
 }
 
 /// The second is started while the first's simulator is on, and the first ends once the second waits, or has booted one

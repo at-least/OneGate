@@ -137,12 +137,8 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     // the file is changed while the run waits for the lock this process holds
     let held = file.replacing("  \"frozen\": { \"src/a\": \"00\" },\n", with: "")
     try write(["one-gate.json": held], in: folder)
-    let lock = "\(NSHomeDirectory())/.cache/onegate/locks/\(name)"
     defer { removeTheLock(ofTheGate: name) }
-    try FileManager.default.createDirectory(
-      atPath: (lock as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-    let holding = unsafe open("\(lock).lock", O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
-    #expect(flock(holding, LOCK_EX | LOCK_NB) == 0)
+    let holding = try takeTheLock(lockPath(ofTheGate: name))
     let output = "\(folder)/.git/said"
     let waiting = try Running(
       [try besideTheTests("one-gate"), "test"], in: folder, output: .file(output),

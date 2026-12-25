@@ -125,10 +125,8 @@ func runsInTwoWorktreesOrTwoClonesOfOneRepositoryGoSideBySide(other kind: String
     try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
       let there = "\(folder)/.git"
       try write(["go": ""], in: there)
-      let path = "\(NSHomeDirectory())/\(locksFolderInHome)/\(name).lock"
-      let held = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+      let held = try takeTheLock(lockPath(ofTheGate: name))
       defer { close(held) }
-      #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
       let first = try Run(words, in: folder, as: "first", sayingIn: there)
       try wait { said(in: "\(there)/first").contains("waiting for the lock of the gate \(name) ") }
       let second = try Run(["src"], in: folder, as: "second", sayingIn: there)

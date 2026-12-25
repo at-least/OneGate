@@ -26,14 +26,30 @@ private func real(_ path: String, whichIs made: () throws -> Void) throws -> Str
   return unsafe String(cString: real)
 }
 
+/// By which the tests that hold a lock of the machine's run on one that ran no gate yet, whose home has no folder of locks. What
+/// is not held is an error at once: a test that went on would wait for a run that waits for nothing.
+@Test func aLockThatATestTakesIsHeldInAHomeWithNoFolderOfLocksOrIsAnErrorAtOnce() throws {
+  try inFolder { home in
+    let path = "\(home)/\(locksFolderInHome)/kite.lock"
+    let held = try takeTheLock(path)
+    defer { close(held) }
+    let again = #expect(throws: Refused.self) { _ = try takeTheLock(path) }
+    let busy = unsafe String(cString: strerror(EWOULDBLOCK))
+    #expect(again?.description == "the test does not get the lock \(path): \(busy)")
+    // a folder is no file to be written
+    let unopened = #expect(throws: Refused.self) { _ = try takeTheLock(home) }
+    let isAFolder = unsafe String(cString: strerror(EISDIR))
+    #expect(unopened?.description == "the test cannot open the lock \(home): \(isAFolder)")
+  }
+}
+
 /// The other lets go once it has been said a second time that this one still waits.
 @Test func whatWaitsForAFileSaysSoEachWhileAndThatItHasIt() throws {
   try inFolder { folder in
     // its name has the form of a wait too, as a folder's random name may, and is said as it is
     let path = try real("\(folder)/9s", whichIs: { try write(["9s": ""], in: folder) })
-    let other = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+    let other = try takeTheLock(path)
     defer { close(other) }
-    #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
     var said: [String] = []
     var openForTheWork = 0
     let answer = try whileHolding(path, what: "the kite", sayingEach: .milliseconds(1)) { line in

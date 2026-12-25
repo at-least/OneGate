@@ -43,11 +43,36 @@ public func makeExecutable(_ path: String) throws {
     ], output: .ofThisProcess, errors: .ofThisProcess)
 }
 
+/// The file by which the gates of the lock `name` wait for each other on this machine.
+public func lockPath(ofTheGate name: String) -> String {
+  "\(NSHomeDirectory())/\(locksFolderInHome)/\(name).lock"
+}
+
+/// Takes the lock of the file at `path`, as another run would, until the descriptor it answers is closed or lets it go. The
+/// folder and the file are made where they are not there, as a run makes them: on a machine that ran no gate yet neither is.
+/// Where the file is not opened, or another holds it, it throws the system's words, as nothing would wait for the test then,
+/// and what it waits for next would never come.
+public func takeTheLock(_ path: String) throws -> Int32 {
+  try FileManager.default.createDirectory(
+    atPath: folderHolding(path), withIntermediateDirectories: true)
+  let held = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+  guard held >= 0 else {
+    throw Refused(
+      unsafe "the test cannot open the lock \(path): \(String(cString: strerror(errno)))")
+  }
+  guard flock(held, LOCK_EX | LOCK_NB) == 0 else {
+    let why = unsafe String(cString: strerror(errno))
+    close(held)
+    throw Refused("the test does not get the lock \(path): \(why)")
+  }
+  return held
+}
+
 /// Removes the files that a gate's lock of a test's own leaves among this machine's.
 public func removeTheLock(ofTheGate name: String) {
+  let lock = lockPath(ofTheGate: name)
   for end in ["lock", "waiting", "holder", "line"] {
-    try? FileManager.default.removeItem(
-      atPath: "\(NSHomeDirectory())/\(locksFolderInHome)/\(name).\(end)")
+    try? FileManager.default.removeItem(atPath: lock.replacing(/lock$/, with: end))
   }
 }
 

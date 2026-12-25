@@ -29,10 +29,6 @@ private func holding(_ name: String) -> String {
   "interrupted-gate holds-lock \(name) ready let-go"
 }
 
-private func lockPath(of name: String) -> String {
-  "\(NSHomeDirectory())/\(locksFolderInHome)/\(name).lock"
-}
-
 private func text(_ line: Line) -> String {
   switch line {
   case .passed(let text), .failed(let text): text
@@ -162,12 +158,11 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
     let process = holder.process
     kill(process, SIGKILL)
     #expect(try holder.program.wait() == .signaled(SIGKILL))
-    let left = lockPath(of: name).replacing(".lock", with: ".holder")
+    let left = lockPath(ofTheGate: name).replacing(".lock", with: ".holder")
     #expect(said(in: left).contains("\(process)"), "the killed one left no words")
 
-    let other = unsafe open(lockPath(of: name), O_RDWR | O_CLOEXEC)
+    let other = try takeTheLock(lockPath(ofTheGate: name))
     defer { close(other) }
-    #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
     var lines: [String] = []
     try holdTheGateLock(named: name, givingWay: false, sayingEach: .milliseconds(1)) {
       lines.append(text($0))
@@ -186,10 +181,8 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
   let name = "test-\(UUID().uuidString)"
   defer { removeTheLock(ofTheGate: name) }
   try inFolder { folder in
-    try write(["\(name).lock": ""], in: folderHolding(lockPath(of: name)))
-    let held = unsafe open(lockPath(of: name), O_RDWR | O_CLOEXEC)
+    let held = try takeTheLock(lockPath(ofTheGate: name))
     defer { close(held) }
-    #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
     func begin(_ word: String) throws -> Running {
       let program = try Running(
         [
@@ -220,10 +213,8 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
   let name = "test-\(UUID().uuidString)"
   defer { removeTheLock(ofTheGate: name) }
   try inFolder { folder in
-    try write(["\(name).lock": ""], in: folderHolding(lockPath(of: name)))
-    let held = unsafe open(lockPath(of: name), O_RDWR | O_CLOEXEC)
+    let held = try takeTheLock(lockPath(ofTheGate: name))
     defer { close(held) }
-    #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
     func begin(_ word: String) throws -> Running {
       let output = "\(folder)/\(word)"
       let program = try Running(
@@ -233,7 +224,7 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
       return program
     }
     let first = try begin("first")
-    let line = lockPath(of: name).replacing(".lock", with: ".line")
+    let line = lockPath(ofTheGate: name).replacing(".lock", with: ".line")
     let place = try #require(
       try FileManager.default.contentsOfDirectory(atPath: line).sorted().first)
     let process = try #require(Int32(place.split(separator: "-")[1]))
@@ -265,7 +256,7 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
   try inFolder { folder in
     let holder = try aHolder(of: name, in: folder)
     let (letGo, process) = (holder.letGo, holder.process)
-    try FileManager.default.removeItem(atPath: lockPath(of: name))
+    try FileManager.default.removeItem(atPath: lockPath(ofTheGate: name))
     var lines: [String] = []
     try holdTheGateLock(named: name, givingWay: false, sayingEach: .milliseconds(1)) {
       lines.append(text($0))
@@ -286,14 +277,8 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
 @Test func aRunThatWaitsGoesOverToTheFileThatWasMadeAnew() throws {
   let name = "test-\(UUID().uuidString)"
   defer { removeTheLock(ofTheGate: name) }
-  let path = lockPath(of: name)
-  func held() throws -> Int32 {
-    try write(["\(name).lock": ""], in: folderHolding(path))
-    let file = unsafe open(path, O_RDWR | O_CLOEXEC)
-    #expect(flock(file, LOCK_EX | LOCK_NB) == 0)
-    return file
-  }
-  let first = try held()
+  let path = lockPath(ofTheGate: name)
+  let first = try takeTheLock(path)
   defer { close(first) }
   var second: Int32?
   defer { if let second { close(second) } }
@@ -302,7 +287,7 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
     lines.append(text($0))
     if lines.count == 1 {
       try? FileManager.default.removeItem(atPath: path)
-      second = try? held()
+      second = try? takeTheLock(path)
       flock(first, LOCK_UN)
     }
     if lines.count == 3, let second { flock(second, LOCK_UN) }
@@ -314,10 +299,8 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
 /// The signal comes from within what says the first line, so in the worst moment each time.
 @Test func aSignalAsTheFirstLineIsSaidEndsTheWaitAsOneInIt() throws {
   try inFolder { folder in
-    try write(["kite.lock": ""], in: folder)
-    let held = unsafe open("\(folder)/kite.lock", O_RDWR | O_CLOEXEC)
+    let held = try takeTheLock("\(folder)/kite.lock")
     defer { close(held) }
-    #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
     let (end, said) = try attempt(
       [try besideTheTests("interrupted-gate"), "signalled-as-it-waits", "\(folder)/kite.lock"],
       stoppingAfter: secondsUntilATestGivesUp)
@@ -357,10 +340,8 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
   let name = "test-\(UUID().uuidString)"
   defer { removeTheLock(ofTheGate: name) }
   try inFolder { folder in
-    try write(["\(name).lock": ""], in: folderHolding(lockPath(of: name)))
-    let held = unsafe open(lockPath(of: name), O_RDWR | O_CLOEXEC)
+    let held = try takeTheLock(lockPath(ofTheGate: name))
     defer { close(held) }
-    #expect(flock(held, LOCK_EX | LOCK_NB) == 0)
     let script = """
       "$1" waits-for-lock "$2" >"$3" 2>&1 &
       pid=$!

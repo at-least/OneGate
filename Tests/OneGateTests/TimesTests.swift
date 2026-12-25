@@ -105,9 +105,8 @@ private func run(
 func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) throws {
   try inRepository(["a": "1"]) { folder in
     let state = "\(folder)/.git"
-    let turn = unsafe open("\(state)/turn", O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+    let turn = try takeTheLock("\(state)/turn")
     defer { close(turn) }
-    #expect(flock(turn, LOCK_EX | LOCK_NB) == 0)
     let start = ContinuousClock.now
     @Sendable func isThere(_ file: String) -> Bool {
       FileManager.default.fileExists(atPath: "\(state)/\(file)")

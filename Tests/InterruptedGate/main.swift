@@ -278,7 +278,8 @@ if place == "two-simulators-of-one-turn" {
     try inOneTurnForSimulators("iPhone 17 Pro", iOS: .newest, in: places) { turn in
       try turn.withOne { say(.passed("works on \($0.udid)")) }
       let lock = unsafe open(places.turn, O_RDWR | O_CLOEXEC)
-      say(.passed("held between them: \(flock(lock, LOCK_EX | LOCK_NB) != 0)"))
+      // of a file that is not there flock fails too
+      say(.passed("held between them: \(lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0)"))
       do { try turn.withOne { _ in throw Planted() } } catch is Planted {}
     }
   }
