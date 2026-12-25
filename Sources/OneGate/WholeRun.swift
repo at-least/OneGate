@@ -14,8 +14,9 @@ enum RunEnd: Equatable {
 
 /// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
 private let longestRun = 3 * 3600
-/// A gate that is ended gives the run in a container `secondsAGateHasToEnd`, the longest any program of its has, then
-/// ends what that left and cleans up. A cleanup's own bounds may be longer (`dockerDeletesWithin` is), so one that is not
+/// A gate that is ended gives the run in a container `secondsAGateHasToEnd`, the longest any program of its has, but
+/// `secondsToEnd` alone to one in a container that systemd boots (`started` in Container.swift says why), then ends what
+/// that left and cleans up. A cleanup's own bounds may be longer (`dockerDeletesWithin` is), so one that is not
 /// over by then is cut off as the gate is killed: it begins nothing more and says nothing of what it left, and the program
 /// it waited for, which leads a group of its own, runs on with no bound. The next run in a container deletes the
 /// container, the image and the folder of a run whose process is gone (`removeWhatEndedRunsLeft`), and the next on a

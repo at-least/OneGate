@@ -669,7 +669,9 @@ private func started(
     setByTheImage: try JSONDecoder().decode([String]?.self, from: Data(set.utf8)) ?? [],
     path: try answer(["docker", "exec", name, "printenv", "PATH"]))
   // a program docker starts stands in the machine's init.scope, out of which the user's systemd may move nothing: so the
-  // gate is a service of the user's manager. env finds the program on the PATH given here, as systemd-run goes by its own
+  // gate is a service of the user's manager. env finds the program on the PATH given here, as systemd-run goes by its own.
+  // docker exec gives a signal to nothing in the container, so the run in there is not asked to end and needs no time for
+  // it (`secondsAGateHasToEnd`): it goes with the container
   return try Running(
     [
       "docker", "exec", "--user", user, "--env", "XDG_RUNTIME_DIR=\(runtime)", name, "systemd-run",
