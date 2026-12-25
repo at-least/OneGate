@@ -843,6 +843,14 @@ func whatSwiftPMAddedNoPinForIsKeptForItsTimeAndNoLonger(_ pins: [String: String
   }
 }
 
+/// Another gate deletes a file that is over its time at any moment, between the look for it and its reading too.
+@Test func whatWasKeptAndIsGoneAsItIsReadIsNotThere() throws {
+  try inFolder { (folder) throws in
+    #expect(try PackagesKept.reading("\(folder)/gone.json") == nil)
+    #expect(try PackagesKept.isOver("\(folder)/gone.json"))
+  }
+}
+
 @Test func whatWasKeptAndCannotBeReadIsRefusedWithTheFileToDelete() throws {
   try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
     let kept = "\(folder)/.git/kept"
@@ -898,6 +906,34 @@ func whatSwiftPMAddedNoPinForIsKeptForItsTimeAndNoLonger(_ pins: [String: String
     #expect(
       found.joined().contains(
         "and .package(url: \"../letters\", from: \"1.0.0\") to the package's"), "\(found)")
+  }
+}
+
+/// The copy that SwiftPM resolves stands in another folder, from which the way to one named from the root is another. The
+/// package judged takes `words` so, and that one `letters`; what was kept is of the same folders.
+@Test func aPackageTakenByAnAbsolutePathIsToldByThatPath() throws {
+  try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
+    // as SwiftPM names it, where the temporary folder has two paths
+    let root = try realPath(folder)
+    for (package, other) in [("app", "words"), ("words", "letters")] {
+      let text = try String(contentsOfFile: "\(folder)/\(package)/Package.swift", encoding: .utf8)
+      try write(
+        [
+          "\(package)/Package.swift": text.replacingOccurrences(
+            of: "path: \"../\(other)\"", with: "path: \"\(root)/\(other)\"")
+        ], in: folder)
+    }
+    let kept = "\(folder)/.git/kept"
+    for _ in 1...2 {
+      let found = try off(folder, package: "app/Package.swift", keptIn: kept)
+      #expect(
+        found == [
+          "target Pages imports Letters (app/Sources/Pages/a.swift:2) and does not depend on it: add "
+            + ".product(name: \"Letters\", package: \"letters\") to its dependencies and .package(path: "
+            + "\"\(root)/letters\") to the package's"
+        ])
+      #expect(try FileManager.default.contentsOfDirectory(atPath: kept).count == 1)
+    }
   }
 }
 

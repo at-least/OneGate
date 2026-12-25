@@ -457,10 +457,17 @@ private func isTakenBefore(_ one: ProductTaken, _ other: ProductTaken) -> Bool {
     < (other.packageToAdd == nil ? 0 : 1, other.modules.count, other.name)
 }
 
-/// Where a package is: at a URL, or in a folder, by its way from the folder of the package judged.
+/// Where a package is: at a URL, or in a folder, by its way from the folder of the package judged, or by its path from the
+/// root where a manifest names it by that.
 enum PlaceOfAPackage: Codable, Equatable {
   case url(String)
   case folder(String)
+
+  /// Its folder where it is in one, for the package judged in `folder`.
+  func path(from folder: String) -> String? {
+    guard case .folder(let way) = self else { return nil }
+    return way.hasPrefix("/") ? way : "\(folder)/\(way)"
+  }
 }
 
 /// The way from `folder` to `path`, `../words`.
@@ -534,11 +541,10 @@ struct PackagesKept: Codable {
       return try sha256(of: "\(scratch)/of")
     }
     let file = "\(kept)/\(name).json"
-    if FileManager.default.fileExists(atPath: file), try !isOver(file) {
-      let read = try reading(file)
-      if try read.packages.allSatisfy({ try $0.hasItsManifest(from: folder) }) {
-        return try describingFolders(read.packages, from: folder, describedBy: asked)
-      }
+    if try !isOver(file), let read = try reading(file),
+      try read.packages.allSatisfy({ try $0.hasItsManifest(from: folder) })
+    {
+      return try describingFolders(read.packages, from: folder, describedBy: asked)
     }
     return try inACopy(ofPackage: folder, resolvedAs: why) { copy in
       let resolved = try PackageResolved.forThePackage(in: copy)
@@ -560,12 +566,15 @@ struct PackagesKept: Codable {
             takenBy: by, manifest: nil,
             products: try ProductDescribed.all(ofPackageIn: package.path, describedBy: asked))
         }
-        // both as SwiftPM names them, as macOS's temporary folder has two paths
-        let its = way(from: resolved.path, to: package.path)
+        // both as SwiftPM names them, as macOS's temporary folder has two paths; one outside the copy was named from the
+        // root, and the way to it from the copy leads elsewhere from the package's own folder
+        let isInTheCopy = copied.map(package.path.hasPrefix) ?? true
+        let place = PlaceOfAPackage.folder(
+          isInTheCopy ? way(from: resolved.path, to: package.path) : package.path)
         return PackageTaken(
-          identity: package.identity, place: .folder(its),
-          version: package.version, takenBy: by,
-          manifest: try sha256(of: "\(folder)/\(its)/Package.swift"), products: [])
+          identity: package.identity, place: place, version: package.version, takenBy: by,
+          manifest: try place.path(from: folder).map { try sha256(of: "\($0)/Package.swift") },
+          products: [])
       }
       try FileManager.default.createDirectory(atPath: kept, withIntermediateDirectories: true)
       try deleteThoseOver(in: kept)
@@ -576,8 +585,10 @@ struct PackagesKept: Codable {
     }
   }
 
-  private static func reading(_ file: String) throws -> PackagesKept {
-    let held = try bytes(ofFile: file)
+  /// Nil where the file is not there, as another gate that found it over its time may have deleted it since it was looked
+  /// for.
+  static func reading(_ file: String) throws -> PackagesKept? {
+    guard let held = try bytesIfThere(ofFile: file) else { return nil }
     do {
       return try JSONDecoder().decode(PackagesKept.self, from: held)
     } catch {
@@ -587,8 +598,9 @@ struct PackagesKept: Codable {
     }
   }
 
-  private static func isOver(_ file: String) throws -> Bool {
-    let made = try FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date
+  /// Whether the file is of no use any more, as is one that is not there.
+  static func isOver(_ file: String) throws -> Bool {
+    let made = try attributesIfThere(at: file)?[.modificationDate] as? Date
     return made.map { Date().timeIntervalSince($0) > secondsKept } ?? true
   }
 
@@ -610,15 +622,11 @@ struct PackagesKept: Codable {
     _ packages: [PackageTaken], from folder: String, describedBy asked: PackagesDescribed
   ) throws -> [PackageTaken] {
     asked.ask(
-      of: packages.compactMap {
-        guard case .folder(let way) = $0.place else { return nil }
-        return "\(folder)/\(way)"
-      })
+      of: packages.compactMap { $0.place.path(from: folder) })
     return try packages.map { package in
-      guard case .folder(let way) = package.place else { return package }
+      guard let its = package.place.path(from: folder) else { return package }
       var package = package
-      package.products = try ProductDescribed.all(
-        ofPackageIn: "\(folder)/\(way)", describedBy: asked)
+      package.products = try ProductDescribed.all(ofPackageIn: its, describedBy: asked)
       return package
     }
   }
@@ -627,8 +635,8 @@ struct PackagesKept: Codable {
 extension PackageTaken {
   /// Whether it is as it was when it was resolved, for one in a folder, whose way starts at `folder`.
   func hasItsManifest(from folder: String) throws -> Bool {
-    guard case .folder(let way) = place else { return true }
-    let path = "\(folder)/\(way)/Package.swift"
+    guard let its = place.path(from: folder) else { return true }
+    let path = "\(its)/Package.swift"
     return try FileManager.default.fileExists(atPath: path) && sha256(of: path) == manifest
   }
 }
