@@ -166,6 +166,38 @@ private func theRange(foundIn clone: String, commitsAtMost bound: Int = rangeCom
   return range
 }
 
+/// A ref of notes stays once its last note is taken away, and `git grep` ends with 1 over it, as over blank notes alone: no
+/// line stands there, so the reviewer's ranges have not begun.
+@Test(arguments: [false, true])
+func aRefWithNoLineOfNotesHoldsNoLine(holdsABlankNote: Bool) throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    let ref = "\(reviewNotesFetched)fake"
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    try git(["notes", "--ref", ref, "remove", commits[0]], in: clone)
+    if holdsABlankNote {
+      try git(
+        ["notes", "--ref", ref, "add", "--allow-empty", "--message", "", commits[0]], in: clone)
+    }
+    try #require(!gitAnswer(["for-each-ref", ref], in: clone).isEmpty)
+    #expect(try linesNoted(by: "fake", in: clone) == [])
+    #expect(try rangeToReview(in: clone, by: "fake").found == .start(tip: commits[1]))
+  }
+}
+
+/// `git grep` ends with 1 too where a note's own object is not in the clone, and says so: whether a line stands there is not
+/// known then.
+@Test func aNoteWhoseObjectIsNotThereIsRefusedAndNotTakenForNoLine() throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    let note = try gitAnswer(
+      ["notes", "--ref", "\(reviewNotesFetched)fake", "list", commits[0]], in: clone)
+    try FileManager.default.removeItem(
+      atPath: "\(clone)/.git/objects/\(note.prefix(2))/\(note.dropFirst(2))")
+    let refused = try #require(throws: Refused.self) { try linesNoted(by: "fake", in: clone) }
+    #expect(refused.description.contains(note), "\(refused)")
+  }
+}
+
 /// A reviewer with no finished line has its ranges begin at the tip; with one, its range is the commits after its B,
 /// and is reviewed once a finished line stands on the tip.
 @Test func aClonesRangeBeginsAtTheTipOrAfterTheFinishedLine() throws {

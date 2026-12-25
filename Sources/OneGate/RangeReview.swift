@@ -193,14 +193,22 @@ enum RangeFound: Equatable {
   case range(ReviewRange)
 }
 
-/// Every line `reviewer` noted on a commit of the clone's repository, as `fetchForReviews` fetched them.
+/// Every line `reviewer` noted on a commit of the clone's repository, as `fetchForReviews` fetched them: none where the ref
+/// holds no note any more, or blank ones alone.
 func linesNoted(by reviewer: String, in clone: String) throws -> [String] {
   let ref = "\(reviewNotesFetched)\(reviewer)"
   guard !(try answer(git(["for-each-ref", "--format=%(refname)", ref]), in: clone)).isEmpty else {
     return []
   }
-  return try answer(git(["grep", "--no-color", "-h", "-I", "-e", ".", ref]), in: clone)
-    .split(separator: "\n").map(String.init)
+  let words = git(["grep", "--no-color", "-h", "-I", "-e", ".", ref])
+  let (end, lines, errors) = try attemptWithErrorsApart(words, in: clone)
+  // git grep ends with 1 where no line matches, and so it does, with an error said, where a note's object is not there
+  if end == .exited(1), lines.isEmpty, errors.isEmpty { return [] }
+  guard end == .exited(0) else {
+    throw Refused(
+      "\(why(errors))\n\(named(words)) over \(ref) in \(clone) ended with \(end)", end: end)
+  }
+  return lines.split(separator: "\n").map(String.init)
 }
 
 /// What mends a clone that lacks a thing git was asked of, a sentence of its own on the last line of a refusal. A partial
