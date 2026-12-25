@@ -98,12 +98,29 @@ struct ReviewSandbox {
   /// The seconds after which systemd ends it, should the program that made it be gone.
   let bound: Int
 
+  /// The places at which each sandbox has something of OneGate's own making, or of the machine's by OneGate's own mount.
+  enum Place: String, CaseIterable {
+    case root = "/"
+    case sharedMemory = "/dev/shm"
+    case hosts = "/etc/hosts"
+    case nameServers = "/etc/resolv.conf"
+    case temporary = "/tmp"
+    /// What pasta makes the sandbox's own network by.
+    case tunnel = "/dev/net/tun"
+  }
+
+  /// The place that `path` names, whatever `//`, `/./` and / at its end it is written with, as systemd takes it too.
+  static func place(of path: String) -> String {
+    "/" + path.split(separator: "/").filter { $0 != "." }.joined(separator: "/")
+  }
+
   /// The system's own, read-only: its programs and libraries, and of /etc what a program needs to start, to find a name
   /// and to trust a certificate. A - is systemd's for one that need not be there. One of `mounts` that stands at the place of
   /// one of these takes it, as /etc/hosts of a repository that closes hosts to its reviews.
   static let system = [
     "/usr", "-/bin", "-/sbin", "-/lib", "-/lib64", "-/etc/alternatives", "-/etc/ca-certificates",
-    "-/etc/debian_version", "-/etc/group", "-/etc/hosts", "-/etc/ld.so.cache", "-/etc/ld.so.conf",
+    "-/etc/debian_version", "-/etc/group", "-\(Place.hosts.rawValue)", "-/etc/ld.so.cache",
+    "-/etc/ld.so.conf",
     "-/etc/ld.so.conf.d", "-/etc/localtime", "-/etc/mime.types", "-/etc/nsswitch.conf",
     "-/etc/os-release", "-/etc/passwd", "-/etc/protocols", "-/etc/services", "-/etc/ssl",
   ]
@@ -122,25 +139,35 @@ struct ReviewSandbox {
     let withheld =
       Set(ofTheManager + ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"])
       .subtracting(given + ["USER", "LOGNAME", "SHELL"]).sorted()
-    // systemd would take one of two mounts at one place, and say nothing of the other
-    let taken = Set(mounts.map(\.at))
+    // systemd takes one of two mounts at one place, and says nothing of the other; one inside another's folder it makes after
+    // that, so that it stands
+    var taken: Set = [Place.root.rawValue, Place.sharedMemory.rawValue, Place.tunnel.rawValue]
+    for mount in mounts where !taken.insert(Self.place(of: mount.at)).inserted {
+      throw Refused(
+        "a review's sandbox would have two mounts at \(Self.place(of: mount.at)), of which systemd takes one and says nothing of "
+          + "the other, so it is not started: \"shown\" of the machine's file \(reviewFileInHome) may name what each sandbox "
+          + "has by itself: take the path out of it")
+    }
     let system = Self.system.filter { !taken.contains(String($0.drop { $0 == "-" })) }
     var properties = [
       // of a build's: the largest of a repository's own whole gate needs less
       "MemoryMax=16G", "MemorySwapMax=0", "OOMPolicy=continue",
       "RuntimeMaxSec=\(bound)", "TimeoutStopSec=10",
       // nothing of the machine but what is bound below
-      "TemporaryFileSystem=/:ro /dev/shm", "PrivatePIDs=yes", "PrivateIPC=yes",
-      "ProtectControlGroups=yes", "PrivateDevices=yes", "BindPaths=/dev/net/tun",
+      "TemporaryFileSystem=\(Place.root.rawValue):ro \(Place.sharedMemory.rawValue)",
+      "PrivatePIDs=yes", "PrivateIPC=yes",
+      "ProtectControlGroups=yes", "PrivateDevices=yes", "BindPaths=\(Place.tunnel.rawValue)",
       "UnsetEnvironment=\(withheld.joined(separator: " "))",
       "BindReadOnlyPaths=\(system.joined(separator: " "))",
     ]
     for mount in mounts {
       for path in [mount.on, mount.at]
-      where !path.hasPrefix("/") || path.wholeMatch(of: /[A-Za-z0-9\/._@+,=~-]+/) == nil {
+      where !path.hasPrefix("/") || path.wholeMatch(of: /[A-Za-z0-9\/._@+,=~-]+/) == nil
+        || path.split(separator: "/").contains("..")
+      {
         throw Refused(
           "\(path) cannot be given to a review's sandbox, whose words part a path at a blank and a colon: it is a whole "
-            + "path of letters, digits and / . _ @ + , = ~ -")
+            + "path of letters, digits and / . _ @ + , = ~ -, with no .. in it")
       }
       properties.append(
         "Bind\(mount.readOnly ? "ReadOnly" : "")Paths=\(mount.on):\(mount.at)")
@@ -201,7 +228,7 @@ func refuseShownThatAreMissing(_ shown: [String]) throws {
 /// `shown`, each of which has to stand.
 private func shownMounts(_ shown: [String]) throws -> [Mount] {
   try refuseShownThatAreMissing(shown)
-  return [Mount(on: nameServers(), at: "/etc/resolv.conf", readOnly: true)]
+  return [Mount(on: nameServers(), at: ReviewSandbox.Place.nameServers.rawValue, readOnly: true)]
     + shown.map(Mount.shown)
 }
 
@@ -225,7 +252,9 @@ func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [Str
       let sandbox = ReviewSandbox(
         unit: try unitOfAReview(), home: "/tmp",
         // pasta makes its own root there before it starts the program
-        mounts: [Mount(on: temporary, at: "/tmp", readOnly: false)] + (try shownMounts(shown)),
+        mounts: [
+          Mount(on: temporary, at: ReviewSandbox.Place.temporary.rawValue, readOnly: false)
+        ] + (try shownMounts(shown)),
         workdir: "/", path: environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet, variables: [],
         ofTheManager: try variablesOfTheManager(), bound: 60)
       let words = try sandbox.words(
@@ -402,17 +431,13 @@ func runReviewer(
     // out of what the reviewer writes, and a mount that systemd has to make: where it cannot, the sandbox does not start
     let hosts = "\(folder)/hosts"
     try closed.file.write(to: URL(fileURLWithPath: hosts))
-    ofTheNames.append(Mount(on: hosts, at: "/etc/hosts", readOnly: true))
-    say(
-      .passed(
-        "one-gate review: closed to this review are the hosts \(closed.hosts.joined(separator: ", ")), by "
-          + "\(descriptionFile) of \(closed.readAt)"))
+    ofTheNames.append(Mount(on: hosts, at: ReviewSandbox.Place.hosts.rawValue, readOnly: true))
   }
   let programs = "/review/bin"
   let sandbox = ReviewSandbox(
     unit: try unitOfAReview(), home: home,
     mounts: [
-      Mount(on: temporary, at: "/tmp", readOnly: false),
+      Mount(on: temporary, at: ReviewSandbox.Place.temporary.rawValue, readOnly: false),
       Mount(on: reviewersHome, at: home, readOnly: false),
       Mount(on: resolved(agent.program), at: "\(programs)/\(reviewer)", readOnly: true),
     ] + mounts + ofTheNames + (try shownMounts(shown)),

@@ -211,8 +211,10 @@
 
   /// A host that the default branch closes to reviews is found at an address on which nothing answers, for IPv4 and IPv6, with a
   /// dot at its end too, and so is one that the machine's own file gives another address, whose other lines stay. Nothing is
-  /// asked of the internet: the names are the machine's own, or under .invalid, which no DNS server knows.
-  @Test func aHostThatIsClosedToReviewsRefusesEachRequestInTheSandbox() throws {
+  /// asked of the internet: the names are the machine's own, or under .invalid, which no DNS server knows. A machine that shows
+  /// its reviews all of /etc has the review's file in that folder's place for it all the same.
+  @Test(arguments: [false, true])
+  func aHostThatIsClosedToReviewsRefusesEachRequestInTheSandbox(showsEtc: Bool) throws {
     let names = try String(contentsOfFile: "/etc/hosts", encoding: .utf8).split(separator: "\n")
       .flatMap { $0.prefix { $0 != "#" }.split(whereSeparator: \.isWhitespace).dropFirst() }
     let machines = try #require(
@@ -221,6 +223,13 @@
     )
     try withARepositoryToReview(secrets: false) { checkout, home in
       let environment = ProgramEnvironment.ofThisProcess(adding: ["HOME": home])
+      if showsEtc {
+        let file = "\(home)/.config/one-gate/review.json"
+        let given = try String(contentsOfFile: file, encoding: .utf8)
+        let shown = given.replacing("\"shown\": [", with: "\"shown\": [\"/etc\", ")
+        try #require(shown != given)
+        try Data(shown.utf8).write(to: URL(fileURLWithPath: file))
+      }
       let hosts = ["closed.one-gate.invalid", String(machines)]
       _ = try pushed(
         [

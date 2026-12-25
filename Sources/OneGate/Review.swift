@@ -634,6 +634,18 @@ struct ReviewMachineFile {
     else {
       throw Refused("\(path)'s shown is no list of whole paths: \(wanted)")
     }
+    var places: Set<String> = []
+    for given in shown {
+      let place = ReviewSandbox.place(of: given)
+      guard ReviewSandbox.Place(rawValue: place) == nil else {
+        throw Refused(
+          "\(path)'s \"shown\" names \(given), where each review's sandbox has a mount of its own, and systemd would take one of "
+            + "the two and say nothing: take the path out of \"shown\"")
+      }
+      guard places.insert(place).inserted else {
+        throw Refused("\(path)'s \"shown\" names \(place) twice: take one out")
+      }
+    }
     self.shown = shown
     let noneReviewsHere = reviewers.allSatisfy { $0.agent == nil }
     guard noneReviewsHere || object["shown"] != nil else {

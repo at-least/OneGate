@@ -202,6 +202,9 @@ and which goes with the run ("The temporary folder of a run", below).
   user's systemd that holds of the machine the system's programs, the tools the file's `shown`
   lists, and nothing else (`ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift): it needs Linux, systemd 257 or later
   with a user manager, and Debian's packages catatonit, passt and util-linux, and is refused on a machine without them.
+  A path of `shown` at which each sandbox has something of its own (`Place` there), as `/etc/hosts`, or that is the home, is
+  refused, as systemd would take one of the two and say nothing; a folder above such a place, as `/etc`, is taken, and what
+  is the sandbox's own stands in it.
   The file's `memory` is the most that all reviews of the machine may take together, those of a command by hand too, beside
   the bound that each has: OneGate gives it to the slice of the user's systemd that every sandbox stands in, before the
   first starts, with a weight on the processors below that of the user's other services, and refuses a run whose slice has
@@ -403,17 +406,23 @@ is `true` is left out where it is not so.
   - It does not hold a request to an address; a program that asks DNS by itself; a third host in between, as a proxy; a host
     whose name is not listed, one under a listed name too; a review of a repository with no list; and all that is no review, as
     the gate, a session's work and a call by hand. OneGate makes that sandbox on Linux alone, and refuses to on macOS, so a review made
-    by other means, as on a Mac in a VM, has at the most the words that a reviewer is told, and no wall.
-  - Each entry is the name of one host, in small letters. An address, a port, a scheme, a path, a `*`, `localhost` and an
-    entry given twice are refused with what to write.
-  - The list is read at origin's default branch as it is when the review begins, not at the commit under review, which could
-    take a host out for its own review. A commit of that branch itself that takes one out opens it to every review from then on,
-    that commit's too. While that branch's `one-gate.json` is no JSON, or its list is written wrong, no review
-    of the repository begins: it ends as one for which no reviewer was started, is noted nowhere, as what was to be reviewed
-    has no fault, and is made once the branch is mended. Nor does one begin on a machine whose `/etc/nsswitch.conf` does not
-    ask `files` for hosts first, and end there, as that file would hold nothing (`whyTheHostsFileIsNotAskedFirst` in
-    Sources/OneGate/HostsClosedToReviews.swift). A sandbox that cannot be given the file does not start, and the review is one
-    that failed.
+    by other means, as on a Mac in a VM, has at the most the words that a reviewer is told, and no wall. Nor has one made by
+    an older `one-gate`, which does not know the key and says nothing of it: write the key once every machine that reviews
+    the repository has a version that knows it.
+  - Each entry is the name of one host, in small letters. An address, a port, a scheme, a path, a `*`, `localhost`, an
+    entry given twice and more entries than `hostsClosedToReviewsAtMost` in
+    Sources/OneGateSteps/HostsClosedToReviews.swift are refused with what to write.
+  - The list is read at origin's default branch as it is when the review begins, not at the commit under review, which
+    could take a host out for its own review. A range is of that branch's own commits, so the hosts listed where it begins
+    are closed to its review too: a commit that takes one out opens it from the next range on, and to a plan and a part at
+    once. A list written wrong where a range begins closes none, which the run says, as no later commit could mend it.
+    Each run says in one line which branch and commit the list was read at, where it closes no host too. While that
+    branch's `one-gate.json` is no JSON, or its list is written wrong, no review of the repository begins: it ends as one
+    for which no reviewer was started, is noted nowhere, as what was to be reviewed has no fault, and is made once the
+    branch is mended. Nor does one begin on a machine whose `/etc/nsswitch.conf` does not ask `files` for hosts first, and
+    end there, as that file would hold nothing, or where either file cannot be read (`whyTheHostsFileIsNotAskedFirst` in
+    Sources/OneGate/HostsClosedToReviews.swift). A sandbox that cannot be given the file does not start, and the review is
+    one that failed.
 - A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`: a step names in its
   `"reads"` the file that pins the version of a tool it starts, as nobody else knows which that is ("The two runs",
   below). The others know a tool's tests, and refuse a run that passed with fewer than there are:
@@ -1818,7 +1827,7 @@ an answer, so it is for the program that asked each reviewer to note it, once th
 | 81 | the review failed, and the failure is on origin |
 | 82 | reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: the lines before say what to send to whom |
 | 75 | reviewed, but its end is not on origin |
-| 77 | no reviewer was started, as something is missing here, which another machine may have |
+| 77 | no reviewer was started, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong, which is mended there alone: the lines before say which |
 | 1 | the words, or the machine's file as it is written, are refused |
 | 128 and a signal's number | a signal ended it, and the last lines say what of it is on origin |
 

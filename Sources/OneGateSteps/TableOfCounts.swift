@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "da8baaec4739d90d5b17db8601707cb09372bf38751f18f8327867e357ff2a7d"
+package let hashOfWhatRunsAStep = "9a80872a6845b971f360808db31cb39ac8ce0d4368ffe5c9cf89a83ec213d12c"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "da8baaec: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "9a80872a: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -124,4 +124,4 @@ package let whyNoOtherCountIsRaised =
   + "refusals of a lock, of the limit of open files and of a folder that stays name what to look at; "
   + "the names in a folder are asked of the system and not of Foundation, which on macOS says by no errno that a folder is not there: a Mac with no folder of crash reports holds none, as before, and no run is refused for it; "
   + "the lines that a program prints may be passed on as they come, and its end asked for without a wait, which only the reviews do; the pipe of a list is made by a function that both use, and the list is read as before; "
-  + "one-gate.json may hold the hosts that are closed to its reviews, a key that was refused before and that no step is run by"
+  + "one-gate.json may hold the hosts that are closed to its reviews, of a bounded number, a key that was refused before and that no step is run by"

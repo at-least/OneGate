@@ -257,7 +257,7 @@ func answerOnAPlan(
       return nil
     }
     try fetchForReviews(plan.root, say: say)
-    let closed = try closedHosts(of: plan.root)
+    let closed = try closedHosts(of: plan.root, say: say)
     let end: ReviewEnd
     reaches(.reviewing)
     do {
@@ -507,7 +507,15 @@ func refuseFilesThatAreMissing(for reviewers: [Reviewer], shown: [String], home:
     guard let agent = reviewer.agent else { continue }
     try refuseWhatIsMissing(for: agent, of: reviewer.name, home: home)
   }
-  if reviewers.contains(where: { $0.agent != nil }) { try refuseShownThatAreMissing(shown) }
+  guard reviewers.contains(where: { $0.agent != nil }) else { return }
+  if let its = shown.first(where: {
+    ReviewSandbox.place(of: $0) == ReviewSandbox.place(of: home)
+  }) {
+    throw Refused(
+      "\"shown\" of the machine's file \(reviewFileInHome) names \(its), the home folder, in whose place a reviewer has one of its "
+        + "own: take the path out of \"shown\", and name each folder of the machine's tools in it")
+  }
+  try refuseShownThatAreMissing(shown)
 }
 
 /// Refuses a machine on which no sandbox starts, or whose sandbox lacks a program that a reviewer's first line names, by one

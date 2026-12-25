@@ -18,7 +18,7 @@ import Testing
   }
 
   /// The commit that is reviewed closes no host, and the default branch does since: each review of any kind goes by that one,
-  /// as a commit could else open a host for its own review. The sandbox is given the file, and the reviewer the words.
+  /// as a commit could else open a host for its own review, and a range by the list where it begins too. The sandbox is given the file, and the reviewer the words.
   @Test(arguments: KindOfReview.allCases)
   func aReviewIsClosedToTheHostsOfTheDefaultBranch(kind: KindOfReview) throws {
     try withOne(kind) { one in
@@ -37,14 +37,45 @@ import Testing
       #expect(
         prompt.contains(
           "\n\nThese hosts are closed to every review of this repository, by \"hosts-closed-to-reviews\" of one-gate.json on "
-            + "its default branch: api.example.com. "), "\(prompt)")
+            + "its default branch"
+            + (kind == .range ? ", as it is or as it was where the range begins" : "")
+            + ": api.example.com. "), "\(prompt)")
       #expect(
         text.contains("one-gate review: closed to this review are the hosts api.example.com, by"),
         "\(text)")
     }
   }
 
-  /// A repository with no list has the machine's own file in the sandbox, and nothing is said of hosts.
+  /// The default branch holds each commit of a range, so its list alone would have the commit that takes a host out reviewed with
+  /// that host open: the range that holds it has the host closed still, and the range after it goes without.
+  @Test func aRangeThatTakesAHostOutIsReviewedWithThatHostClosed() throws {
+    try withAReviewedRepository(["README.md": "kite\n", "one-gate.json": gateThatCloses]) {
+      reviewed in
+      let first = try reviewed.review("range")
+      try #require(first.end == .exited(0), "\(first.text)")
+      let begins = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      _ = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The host is taken out")
+      let (end, text) = try reviewed.review("range", by: keepsTheHosts)
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        try reviewed.lines(of: "hosts").last == ":: api.example.com api.example.com.", "\(text)")
+      #expect(
+        text.contains(" and of where the range begins, at \(begins.prefix(12))"), "\(text)")
+      let prompt = try #require(try reviewed.promptGiven(), "\(text)")
+      #expect(prompt.contains("where the range begins: api.example.com. "), "\(prompt)")
+
+      try FileManager.default.removeItem(atPath: "\(reviewed.home)/hosts")
+      _ = try reviewed.pushed(["README.md": "a kite\n"], "The next range")
+      let next = try reviewed.review("range", by: keepsTheHosts)
+      #expect(next.end == .exited(0), "\(next.text)")
+      #expect(try reviewed.lines(of: "hosts") == [], "\(next.text)")
+      #expect(next.text.contains("no host is closed to this review"), "\(next.text)")
+    }
+  }
+
+  /// A repository with no list has the machine's own file in the sandbox, the reviewer is told of no host, and the run says where
+  /// it read that none is closed.
   @Test(arguments: KindOfReview.allCases)
   func aReviewOfARepositoryWithNoListIsAsItWas(kind: KindOfReview) throws {
     try withOne(kind) { one in
@@ -53,7 +84,10 @@ import Testing
       #expect(try one.reviewed.lines(of: "hosts") == [], "\(text)")
       let prompt = try #require(try one.reviewed.promptGiven(), "\(text)")
       #expect(!prompt.contains("closed to"), "\(prompt)")
-      #expect(!text.contains("closed to"), "\(text)")
+      #expect(
+        text.contains(
+          "one-gate review: no host is closed to this review, as none is listed in one-gate.json of refs/remotes/origin/main at "
+        ), "\(text)")
     }
   }
 

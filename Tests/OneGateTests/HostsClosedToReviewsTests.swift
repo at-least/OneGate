@@ -64,6 +64,22 @@ func aListOfHostsWrittenWrongIsRefused(list: String, said: String) throws {
   #expect(refused?.description.contains(said) == true, "\(refused?.description ?? "")")
 }
 
+/// Each host is told in the reviewer's prompt, one word of a command, which the system bounds: a list that could pass that is
+/// refused where it is written, and not by a sandbox that does not start, which would be the commits' failure.
+@Test func aListOfMoreHostsThanAPromptHoldsIsRefused() throws {
+  let most = (1...hostsClosedToReviewsAtMost).map { "h\($0).example" }
+  func list(_ hosts: [String]) -> String {
+    "[\(hosts.map { "\"\($0)\"" }.joined(separator: ", "))]"
+  }
+  #expect(try closing(list(most)) == most)
+  let refused = #expect(throws: Refused.self) { _ = try closing(list(most + ["one.example"])) }
+  let text = refused?.description ?? ""
+  #expect(
+    text.hasPrefix(
+      "one-gate.json:3: \"hosts-closed-to-reviews\" of the file names \(most.count + 1) hosts, and takes \(most.count) at the "
+        + "most, as a reviewer is told each in its prompt, one word of a command"), "\(text)")
+}
+
 /// The gate's own reader refuses what the reviews do, so that no such list comes to a default branch by a gate that passed.
 @Test func theGateRefusesAMistakenHostToo() {
   let text = description(closing: "[\"*.example.com\"]")
@@ -135,11 +151,26 @@ func theLinesThatCloseAHostStandAlone(machines: String, kept: String) {
     ("hosts: files[SUCCESS=continue] dns", "says hosts: files["),
     ("hosts: files dns\nhosts: dns files", "says hosts: dns files"),
     ("hosts:", "says hosts:"), ("hosts: # files", "says hosts:"),
+    ("hosts files dns", nil), ("hosts\t: :files", nil), ("HOSTS: dns\nhosts: files", nil),
+    ("hosts dns files", "says hosts dns files"),
+    ("hosts: files dns\nhosts dns files", "says hosts dns files"),
+    ("hosts dns\r\nhosts: files\r\n", "says hosts dns"), ("hostsx: files", "has no line of hosts"),
     ("#hosts: files dns\nnetworks: files", "has no line of hosts"), (nil, "is not there"),
   ] as [(String?, String?)])
 func aResolverThatAsksAnythingBeforeTheHostsFileIsTold(order: String?, said: String?) {
   let why = whyTheHostsFileIsNotAskedFirst(by: order)
   if let said { #expect(why?.hasPrefix(said) == true, "\(why ?? "")") } else { #expect(why == nil) }
+}
+
+/// What `closedHosts` says as it reads the lists.
+private final class Said {
+  var lines: [String] = []
+  func say(_ line: Line) {
+    switch line {
+    case .passed(let text), .failed(let text): lines.append(text)
+    }
+  }
+  var text: String { lines.joined(separator: "\n") }
 }
 
 /// `work` is given a clone whose origin has `files` on its default branch, and a folder for the machine's own files.
@@ -158,12 +189,20 @@ private func withAClone(
   }
 }
 
-/// A repository that closes no host is reviewed as before, whatever the machine's resolver asks.
+/// A repository that closes no host is reviewed as before, whatever the machine's resolver asks, and the run says at which
+/// branch and commit it read so, as a clone may hold an older default branch than origin's.
 @Test(arguments: [[:], ["one-gate.json": "{\n  \"systems\": [\"linux\"]\n}\n"]])
 func aRepositoryWithNoListClosesNoHost(files: [String: String]) throws {
   try withAClone(of: files) { clone, folder in
     try write(["order": "hosts: dns files\n"], in: folder)
-    #expect(try closedHosts(of: clone, lookupOrder: "\(folder)/order") == nil)
+    let said = Said()
+    #expect(try closedHosts(of: clone, lookupOrder: "\(folder)/order", say: said.say) == nil)
+    let tip = try gitAnswer(["rev-parse", "refs/remotes/origin/main"], in: clone)
+    #expect(said.lines.count == 1, "\(said.text)")
+    #expect(
+      said.text.contains(
+        "one-gate review: no host is closed to this review, as none is listed in one-gate.json of refs/remotes/origin/main at "
+          + tip.prefix(12)), "\(said.text)")
   }
 }
 
@@ -175,11 +214,16 @@ func aRepositoryWithNoListClosesNoHost(files: [String: String]) throws {
     clone, folder in
     try write(["one-gate.json": description(closing: "[\"b.example\"]")], in: clone)
     try commit("A host is taken out", in: clone)
+    let said = Said()
     let closed = try #require(
       try closedHosts(
-        of: clone, machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order"))
+        of: clone, machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order", say: said.say))
     #expect(closed.hosts == ["a.example", "b.example"])
-    #expect(closed.readAt.hasPrefix("refs/remotes/origin/main at "))
+    #expect(
+      said.text.contains(
+        "closed to this review are the hosts a.example, b.example, by one-gate.json of refs/remotes/origin/main at "
+      ),
+      "\(said.text)")
     #expect(
       String(decoding: closed.file, as: UTF8.self)
         == "192.0.2.1 kite\n0.0.0.0 a.example a.example.\n:: a.example a.example.\n"
@@ -199,13 +243,124 @@ func aMachineWhoseResolverDoesNotAskTheFilesFirstBeginsNoSuchReview(order: Strin
     try FileManager.default.removeItem(atPath: file)
     if let order { try write(["order": order], in: folder) }
     let refused = #expect(throws: Refused.self) {
-      _ = try closedHosts(of: clone, lookupOrder: file)
+      _ = try closedHosts(of: clone, lookupOrder: file) { _ in }
     }
     let text = refused?.description ?? ""
     #expect(
       text.contains("so none is begun: \(file) \(order == nil ? "is not" : "says")"), "\(text)")
     #expect(text.contains("closes a.example to the reviews of \(clone)"), "\(text)")
     #expect(text.contains("as hosts: files dns"), "\(text)")
+  }
+}
+
+/// A file of the machine's that stands and is not read is told by its name, and that no review was begun: what it holds could
+/// be what opens a closed host.
+@Test(arguments: ["hosts", "order"])
+func aFileOfTheMachineThatIsNotReadBeginsNoSuchReview(name: String) throws {
+  try withAClone(of: ["one-gate.json": description(closing: "[\"a.example\"]")]) { clone, folder in
+    let file = "\(folder)/\(name)"
+    try FileManager.default.removeItem(atPath: file)
+    // a folder is read by nobody, by root neither
+    try FileManager.default.createDirectory(atPath: file, withIntermediateDirectories: false)
+    let refused = #expect(throws: Refused.self) {
+      _ = try closedHosts(
+        of: clone, machinesHosts: "\(folder)/hosts", lookupOrder: "\(folder)/order"
+      ) { _ in }
+    }
+    let text = refused?.description ?? ""
+    #expect(text.contains("so no review was begun: \(file) was not read, as the system"), "\(text)")
+    #expect(text.contains("so mend what keeps this process from it"), "\(text)")
+  }
+}
+
+/// Takes the object that holds `one-gate.json` of `commit` out of the clone.
+private func loseTheList(of commit: String, in clone: String) throws {
+  let lost = try gitAnswer(["rev-parse", "\(commit):one-gate.json"], in: clone)
+  try FileManager.default.removeItem(
+    atPath: "\(clone)/.git/objects/\(lost.prefix(2))/\(lost.dropFirst(2))")
+}
+
+/// What git cannot read is the clone's fault: to mend the branch and push it would change nothing.
+@Test func aListThatGitDoesNotReadIsToldAsTheClonesFault() throws {
+  try withAClone(of: ["one-gate.json": description(closing: "[\"a.example\"]")]) { clone, folder in
+    try loseTheList(of: "origin/main", in: clone)
+    let refused = #expect(throws: Refused.self) {
+      _ = try closedHosts(of: clone, lookupOrder: "\(folder)/order") { _ in }
+    }
+    let text = refused?.description ?? ""
+    #expect(
+      text.contains(
+        "so none is begun, as git does not read one-gate.json of refs/remotes/origin/main at "),
+      "\(text)")
+    #expect(text.contains("git fsck run there names what the clone lacks"), "\(text)")
+    #expect(!text.contains("mend it on that branch"), "\(text)")
+  }
+}
+
+/// `work` is given a clone whose origin has `later` in its one-gate.json, and the commit before that, which has `first`.
+private func withARange(
+  from first: String, to later: String,
+  _ work: (_ clone: String, _ folder: String, _ begins: String) throws -> Void
+) throws {
+  try withAClone(of: ["one-gate.json": first]) { clone, folder in
+    let begins = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try write(["one-gate.json": later], in: clone)
+    try commit("The list is another", in: clone)
+    try git(["push", "--quiet", "origin", "HEAD:main"], in: clone)
+    try git(["fetch", "--quiet", "origin"], in: clone)
+    try work(clone, folder, begins)
+  }
+}
+
+/// A list written wrong where a range begins stays so for good, and would keep each later commit from its review: it is passed
+/// over, and said. Where git does not read it nothing is known of it, and the clone can be mended.
+@Test func aListWrittenWrongWhereARangeBeginsIsPassedOverAndSaid() throws {
+  try withARange(
+    from: description(closing: "[\"*.example\"]"), to: description(closing: "[\"a.example\"]")
+  ) { clone, folder, begins in
+    let said = Said()
+    func closed() throws -> ClosedHosts? {
+      try closedHosts(
+        of: clone, beginsAfter: [begins], machinesHosts: "\(folder)/hosts",
+        lookupOrder: "\(folder)/order", say: said.say)
+    }
+    #expect(try closed()?.hosts == ["a.example"])
+    #expect(
+      said.text.contains(
+        "one-gate.json of \(begins.prefix(12)), where the range begins, closes no host to this review, as no later commit could "
+          + "mend it: "), "\(said.text)")
+    #expect(said.text.contains("names \"*.example\""), "\(said.text)")
+    try loseTheList(of: begins, in: clone)
+    let refused = #expect(throws: Refused.self) { _ = try closed() }
+    #expect(
+      refused?.description.contains("git does not read one-gate.json of \(begins.prefix(12))")
+        == true,
+      "\(refused?.description ?? "")")
+  }
+}
+
+/// The lists of a range's two ends together may be longer than one may be: the prompt, one word of a command, names no more
+/// than one list holds, and the sandbox's file has each.
+@Test func thePromptNamesNoMoreHostsThanOneListHolds() throws {
+  func list(_ letter: String) -> String {
+    let hosts = (1...hostsClosedToReviewsAtMost).map { "\"\(letter)\($0).example\"" }
+    return description(closing: "[\(hosts.joined(separator: ", "))]")
+  }
+  try withARange(from: list("a"), to: list("b")) { clone, folder, begins in
+    let closed = try #require(
+      try closedHosts(
+        of: clone, beginsAfter: [begins], machinesHosts: "\(folder)/hosts",
+        lookupOrder: "\(folder)/order"
+      ) { _ in })
+    #expect(closed.hosts.count == 2 * hostsClosedToReviewsAtMost)
+    #expect(closed.told.contains("b1.example, "))
+    #expect(!closed.told.contains("a1.example"), "\(closed.told)")
+    #expect(
+      closed.told.contains(
+        "b100.example, and 100 more, which /etc/hosts gives the address 0.0.0.0. "),
+      "\(closed.told)")
+    #expect(
+      String(decoding: closed.file, as: UTF8.self).contains("0.0.0.0 a1.example a1.example.\n"))
   }
 }
 
@@ -226,4 +381,63 @@ func aMachineWhoseResolverDoesNotAskTheFilesFirstBeginsNoSuchReview(order: Strin
   let own = Mount(on: "/a/hosts", at: "/etc/hosts", readOnly: true)
   #expect(holding(try words([own])) == ["BindReadOnlyPaths=/a/hosts:/etc/hosts"])
   #expect(try words([own]).contains(machines.replacing(" -/etc/hosts", with: "")))
+  // a folder above it is another place, whose mount systemd makes first
+  #expect(try words([Mount.shown("/etc"), own]).contains("BindReadOnlyPaths=/a/hosts:/etc/hosts"))
+  for twice in ["/etc/hosts", "//etc/hosts", "/etc/./hosts", "/etc/hosts/"] {
+    let refused = #expect(throws: Refused.self) { _ = try words([own, Mount.shown(twice)]) }
+    let text = refused?.description ?? ""
+    #expect(
+      text.hasPrefix(
+        "a review's sandbox would have two mounts at /etc/hosts, of which systemd takes one"),
+      "\(text)")
+    #expect(text.contains("take the path out of it"), "\(text)")
+  }
+  #expect(throws: Refused.self) { _ = try words([own, Mount.shown("/etc/ssl/../hosts")]) }
+}
+
+/// What each sandbox has a mount of OneGate's own at is no path of the machine's file, which is refused as it is read: of the
+/// two systemd would take one and say nothing, so that a closed host could be open.
+@Test(
+  arguments: ReviewSandbox.Place.allCases.map(\.rawValue) + [
+    "//etc/hosts", "/etc/./hosts", "/etc/hosts/",
+  ])
+func aShownPathThatASandboxHasByItselfIsRefusedAsTheFileIsRead(path: String) throws {
+  let refused = #expect(throws: Refused.self) { _ = try machineFile(showing: [path]) }
+  let text = refused?.description ?? ""
+  #expect(
+    text.contains("\"shown\" names \(path), where each review's sandbox has a mount"), "\(text)")
+  #expect(text.hasSuffix("take the path out of \"shown\""), "\(text)")
+}
+
+@Test func aShownPathGivenTwiceIsRefusedAndAFolderAboveTheHostsFileIsNot() throws {
+  #expect(try machineFile(showing: ["/etc", "/opt/a"]).shown == ["/etc", "/opt/a"])
+  let refused = #expect(throws: Refused.self) {
+    _ = try machineFile(showing: ["/opt/a", "/opt//a/"])
+  }
+  #expect(refused?.description.contains("names /opt/a twice: take one out") == true)
+}
+
+/// The home folder has a mount of the review's own as well, and is known once the machine is looked at, before a review begins.
+@Test func aShownHomeFolderIsRefusedBeforeAReviewBegins() throws {
+  try inFolder { home in
+    let reviewer = Reviewer(
+      name: "fake", model: "a-model", program: "/bin/sh", words: ["{prompt}"], copied: [],
+      marks: [], environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null",
+      quotaSpent: "QUOTA SPENT", tell: ["true", "{repository}", "{message}"], atOnce: 1)
+    let refused = #expect(throws: Refused.self) {
+      try refuseFilesThatAreMissing(for: [reviewer], shown: ["\(home)/"], home: home)
+    }
+    #expect(
+      refused?.description.contains("names \(home)/, the home folder, in whose place") == true,
+      "\(refused?.description ?? "")")
+  }
+}
+
+/// The machine's file whose reviews are shown `paths`.
+private func machineFile(showing paths: [String]) throws -> ReviewMachineFile {
+  try inFolder { home in
+    let list = paths.map { "\"\($0)\"" }.joined(separator: ", ")
+    try write([".config/one-gate/review.json": "{\"shown\": [\(list)]}\n"], in: home)
+    return try ReviewMachineFile(home: home)
+  }
 }

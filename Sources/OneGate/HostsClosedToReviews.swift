@@ -3,87 +3,139 @@ import Foundation
 /// What keeps a review in its sandbox from the hosts that the repository closes to every review: the sandbox's /etc/hosts is a
 /// file of the review's own, by which the system's resolver gives each of them an address on which nothing answers.
 struct ClosedHosts: Equatable {
-  /// Their names, one at the least.
+  /// Their names, one at the least: those that origin's default branch lists, then those listed only where the range begins.
   let hosts: [String]
-  /// Origin's default branch and its last commit, where the list was read, as `refs/remotes/origin/main at 0123456789ab`.
-  let readAt: String
+  /// The commits that a range begins after whose list was read too; none for a plan and a part.
+  let rangeBeginsAfter: [String]
   /// The bytes of the sandbox's /etc/hosts.
   let file: Data
 
-  /// What a reviewer is told of them, whatever it reviews, a paragraph of its prompt.
+  /// What a reviewer is told of them, whatever it reviews, a paragraph of its prompt. A prompt is one word of a command, so of
+  /// the lists of several commits together it names no more than one list may hold.
   var told: String {
-    """
-    These hosts are closed to every review of this repository, by "\(DescriptionKey.hostsClosedToReviews.rawValue)" of \
-    \(descriptionFile) on its default branch: \(hosts.joined(separator: ", ")). In your sandbox nothing answers at their names, by \
-    intent: that is no fault of what you review. Run no test and no script against them in another way either, as by an \
-    address, by a DNS server that you ask yourself, or through a host in between. A point that only a request to one of them \
-    could settle is reported as not checked, with that reason.
-    """
+    let named = hosts.prefix(hostsClosedToReviewsAtMost).joined(separator: ", ")
+    let more = hosts.count - hostsClosedToReviewsAtMost
+    return """
+      These hosts are closed to every review of this repository, by "\(DescriptionKey.hostsClosedToReviews.rawValue)" of \
+      \(descriptionFile) on its default branch\(rangeBeginsAfter.isEmpty ? "" : ", as it is or as it was where the range begins"): \
+      \(named)\(more > 0 ? ", and \(more) more, which \(ReviewSandbox.Place.hosts.rawValue) gives the address 0.0.0.0" : ""). In \
+      your sandbox nothing answers at their names, by intent: that is no fault of what you review. Run no test and no script \
+      against them in another way either, as by an address, by a DNS server that you ask yourself, or through a host in between. \
+      A point that only a request to one of them could settle is reported as not checked, with that reason.
+      """
   }
 }
 
 /// The hosts that `clone`'s repository closes to its reviews, for a review that is about to begin there, once origin was
-/// fetched: nil where it closes none. The list is read at origin's default branch as it is now, never at the commit under
-/// review, which could take a host out for its own review. Refused, so that no review begins, where it cannot be read or is
-/// written wrong, as that is a fault of the default branch and none of what is to be reviewed, whose failure would be noted
-/// on origin and wait a day though the list was mended; and where this machine's resolver would not go by the sandbox's file.
-/// `machinesHosts` and `lookupOrder` are the machine's own files.
+/// fetched: nil where it closes none. Which list was read is said either way, by its branch and commit. It is that of origin's
+/// default branch as it is now, and for a range those of the commits that it `beginsAfter` too, as that branch holds each commit
+/// of a range: so none of them frees itself by the entry that it takes out, which stands until the next range. The commit under
+/// review is asked for none.
+///
+/// Refused, so that no review begins, where the branch's file is no JSON or its list is written wrong, as that is a fault of the
+/// default branch and none of what is to be reviewed, whose failure would be noted on origin and wait a day though the list was
+/// mended; where git cannot read it in the clone; and where this machine's resolver would not go by the sandbox's file, or one
+/// of the machine's own files is not read. A list written wrong where a range begins is passed over, and said, as no later
+/// commit could mend it. `machinesHosts` and `lookupOrder` are the machine's own files.
 func closedHosts(
-  of clone: String, machinesHosts: String = "/etc/hosts",
-  lookupOrder: String = "/etc/nsswitch.conf"
+  of clone: String, beginsAfter: [String] = [], machinesHosts: String = "/etc/hosts",
+  lookupOrder: String = "/etc/nsswitch.conf", say: (Line) -> Void
 ) throws -> ClosedHosts? {
   let (branch, tip) = try defaultBranch(of: clone)
   let readAt = "\(branch) at \(tip.prefix(12))"
-  let hosts: [String]
-  do { hosts = try hostsClosedToReviews(at: tip, in: clone) } catch {
-    try refuseIfInterrupted()
+  var hosts: [String]
+  switch try hostsListed(at: tip, called: readAt, in: clone) {
+  case .success(let listed): hosts = listed
+  case .failure(let wrong):
     throw Refused(
       "which hosts are closed to the reviews of \(clone) is not known, so none is begun, as \(descriptionFile) of \(readAt) "
-        + "does not say: \(error)\nmend it on that branch and push it, then run the command again")
+        + "does not say: \(wrong)\nmend it on that branch and push it, then run the command again")
   }
-  guard !hosts.isEmpty else { return nil }
-  let order = try bytesWhereItStands(lookupOrder).map { String(decoding: $0, as: UTF8.self) }
+  var readWhereItBegins: [String] = []
+  for commit in beginsAfter {
+    let begins = "\(commit.prefix(12)), where the range begins"
+    switch try hostsListed(at: commit, called: begins, in: clone) {
+    case .success(let listed):
+      hosts += listed.filter { !hosts.contains($0) }
+      readWhereItBegins.append(commit)
+    case .failure(let wrong):
+      say(
+        .passed(
+          "one-gate review: \(descriptionFile) of \(begins), closes no host to this review, as no later commit could mend it: "
+            + onOneLineWithoutKeys(wrong.description)))
+    }
+  }
+  let begins = readWhereItBegins.map { String($0.prefix(12)) }.joined(separator: ", ")
+  guard !hosts.isEmpty else {
+    say(
+      .passed(
+        "one-gate review: no host is closed to this review, as none is listed in \(descriptionFile) of \(readAt)"
+          + (begins.isEmpty ? "" : ", nor where the range begins, at \(begins)")))
+    return nil
+  }
+  func ofTheMachine(_ path: String) throws -> Data? {
+    do throws(NotRead) { return try bytesIfThere(ofFile: path) } catch {
+      throw Refused(
+        "\(readAt) closes hosts to the reviews of \(clone), for which this machine's \(path) is read, so no review was begun: "
+          + "\(error)")
+    }
+  }
+  let order = try ofTheMachine(lookupOrder).map { String(decoding: $0, as: UTF8.self) }
   if let why = whyTheHostsFileIsNotAskedFirst(by: order) {
     throw Refused(
       "\(readAt) closes \(hosts.joined(separator: ", ")) to the reviews of \(clone), by the file /etc/hosts of a review's "
         + "sandbox, and on this machine that would hold nothing, so none is begun: \(lookupOrder) \(why): write its line of hosts "
         + "with files first and no [ ] after it, as hosts: files dns")
   }
-  return ClosedHosts(
-    hosts: hosts, readAt: readAt,
-    file: hostsFile(of: try bytesWhereItStands(machinesHosts) ?? Data(), closing: hosts))
+  let file = hostsFile(of: try ofTheMachine(machinesHosts) ?? Data(), closing: hosts)
+  say(
+    .passed(
+      "one-gate review: closed to this review are the hosts \(hosts.joined(separator: ", ")), by \(descriptionFile) of "
+        + readAt + (begins.isEmpty ? "" : " and of where the range begins, at \(begins)")))
+  return ClosedHosts(hosts: hosts, rangeBeginsAfter: readWhereItBegins, file: file)
 }
 
-/// The list as `commit` of `clone` has it, none where that has no `one-gate.json`.
-private func hostsClosedToReviews(at commit: String, in clone: String) throws -> [String] {
-  // it fails where the clone lacks the tree, of which a git rev-parse says as of a file that is not there
-  let listed = try answer(
-    git(["ls-tree", "--format=%(objecttype)", commit, "--", descriptionFile]), in: clone)
-  if listed.isEmpty { return [] }
-  guard listed == "blob" else { throw Refused("\(descriptionFile) is a \(listed) and no file") }
-  let text = try answer(git(["cat-file", "blob", "\(commit):\(descriptionFile)"]), in: clone)
-  return try hostsClosedToReviews(ofTheDescription: Data(text.utf8))
-}
-
-/// The bytes of a file of the machine, nil where there is none.
-private func bytesWhereItStands(_ path: String) throws -> Data? {
-  guard FileManager.default.fileExists(atPath: path) else { return nil }
-  return try Data(contentsOf: URL(fileURLWithPath: path))
+/// The list as `commit` of `clone` has it, none where that has no `one-gate.json`, or what is wrong with the file. Refused where
+/// git does not read it, as nothing is known of the file then, and the clone is to be mended.
+private func hostsListed(at commit: String, called name: String, in clone: String) throws
+  -> Result<[String], Refused>
+{
+  let text: String
+  do {
+    // it fails where the clone lacks the tree, of which a git rev-parse says as of a file that is not there
+    let listed = try answer(
+      git(["ls-tree", "--format=%(objecttype)", commit, "--", descriptionFile]), in: clone)
+    if listed.isEmpty { return .success([]) }
+    guard listed == "blob" else {
+      return .failure(Refused("\(descriptionFile) is a \(listed) and no file"))
+    }
+    text = try answer(git(["cat-file", "blob", "\(commit):\(descriptionFile)"]), in: clone)
+  } catch {
+    try refuseIfInterrupted()
+    throw Refused(
+      "which hosts are closed to the reviews of \(clone) is not known, so none is begun, as git does not read "
+        + "\(descriptionFile) of \(name) in that clone: \(error)\n\(try mendOfWhatIsLacking(in: clone))"
+    )
+  }
+  return Result { () throws(Refused) in
+    try hostsClosedToReviews(ofTheDescription: Data(text.utf8))
+  }
 }
 
 /// Why a resolver that goes by `order`, the text of /etc/nsswitch.conf, may give a host of /etc/hosts another address than that
 /// file does; nil where the file is asked before anything else and what it answers is the end of it. Whatever stands before it
-/// could answer first, and an action in brackets after it can have the next be asked all the same.
+/// could answer first, and an action in brackets after it can have the next be asked all the same. A line is read as the C
+/// library reads it: its first word is the database, and the colon after that may be left out.
 func whyTheHostsFileIsNotAskedFirst(by order: String?) -> String? {
   guard let order else { return "is not there" }
-  let lines = order.split(whereSeparator: \.isNewline).map {
-    $0.prefix { $0 != "#" }.trimmingCharacters(in: .whitespaces)
-  }.filter { $0.wholeMatch(of: /hosts\s*:.*/) != nil }
+  let lines = order.unicodeScalars.split(separator: "\n").map {
+    String($0.prefix { $0 != "#" }).trimmingCharacters(in: .whitespacesAndNewlines)
+  }.filter { $0.prefix { !$0.isWhitespace && $0 != ":" } == "hosts" }
   if lines.isEmpty { return "has no line of hosts" }
   // of several each, so that it is all one which of them the resolver goes by
   let wrong = lines.first { line in
-    let asked = line.drop { $0 != ":" }.dropFirst().replacing("[", with: " [")
-      .split(whereSeparator: \.isWhitespace)
+    let asked = line.dropFirst("hosts".count).drop { $0.isWhitespace || $0 == ":" }
+      .replacing("[", with: " [").split(whereSeparator: \.isWhitespace)
     return asked.first != "files" || asked.dropFirst().first?.hasPrefix("[") == true
   }
   return wrong.map { "says \($0)" }

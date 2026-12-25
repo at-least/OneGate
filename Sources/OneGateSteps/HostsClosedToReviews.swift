@@ -1,5 +1,9 @@
 package import Foundation
 
+/// The most hosts that a list of `"hosts-closed-to-reviews"` holds: each reviewer is told them in its prompt, one word of a
+/// command, which Linux takes up to 128 KiB of, and so many names of the greatest length are a fifth of that.
+package let hostsClosedToReviewsAtMost = 100
+
 /// The hosts that no review of a repository may reach by their names, `"hosts-closed-to-reviews"` of its `one-gate.json`, read
 /// from `text`, that file, alone: whatever else is wrong with it is the gate's to refuse, and holds no review back. Refused
 /// where the text is no JSON or no object, or the list is written wrong, each mistake with its line. None where the file has
@@ -27,7 +31,15 @@ extension DescriptionReader {
   mutating func hostsClosedToReviews(of file: Fields) -> [String] {
     let key = DescriptionKey.hostsClosedToReviews
     var hosts: [String] = []
-    for value in list(key, of: file) ?? [] {
+    let values = list(key, of: file) ?? []
+    if values.count > hostsClosedToReviewsAtMost {
+      refuse(
+        file.line(of: key),
+        "\"\(key.rawValue)\" of \(file.what) names \(values.count) hosts, and takes \(hostsClosedToReviewsAtMost) at the most, as "
+          + "a reviewer is told each in its prompt, one word of a command, whose length the system bounds: leave those that a "
+          + "review must not reach")
+    }
+    for value in values.prefix(hostsClosedToReviewsAtMost) {
       guard case .string(let host) = value.value, !host.isEmpty else {
         refuse(of: key, value, file, wanted: "a list of hosts' names, none empty", within: true)
         continue
