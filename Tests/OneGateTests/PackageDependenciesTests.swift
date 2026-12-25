@@ -545,6 +545,104 @@ private let one = "public let one = 1\n"
   }
 }
 
+/// A package named `name` with one library, `product`, of one module.
+private func package(_ name: String, product: String, module: String) -> [String: String] {
+  [
+    "\(name)/Package.swift": manifest(
+      name,
+      "products: [.library(name: \"\(product)\", targets: [\"\(module)\"])], targets: [.target(name: \"\(module)\")]"
+    ),
+    "\(name)/Sources/\(module)/a.swift": one,
+  ]
+}
+
+/// SwiftPM builds a target whose one module of the name is renamed with the old name for the new, so the target imports
+/// it by the old, and the compiler refuses the new. Where another of that name comes to the target, a product's or the
+/// package's own, the old name is that one's and the renamed module has the new alone.
+@Test func aRenamedModuleHasItsNewNameAloneWhereAnotherHasTheOldOne() throws {
+  let renamed =
+    ".product(name: \"Words\", package: \"words\", moduleAliases: [\"Nouns\": \"Names\"])"
+  let other = ".product(name: \"Other\", package: \"other\")"
+  let files = [
+    "Package.swift": manifest(
+      "P",
+      """
+      products: [.library(name: "All", targets: ["Alone", "AloneUnused", "Beside", "BesideUnused"])],
+      dependencies: [.package(path: "words"), .package(path: "other")],
+      targets: [
+        .target(name: "Alone", dependencies: [\(renamed)]), .target(name: "AloneUnused", dependencies: [\(renamed)]),
+        .target(name: "Beside", dependencies: [\(renamed), \(other)]),
+        .target(name: "BesideUnused", dependencies: [\(renamed), \(other)]),
+      ]
+      """),
+    "Sources/Alone/a.swift": "import Nouns\n",
+    "Sources/AloneUnused/a.swift": one,
+    "Sources/Beside/a.swift": "import Names\nimport Nouns\n",
+    "Sources/BesideUnused/a.swift": "import Nouns\n",
+  ].merging(package("words", product: "Words", module: "Nouns")) { $1 }
+    .merging(package("other", product: "Other", module: "Nouns")) { $1 }
+  func unused(_ target: String, _ module: String) -> String {
+    "target \(target) depends on the product Words of the package words, and none of its files imports \(module): delete "
+      + ".product(name: \"Words\", package: \"words\") from its dependencies"
+  }
+  try inRepository(files) { folder in
+    let found = try off(folder)
+    #expect(found == [unused("AloneUnused", "Nouns"), unused("BesideUnused", "Names")])
+  }
+  let ofItsOwn = [
+    "Package.swift": manifest(
+      "P",
+      """
+      products: [.library(name: "All", targets: ["Beside"])], dependencies: [.package(path: "words")],
+      targets: [.target(name: "Nouns"), .target(name: "Beside", dependencies: ["Nouns", \(renamed)])]
+      """),
+    "Sources/Nouns/a.swift": one,
+    "Sources/Beside/a.swift": "import Nouns\n",
+  ].merging(package("words", product: "Words", module: "Nouns")) { $1 }
+  try inRepository(ofItsOwn) { folder in
+    let found = try off(folder)
+    #expect(found == [unused("Beside", "Names")])
+  }
+}
+
+/// Two packages have a product of one name, whose modules have one name too: what an entry renames is of its own package,
+/// and each is told once.
+@Test func theNewNamesOfAnEntryAreOfTheProductOfItsOwnPackage() throws {
+  func renamed(_ package: String, _ name: String) -> String {
+    ".product(name: \"Utils\", package: \"\(package)\", moduleAliases: [\"Nouns\": \"\(name)\"])"
+  }
+  let files = [
+    "Package.swift": manifest(
+      "P",
+      """
+      products: [.library(name: "All", targets: ["Pages"])],
+      dependencies: [.package(path: "words"), .package(path: "Verbs")],
+      targets: [
+        .target(name: "Pages", dependencies: [\(renamed("words", "Names")), \(renamed("Verbs", "Moods"))])
+      ]
+      """),
+    "Sources/Pages/a.swift": "import Names\n",
+  ].merging(package("words", product: "Utils", module: "Nouns")) { $1 }
+    .merging(package("Verbs", product: "Utils", module: "Nouns")) { $1 }
+  try inRepository(files) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Pages depends on the product Utils of the package verbs, and none of its files imports Moods: delete "
+          + ".product(name: \"Utils\", package: \"verbs\") from its dependencies"
+      ])
+    // each has its new name alone, and which of them is meant is not known
+    try write(["Sources/Pages/a.swift": "import Nouns\n"], in: folder)
+    let byTheOldName = try off(folder)
+    #expect(
+      byTheOldName == [
+        "target Pages imports Nouns (Sources/Pages/a.swift:1), and its dependencies give each module of that name another: "
+          + "import Names, the one of .product(name: \"Utils\", package: \"words\"), or Moods, the one of "
+          + ".product(name: \"Utils\", package: \"verbs\")"
+      ])
+  }
+}
+
 /// A module its package holds in no product is brought by the product whose targets need it, and by no other of the
 /// package. What one target is told to delete may be what brought another its module.
 @Test func whatADeletionTakesFromAnotherTargetIsToldToo() throws {

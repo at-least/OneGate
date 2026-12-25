@@ -1010,8 +1010,10 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   another system, and is written with a condition, `.when(platforms:)`, instead. A program, which a test starts, a
   macro, a plugin and a binary may be depended on and not imported. A target of C, by the `module.modulemap` beside its
   public headers, and a system library, by its own, are imported by the names that map declares, and by the target's
-  name where there is none, in this package and in another's product. A product is known by the modules it holds: where
-  one is not imported by its own name, or an import is of no target, no product depended on and no module of the
+  name where there is none, in this package and in another's product. A module that an entry renames (`moduleAliases`) is
+  imported by its old name all the same, as SwiftPM has it, and by the new one alone where another module of the old name
+  comes to the target too. A product is known by the modules it holds: where one is not imported by its own name, or its
+  name stands twice among a target's products, or an import is of no target, no product depended on and no module of the
   toolchain, SwiftPM resolves the package's dependencies to tell them, in a copy in the temporary folder, so nothing is
   written into the package, and fetches what the package's build folder does not hold already. What it resolved is kept
   in `~/.cache/one-gate/packages` for as long as `secondsKept` in Sources/OneGate/PackageDependencies.swift says, by what

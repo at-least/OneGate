@@ -156,12 +156,16 @@ func dependenciesOffTheImports(
   let known = ofTheToolchain.union(own.flatMap(\.modules))
 
   func told(by products: [ProductTaken], entries: [String: [Manifest.Entry]]) -> [String] {
-    zip(swiftTargets, imports).flatMap { target, imports in
+    let taken = swiftTargets.map { target in
+      productsTaken(
+        by: target, entries: entries[target.name] ?? [], among: products,
+        beside: own.filter { target.targetDependencies?.contains($0.target.name) == true }
+          .flatMap(\.modules))
+    }
+    return zip(zip(swiftTargets, taken), imports).flatMap { of, imports in
       offTheImports(
-        target, imports: imports, own: own, ofTheToolchain: ofTheToolchain, products: products,
-        productsOfIt: productsTaken(
-          by: target, entries: entries[target.name] ?? [], among: products),
-        manifestHasConditions: hasConditions)
+        of.0, imports: imports, own: own, ofTheToolchain: ofTheToolchain, products: products,
+        productsOfIt: of.1, manifestHasConditions: hasConditions)
     }
   }
   guard !package.dependencies.isEmpty,
@@ -203,6 +207,10 @@ private func whyItsPackagesAreResolved(
 ) -> String? {
   for (target, imports) in zip(targets, imports) {
     let products = target.productDependencies ?? []
+    if let product = products.first(where: { name in products.count { $0 == name } > 1 }) {
+      return
+        "target \(target.name) names the product \(product) more than once, as of two packages that each have one"
+    }
     if let product = products.first(where: { imports.places[moduleName(ofProduct: $0)] == nil }) {
       return
         "target \(target.name) depends on the product \(product) and imports no module of that name"
@@ -234,7 +242,19 @@ private func offTheImports(
       + notKnown.map(moduleName(ofProduct:)))
 
   var toAdd: [String] = []
+  // of products the target has, which are not told as unused beside it
+  var byTheOldName: Set<String> = []
   for module in imports.places.keys.sorted() where !declared.contains(module) {
+    let renamed = productsOfIt.compactMap { product in
+      product.newNames[module].map { "\($0), the one of \(product.written)" }
+    }
+    if !renamed.isEmpty {
+      byTheOldName.insert(module)
+      toAdd.append(
+        "target \(target.name) imports \(module) (\(imports.places[module] ?? "")), and its dependencies give each module of "
+          + "that name another: import \(renamed.joined(separator: ", or "))")
+      continue
+    }
     var mend: String
     let underACondition: String
     if let found = own.first(where: { $0.modules.contains(module) })?.target {
@@ -275,6 +295,7 @@ private func offTheImports(
     }
     + productsOfIt.filter {
       $0.isThereToBeImported && nothingImports($0.modulesBrought)
+        && byTheOldName.isDisjoint(with: $0.newNames.keys)
     }.map {
       told(
         "the product \($0.name) of the package \($0.package)", of: $0.modules, delete: $0.written)
@@ -363,22 +384,44 @@ struct Manifest: Decodable {
   }
 }
 
-/// Those of `products` that `target` depends on, each with the names its entry gives its modules too. A product of a
-/// name that several packages have is of the one its entry names.
+/// Those of `products` that `target` depends on, each once, with the names that the entry of its own package gives its
+/// modules. A product of a name that several packages have is of those its entries name. `own` are the modules of the
+/// package's own targets that `target` depends on.
+///
+/// SwiftPM builds a target that a module renamed comes to with the old name for the new, so that it is imported by the old
+/// and the compiler refuses the new. Where another module of the old name comes to the target too, that name is the
+/// other's, or nobody's where that one is renamed as well, and the module has the new name alone.
 private func productsTaken(
-  by target: SwiftPackage.Target, entries: [Manifest.Entry], among products: [ProductTaken]
+  by target: SwiftPackage.Target, entries: [Manifest.Entry], among products: [ProductTaken],
+  beside own: [String]
 ) -> [ProductTaken] {
-  (target.productDependencies ?? []).flatMap { name -> [ProductTaken] in
-    let named = products.filter { $0.packageToAdd == nil && $0.name == name }
-    let ofIt = entries.filter { $0.product == name }
-    let packages = Set(ofIt.compactMap { $0.package?.lowercased() })
-    let ofThePackage = named.filter { packages.contains($0.package) }
-    return (ofThePackage.isEmpty ? named : ofThePackage).map { product in
-      var product = product
-      product.modulesBrought += ofIt.flatMap(\.aliases)
-        .filter { product.modulesBrought.contains($0.key) }.map(\.value)
-      return product
+  let names = target.productDependencies ?? []
+  let taken = names.enumerated().filter { !names[..<$0.offset].contains($0.element) }
+    .flatMap { _, name -> [(product: ProductTaken, aliases: [String: String])] in
+      let named = products.filter { $0.packageToAdd == nil && $0.name == name }
+      let ofIt = entries.filter { $0.product == name }
+      let ofTheirPackages = named.compactMap { product in
+        ofIt.first { $0.package?.lowercased() == product.package }.map { (product, $0.aliases) }
+      }
+      return ofTheirPackages.isEmpty
+        ? named.map { ($0, ofIt.first?.aliases ?? [:]) } : ofTheirPackages
     }
+  return taken.map { product, aliases in
+    let others =
+      own
+      + taken.filter { $0.product.package != product.package }
+      .flatMap(\.product.modulesBrought)
+    var product = product
+    product.newNames = aliases.filter {
+      product.modulesBrought.contains($0.key) && others.contains($0.key)
+    }
+    let newNames = product.newNames
+    product.modules = product.modules.map { newNames[$0] ?? $0 }
+    // of one renamed alone the new name counts too, whose import the compiler refuses with the name to write
+    product.modulesBrought = product.modulesBrought.flatMap { module in
+      newNames[module].map { [$0] } ?? [module] + [aliases[module]].compactMap(\.self)
+    }
+    return product
   }
 }
 
@@ -442,9 +485,12 @@ private struct ProductTaken {
   let package: String
   /// The entry of the package for the dependencies of the one judged, nil where that has it.
   let packageToAdd: String?
-  let modules: [String]
-  /// `ProductDescribed`'s, and the names an entry gives them.
+  /// `ProductDescribed`'s, by the names that the target judged imports them by.
+  var modules: [String]
+  /// `ProductDescribed`'s, with the names an entry gives them.
   var modulesBrought: [String]
+  /// The name an entry gives a module, by the old one, where the target cannot import it by that.
+  var newNames: [String: String] = [:]
   let isThereToBeImported: Bool
 
   init(_ product: ProductDescribed, of package: PackageTaken) {
