@@ -87,18 +87,24 @@ private let readBySample = """
   /// told from a process that has ended.
   @Test func aProcessWhoseProgramTheSystemDoesNotNameIsNotTakenForOneThatHasEnded() throws {
     try inFolder { folder in
-      let program = "\(folder)/sleep"
-      try FileManager.default.copyItem(atPath: "/bin/sleep", toPath: program)
+      let program = "\(folder)/cat"
+      try FileManager.default.copyItem(atPath: "/bin/cat", toPath: program)
       try FileManager.default.setAttributes([.posixPermissions: 0o111], ofItemAtPath: program)
       let running = Process()
       running.executableURL = URL(fileURLWithPath: program)
-      running.arguments = ["900"]
+      let (given, printed) = (Pipe(), Pipe())
+      (running.standardInput, running.standardOutput) = (given, printed)
       try running.run()
       defer {
         // not by SIGTERM, which a test's thread may have blocked, and so what it starts
         kill(running.processIdentifier, SIGKILL)
         running.waitUntilExit()
       }
+      // until the process runs its own program, the system names the one that started it, which is this test's: the copy
+      // gives back what it is given once it runs
+      try given.fileHandleForWriting.write(contentsOf: Data("runs\n".utf8))
+      let said = try printed.fileHandleForReading.read(upToCount: 5)
+      try #require(said == Data("runs\n".utf8), "the copy of cat did not run")
       #expect(programOf(running.processIdentifier) == .notRead(why: "Permission denied"))
     }
   }
