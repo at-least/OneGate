@@ -136,7 +136,9 @@ private func writeStandInsOfTheBuild(in folder: String) throws {
 
 /// What the Mac's gate prints last is a command for the Mac, which runs no step again while the Mac's record of the pass
 /// stands: so the next copy leaves the records there, and puts none of this machine's in their place. A folder of the
-/// test's own is the Mac's home here, which a stand-in of ssh runs the commands in.
+/// test's own is the Mac's home here, which a stand-in of ssh runs the commands in. The copy's folder has the checkout's path
+/// for its name, and a name has less room than a path, so make is given a short path as the checkout's: that it takes the
+/// true one `makeMacsCopyIsOneWordWhereThePathHasASpace` holds.
 @Test func makeMacLeavesTheMacsRecordsAndSaysWhereItsCommandsRun() throws {
   try withMakefile(in: "checkout") { folder in
     let mac = "\(folder)/../mac"
@@ -155,8 +157,7 @@ private func writeStandInsOfTheBuild(in folder: String) throws {
       ], in: folder)
     try makeExecutable("\(folder)/bin/ssh")
     let host = try answer(["hostname", "-s"])
-    let real = try answer(["pwd", "-P"], in: folder)
-    let copy = ".cache/one-gate-gate/\(host)" + real.replacing("/", with: "-")
+    let copy = ".cache/one-gate-gate/\(host)-a-checkout"
     try write(
       [
         "\(copy)/.git/gate-records/theirs": "", "\(copy)/.git/gate-shipped/theirs": "",
@@ -167,7 +168,8 @@ private func writeStandInsOfTheBuild(in folder: String) throws {
       "PATH": "\(folder)/bin:/usr/bin:/bin", "MAC": mac,
     ]) { $1 }
     let ran = try answer(
-      ["/usr/bin/make", "mac"], in: folder, environment: .ofThisProcess(adding: environment))
+      ["/usr/bin/make", "mac", "CURDIR=/a/checkout"], in: folder,
+      environment: .ofThisProcess(adding: environment))
     let there = Set(
       try FileManager.default.subpathsOfDirectory(atPath: "\(mac)/\(copy)"))
     #expect(

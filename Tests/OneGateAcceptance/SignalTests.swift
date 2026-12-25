@@ -134,7 +134,8 @@ func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: Stri
 /// gate's lines is gone: it is asked to end by a SIGTERM.
 @Test func aProgramThatIgnoresSIGPIPECleansUpOnceTheGatesReaderIsGone() throws {
   try inRepository(["a": "a"]) { folder in
-    let cleaned = "\(folder)/../cleaned"
+    // a short path for the program, as the last line tells its words, and cuts them where they are long
+    let cleaned = "../cleaned"
     // the gate starts once the reader is gone
     let script = """
       {
@@ -149,7 +150,8 @@ func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: Stri
     #expect(text.asOneLog.contains("gate: ended by SIGPIPE, exit status 141, "), "\(text.asOneLog)")
     #expect(
       text.asOneLog.contains(#/ Ended: sh -c .* \(process \d+\)\. Deleted: /#), "\(text.asOneLog)")
-    #expect(FileManager.default.fileExists(atPath: cleaned), "\(text.asOneLog)")
+    #expect(
+      FileManager.default.fileExists(atPath: "\(folder)/\(cleaned)"), "\(text.asOneLog)")
   }
 }
 

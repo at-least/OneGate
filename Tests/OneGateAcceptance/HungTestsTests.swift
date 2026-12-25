@@ -17,8 +17,9 @@
       let tests = "\(folder)/kite-test-runner"
       try FileManager.default.copyItem(
         atPath: URL(fileURLWithPath: "/bin/bash").resolvingSymlinksInPath().path, toPath: tests)
+      // found in the folder it is started in, as Linux reads no more of this line than some paths are long
       let hangs = """
-        #!\(tests)
+        #!./kite-test-runner
         trap ': >"$1.asked"' QUIT
         echo "the last line before it hung"
         : >"$1.ready"

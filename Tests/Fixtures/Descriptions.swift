@@ -58,21 +58,26 @@ private func shell(_ script: String) -> String {
   return "[\n\(words.map { "            \($0)" }.joined(separator: ",\n"))\n          ]"
 }
 
-/// Runs the program `one-gate` these tests were built with, by its name, as it is called: it then has no path of its own
-/// among its words. It takes itself to be on the machine, whatever runs the tests, unless `environment` says otherwise.
+/// The words that start the program `one-gate` these tests were built with, by its name, as it is called: it then has no
+/// path of its own among its words, so that what a line tells of its command, which is cut, is the same wherever the
+/// checkout lies. It is given `environment` beside them.
+package func oneGateByItsName(givenBeside environment: [String: String] = [:]) throws -> [String] {
+  let path = environment["PATH"] ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
+  return ["env"] + onThisMachine(environment)
+    + ["PATH=\(try folderOfOneGate()):\(path)", "one-gate"]
+}
+
+/// Runs `one-gate` by its name (`oneGateByItsName`). It takes itself to be on the machine, whatever runs the tests, unless
+/// `environment` says otherwise.
 /// `first` is a command of the shell that starts it, run before it: `ulimit -Sn 128`.
 package func oneGate(
   _ words: String..., in folder: String, environment: [String: String] = [:],
   first: String? = nil, stoppingAfter seconds: Int = programBound
 ) throws -> (end: End, text: OutputAndErrors) {
-  let path = environment["PATH"] ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
   let limited = first.map { ["sh", "-c", "\($0) && exec \"$@\"", "sh"] } ?? []
   return try attempt(
-    limited + ["env"] + onThisMachine(environment) + [
-      "PATH=\(try folderOfOneGate()):\(path)", "one-gate",
-    ]
-      + words, in: folder, environment: .ofThisProcess(adding: environment),
-    stoppingAfter: seconds)
+    limited + oneGateByItsName(givenBeside: environment) + words, in: folder,
+    environment: .ofThisProcess(adding: environment), stoppingAfter: seconds)
 }
 
 public func folderOfOneGate() throws -> String {

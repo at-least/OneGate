@@ -127,6 +127,12 @@ if place == "waits-for-lock" {
       return 0
     })
 }
+if place == "tells-of-a-gate-inside" {
+  // prints the file, given here, of a gate inside this one, as those that wait for this one are told it
+  let file = CommandLine.arguments.dropFirst(2).first ?? ""
+  during("the try", inside: file) { print(workNow()?.inside ?? "none") }
+  exit(0)
+}
 if place == "places-side-by-side" {
   // where the gate says it is: as two threads each wait, as the one that began first has ended, and once both have
   let (begun, ended) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))

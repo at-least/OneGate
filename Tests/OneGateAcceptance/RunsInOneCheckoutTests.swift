@@ -18,9 +18,10 @@ private struct Run: ~Copyable {
 
   init(_ words: [String], in checkout: String, as name: String, sayingIn folder: String) throws {
     output = "\(folder)/\(name)"
+    let environment = ["SAID": folder, "ONE_GATE_CONTAINER": "a test"]
     program = try Running(
-      [try besideTheTests("one-gate"), "test"] + words, in: checkout,
-      environment: .ofThisProcess(adding: ["SAID": folder, "ONE_GATE_CONTAINER": "a test"]),
+      try oneGateByItsName(givenBeside: environment) + ["test"] + words, in: checkout,
+      environment: .ofThisProcess(adding: environment),
       output: .file(output), errors: .file(output))
   }
 }
@@ -46,7 +47,7 @@ func aSecondRunInOneCheckoutBeginsOnceTheFirstHasEndedAndNamesIt(second words: [
     #expect(lines(of: "\(there)/ended") == 2)
     #expect(
       said(in: output).contains(
-        #/\/\.git\/gate-run\.lock\): held since [^\n]*, by [^ ]*one-gate test --step src\/unit in \/[^\n]*it has been in the step src\/unit/#
+        #/\/\.git\/gate-run\.lock\): held since [^\n]*, by one-gate test --step src\/unit in \/[^\n]*it has been in the step src\/unit/#
       ), "\(said(in: output))")
     #expect(said(in: output).contains(#/one-gate: waited [0-9]+s for the checkout /#))
   }
@@ -108,7 +109,7 @@ func runsInTwoWorktreesOrTwoClonesOfOneRepositoryGoSideBySide(other kind: String
     #expect(try second.program.wait() == .exited(0), "\(said(in: output))")
     #expect(
       said(in: output).contains(
-        #/\.lock\): held since [^\n]*, by [^ ]*one-gate test src in \/[^\n]*\/repository, process [0-9]+/#
+        #/\.lock\): held since [^\n]*, by one-gate test src in \/[^\n]*\/repository, process [0-9]+/#
       ),
       "\(said(in: output))")
   }

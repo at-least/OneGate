@@ -68,6 +68,13 @@
           "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],
           "says": "MachineTests ",
           "fix": "echo is no program here"
+        },
+        {
+          "check": "released-is-at-the-newest-tag",
+          "why": "GitHub's runs of every public repository take the gate of the branch released, which is moved by hand after each tag. It has no reads, as no file changes as a ref moves",
+          "run": ["scripts/released-is-at-the-newest-tag.sh"],
+          "says": "released: ",
+          "prints-its-fix": true
         }
       ],
       "steps": [
@@ -87,7 +94,8 @@
             "Sources",
             "Tests",
             "one-gate.Dockerfile",
-            "one-gate.json"
+            "one-gate.json",
+            "scripts"
           ],
           "reads-its-sources": true
         },

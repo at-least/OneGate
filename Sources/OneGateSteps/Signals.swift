@@ -73,7 +73,8 @@ private let toldByTheGate: Void = {
   init(text: String, since: Int64, isOver: Bool, inside file: String?) {
     self.since = since
     self.isOver = isOver
-    unsafe self.text = copy(text)
+    unsafe self.text = copy(onOneLine(text))
+    // a path is opened and never told, so it stands whole, whatever its length and whatever it holds
     unsafe inside = file.map { unsafe copy($0) }
     unsafe furtherIn = file.map { unsafe copy(placeFurtherIn(than: $0)) }
   }
@@ -106,7 +107,7 @@ package func saidOfAnEnd(by error: any Error, in place: String? = placeNow()?.sa
 }
 
 private func copy(_ text: String) -> UnsafePointer<CChar> {
-  let bytes = onOneLine(text).utf8CString
+  let bytes = text.utf8CString
   let made = UnsafeMutablePointer<CChar>.allocate(capacity: bytes.count)
   for (at, byte) in bytes.enumerated() { unsafe made[at] = byte }
   return unsafe UnsafePointer(made)
@@ -433,10 +434,13 @@ package func tellOfWhatIsLeft(_ what: String, later: String = "", say: (Line) ->
   if !isInterrupted { say(.failed("gate: left \(what)\(later)")) }
 }
 
+/// How much a signal's last line tells of each thing it names, counted once its keys are told by their kinds.
+package let charactersOfAThingASignalsLineNames = 600
+
 /// A script among a program's words, or an error, has lines of its own, and may fill pages.
 private func onOneLine(_ text: String) -> String {
   let (line, leavesOut) = cutWithoutKeys(
-    onOneLineWithoutKeys(text), to: .firstCharacters(600))
+    onOneLineWithoutKeys(text), to: .firstCharacters(charactersOfAThingASignalsLineNames))
   return leavesOut ? "\(line) …" : line
 }
 
