@@ -73,6 +73,15 @@
           "fix": "write systemsWords() for errno, or systemsWords(of: error), of Sources/OneGateSteps/SystemsWords.swift"
         },
         {
+          "check": "no-test-asks-github",
+          "why": "git asks an origin at GitHub over the network, so the test waits for it and hangs on what it answers. This names an address written where git is given it; it does not see one under a variable's name",
+          "refuse-lines": {
+            "pattern": "\"remote\", \"(add|set-url)\", \"origin\", \"[^\"]*github\\.com",
+            "among": ["Tests", "MachineTests"]
+          },
+          "fix": "write setOriginOnGitHub(\"<address>\", in: folder), of Tests/Fixtures/Repositories.swift, whose origin git cannot ask"
+        },
+        {
           "check": "machine-tests-are-apart",
           "why": "a run of the gate by itself runs none of MachineTests, and says so",
           "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],

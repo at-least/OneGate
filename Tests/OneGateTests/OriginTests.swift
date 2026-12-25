@@ -8,7 +8,7 @@ import Testing
 /// A repository whose origin is on GitHub, and whose git connects to a folder of this machine in its place.
 private func mirrored(_ work: (_ folder: String) throws -> Void) throws {
   try inRepository([gateWorkflowPath: "a: 1\n"]) { folder in
-    try git(["remote", "add", "origin", "https://github.com/owner/app.git"], in: folder)
+    try setOriginOnGitHub("https://github.com/owner/app.git", in: folder)
     try git(["config", "url./srv/mirror/.insteadOf", "https://github.com/"], in: folder)
     try work(folder)
   }
@@ -54,7 +54,7 @@ private let gateWorkflowPath = ".github/workflows/gate.yml"
     #expect(try originOnGitHub(of: folder) == nil)
     let refused = #expect(throws: Refused.self) { try reviewedName(of: folder) }
     #expect(refused?.description.contains("has no origin") == true)
-    try git(["remote", "add", "origin", "gh:owner/app"], in: folder)
+    try setOriginOnGitHub("gh:owner/app", in: folder)
     #expect(try originOnGitHub(of: folder) == nil)
     try git(["config", "url.https://github.com/.insteadOf", "gh:"], in: folder)
     #expect(try originOnGitHub(of: folder) == "owner/app")

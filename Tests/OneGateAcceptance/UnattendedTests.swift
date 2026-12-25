@@ -1069,7 +1069,7 @@ func aRefusedStandardSaysWhichFilesChangedWhileItRan(command: String) throws {
 func aFileThatChangedBeforeTheCheckOfTheStandardIsHeldToIt(asked: String, command: String) throws {
   try withAGate("true") { sent in
     // GitHub is asked for a repository of its own alone
-    try git(["remote", "set-url", "origin", "git@github.com:owner/app.git"], in: sent.clone)
+    try setOriginOnGitHub("git@github.com:owner/app.git", in: sent.clone)
     let off = "\(sent.clone)/src/off.swift"
     let answers = [
       // the repository is a private one, so that no name is looked for in it and no workflow asked of it
@@ -1126,7 +1126,7 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
     """
   try withAGate("true", files: hasAWorkflow ? [".github/workflows/gate.yml": workflow] : [:]) {
     sent in
-    try git(["remote", "set-url", "origin", "git@github.com:owner/app.git"], in: sent.clone)
+    try setOriginOnGitHub("git@github.com:owner/app.git", in: sent.clone)
     let gh = """
       cat >&2 <<'EOF'
       gh: set the GH_TOKEN environment variable. Example:
