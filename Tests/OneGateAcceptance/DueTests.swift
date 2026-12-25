@@ -139,3 +139,32 @@ func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) t
     #expect(!ran.text.asOneLog.contains(#""run":"one-gate reads"#), "\(ran.text.asOneLog)")
   }
 }
+
+/// A look asks for the failures a page of commits at a time: the first commit's lies on the page after the tip's, with no pass
+/// between them to end the walk over main, and it was over once the tip failed. Before that the first one's is the newest, and
+/// is told though it lies there.
+@Test func aFailureBehindAPageOfCommitsDoesNotTakeThePlaceOfTheNewest() throws {
+  try withAMain(of: 10_500) { origin, folder in
+    let commits = try gitAnswer(["rev-list", "main"], in: origin).split(separator: "\n")
+    let (tip, first) = (String(commits[0]), String(try #require(commits.last)))
+    for (commit, step) in [(first, "src/older"), (tip, "src/newest")] {
+      try git(
+        [
+          "notes", "--ref=gate-failed", "add", "--message",
+          "-- Linux\none-gate test --all --note --unattended, OneGate 0.45.1\ngate: failed at \(step)",
+          commit,
+        ], in: origin)
+      let ran = try attempt(
+        ["\(try folderOfOneGate())/one-gate", "due", "--each", "\(folder)/clones"], in: folder)
+      #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
+      let failures = ran.text.asOneLog.split(separator: "\n").filter {
+        $0.contains(#""failedOnOwnMachine""#)
+      }
+      #expect(failures.count == 1, "\(ran.text.asOneLog)")
+      #expect(
+        failures.first?.contains(
+          #""commit":"\#(commit)","failedOnOwnMachine":"failed at \#(step)""#)
+          == true, "\(ran.text.asOneLog)")
+    }
+  }
+}

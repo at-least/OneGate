@@ -131,23 +131,24 @@ final class MainsNotes: ~Sendable {
   /// What the runs of `system`, which GitHub does not run, came to on main's commits.
   func onOwnMachines(running system: GateSystem, tip: String) throws -> OnOwnMachines {
     var ends = OnOwnMachines()
+    var newest: EndOfACommit?
     try walkMain(from: tip) { commits in
       let passes = try noted(commits, in: noteRef(of: system)).commits
-      ends.lastPassed = commits.first(where: passes.contains)
-      // of the commits before the newest end nothing more is asked than which passed last. A pass noted after a failure of
-      // the commit, as of a run begun again, stands over it
-      if ends.failed == nil {
+      // once a page had the newest end, nothing more is asked of those after it than which commit passed last
+      if newest == nil {
         let failures = try noted(commits, in: failuresRef).commits
-        let undecided = try noted(commits, in: undecidedRef(of: system)).commits
-        for commit in commits.prefix(while: { $0 != ends.lastPassed }) {
+        newest = try newestEnd(of: commits, passed: passes.contains) { commit in
           let note = try failure(of: commit, noted: failures)
-          if let what = note?.whatFailed(on: system) {
-            ends.failed = OnOwnMachines.Failure(
-              commit: commit, what: what, isOfGitHub: note?.isOfGitHub(on: system) == true)
-            break
+          ends.failed = note?.whatFailed(on: system).map {
+            OnOwnMachines.Failure(
+              commit: commit, what: $0, isOfGitHub: note?.isOfGitHub(on: system) == true)
           }
-          // a run that decided nothing is no end, so one before the newest end is over, and one after it ends no failure
-          guard ends.leftUndecided == nil, undecided.contains(commit) else { continue }
+          return ends.failed != nil
+        }
+        // a run that decided nothing is no end, so one before the newest end is over, and one after it ends no failure
+        let undecided = try noted(commits, in: undecidedRef(of: system)).commits
+        for commit in commits.prefix(while: { $0 != newest?.commit })
+        where ends.leftUndecided == nil && undecided.contains(commit) {
           let runs = undecidedEnds(
             in: try contents(ofTheNoteOn: commit, in: undecidedRef(of: system)))
           if runs.count >= undecidedAtMost, let last = runs.last {
@@ -155,6 +156,7 @@ final class MainsNotes: ~Sendable {
           }
         }
       }
+      ends.lastPassed = commits.first(where: passes.contains)
       return ends.lastPassed != nil
     }
     return ends
@@ -292,7 +294,7 @@ enum EndOfACommit: Equatable {
 }
 
 /// The end of the newest of the commits that has one, the newest given first. A pass noted after a failure, as of a run
-/// begun again, stands over it.
+/// begun again, stands over it. Of commits that come a page at a time it is asked of each page until one has an end.
 func newestEnd(
   of commits: [String], passed: (String) -> Bool, failed: (String) throws -> Bool
 ) rethrows -> EndOfACommit? {
