@@ -160,12 +160,18 @@ private func program(kind: UInt32, of processor: UInt32 = 0x0100_000c) -> [UInt8
   try inFolder { folder in
     try write(["reports/a.ips": "{}"], in: folder)
     let reports = "\(folder)/reports"
-    // its names are told, and nothing of what they name
+    // Linux tells the names in such a folder and nothing of what they name, so a file of it is what is not read; macOS does
+    // not list such a folder at all, so there it is the folder
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: reports)
     defer {
       try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: reports)
     }
     let refused = #expect(throws: NotRead.self) { try CrashReportsHeld(in: reports) }
-    #expect(refused?.path == "\(reports)/a.ips")
+    #if os(macOS)
+      #expect(refused?.path == reports)
+    #else
+      #expect(refused?.path == "\(reports)/a.ips")
+    #endif
+    #expect(refused?.why == "Permission denied")
   }
 }

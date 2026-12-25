@@ -365,9 +365,7 @@ struct CrashReportsHeld {
   init(in folder: String) throws {
     self.folder = folder
     taken = Date()
-    let files = FileManager.default
-    guard files.fileExists(atPath: folder) else { return }
-    for name in try files.contentsOfDirectory(atPath: folder) where name.hasSuffix(".ips") {
+    for name in try namesIfThere(inFolder: folder) ?? [] where name.hasSuffix(".ips") {
       let path = "\(folder)/\(name)"
       // none for one that was put away meanwhile
       dates[path] = try attributesIfThere(at: path)?[.modificationDate] as? Date
