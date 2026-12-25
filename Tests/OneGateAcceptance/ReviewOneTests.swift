@@ -217,8 +217,8 @@ import Testing
 
   /// What a machine may lack that another has: no reviewer is started and nothing is noted.
   @Test(arguments: [
-    "file", "reviewer", "program", "sign-in", "variable", "sandbox", "memory", "findings", "origin",
-    "repository",
+    "file", "reviewer", "program", "sign-in", "variable", "sandbox", "memory", "manager",
+    "findings", "origin", "repository",
   ])
   func whatIsMissingOnTheMachineStartsNoReviewer(missing: String) throws {
     try withOne(.range) { one in
@@ -253,6 +253,16 @@ import Testing
           ["bin/systemctl": "#!/bin/sh\necho 'no manager here' >&2; exit 1\n"], in: reviewed.home)
         try makeExecutable("\(reviewed.home)/bin/systemctl")
         says = "no manager here"
+      case "manager":
+        // it took the bound of the reviews, and is gone as it is asked for what a sandbox begins with
+        let systemctl = "\(reviewed.home)/bin/systemctl"
+        let text = try String(contentsOfFile: systemctl, encoding: .utf8)
+        let gone = "  *' show-environment') echo 'no manager here' >&2; exit 1 ;;\n"
+        try write(
+          ["bin/systemctl": text.replacing("case \"$*\" in\n", with: "case \"$*\" in\n\(gone)")],
+          in: reviewed.home)
+        try makeExecutable(systemctl)
+        says = "a review runs in a sandbox of the user's systemd, on Linux: it needs systemd "
       case "findings":
         try reviewed.change(
           theMachinesFile: "\"findings\": \"\(reviewed.folder)/findings.git\", ", to: "")
