@@ -206,7 +206,7 @@ private func refuseWhatStylelintReports(_ stylesheets: [String], repository: Str
   let all = try files(under: ["."], endingIn: ".css", repository: repository)
   // as node names its working folder, which a finding's path starts with: every link followed, macOS's /private too
   let root = try answer(["pwd", "-P"], in: repository).trimmingCharacters(in: .newlines)
-  let reached = importedStylesheets(from: all.map { "\(root)/\($0)" })
+  let reached = try importedStylesheets(from: all.map { "\(root)/\($0)" })
   guard
     var configuration = try JSONSerialization.jsonObject(with: Data(stylelintConfiguration.utf8))
       as? [String: Any]
@@ -234,14 +234,17 @@ private func refuseWhatStylelintReports(_ stylesheets: [String], repository: Str
 }
 
 /// The files and every file their `@import`s reach: a path from the file's folder, or a package's of the nearest
-/// node_modules, its `index.css` when no file is named. One that is not there is left out, as a build may write it.
-func importedStylesheets(from files: [String]) -> [String] {
+/// node_modules, its `index.css` when no file is named. One that is not there is left out, as a build may write it, and so
+/// is a folder that has the name of an import. One that is there and is not read is an error: without it, Stylelint would
+/// refuse the custom properties that it defines.
+func importedStylesheets(from files: [String]) throws -> [String] {
   var reached: Set<String> = []
   var left = files
   while let file = left.popLast() {
-    guard FileManager.default.fileExists(atPath: file), reached.insert(file).inserted,
-      let text = try? String(contentsOfFile: file, encoding: .utf8)
-    else { continue }
+    guard !reached.contains(file), !isFolder(file), let text = try textIfThere(ofFile: file) else {
+      continue
+    }
+    reached.insert(file)
     let folder = folderHolding(file)
     for name in imports(in: text) where !name.contains("://") {
       if name.hasPrefix(".") || name.hasPrefix("/") {

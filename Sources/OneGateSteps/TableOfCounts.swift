@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "07c1b17072ce8e41fd1983941501c50855a8c232d43ed098456de057faccd5c9"
+package let hashOfWhatRunsAStep = "c449c7b4b82f3fd009e18016a846c41ef802fd6cff831b0a085a0b50b44ae5b5"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "07c1b170: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "c449c7b4: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -124,4 +124,5 @@ package let whyNoOtherCountIsRaised =
   + "refusals of a lock, of the limit of open files and of a folder that stays name what to look at; "
   + "the names in a folder are asked of the system and not of Foundation, which on macOS says by no errno that a folder is not there: a Mac with no folder of crash reports holds none, as before, and no run is refused for it; "
   + "the lines that a program prints may be passed on as they come, and its end asked for without a wait, which only the reviews do; the pipe of a list is made by a function that both use, and the list is read as before; "
-  + "one-gate.json may hold the hosts that are closed to its reviews, of a bounded number, a key that was refused before and that no step is run by"
+  + "one-gate.json may hold the hosts that are closed to its reviews, of a bounded number, a key that was refused before and that no step is run by; "
+  + "a file that a \"refuse-lines\" reads is taken for one that is gone only where the system says that nothing stands at its path: one in a folder that may not be entered, which it took for gone too, ended the run before it as the files are listed, so no step that passed meets it"

@@ -389,6 +389,26 @@ func gitHubsRunIsOfTheOneGateThatIsReleased(workflow: String, refusal: String?) 
   }
 }
 
+/// Whatever a comment is written in, GitHub is given the workflow, and one that is not read is not known to be right.
+@Test func aWorkflowThatIsNoUTF8OrIsNotReadIsNotPassedOver() throws {
+  try inFolder { folder in
+    let place = "\(folder)/.github/workflows/gate.yml"
+    func check() throws {
+      try refuseAGateWorkflowOffTheStandard(repository: folder, systems: [.linux])
+    }
+    try check()
+    try write([".github/workflows/gate.yml": ""], in: folder)
+    try (Data([0x23, 0x20, 0xE9, 0x0A]) + Data("on: pull_request\njobs: {}\n".utf8)).write(
+      to: URL(fileURLWithPath: place))
+    let refused = #expect(throws: Refused.self) { try check() }
+    #expect(refused?.description.contains("names pull_request") == true, "\(refused as Any)")
+    // what stands there is no file to read
+    try FileManager.default.removeItem(atPath: place)
+    try write([".github/workflows/gate.yml/a": ""], in: folder)
+    #expect(throws: NotRead.self) { try check() }
+  }
+}
+
 /// A gate of macOS alone has no workflow, as GitHub's machines run Linux alone.
 @Test func aWorkflowOfAGateOfMacOSAloneIsRefused() throws {
   try inRepository([".github/workflows/gate.yml": gateWorkflow()]) { folder in

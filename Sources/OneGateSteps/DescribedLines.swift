@@ -141,10 +141,9 @@ extension Description {
 }
 
 /// What a file git lists holds, nil where it is deleted and the deletion not yet committed. One whose lines cannot be read
-/// is refused, as it would pass unseen.
+/// is refused, as it would pass unseen, and so is one of which the system does not say whether it is there.
 func textOfATrackedFile(_ path: String) throws -> String? {
-  let files = FileManager.default
-  guard (try? files.attributesOfItem(atPath: path)) != nil else { return nil }
+  if try attributesIfThere(at: path) == nil { return nil }
   if isFolder(path) {
     throw Refused("\(path) is a link to a folder, or a repository within this one")
   }

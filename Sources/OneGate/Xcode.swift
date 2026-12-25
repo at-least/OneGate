@@ -434,7 +434,7 @@ func xcodeSpecsMisnamed(repository: String, frozen: Set<String>) throws -> [Stri
       (path as NSString).lastPathComponent != "project.yml"
     }
     .filter { path in
-      let text = (try? String(contentsOfFile: "\(repository)/\(path)", encoding: .utf8)) ?? ""
+      guard let text = try textIfThere(ofFile: "\(repository)/\(path)") else { return false }
       let root: Node?
       do throws(YAMLNotParsed) {
         root = try parsedYAML(text, by: xcodegenResolver)

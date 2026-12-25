@@ -222,6 +222,49 @@ func aFaultInCSSIsRefused(source: String, rule: String) throws {
   }
 }
 
+/// Stylelint ends with an error of its own on a folder it is given for a stylesheet. An `@import` names a package, a folder
+/// of whose name may stand beside the file.
+@Test func aFolderNamedAsAnImportIsNoStylesheet() throws {
+  try inFolder { folder in
+    try write(
+      [
+        "site.css": "@import \"kit\";\n", "kit/notes.txt": "",
+        "node_modules/kit/index.css": "@import \"./more.css\";\n", "node_modules/kit/more.css": "",
+      ], in: folder)
+    // a comment in Latin-1, which hides no import
+    try (Data([0x2F, 0x2A, 0xE9, 0x2A, 0x2F]) + Data("@import \"kit\";\n".utf8)).write(
+      to: URL(fileURLWithPath: "\(folder)/site.css"))
+    #expect(
+      try importedStylesheets(from: ["\(folder)/site.css", "\(folder)/gone.css"])
+        == ["node_modules/kit/index.css", "node_modules/kit/more.css", "site.css"].map {
+          "\(folder)/\($0)"
+        })
+  }
+}
+
+/// Left out, each custom property that it defines would be refused as one that no stylesheet does.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user"),
+  arguments: ["node_modules/kit", "node_modules/kit/index.css"])
+func anImportedStylesheetThatIsNotReadIsRefusedByItsName(closed: String) throws {
+  try inFolder { folder in
+    try write(
+      ["site.css": "@import \"kit\";\n", "node_modules/kit/index.css": ""], in: folder)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0], ofItemAtPath: "\(folder)/\(closed)")
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o700], ofItemAtPath: "\(folder)/\(closed)")
+    }
+    let refused = #expect(throws: NotRead.self) {
+      try importedStylesheets(from: ["\(folder)/site.css"])
+    }
+    #expect(refused?.path == "\(folder)/node_modules/kit/index.css")
+  }
+}
+
 @Test func gateFormatLaysOutTypeScriptAndCSSAndSortsTheirImports() throws {
   try inRepository(
     project.merging([

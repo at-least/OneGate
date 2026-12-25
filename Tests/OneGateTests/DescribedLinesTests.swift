@@ -1,4 +1,5 @@
 import Foundation
+import OneGateFixtures
 import Testing
 
 @testable import OneGate
@@ -62,6 +63,29 @@ private func refusal(_ lines: DescribedLines) -> String? {
     #expect(
       refusal(DescribedLines(pattern: "a", among: ["."], endings: ["text"])).hasPrefix(
         "text:1: a\n"))
+  }
+}
+
+/// Taken for one that is gone, it would be passed over with whatever it holds.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func aFileInAFolderThatMayNotBeReadIsNoneThatIsGone() throws {
+  try inFolder { folder in
+    try write(["closed/a": "b\n"], in: folder)
+    let closed = "\(folder)/closed"
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: closed)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: closed)
+    }
+    let refused = #expect(throws: NotRead.self) {
+      try DescribedLines(pattern: "b", among: ["."]).refuse(
+        in: ["closed/a", "gone"], of: folder, fix: "f")
+    }
+    #expect(refused?.path == "\(closed)/a")
+    #expect(refused?.why == "Permission denied")
   }
 }
 
