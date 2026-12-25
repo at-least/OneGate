@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "91096bf325cfcbacc95be9d7bfe1730fe08ec7ebd162d1e081779e0116ebc96d"
+package let hashOfWhatRunsAStep = "057561fc61ad2b480682671a5ef4e5d39fbbdb415d3c8c240586a8ca797cdc34"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "91096bf3: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "057561fc: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -95,4 +95,5 @@ package let whyNoOtherCountIsRaised =
   + "what a program printed may be read from its file's end too, and a line of it by its first bytes alone, which only what tells of a run's end does, and no step's work; "
   + "a record of a step that cannot be read stops its part as one whose tools cannot be asked does, where it was taken for none, which no step that runs meets, and the ends of the other steps are recorded all the same; "
   + "an error of a git that gave no answer holds how that git ended, which no step's work asks; "
-  + "that a run gives way is a value handed to each lock it takes, in place of an atomic it was set in, and the other locks of the process say above them why they stay, so every lock is taken, held and given up as before"
+  + "that a run gives way is a value handed to each lock it takes, in place of an atomic it was set in, and the other locks of the process say above them why they stay, so every lock is taken, held and given up as before; "
+  + "whether a run records the passes of steps is said by each that makes their record, which no step's work asks"

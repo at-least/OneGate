@@ -96,7 +96,7 @@ package final class StepPasses: ~Sendable {
   package init(
     of tree: String, in repository: Repository, on: String, asking versions: VersionsOfTools,
     program: String,
-    recordingPasses: Bool = true,
+    recordingPasses: Bool,
     version: String = oneGateVersion, counts: CountsOfSteps = countsOfSteps
   ) throws {
     self.repository = repository

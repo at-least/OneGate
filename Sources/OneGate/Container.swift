@@ -1005,16 +1005,24 @@ func whatLeavesTheSwiftOpenHere(repository: String) throws -> String? {
   return try whatFixesNoSwift(repository: repository)
 }
 
+/// Nil where the repository has no such file; one that is there and cannot be read is an error, as no rule would hold it.
+private func textOfTheContainerFile(repository: String) throws(NotRead) -> String? {
+  do throws(NotRead) {
+    return String(decoding: try bytes(ofFile: "\(repository)/\(containerFile)"), as: UTF8.self)
+  } catch {
+    if error.isGone { return nil }
+    throw error
+  }
+}
+
 /// Refuses a `FROM` of Swift's image whose tag names no full version: the image it names moves to another Swift, while
 /// the files that name it stay as they are, and what mends it is known. `on` is the Swift of this machine, as `toolchain`
 /// answers it.
 func refuseASwiftImageThatMoves(
   repository: String, swift on: () throws -> String = { try toolchain() }
 ) throws {
-  guard let text = FileManager.default.contents(atPath: "\(repository)/\(containerFile)") else {
-    return
-  }
-  let moving = imagesNamed(inADockerfile: String(decoding: text, as: UTF8.self)).all.compactMap {
+  guard let text = try textOfTheContainerFile(repository: repository) else { return }
+  let moving = imagesNamed(inADockerfile: text).all.compactMap {
     image in
     image.fixesItsSwift ? nil : image.tagOfSwifts.map { (image.line, image.text, $0) }
   }
@@ -1036,10 +1044,8 @@ func refuseASwiftImageThatMoves(
 
 /// Before a full run meets it, which is long after the other mistakes of the files are told.
 func refuseADockerfileThatCopies(repository: String) throws {
-  guard let text = FileManager.default.contents(atPath: "\(repository)/\(containerFile)") else {
-    return
-  }
-  try refuseCopiesIntoTheImage(String(decoding: text, as: UTF8.self))
+  guard let text = try textOfTheContainerFile(repository: repository) else { return }
+  try refuseCopiesIntoTheImage(text)
 }
 
 /// Built from no file of the repository. Every line of it is run, as on a machine that never built it: a layer kept would hold the packages of the day it was made.

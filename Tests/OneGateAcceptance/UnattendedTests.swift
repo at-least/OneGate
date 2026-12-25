@@ -569,6 +569,22 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
   }
 }
 
+/// The first try fails and records that, and the second passes and records nothing: the next run of the changed steps would
+/// skip the step by a pass, and runs it.
+@Test func aStepThatPassedAtTheSecondTryAloneRunsInTheNextRunOfTheChangedSteps() throws {
+  try withAGate("echo ran >>\"$HOME\"/ran; [ -e ../again ] || { touch ../again; exit 1; }") {
+    sent in
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(76), "\(ran.text)")
+    #expect(sent.timesRan() == 2, "one in each try: \(ran.text)")
+    let next = try sent.oneGate("test")
+    #expect(next.end == .exited(0), "\(next.text.asOneLog)")
+    #expect(sent.timesRan() == 3, "\(next.text.asOneLog)")
+    let last = try sent.oneGate("test")
+    #expect(sent.timesRan() == 3, "it has passed by then: \(last.text.asOneLog)")
+  }
+}
+
 /// Another run comes during the first try, which fails: it waits for the second too, and is told which it is.
 @Test func bothTriesOfAnUnattendedRunHaveTheCheckoutToThemselves() throws {
   let script = """
@@ -830,15 +846,18 @@ func aSecondTryThatFindsAnotherRunsPassSaysThatNothingRanOnceMore(afterACheck: B
     describedStep("build", "mkdir -p out; echo 1 >out/one").replacingOccurrences(
       of: #""fix""#,
       with: #""ships": { "files": ["out/one"], "tested-by": ["uses"] },"# + "\n          \"fix\""),
-    describedStep("uses", "exit 1"))
+    describedStep("uses", "exit 1"), describedStep("other", "echo ran >>\"$HOME\"/ran"))
   try withAGate("true", files: ["one-gate.json": gate, ".gitignore": "/out/\n"]) { sent in
     let ran = try sent.unattended()
     #expect(ran.end == .exited(1), "\(ran.text)")
+    let second = try sent.outputOfTheSecondTry(in: ran.text)
     #expect(
-      try sent.outputOfTheSecondTry(in: ran.text).contains(
+      second.contains(
         "these steps failed in the first try and run in this one, whatever their reads say: src/uses src/build; "
       ),
-      "\(ran.text)")
+      "\(second)")
+    #expect(second.contains("src: other skipped: "), "\(second)")
+    #expect(sent.timesRan() == 1, "the other, in the first try alone: \(ran.text)")
   }
 }
 
@@ -1254,14 +1273,14 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
   /// A file that no step's reads name breaks the step, and the clone has a pass of the commit before: `one-gate test` by
   /// itself would skip the step, as nothing it reads changed since.
   @Test func aStepWhoseReadsMissWhatBrokeItRunsOnceMoreAfterItFailedInTheContainer() throws {
-    try withAGate("echo ran >>\"$RAN\"; [ ! -e other ]", files: ofAnImage) { sent in
-      let passed = try sent.oneGate(
-        beside: ["none": "exit 0"], "test", "--all")
+    try withAGate("echo ran >>\"${RAN:-/dev/null}\"; [ ! -e other ]", files: ofAnImage) { sent in
+      // it is given no RAN, so it is not counted
+      let passed = try sent.oneGate("test", "--all")
       #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
       try sent.push(["other": "1"])
       let ran = try sent.unattendedInAContainer()
       #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
-      #expect(sent.timesRan() == 2, "\(ran.text.asOneLog)")
+      #expect(sent.timesRan() == 2, "one in each try of the later commit: \(ran.text.asOneLog)")
       #expect(try sent.failure() == ["gate: failed at src/unit"], "\(ran.text.asOneLog)")
       #expect(sent.note(undecided) == nil)
     }

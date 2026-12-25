@@ -22,11 +22,12 @@ struct SecondTry: Codable, Equatable {
   }
 
   /// What this gate was told, nil where it is no second try.
-  static func ofThisRun(_ run: Run) throws -> SecondTry? {
+  static func ofThisRun(_ asked: Asked) throws -> SecondTry? {
     guard let value = environmentOfTheGate[secondTryVariable] else { return nil }
     let told = try? JSONDecoder().decode(SecondTry.self, from: Data(value.utf8))
-    switch (told?.steps, run) {
-    case (nil, .all) where told != nil: return told
+    switch (told?.steps, asked.run) {
+    // none is asked to note a pass, as it records none
+    case (nil, .all) where told != nil && !asked.notes: return told
     case (let steps?, .changed) where !steps.isEmpty: return told
     default:
       throw Refused(

@@ -476,7 +476,7 @@ func alreadyPassed(
 /// which is among the files, fixes the Swift. Where it does not (`whatFixesNoSwift`), that is said, and `runInAContainer`
 /// looks for a pass of the image's own Swift once it is built.
 func passedInAnEarlierRun(
-  _ names: [String], in repository: Repository, secondTry: SecondTry? = nil, say: (Line) -> Void
+  _ names: [String], in repository: Repository, secondTry: SecondTry?, say: (Line) -> Void
 ) throws -> String? {
   let (tree, untrusted) = try repository.writeTree()
   // with no such file the run is refused with the one to write

@@ -116,7 +116,7 @@ private func run(
   let passes = try StepPasses(
     of: try repository.writeTree().id, in: repository, on: "Linux, Swift 6.4.3",
     asking: VersionsOfTools(root: folder),
-    program: program, version: version,
+    program: program, recordingPasses: true, version: version,
     counts: counts)
   let part = Part("p") { (run) throws(PartStopped) in
     for step in steps {
@@ -217,7 +217,8 @@ private func run(
     let repository = try Repository(holding: folder)
     let passes = try StepPasses(
       of: try repository.writeTree().id, in: repository, on: "Linux, Swift 6.4.3",
-      asking: VersionsOfTools(root: folder), program: "0123456789ab", counts: counts())
+      asking: VersionsOfTools(root: folder), program: "0123456789ab", recordingPasses: true,
+      counts: counts())
     let records = "\(folder)/.git/gate-records/steps/p"
     let part = Part("p") { (run) throws(PartStopped) in
       try run.step("one", of: [.run], reads: ["a"]) {

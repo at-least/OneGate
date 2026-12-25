@@ -191,17 +191,20 @@ private func ran(
     let ofSteps = SecondTry(steps: ["p/a", "q/b"], notCounted: RecordBefore(tree: "t", lines: 2))
     let ofEveryStep = SecondTry(steps: nil, notCounted: nil)
     let ofNone = SecondTry(steps: [], notCounted: nil)
-    for (value, run) in [
-      (try ofSteps.value(), Run.all), (try ofEveryStep.value(), .changed),
-      (try ofNone.value(), .changed), ("p/a", .changed), ("", .all),
+    let (all, changed) = (Asked(run: .all), Asked(run: .changed))
+    for (value, asked) in [
+      (try ofSteps.value(), all), (try ofEveryStep.value(), changed),
+      (try ofNone.value(), changed), ("p/a", changed), ("", all),
+      // it would record no pass, and be told that its files are not committed
+      (try ofEveryStep.value(), Asked(run: .all, notes: true)),
     ] {
       unsafe setenv(secondTryVariable, value, 1)
-      let refused = #expect(throws: Refused.self) { try SecondTry.ofThisRun(run) }
+      let refused = #expect(throws: Refused.self) { try SecondTry.ofThisRun(asked) }
       try #require("\(try #require(refused))".contains("env -u ONE_GATE_SECOND_TRY one-gate test"))
     }
-    for (run, told) in [(Run.changed, ofSteps), (.all, ofEveryStep)] {
+    for (asked, told) in [(changed, ofSteps), (all, ofEveryStep)] {
       unsafe setenv(secondTryVariable, try told.value(), 1)
-      let read = try SecondTry.ofThisRun(run)
+      let read = try SecondTry.ofThisRun(asked)
       try #require(read == told)
     }
   }

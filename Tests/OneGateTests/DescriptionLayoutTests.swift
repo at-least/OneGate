@@ -160,3 +160,25 @@ func aSwiftImageWhoseTagMovesIsRefusedWithTheFullVersionToWrite(from: String, wr
     }
   }
 }
+
+/// Each rule of the two files holds what it reads, and holds nothing where the file is not there: one that is there and
+/// cannot be read is told as that, with the system's words, as its rule would else be passed unseen.
+@Test func aFileOfTheGateThatCannotBeReadIsNotTakenForOneThatIsMissing() throws {
+  for (file, check) in [
+    (containerFile, { try refuseASwiftImageThatMoves(repository: $0) { "Swift 6.4.3, x86_64" } }),
+    (containerFile, refuseADockerfileThatCopies(repository:)),
+    (descriptionFile, refuseADescriptionNotLaidOut(repository:)),
+  ] as [(String, (_ repository: String) throws -> Void)] {
+    try inFolder { folder in
+      try check(folder)
+      try write([file: "{}\n"], in: folder)
+      let path = "\(folder)/\(file)"
+      try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+      let refused = #expect(throws: NotRead.self) { try check(folder) }
+      #expect(
+        refused?.description.hasPrefix(
+          "\(path) was not read, as the system answered Permission denied: ") == true,
+        "\(refused?.description ?? "not refused")")
+    }
+  }
+}

@@ -86,6 +86,7 @@ func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) t
 
 /// The one pass lies behind more commits than a look has in memory at once, and is met. The last look at the reads, by its
 /// time, is on the newest commit, before more of them than are read at once: it stands, so the reads are not due again.
+/// So do the failure and the runs that decided nothing that newer commits have, which the look met before that page's border.
 @Test func aPassBehindAPageOfCommitsIsMetAndTheLastOfManyLooksStands() throws {
   try withAMain(of: 10_500) { origin, folder in
     let commits = try gitAnswer(["rev-list", "main"], in: origin).split(separator: "\n")
@@ -110,10 +111,31 @@ func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) t
         "sh", origin, folder,
       ],
       output: .ofThisProcess, errors: .ofThisProcess)
+    let (undecided, failed) = (String(commits[1]), String(commits[2]))
+    // as many as a commit is left after
+    for at in ["2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z"] {
+      try git(
+        [
+          "notes", "--ref=gate-undecided/linux", "append", "--message", "\(at) failed at src/late",
+          undecided,
+        ], in: origin)
+    }
+    try note(
+      "-- Linux\none-gate test --all --note --unattended, OneGate 0.45.1\ngate: failed at src/unit",
+      "gate-failed", on: failed)
     let ran = try attempt(
       ["\(try folderOfOneGate())/one-gate", "due", "--each", "\(folder)/clones"], in: folder)
     #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
     #expect(ran.text.asOneLog.contains(#""lastPassed":"\#(first)""#), "\(ran.text.asOneLog)")
+    let lines = ran.text.asOneLog.split(separator: "\n")
+    for (commit, told) in [
+      (failed, #""failedOnOwnMachine":"failed at src/unit""#),
+      (undecided, #""undecidedOnOwnMachine":"failed at src/late""#),
+    ] {
+      #expect(
+        lines.contains { $0.contains(told) && $0.contains(#""commit":"\#(commit)""#) },
+        "\(told): \(ran.text.asOneLog)")
+    }
     #expect(!ran.text.asOneLog.contains(#""run":"one-gate reads"#), "\(ran.text.asOneLog)")
   }
 }

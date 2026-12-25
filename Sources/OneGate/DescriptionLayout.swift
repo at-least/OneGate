@@ -72,8 +72,10 @@ func refuseADescriptionNotLaidOut(repository: String) throws {
 }
 
 private func descriptionsLayout(repository: String) throws -> (text: Data, wanted: Data)? {
-  guard let text = FileManager.default.contents(atPath: "\(repository)/\(descriptionFile)") else {
-    return nil
+  let text: Data
+  do throws(NotRead) { text = try bytes(ofFile: "\(repository)/\(descriptionFile)") } catch {
+    if error.isGone { return nil }
+    throw error
   }
   do {
     return (text, Data(laidOut(try jsonWithLines(text)).utf8))

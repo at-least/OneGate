@@ -489,7 +489,7 @@ if place == "whole-run-in-a-container" || place == "test" {
   let ran = exitOnError {
     try runInAContainer(
       repository: Repository(holding: FileManager.default.currentDirectoryPath), names: ["src"],
-      secondTry: try SecondTry.ofThisRun(.all), program: { "/bin/sh" }, say: say)
+      secondTry: try SecondTry.ofThisRun(Asked(run: .all)), program: { "/bin/sh" }, say: say)
   }
   exit(ran.status)
 }

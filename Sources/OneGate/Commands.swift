@@ -112,7 +112,7 @@ private func gateAnswer(
             + "\(GateSystem.current.rawValue): run one-gate test there")
       }
       let asked = try Run.asked(by: rest)
-      let secondTry = try SecondTry.ofThisRun(asked.run)
+      let secondTry = try SecondTry.ofThisRun(asked)
       try beforeATest()
       try during("the wait for memory") { try waitForMemory(say: say) }
       let parts = try parts()
