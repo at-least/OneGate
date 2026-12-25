@@ -134,15 +134,8 @@ enum SwiftRule: String, CaseIterable {
   case swiftTesting = "swift-testing"
   case noCVarargs = "no-c-varargs"
 
-  enum Stage {
-    /// The standard holds every repository to it.
-    case refused
-    /// `one-gate standard --coming` alone tells what it finds, so that it is mended before a later version refuses it.
-    case coming
-  }
-
   /// A rule is refused but where it is said here to be coming.
-  var stage: Stage {
+  var stage: StageOfARule {
     switch self {
     case .noCrashInTestSupport, .errorIsNamed, .noAssert, .entryCatches, .argumentsAtEntry,
       .oneOwner, .escapeByScalars,
@@ -152,7 +145,7 @@ enum SwiftRule: String, CaseIterable {
     }
   }
 
-  static func of(_ stage: Stage) -> [Self] { allCases.filter { $0.stage == stage } }
+  static func of(_ stage: StageOfARule) -> [Self] { allCases.filter { $0.stage == stage } }
 }
 
 /// What stands in no other declaration, that of each clause of an `#if` too.

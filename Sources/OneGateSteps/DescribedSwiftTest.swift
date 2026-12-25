@@ -90,7 +90,7 @@ extension DescribedPart {
 }
 
 /// A path in a package's folder, from the repository's root.
-func inPackage(_ package: String, _ path: String) -> String {
+package func inPackage(_ package: String, _ path: String) -> String {
   package == "." ? path : "\(package)/\(path)"
 }
 

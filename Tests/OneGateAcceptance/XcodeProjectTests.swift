@@ -212,4 +212,87 @@
       }
     }
   }
+
+  /// A test that goes on once another of its target has begun beside it, and says whether one did.
+  private let meetingTests = """
+    import Foundation
+    import Testing
+
+    actor Meeting {
+      static let ofAll = Meeting()
+      var begun = 0
+      func begin() { begun += 1 }
+    }
+
+    @Test(arguments: [1, 2]) func meets(n: Int) async throws {
+      await Meeting.ofAll.begin()
+      let looks = Int(ProcessInfo.processInfo.environment["LOOKS"] ?? "") ?? 0
+      for _ in 0..<looks {
+        if await Meeting.ofAll.begun > 1 { break }
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      if n == 1 { print("the first met the other: \\(await Meeting.ofAll.begun > 1)") }
+    }
+
+    """
+
+  private let planOfTheMeeting = """
+    {
+      "configurations": [{ "id": "5F0C1A52-7C4E-4E0B-9C5D-6B1B7D1E2A30", "name": "All", "options": {} }],
+      "defaultOptions": {},
+      "testTargets": [{ "target": { "containerPath": "container:Kite.xcodeproj", "name": "KiteTests" } }],
+      "version": 1
+    }
+
+    """
+
+  /// What the rule tests-run-together rests on, for each file that may leave `parallelizable` out: by a project.yml the
+  /// tests run one after another, and by an .xcscheme and by a test plan together in one process, by the plan also where
+  /// the scheme's own target says NO.
+  @Test func testsRunOneAfterAnotherWhereAProjectYmlAloneLeavesParallelizableOut() throws {
+    let scheme = "    build: {targets: {KiteTests: [test]}}\n"
+    let project = """
+      name: Kite
+      options: {bundleIdPrefix: app.fixture, deploymentTarget: {macOS: "26.0"}}
+      settings: {base: {GENERATE_INFOPLIST_FILE: YES, CODE_SIGN_IDENTITY: "-", SWIFT_VERSION: "6.0"}}
+      targets:
+        KiteTests: {type: bundle.unit-test, platform: macOS, sources: [Tests]}
+      schemes:
+        Spec:
+      \(scheme)    test: {targets: [KiteTests]}
+        Plan:
+      \(scheme)    test: {targets: [KiteTests], testPlans: [{path: Kite.xctestplan}]}
+
+      """
+    try inFolder { folder in
+      try write(
+        [
+          "project.yml": project, "Tests/Tests.swift": meetingTests,
+          "Kite.xctestplan": planOfTheMeeting,
+        ], in: folder)
+      _ = try answer(["xcodegen", "generate", "--quiet"], in: folder)
+      let schemes = "\(folder)/Kite.xcodeproj/xcshareddata/xcschemes"
+      let ofTheSpec = try String(contentsOfFile: "\(schemes)/Spec.xcscheme", encoding: .utf8)
+      let leftOut = ofTheSpec.replacing(/\s*parallelizable = "NO"/, with: "")
+      try #require(leftOut != ofTheSpec)
+      try write(["LeftOut.xcscheme": leftOut], in: schemes)
+      func xcodebuild(_ action: String, _ scheme: String, looks: Int) throws -> String {
+        let (end, log) = try attempt(
+          [
+            "xcodebuild", action, "-project", "Kite.xcodeproj", "-scheme", scheme, "-destination",
+            "platform=macOS", "-derivedDataPath", "dd",
+          ], in: folder, environment: .ofThisProcess(adding: ["TEST_RUNNER_LOOKS": "\(looks)"]))
+        try #require(end == .exited(0), "\(log.asOneLog)")
+        return log.asOneLog
+      }
+      _ = try xcodebuild("build-for-testing", "Spec", looks: 0)
+      // one that waits for no other to begin is given a second, and one that waits for it a minute
+      for (scheme, looks, meets) in [
+        ("Spec", 50, false), ("LeftOut", 3000, true), ("Plan", 3000, true),
+      ] {
+        let said = try xcodebuild("test-without-building", scheme, looks: looks)
+        #expect(said.contains("the first met the other: \(meets)"), "\(scheme): \(said)")
+      }
+    }
+  }
 #endif

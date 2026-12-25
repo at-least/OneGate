@@ -155,7 +155,8 @@ and which goes with the run ("The temporary folder of a run", below).
   runs it, in a copy, a private repository to having no workflow and a public one to having one, so that what an upgrade
   refuses of the files is met before it is installed. A folder whose name begins with a dot is looked at where a
   `--repository` names it alone. `one-gate standard --coming` holds the files to the standard and then to the rules that
-  are coming, those a later version is to refuse by (`stage` in Sources/OneGate/SwiftRules.swift), and ends with 1 while
+  are coming, those a later version is to refuse by (`stage` in Sources/OneGate/SwiftRules.swift and in
+  Sources/OneGate/SchemesOfTests.swift), and ends with 1 while
   either finds something. It looks at the files for them each time, as the pass recorded for a tree is the standard's
   without them. Its last line says how many places are left, or that none is; where no rule is coming it says that, and
   ends as `one-gate standard` does. `one-gate standard --coming --each <folder of clones>` does so for the main of each
@@ -975,6 +976,27 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   `env` or `xcrun` too, and so is one in a shell's line, whose words OneGate does not read. On Linux `one-gate test`
   says the settings are left to a run on macOS. The settings are what is held, not every warning: warnings as errors has
   been seen to leave actor-isolation warnings as warnings in an Xcode build.
+- `tests-run-together`, which is coming, as `one-owner` is (above): a test target, but one of UI tests, which share the
+  screen, whose tests run one after another in a scheme that an `"xcodebuild-test"` names, where nobody said why. Such
+  tests hide each fault that shows only as they run side by side: a value two of them share, an order they lean on, a
+  race of the app's own. The first runs without it fail for such tests, each of which is mended and not put back in a
+  row. xcodegen writes `parallelizable = "NO"` for a target of a `project.yml` that leaves `parallelizable` out, or
+  gives it a word that is no boolean (`"true"` in quotes, `1`), and this is refused. The finding gives both ways to
+  write it:
+  - a test plan (`.xctestplan`) in place of the scheme's test targets, which leaves the word out, so that Swift
+    Testing's run together in one process; the finding holds its text. Beside a plan Xcode reads neither the scheme's
+    own test targets nor its environment variables;
+  - `parallelizable: false` with the reason in a comment, on its line or the line above it or above its target, as the
+    tests may share what the process or the machine has one of (a Keychain service, a server). One with no comment is
+    refused. So is a `NO` in an `.xcscheme` that git holds and the `project.yml` does not write, whose comment stands
+    above its `TestableReference`, and a `false` in a test plan, whose JSON takes no comment, so that the reason stands
+    with the target's name beside the plan's path in the `project.yml`.
+
+  `parallelizable: true` passes and is not advised: xcodegen can write `YES` or `NO` alone, and `YES` runs the tests in
+  worker processes, of which xcodebuild prints no failure's words. In an `.xcscheme` and in a test plan the word left
+  out has the tests run together, and so it is where Xcode makes the scheme itself, so those pass. Not known here is the
+  type of a target of another project: UI tests there are given `false` with that as the reason. The `project.yml` read
+  is the one in the folder of the project; a scheme that xcodegen writes from a spec elsewhere is not looked at.
 
 - A simulator of a project's own, in any file but a document, `AGENTS.md` excepted, as an agent follows it: `xcrun
   simctl` with `create`, `clone`, `boot`, `erase`, `delete` or `shutdown`, or a variable in the verb's place, its words

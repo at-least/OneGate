@@ -635,7 +635,7 @@ func whatARuleThatIsComingFindsIsRefusedByStandardComingAlone(
       #expect(status == 1, "\(said)")
       let last = try #require(said.last)
       #expect(last.contains("Kite.swift:1: \(what)"), "\(last)")
-      let names = SwiftRule.of(.coming).map(\.rawValue).joined(separator: " and ")
+      let names = OwnRules.of(.coming).named
       #expect(last.contains("by a rule that is coming (\(names))") == isComing, "\(last)")
     }
     try write(["old.sh": "echo  'laid out otherwise'\n"], in: folder)
@@ -657,7 +657,8 @@ private func left(
 ) throws -> String {
   try inRepository(files) { folder in
     try placesLeft(
-      by: rules, afterTheStandard: refusal, repository: folder, systems: [.linux], frozen: [],
+      by: OwnRules(swift: rules), afterTheStandard: refusal, repository: folder, systems: [.linux],
+      frozen: [],
       describedBy: PackagesDescribed())
   }
 }
@@ -736,7 +737,7 @@ private let noneLeft =
         in: "\(folder)/../bin")
       let refused = #expect(throws: Refused.self) {
         try placesLeft(
-          by: [.noCrashInTestSupport],
+          by: OwnRules(swift: [.noCrashInTestSupport]),
           afterTheStandard: Refused("old.sh is laid out otherwise", end: .exited(3)),
           repository: folder,
           systems: [.linux], frozen: [], describedBy: PackagesDescribed())
@@ -779,7 +780,8 @@ func eachCloneIsHeldToWhatIsComingWhereThatIsAsked(rules: [SwiftRule]?) throws {
       try git(["clone", "--quiet", origin, "\(home)/clones/kite"], in: home)
       var said: [String] = []
       let status = try holdEachCloneToTheStandard(
-        ["clones"], from: home, program: program, coming: rules
+        ["clones"], from: home, program: program,
+        coming: rules.map { OwnRules(swift: $0) }
       ) { said.append(text(of: $0)) }
       let all = said.joined(separator: "\n")
       #expect(status == 1)

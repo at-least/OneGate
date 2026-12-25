@@ -297,6 +297,9 @@ package func refuseWhatIsNotTheStandard(
     "Xcode projects": { _ in
       try refuseXcodeProjectsOffTheStandard(repository: repository, frozen: frozen)
     },
+    "the schemes that steps test": { _ in
+      try refuseWhatTheSchemeRulesFind(repository: repository, frozen: frozen)
+    },
     "GitHub's workflow": { _ in
       try refuseAGateWorkflowOffTheStandard(repository: repository, systems: systems)
     },

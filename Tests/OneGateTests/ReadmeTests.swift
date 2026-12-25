@@ -433,6 +433,10 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     String($0.output.1)
   }
   #expect(said == SwiftRule.of(.coming).map(\.rawValue))
+  let ofSchemes = try readme().matches(of: /\n- `([a-z-]+)`, which is coming/).map {
+    String($0.output.1)
+  }
+  #expect(ofSchemes == SchemeRule.of(.coming).map(\.rawValue))
 }
 
 @Test func theREADMEGivesEachKindOfExceptionToOneOwnerAndWhatItIsFor() throws {

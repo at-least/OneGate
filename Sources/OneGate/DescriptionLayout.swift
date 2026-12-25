@@ -73,9 +73,15 @@ func refuseADescriptionNotLaidOut(repository: String) throws {
 
 /// A repository that has no `one-gate.json` has no such rule.
 func refuseRulesOnLinesOfNoText(repository: String) throws {
-  guard let text = try textOfTheDescription(repository: repository) else { return }
   let files = try Repository(holding: repository).files()
-  try description(reading: text, files: files).refuseRulesOnLinesOfNoText(in: files, of: repository)
+  try descriptionRead(repository: repository, files: files)?
+    .refuseRulesOnLinesOfNoText(in: files, of: repository)
+}
+
+/// Nil where the repository has none.
+func descriptionRead(repository: String, files: [String]) throws -> Description? {
+  guard let text = try textOfTheDescription(repository: repository) else { return nil }
+  return try description(reading: text, files: files)
 }
 
 /// Nil where the repository has none.

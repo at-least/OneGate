@@ -74,7 +74,7 @@ func nameOfClone(_ path: String) -> String {
 /// the former program's description (`whyLeftOutForTheFormerDescription`) meets it. `coming`, where it is given, are the
 /// rules that are coming (`one-gate standard --coming --each`), to which each is held then as well.
 func holdEachCloneToTheStandard(
-  _ words: [String], from folder: String, program: String, coming: [SwiftRule]? = nil,
+  _ words: [String], from folder: String, program: String, coming: OwnRules? = nil,
   say: (Line) -> Void
 ) throws -> Int32 {
   let clones = try clones(
@@ -112,7 +112,7 @@ func holdEachCloneToTheStandard(
         say(
           .passed(
             "gate: \(name): main at \(tip) meets the standard"
-              + (isHeldToMore ? ", and \(noPlaceIsLeft(for: coming ?? []))" : "")
+              + (isHeldToMore ? ", and \(noPlaceIsLeft(for: coming ?? OwnRules()))" : "")
               + " (\(seconds(since: began))s)"))
       case .refused(let tip, let text):
         found.append(name)
@@ -142,7 +142,7 @@ func holdEachCloneToTheStandard(
         ? "gate: none of \(clones.map(nameOfClone).joined(separator: " ")) was held to the standard, as each was left out "
           + "for what is said of it above"
         : "gate: \(met.joined(separator: " ")) meet the standard of OneGate \(oneGateVersion)"
-          + (isHeldToMore ? ", and \(noPlaceIsLeft(for: coming ?? []))" : "")))
+          + (isHeldToMore ? ", and \(noPlaceIsLeft(for: coming ?? OwnRules()))" : "")))
   return 0
 }
 

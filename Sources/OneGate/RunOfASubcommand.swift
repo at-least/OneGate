@@ -105,7 +105,7 @@ package func oneGate(_ words: [String], in folder: String, home: String) -> Int3
         let isComing = rest.first == andWhatIsComing
         return try holdEachCloneToTheStandard(
           Array(rest.dropFirst(isComing ? 2 : 1)), from: folder, program: try ownProgram(),
-          coming: isComing ? SwiftRule.of(.coming) : nil, say: say)
+          coming: isComing ? OwnRules.of(.coming) : nil, say: say)
       }
     }
   default: return oneGateOfTheCheckout(words, in: folder)

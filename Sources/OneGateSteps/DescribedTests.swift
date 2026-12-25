@@ -2,8 +2,8 @@ import Foundation
 
 /// What an `xcodebuild-test` runs: a scheme's tests, built as they are run.
 package struct DescribedXcodebuildTest: Equatable, Sendable {
-  let project: String
-  let scheme: String
+  package let project: String
+  package let scheme: String
   let destination: String
   /// Where it builds, from the root.
   let derivedData: String

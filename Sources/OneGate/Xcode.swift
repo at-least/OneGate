@@ -296,7 +296,7 @@ func xcodeSpecOffTheStandard(_ text: String) -> [String] {
 
 /// The name xcodegen gives a key: KEY:REPLACE is KEY where it lays a target onto its template or a spec onto one it
 /// includes.
-private func xcodegenName(_ entry: YAMLEntry) -> String {
+func xcodegenName(_ entry: YAMLEntry) -> String {
   let replace = ":REPLACE"
   return entry.name.hasSuffix(replace) ? String(entry.name.dropLast(replace.count)) : entry.name
 }
