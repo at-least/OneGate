@@ -412,7 +412,8 @@ private func checked(
     #expect(printed == "As an app and an app say\n")
     #expect(
       replaced.line.contains(
-        "the names of 1 private repositories and 1 former names were looked for"),
+        "the names of the 1 private repositories GitHub gave and the 1 former names were looked for"
+      ),
       "\(replaced)")
   }
 }
@@ -1386,6 +1387,18 @@ func eachPlaceOfANameIsWrittenAsTheWordsGiven(text: String, written: String, cou
   #expect(privateNamesIn(result.text, among: names) == [])
 }
 
+/// Such a byte is read as U+FFFD, which is written EF BF BD.
+@Test(
+  arguments: [
+    ([0x6b, 0xff, 0x0a], 1), ([0x6b, 0xef, 0x0a], 1), ([0x6b, 0xef, 0xbf, 0x0a], 1),
+    ([0x6b, 0xef, 0xbf, 0xbd, 0xef], 4), ([0xef, 0xbf], 0), ([0xc3, 0xa9, 0xe8, 0xaa], 2),
+    ([0x6b, 0xef, 0xbf, 0xbd], nil), ([], nil),
+  ] as [([UInt8], Int?)])
+func theFirstByteThatIsNoUTF8IsToldByItsPlace(bytes: [UInt8], before: Int?) {
+  let text = String(decoding: bytes, as: UTF8.self)
+  #expect(bytesBeforeTheFirstOfNoUTF8(in: Data(bytes), readAs: text) == before)
+}
+
 @Test func wordsThatHoldANameOrMakeOneEachTimeAreRefused() throws {
   let holds = #expect(throws: Refused.self) {
     try replacingPrivateNames(in: "a kite", among: ["kite"], by: "not Kite")
@@ -1433,6 +1446,9 @@ func eachPlaceOfANameIsWrittenAsTheWordsGiven(text: String, written: String, cou
     #expect(told?["file"] as? String == "../report.md")
     #expect(told?["bytes"] as? Int == 21)
     #expect(told?["seconds"] as? Int != nil)
+    let looked =
+      "the names of the 2 private repositories GitHub gave were looked for, but for reed, taken as words"
+    #expect((told?["said"] as? String)?.contains(looked) == true, "\(done.line)")
     let own = replaced("../report.md", "--replaced-by", "X") { ["owner/tool", "owner/kite"] }
     #expect(own.status == 0)
     #expect(own.printed == ["kite and reed: Kite.\n"])
