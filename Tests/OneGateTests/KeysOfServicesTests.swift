@@ -91,7 +91,95 @@ private func tells(_ said: String, of key: MadeUpKey) -> Bool {
     || (0...(body.count - 3)).contains { said.contains(String(body[$0..<($0 + 3)])) }
 }
 
-private func kinds(in text: String) -> [String] { keysOfServices(in: text.utf8).map(\.kind) }
+/// Of a text held whole, and where one read byte by byte is told to hold other keys, or the same on other lines, that
+/// too.
+private func kinds(in text: String) -> [String] {
+  let whole = keysByLine(in: text.replacing("\r\n", with: " \n").replacing("\r", with: " "))
+  let read = keysRead(byteByByte: text.utf8)
+  let isTheSame = whole.elementsEqual(read) { $0.line == $1.line && $0.kind == $1.kind }
+  return keysOfServices(in: text.utf8).map(\.kind)
+    + (isTheSame ? [] : ["read byte by byte: \(read), and whole: \(whole)"])
+}
+
+/// The keys of a text that is looked at anew with each byte, each with the number of its line, which ends at a line
+/// feed.
+private func keysRead(byteByByte text: some Sequence<UInt8>) -> [(line: Int, kind: String)] {
+  var keys = KeysInAText(lookingEach: 1)
+  var line = 1
+  keys.lineBegins(line)
+  for byte in text {
+    keys.read([byte])
+    if byte == UInt8(ascii: "\n") {
+      line += 1
+      keys.lineBegins(line)
+    }
+  }
+  keys.textEnds()
+  return keys.found
+}
+
+/// The keys of a text of any length, given as a patch's pieces are.
+private func keysRead(ofLines lines: [String]) -> [String] {
+  var keys = KeysInAText()
+  for (at, line) in lines.enumerated() {
+    keys.lineBegins(at + 1)
+    var rest = Array(line.utf8)[...]
+    while !rest.isEmpty {
+      keys.read(rest.prefix(bytesReadAtOnce))
+      rest = rest.dropFirst(bytesReadAtOnce)
+    }
+    keys.read([UInt8(ascii: "\n")])
+  }
+  keys.textEnds()
+  return keys.found.map { "\($0.line): \($0.kind)" }
+}
+
+/// What may be a key is waited for no longer than `mostHeldOfAKey`, and none is let pass for that: a private key whose
+/// last line stands further is told as one, and what has not come to an end is told as what begins as a key.
+@Test func aKeyLongerThanIsHeldIsTold() {
+  let far = mostHeldOfAKey + 3 * bytesReadAtOnce
+  let begun =
+    "does and has not ended \(mostHeldOfAKey) bytes on, where the look for its end stops"
+  let bodies = Array(repeating: body(64), count: far / 64)
+  let comments = Array(repeating: "Comment: \(body(20))", count: far / 25)
+  let key = anthropic.whole
+  let after = [key, "", key]
+  func told(_ lines: [String]) -> [String] { keysRead(ofLines: lines) }
+  let afterBodies = [bodies.count + 2, bodies.count + 4].map { "\($0): \(anthropic.kind)" }
+  #expect(told([line("BEGIN")] + bodies + after) == ["1: \(inPEM)"] + afterBodies)
+  #expect(
+    told([line("BEGIN")] + bodies + [line("END")] + after).first == "1: \(inPEM)")
+  #expect(
+    told([line("BEGIN")] + comments + bodies.prefix(3)) == ["1: what begins as \(inPEM) \(begun)"])
+  #expect(
+    told([line("BEGIN"), String(repeating: " ", count: far), body(64)])
+      == ["1: what begins as \(inPEM) \(begun)"])
+  #expect(
+    told([key + body(far), key]) == [
+      "1: what begins as an Anthropic key \(begun)", "2: an Anthropic key",
+    ])
+  #expect(
+    told(["x", "glpat-" + body(far) + ".x"]) == ["2: what begins as a GitLab access token \(begun)"]
+  )
+}
+
+/// A line of any length, as minified text is, is looked through to its end, and what only names a key there begins
+/// none.
+@Test func aKeyAtTheEndOfALineOfAnyLengthIsFound() {
+  let far = mostHeldOfAKey + 3 * bytesReadAtOnce
+  let code = String(repeating: "if(a.b!==c){d(\"e f\")};", count: far / 24)
+  let key = anthropic.whole
+  let named = "a.indexOf(\"\(line("BEGIN"))\");"
+  for before in [
+    code, body(far) + " ", String(repeating: "a.b:", count: far / 4) + " ", named + code,
+  ] {
+    #expect(
+      keysRead(ofLines: ["", before + key, key]) == [
+        "2: \(anthropic.kind)", "3: \(anthropic.kind)",
+      ])
+  }
+  #expect(keysRead(ofLines: [named, "", code, code]) == [])
+}
 
 /// What `one-gate private-names` ended with, and all it said, as it was printed.
 private func ended(

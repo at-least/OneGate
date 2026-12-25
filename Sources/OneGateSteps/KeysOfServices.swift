@@ -146,6 +146,9 @@ private let lettersDigitsAndLowLine = Characters("0"..."9", "A"..."Z", "a"..."z"
 /// What a word is made of where a key begins and ends. A letter outside ASCII is of none, as no space need stand between
 /// Chinese and a key.
 private let word = Characters("0"..."9", "A"..."Z", "a"..."z", and: "_-")
+/// What a key is written of, but one in PEM, whose first line has a space in it: a key has ended where another byte
+/// stands.
+private let mayBeInAKey = Characters("0"..."9", "A"..."Z", "a"..."z", and: "_-.:")
 private let hexadecimals = Characters("0"..."9", "A"..."F", "a"..."f")
 private let base32 = Characters("A"..."Z", "2"..."7")
 private let bech32 = Characters(and: "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L")
@@ -172,49 +175,181 @@ private let kindsByFirstByte: [[(kind: KindOfKey, form: FormOfAKey)]] = (UInt8.m
 /// one character over and over, as a document writes one (`xxxx`), is no key's.
 package func keysOfServices(in text: some Collection<UInt8>) -> [(kind: String, bytes: Range<Int>)]
 {
-  let bytes = Array(text)
   var found: [(kind: String, bytes: Range<Int>)] = []
-  var (at, isInAWord) = (0, false)
-  while at < bytes.count {
-    let isOfAWord = word.contains(bytes[at])
-    if isOfAWord, !isInAWord, let key = keyOfAService(atTheWordAt: at, in: bytes) {
-      found.append(key)
-      (at, isInAWord) = (key.bytes.upperBound, false)
-    } else {
-      (at, isInAWord) = (at + 1, isOfAWord)
+  var look = LookForKeys()
+  look.goOn(in: HeldOfAText(bytes: Array(text), rest: .none)) { found.append(($0, $1)) }
+  return found
+}
+
+/// How many bytes of a text are held from where a key may begin, for the end of it to come: a key in PEM or OpenPGP's
+/// armour is of some thousands, and any other of some hundreds.
+package let mostHeldOfAKey = 256 * 1024
+
+/// The keys of a text that is given piece by piece and may be of any length, as `keysOfServices` finds those of one
+/// that is held whole: each by its kind and the number of the line it begins on, which the caller gives. Held is what
+/// may still be of a key, from its beginning on, `mostHeldOfAKey` and two pieces at the most. What may be a key and has
+/// not come to its end by then is not let pass: a private key whose first line and body are there is told as one, its
+/// last line not waited for, and what stands behind them is looked at as any text; any other is told as what begins as
+/// its kind does (`LookForKeys.goOn`).
+package struct KeysInAText {
+  package private(set) var found: [(line: Int, kind: String)] = []
+  private var look = LookForKeys()
+  private var held: [UInt8] = []
+  /// How many bytes stand before those held.
+  private var before = 0
+  private var isLookedAt = 0
+  private let bytesBetweenLooks: Int
+  /// Where in the text each line begins of which a byte is held.
+  private var lines: [(start: Int, number: Int)] = []
+
+  /// It looks once so many bytes more are read, and not at each line, as what waits for the end of a key would be
+  /// looked at again as often.
+  package init(lookingEach bytes: Int = bytesReadAtOnce) { bytesBetweenLooks = bytes }
+
+  /// What is read next stands on the line of that number.
+  package mutating func lineBegins(_ number: Int) {
+    lines.append((before + held.count, number))
+  }
+
+  package mutating func read(_ bytes: some Collection<UInt8>) {
+    held += bytes
+    if held.count - isLookedAt >= bytesBetweenLooks { goOn(rest: .toCome) }
+  }
+
+  /// Once all of the text is read.
+  package mutating func textEnds() { goOn(rest: .none) }
+
+  private mutating func goOn(rest: RestOfAText) {
+    look.goOn(in: HeldOfAText(bytes: held, rest: rest)) { kind, key in
+      let begins = lines.last { $0.start <= before + key.lowerBound }
+      found.append((begins?.number ?? 1, kind))
+    }
+    let dropped = look.dropWhatIsLookedAt(of: &held)
+    before += dropped
+    isLookedAt = held.count
+    if let first = lines.lastIndex(where: { $0.start <= before }) { lines.removeFirst(first) }
+  }
+}
+
+/// What stands behind the bytes that are held of a text.
+private enum RestOfAText {
+  /// They are its last.
+  case none
+  /// More of it comes, and the look goes on with that.
+  case toCome
+  /// More of it stands there than is waited for.
+  case leftOut
+}
+
+private struct HeldOfAText {
+  let bytes: [UInt8]
+  var rest: RestOfAText
+}
+
+/// What stands there is told by bytes that are not held.
+private struct GoesOnPastWhatIsHeld: Error {}
+
+/// Where a look for keys has come to in the bytes held of a text.
+private struct LookForKeys {
+  private var at = 0
+  private var isInAWord = false
+  /// How far before a word is looked for an escape or a terminal's colour that it stands behind.
+  private static let before = 256
+
+  /// Gives `take` each key from where the look has come to. Where more of the text comes it stops at a word that may
+  /// begin one whose end is not held, but no longer than for `mostHeldOfAKey` bytes: what may still be a key then is
+  /// told as what begins as one, and the look goes on behind what is held.
+  mutating func goOn(in text: HeldOfAText, _ take: (_ kind: String, _ bytes: Range<Int>) -> Void) {
+    let bytes = text.bytes
+    var endOfTheRun = at
+    while at < bytes.count {
+      let isOfAWord = word.contains(bytes[at])
+      guard isOfAWord, !isInAWord else {
+        (at, isInAWord) = (at + 1, isOfAWord)
+        continue
+      }
+      var held = text
+      var mayWait = false
+      if case .toCome = text.rest {
+        mayWait = bytes.count - at < mostHeldOfAKey
+        if !mayWait { held.rest = .leftOut }
+        if endOfTheRun <= at {
+          endOfTheRun = bytes[at...].firstIndex { !mayBeInAKey.contains($0) } ?? bytes.count
+        }
+        if mayWait, endOfTheRun == bytes.count { return }
+      }
+      do throws(GoesOnPastWhatIsHeld) {
+        if let key = try keyOfAService(atTheWordAt: at, in: held) {
+          take(key.kind, key.bytes)
+          (at, isInAWord) = (key.bytes.upperBound, false)
+        } else {
+          (at, isInAWord) = (at + 1, true)
+        }
+      } catch {
+        if mayWait { return }
+        take(
+          "what begins as \(kindBegun(atTheWordAt: at, in: held)) does and has not ended \(mostHeldOfAKey) bytes on, "
+            + "where the look for its end stops", at..<bytes.count)
+        (at, isInAWord) = (bytes.count, bytes.last.map(word.contains) == true)
+      }
     }
   }
-  return found
+
+  /// Takes what no key that is still to be found stands in out of `bytes`, and answers how many that were.
+  mutating func dropWhatIsLookedAt(of bytes: inout [UInt8]) -> Int {
+    let dropped = max(0, at - Self.before)
+    bytes.removeFirst(dropped)
+    at -= dropped
+    return dropped
+  }
+}
+
+/// The kind that begins at a word whose end is not held.
+private func kindBegun(atTheWordAt start: Int, in text: HeldOfAText) -> String {
+  let bytes = text.bytes
+  let run = bytes[start...].prefix(while: mayBeInAKey.contains)
+  for at in run.indices {
+    for (kind, form) in kindsByFirstByte[Int(bytes[at])] {
+      do throws(GoesOnPastWhatIsHeld) {
+        _ = try end(of: form, in: text, from: at)
+      } catch {
+        return kind.name
+      }
+    }
+  }
+  return "a key"
 }
 
 /// The key a word begins with: after the characters of an escape (the `n` of `\n`, the `20` of `%20`) or of a terminal's
 /// colour, at its own beginning, or after the hyphens it begins with (a line a patch takes out), none of which is the key's; of the hyphens
 /// before a private key in PEM the last five are.
-private func keyOfAService(atTheWordAt start: Int, in bytes: [UInt8]) -> (
-  kind: String, bytes: Range<Int>
-)? {
+private func keyOfAService(
+  atTheWordAt start: Int, in text: HeldOfAText
+) throws(GoesOnPastWhatIsHeld) -> (kind: String, bytes: Range<Int>)? {
+  let bytes = text.bytes
   let behindAnEscape =
     start == 0
     ? nil : escape(at: start - 1, in: bytes[...])?.endIndex ?? endOfAColour(at: start, in: bytes)
-  if let behindAnEscape, let key = keyOfAService(from: behindAnEscape, in: bytes) { return key }
-  if let key = keyOfAService(from: start, in: bytes) { return key }
+  if let behindAnEscape, let key = try keyOfAService(from: behindAnEscape, in: text) { return key }
+  if let key = try keyOfAService(from: start, in: text) { return key }
   let begun = behindAnEscape ?? start
   guard begun < bytes.count, bytes[begun] == dash else { return nil }
   guard let afterItsHyphens = bytes[begun...].firstIndex(where: { $0 != dash }) else { return nil }
   let ofPEM = afterItsHyphens - fiveDashes.count
-  if ofPEM > begun, let key = keyOfAService(from: ofPEM, in: bytes) { return key }
-  return keyOfAService(from: afterItsHyphens, in: bytes)
+  if ofPEM > begun, let key = try keyOfAService(from: ofPEM, in: text) { return key }
+  return try keyOfAService(from: afterItsHyphens, in: text)
 }
 
 /// The key that begins at `start`: of two forms that stand there the longer, as one with more after a dot begins as one
 /// that ends at the dot.
-private func keyOfAService(from start: Int, in bytes: [UInt8]) -> (
-  kind: String, bytes: Range<Int>
-)? {
+private func keyOfAService(
+  from start: Int, in text: HeldOfAText
+) throws(GoesOnPastWhatIsHeld) -> (kind: String, bytes: Range<Int>)? {
+  let bytes = text.bytes
   guard start < bytes.count else { return nil }
   var longest: (kind: String, bytes: Range<Int>)?
   for (kind, form) in kindsByFirstByte[Int(bytes[start])] {
-    guard let end = end(of: form, in: bytes, from: start), end > longest?.bytes.upperBound ?? 0
+    guard let end = try end(of: form, in: text, from: start), end > longest?.bytes.upperBound ?? 0
     else { continue }
     if let example = kind.endOfItsMakersExamples, bytes[start..<end].hasSuffix(example) { continue }
     longest = (kind.name, start..<end)
@@ -231,18 +366,22 @@ extension ArraySlice<UInt8> {
   fileprivate var isOneCharacterRepeated: Bool { allSatisfy { $0 == first } }
 }
 
-private func end(of form: FormOfAKey, in bytes: [UInt8], from start: Int) -> Int? {
-  guard case .inARow(let pieces) = form else { return endOfAPrivateKey(in: bytes, from: start) }
+private func end(
+  of form: FormOfAKey, in text: HeldOfAText, from start: Int
+) throws(GoesOnPastWhatIsHeld) -> Int? {
+  guard case .inARow(let pieces) = form else { return try endOfAPrivateKey(in: text, from: start) }
+  let bytes = text.bytes
   var at = start
   // the longest run is the body: the others are a number, a version or a sum
   var body = bytes[start..<start]
   for piece in pieces {
     switch piece {
-    case .written(let text):
-      guard bytes[at...].starts(with: text) else { return nil }
-      at += text.count
+    case .written(let written):
+      guard try text.holds(written, at: at) else { return nil }
+      at += written.count
     case .repeated(let characters, let counts):
       let run = bytes[at...].prefix(counts.upperBound).prefix(while: characters.contains).count
+      if run < counts.upperBound { try text.requireAByte(at: at + run) }
       guard run >= counts.lowerBound else { return nil }
       if run > body.count { body = bytes[at..<(at + run)] }
       at += run
@@ -250,8 +389,25 @@ private func end(of form: FormOfAKey, in bytes: [UInt8], from start: Int) -> Int
   }
   if body.isOneCharacterRepeated { return nil }
   // hyphens that lead to no more of a word are none of a longer one's, as those of `-->`
-  let next = bytes[at...].first { $0 != dash }
-  return next.map(word.contains) == true ? nil : at
+  let next = bytes[at...].firstIndex { $0 != dash } ?? bytes.count
+  try text.requireAByte(at: next)
+  return next < bytes.count && word.contains(bytes[next]) ? nil : at
+}
+
+extension HeldOfAText {
+  /// Throws where the byte at `at` is one of the text's that is not held.
+  fileprivate func requireAByte(at: Int) throws(GoesOnPastWhatIsHeld) {
+    if case .none = rest { return }
+    if at >= bytes.count { throw GoesOnPastWhatIsHeld() }
+  }
+
+  /// Whether `written` stands at `at`.
+  fileprivate func holds(_ written: [UInt8], at: Int) throws(GoesOnPastWhatIsHeld) -> Bool {
+    let there = bytes[at...].prefix(written.count)
+    guard written.starts(with: there) else { return false }
+    if there.count < written.count { try requireAByte(at: there.endIndex) }
+    return there.count == written.count
+  }
 }
 
 private let dash = UInt8(ascii: "-")
@@ -312,21 +468,34 @@ private func isALineFeed(_ escape: ArraySlice<UInt8>) -> Bool {
 /// (`endOfABodyWithNoLastLine`). So a body alone is no key, and a known limit is a commit that puts one under a first line
 /// that origin holds already: the lines a commit adds are read, and the first line is none of them. Another is a first
 /// line whose spaces are written `%20`, as in an address.
-private func endOfAPrivateKey(in bytes: [UInt8], from start: Int) -> Int? {
-  guard let begun = endOfALine("BEGIN", in: bytes, from: start) else { return nil }
+private func endOfAPrivateKey(
+  in held: HeldOfAText, from start: Int
+) throws(GoesOnPastWhatIsHeld) -> Int? {
+  let bytes = held.bytes
+  guard let begun = try endOfALine("BEGIN", in: held, from: start) else { return nil }
   // what stands behind the next line of PEM's own is of another key, or of none
   let hyphens =
     bytes.indices[begun...].first { bytes[$0...].starts(with: fiveDashes) } ?? bytes.count
+  if hyphens == bytes.count, case .toCome = held.rest { throw GoesOnPastWhatIsHeld() }
   let text = bytes[begun..<hyphens]
   // OpenPGP has an empty line before its body
   let isOpenPGPs = bytes[start..<begun].hasSuffix("BLOCK-----")
-  guard let body = firstOfTheBody(in: text, linesBefore: isOpenPGPs ? 2 : 1) else { return nil }
+  let looked = firstOfTheBody(in: text, linesBefore: isOpenPGPs ? 2 : 1)
+  guard let body = looked.body else {
+    if hyphens == bytes.count, mayABodyFollow(looked.last, in: text) {
+      try held.requireAByte(at: hyphens)
+    }
+    return nil
+  }
   // the last five of more hyphens, as a patch puts one before a line it takes out
   let more = bytes[hyphens...].prefix { $0 == dash }.count - fiveDashes.count
-  if let last = endOfALine("END", in: bytes, from: hyphens + max(0, more)) { return last }
+  if hyphens < bytes.count {
+    try held.requireAByte(at: hyphens + fiveDashes.count + max(0, more))
+    if let last = try endOfALine("END", in: held, from: hyphens + max(0, more)) { return last }
+  }
   // in a string of JSON the closing quote bounds the last line too
   if let quote = closingQuote(in: text, ofTheBodyOn: body),
-    let itsBody = firstOfTheBody(in: text[..<quote], linesBefore: isOpenPGPs ? 2 : 1)
+    let itsBody = firstOfTheBody(in: text[..<quote], linesBefore: isOpenPGPs ? 2 : 1).body
   {
     return endOfABodyWithNoLastLine(in: text[..<quote], from: itsBody)
   }
@@ -389,16 +558,38 @@ private func line(in text: ArraySlice<UInt8>, from start: Int) -> LineOfText {
 /// The first line of a private key's body, told by a run of base64 on it that is a body's by `runsOfABody`, whatever stands
 /// before the run: a quote, a margin, a number, a command. It is the line of `text`'s
 /// beginning or one of the next, with at most `most` lines before it that hold no such run; a header (`headersInArmour`)
-/// is not counted, and one line more may stand after the last.
-private func firstOfTheBody(in text: ArraySlice<UInt8>, linesBefore most: Int) -> LineOfText? {
+/// is not counted, and one line more may stand after the last. `last` is the last line looked at.
+private func firstOfTheBody(
+  in text: ArraySlice<UInt8>, linesBefore most: Int
+) -> (body: LineOfText?, last: LineOfText) {
   var (at, left) = (text.startIndex, most)
   while true {
     let line = line(in: text, from: at)
-    if !runsOfABody(on: line, in: text).isEmpty { return line }
-    let isAHeader = headersInArmour.contains { text[line.text].firstRange(of: $0.utf8) != nil }
-    left = isAHeader ? 1 : left - 1
-    guard left >= 0, let next = line.next else { return nil }
+    if !runsOfABody(on: line, in: text).isEmpty { return (line, line) }
+    left = isAHeaderInArmour(line, in: text) ? 1 : left - 1
+    guard left >= 0, let next = line.next else { return (nil, line) }
     at = next
+  }
+}
+
+private func isAHeaderInArmour(_ line: LineOfText, in text: ArraySlice<UInt8>) -> Bool {
+  headersInArmour.contains { text[line.text].firstRange(of: $0.utf8) != nil }
+}
+
+/// Whether the body may stand behind the end of `text`, the last line looked at for one being `last`: where that is a
+/// header or empty and has no end, or where it holds a run as long as a body's, of which the next line that is not
+/// empty tells more, and none such is there. A line of another text that goes on so far, as a program's that is written
+/// on one, is no private key's.
+private func mayABodyFollow(_ last: LineOfText, in text: ArraySlice<UInt8>) -> Bool {
+  guard var next = last.next else {
+    return isAHeaderInArmour(last, in: text) || words(in: text, last.text).isEmpty
+  }
+  if bodiesInPEM(in: text, last.text).isEmpty { return false }
+  while true {
+    let line = line(in: text, from: next)
+    guard words(in: text, line.text).isEmpty else { return false }
+    guard let after = line.next else { return true }
+    next = after
   }
 }
 
@@ -528,12 +719,15 @@ private func endOfBase64(in text: ArraySlice<UInt8>, from start: Int) -> Int {
 }
 
 /// The end of a line of PEM's own that names a private key, `-----BEGIN RSA PRIVATE KEY-----`, or of OpenPGP's.
-private func endOfALine(_ word: String, in bytes: [UInt8], from start: Int) -> Int? {
+private func endOfALine(
+  _ word: String, in text: HeldOfAText, from start: Int
+) throws(GoesOnPastWhatIsHeld) -> Int? {
   let begins = fiveDashes + Array("\(word) ".utf8)
-  guard bytes[start...].starts(with: begins) else { return nil }
-  let label = bytes[(start + begins.count)...].prefix(while: labelInPEM.contains)
+  guard try text.holds(begins, at: start) else { return nil }
+  let label = text.bytes[(start + begins.count)...].prefix(while: labelInPEM.contains)
+  try text.requireAByte(at: label.endIndex)
   guard label.hasSuffix("PRIVATE KEY") || label.elementsEqual("PGP PRIVATE KEY BLOCK".utf8),
-    bytes[label.endIndex...].starts(with: fiveDashes)
+    try text.holds(fiveDashes, at: label.endIndex)
   else { return nil }
   return label.endIndex + fiveDashes.count
 }
@@ -618,25 +812,12 @@ func linesWithoutKeys(_ text: String) -> [Substring] {
 /// The kind of each key a text holds, with the number from 1 of the line it begins on, as `privateNamesByLine` counts
 /// them.
 package func keysByLine(in text: String) -> [(line: Int, kind: String)] {
-  keysOfLines([text]).map { ($0.line.inIt, $0.kind) }
-}
-
-/// The kind of each key in texts that stand one under the other, each with no line's end after it: which of them it
-/// begins in, from 0, and on which of that one's lines, from 1.
-package func keysOfLines(_ texts: [String]) -> [(line: (text: Int, inIt: Int), kind: String)] {
-  let whole = texts.joined(separator: "\n")
-  let bytes = whole.utf8
-  var (text, startOfText) = (0, 0)
-  var (line, counted) = (1, whole.startIndex)
+  let bytes = text.utf8
+  var (line, counted) = (1, text.startIndex)
   return keysOfServices(in: bytes).map { kind, key in
-    while key.lowerBound > startOfText + texts[text].utf8.count {
-      startOfText += texts[text].utf8.count + 1
-      text += 1
-      (line, counted) = (1, bytes.index(bytes.startIndex, offsetBy: startOfText))
-    }
     let start = bytes.index(bytes.startIndex, offsetBy: key.lowerBound)
-    line += whole[counted..<start].count(where: \.isNewline)
+    line += text[counted..<start].count(where: \.isNewline)
     counted = start
-    return ((text, line), kind)
+    return (line, kind)
   }
 }

@@ -1726,8 +1726,11 @@ is not asked, as an unlocked checkout holds its secrets in plaintext.
 all that its commit adds, whether origin holds the commit or not, and says of a key in one that origin holds that it is
 revoked with its maker, as no rewording of the commit takes it back. Both read a file that git encrypts by a filter as
 git publishes it, encrypted, and of a file that git takes for binary its path alone: the line that says that nothing was
-found tells how many such files there were. A known limit: a private key is known by its first line (`-----BEGIN …`)
-with the body after it, so a commit that adds a body alone, under a first line that origin holds already, passes.
+found tells how many such files there were. A line, a file and a commit may be of any length, as what is read is not
+kept: of what begins as a key does, `mostHeldOfAKey` bytes are held (Sources/OneGateSteps/KeysOfServices.swift). A
+private key that has not ended by then is refused by its first line and body, and any other by its place and what it
+begins as, so none passes for its length. A known limit: a private key is known by its first line (`-----BEGIN …`) with
+the body after it, so a commit that adds a body alone, under a first line that origin holds already, passes.
 
 A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `one-gate
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to

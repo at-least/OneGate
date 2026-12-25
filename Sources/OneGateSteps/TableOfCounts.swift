@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "0d18a5fc6bc83aff05c691139832dddaa058a88553bbfc80985da742238a3264"
+package let hashOfWhatRunsAStep = "0ab05790884146ddbc5e2d17d4f972385a2811f13247bc7e7c86ecdf9f17aea5"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "0d18a5fc: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "0ab05790: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -98,4 +98,5 @@ package let whyNoOtherCountIsRaised =
   + "that a run gives way is a value handed to each lock it takes, in place of an atomic it was set in, and the other locks of the process say above them why they stay, so every lock is taken, held and given up as before; "
   + "whether a run records the passes of steps is said by each that makes their record, which no step's work asks; "
   + "the second try of a whole gate on Linux runs the steps that failed in a new container, where a step with reads that is not named is skipped, and it records no pass there nor here, so no pass that stood is of a step that runs otherwise, and each step that runs is started, bounded and judged as in the first try; "
-  + "the folder of a swift build that failed in the first try is deleted before a second in the checkout: no step that passed could fail for it"
+  + "the folder of a swift build that failed in the first try is deleted before a second in the checkout: no step that passed could fail for it; "
+  + "a file, and a text that is searched for keys, may be read piece by piece, which only the checks of the standard and the look at what a push would publish do: a text that is held whole, as what a step printed is, has the same keys masked in it as before"

@@ -18,6 +18,38 @@ func aPrivateNameIsFoundAsAWordOfItsOwn(text: String, found: [String]) {
   #expect(privateNamesIn(text, among: ["kite", "pond", "kite-pond"]) == found)
 }
 
+/// A line of any length is read piece by piece, and holds the names it holds as a whole.
+@Test func aNameIsFoundInALineThatIsReadInPieces() {
+  let names: Set = ["kite", "kite.js", ".github", "pond-x", "réseau", "a.b.c"]
+  let long = String(repeating: "x", count: 40)
+  let hyphens = String(repeating: "-", count: 40)
+  let lines = [
+    "as kite says", "kites kiteboard", "Read Kite.js, then .github/x.", "kite.json a.kite.jsx",
+    "\(long)kite kite\(long)", "\(long).kite.js.\(long)", "\(hyphens)kite\(hyphens)",
+    "\(hyphens)kite\(hyphens)x", "\(hyphens).\(hyphens)", "z.a.b.c.d.a.b", "a.b.a.b.a.b.c",
+    "說kite，pond-x。réseau", "e\u{301}kite kite\u{301} _\u{301}kite .\u{301}github",
+    "kite.\(long).js", "", "kite", "x.\(hyphens)kite", "KITE pond-x kite\tRÉSEAU",
+    "🇹🇼kite🇹🇼 👨‍👩‍👧.github", String(repeating: "kite.js.", count: 30),
+  ]
+  for line in lines {
+    for size in 1...7 {
+      for most in [1, 5, 16] {
+        var read = NamesInALine(among: names, holding: most)
+        var characters = WholeCharacters()
+        var rest = Array(line.utf8)[...]
+        while !rest.isEmpty {
+          read.read(String(decoding: characters.with(rest.prefix(size)), as: UTF8.self))
+          rest = rest.dropFirst(size)
+        }
+        read.read(String(decoding: characters.with([], isTheLast: true), as: UTF8.self))
+        let found = read.ends()
+        #expect(Set(found) == Set(privateNamesIn(line, among: names)), "\(line), \(size), \(most)")
+        #expect(Set(found).count == found.count, "\(line), \(size), \(most)")
+      }
+    }
+  }
+}
+
 /// What a push would publish, each commit origin lacks with its message and the lines it adds, and what is not yet
 /// committed, is read for the names; a name that stands in origin's tree already is a word of the repository's own.
 @Test func aPrivateNameInWhatAPushWouldPublishIsFoundAndOneOriginHoldsIsNot() throws {
@@ -1275,7 +1307,11 @@ private func ended(
 /// the line numbers of the hunk before it.
 @Test func aHunkHeaderWithNoLineToReadIsRefused() throws {
   let patch = "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -1 @@ of pond\n+of kite\n"
-  let refusal = #expect(throws: Refused.self) { try added(in: patch) }
+  let refusal = #expect(throws: Refused.self) {
+    try reading(whatIsPrintedBy: ["printf", "%s", patch], in: ".") {
+      try eachPieceAdded(in: &$0) { _ in }
+    }
+  }
   #expect(refusal?.description.contains("in x.md: @@ -1 @@;") == true)
   #expect(refusal?.description.contains("pond") == false, "it is a line of the file, cut")
 }

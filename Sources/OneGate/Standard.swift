@@ -449,27 +449,83 @@ private func refuseInstructionsOfOneAgent(repository: String) throws {
   }
 }
 
-/// A text states a decision as the design it made: who said it and when, "user", "audit" or 使用者 and a date, is no reason a reader can
-/// weigh. Read in every text git lists, its words on one line or broken over two, a comment's marks between them.
-private func refuseDecisionsToldByWhoMadeThem(repository: String, frozen: Set<String>) throws {
-  guard
-    let tag = try? NSRegularExpression(
+/// Who said a decision and when, in a text of any length that is read piece by piece: "user", "audit" or 使用者 and a
+/// date, its words on one line or broken over two, a comment's marks between them. Of one place no more than `longest`
+/// is read: a date that stands further behind the word is not taken for its own.
+private struct DecisionsToldByWhoMadeThem {
+  /// Each by its line, and what stands there on one line.
+  private(set) var found: [(line: Int, says: String)] = []
+  private let tag: NSRegularExpression
+  private let longest = 4096
+  private var held = ""
+  /// What is held up to there was looked through; the character before it is held, as it tells whether a word begins
+  /// there.
+  private var lookedThrough = "".startIndex
+  /// Of the beginning of what is held.
+  private var line = 1
+
+  init() throws {
+    tag = try NSRegularExpression(
       pattern:
         #"(?:\b(?:user|audit)(?:,|\s+(?:decision|report))?\s+|使用者(?:的?決[策定])?[\s,，(（]*)(?:(?://[/!]?|#+|\*|>|--)\s+)?20\d\d-\d\d-\d\d"#,
       options: .caseInsensitive)
-  else { return }
+  }
+
+  mutating func read(_ piece: String, isTheLast: Bool) {
+    let from = held.unicodeScalars.distance(from: held.startIndex, to: lookedThrough)
+    held += piece
+    lookedThrough = held.unicodeScalars.index(held.startIndex, offsetBy: from)
+    // one that begins before it ends in what is held
+    let end =
+      isTheLast
+      ? held.endIndex
+      : held.unicodeScalars.index(
+        held.endIndex, offsetBy: -longest, limitedBy: lookedThrough) ?? lookedThrough
+    let places = tag.matches(
+      in: held, options: .withTransparentBounds, range: NSRange(lookedThrough..., in: held))
+    for place in places.compactMap({ Range($0.range, in: held) }) where place.lowerBound < end {
+      found.append(
+        (
+          line + lineFeeds(before: place.lowerBound),
+          held[place].split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        ))
+      lookedThrough = place.upperBound
+    }
+    lookedThrough = max(lookedThrough, end)
+    guard lookedThrough > held.startIndex else { return }
+    let kept = held.unicodeScalars.index(before: lookedThrough)
+    line += lineFeeds(before: kept)
+    held = String(held[kept...])
+    lookedThrough = held.unicodeScalars.index(after: held.startIndex)
+  }
+
+  private func lineFeeds(before place: String.Index) -> Int {
+    held.utf8[..<place].count { $0 == UInt8(ascii: "\n") }
+  }
+}
+
+/// A text states a decision as the design it made: who said it and when is no reason a reader can weigh. Read in every
+/// text git lists, by `DecisionsToldByWhoMadeThem`.
+private func refuseDecisionsToldByWhoMadeThem(repository: String, frozen: Set<String>) throws {
   // a hidden folder's too, as it holds rules an agent reads
   let texts = try filesWrittenByHand(
     endingIn: [""], repository: repository, frozen: frozen, inHiddenFoldersToo: true)
   let found = try texts.flatMap { file -> [String] in
-    // what is no text holds no words: a picture, a database
-    guard let text = try textInUTF8(ofFile: "\(repository)/\(file)") else { return [] }
-    return tag.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
-      Range($0.range, in: text).map { place in
-        "\(file):\(line(of: place.lowerBound, in: text)): "
-          + text[place].split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      }
+    var decisions = try DecisionsToldByWhoMadeThem()
+    var characters = WholeCharacters()
+    var isText = true
+    func read(_ bytes: [UInt8], isTheLast: Bool) {
+      let text = String(validating: bytes, as: UTF8.self)
+      isText = text != nil
+      if let text { decisions.read(text, isTheLast: isTheLast) }
     }
+    try eachPiece(ofFile: "\(repository)/\(file)") { piece in
+      read(characters.with(piece), isTheLast: false)
+      return isText
+    }
+    if isText { read(characters.with([], isTheLast: true), isTheLast: true) }
+    // what is no text holds no words: a picture, a database
+    return isText ? decisions.found.map { "\(file):\($0.line): \($0.says)" } : []
   }
   if !found.isEmpty {
     throw Refused(

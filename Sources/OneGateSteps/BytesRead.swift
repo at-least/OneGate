@@ -1,7 +1,7 @@
 import Foundation
 
 /// How much of what a program printed is held at once, beside the part that is asked for.
-private let bytesReadAtOnce = 64 * 1024
+package let bytesReadAtOnce = 64 * 1024
 
 /// What a program printed, or prints, read from its beginning to its end, `bytesReadAtOnce` in memory at once: past them the
 /// next are read over them.
@@ -81,6 +81,27 @@ package struct BytesRead: ~Copyable {
       if at != nil { break }
     }
     return bytes
+  }
+
+  /// The next bytes up to the next `end`, without it, `most` at the most, and whether what `end` closes is taken with
+  /// them: where it is not, the next piece goes on with it. nil once all are taken.
+  package mutating func piece(
+    endedBy end: UInt8, ofAtMost most: Int = bytesReadAtOnce
+  ) throws -> (bytes: [UInt8], isTheLast: Bool)? {
+    guard try hasMore() else { return nil }
+    var bytes: [UInt8] = []
+    while try hasMore() {
+      if let at = placeInTheRest(of: end), at - rest.lowerBound <= most - bytes.count {
+        bytes += block[rest.lowerBound..<at]
+        rest = (at + 1)..<rest.upperBound
+        return (bytes, true)
+      }
+      if bytes.count == most { return (bytes, false) }
+      let end = min(rest.upperBound, rest.lowerBound + most - bytes.count)
+      bytes += block[rest.lowerBound..<end]
+      rest = end..<rest.upperBound
+    }
+    return (bytes, true)
   }
 
   /// The last `most` bytes of a file of which none is taken yet, all of a shorter one's, and whether any stand before them.

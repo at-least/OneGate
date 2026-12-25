@@ -177,7 +177,8 @@ private func refuseABareRepositoryThatDoesNotSayWhatOriginHolds(
   }
 }
 
-/// One commit read as a push publishes it, as `privateNamesMain` says (`textsAdded`).
+/// One commit read as a push publishes it, as `privateNamesMain` says (`LookAtWhatIsPublished`). It is read from git
+/// again for the names, as they are asked for once no key is found, and nothing bounds what a commit adds.
 func refuseKeysAndPrivateNamesInTheCommit(
   of commit: String, repository: String,
   privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
@@ -187,70 +188,24 @@ func refuseKeysAndPrivateNamesInTheCommit(
     throw Refused("--commit takes a commit, and \(commit) names none here")
   }
   let short = try answer(git(["rev-parse", "--short", full]), in: repository)
-  let (texts, binary) = try textsAdded(by: full, short: short, repository: repository)
-  let keys = placesOfKeys(in: texts)
+  func look(for names: Set<String>) throws -> LookAtWhatIsPublished {
+    var look = LookAtWhatIsPublished(
+      repository: repository, names: names, tellsLinesOfAMessage: true)
+    try look.read(commit: full, short: short)
+    return look
+  }
+  let read = try look(for: [])
+  let keys = read.keys
   let ofGitCrypt = try filesOfGitCrypt(committedBy: [full], repository: repository)
   let isPublished = try !keys.isEmpty && originHolds(full, in: repository)
   // a commit read in a repository off GitHub is published nowhere a public repository on GitHub is
   return try refuseKeysAndPrivateNames(
-    at: "commit \(short)", read: saidOfBinary(binary.count) + ofGitCrypt.said,
+    at: "commit \(short)", read: saidOfBinary(read.binary.count) + ofGitCrypt.said,
     goesTo: "the commit's repository",
     mended: commitMended, offGitHub: nil, repository: repository, privateRepositories: listed,
     placesOfKeys: keys, inPlaintext: ofGitCrypt.inPlaintext,
     mendedOfAKey: isPublished ? nil : commitMended
-  ) { sought in
-    texts.flatMap { read in
-      guard case .message = read.at else { return placesOfPrivateNames(in: [read], among: sought) }
-      return privateNamesByLine(in: read.text, among: sought).map {
-        "\(read.at.said):\($0.line): \($0.name)"
-      }
-    }
-  }
-}
-
-/// A text that is published, whole or a line of it, and where it stands.
-struct PublishedText {
-  enum Place: Equatable {
-    /// A commit's message, whole; the commit by its short id.
-    case message(of: String)
-    /// The path of a file that is added, by a commit or, where none is given, by what is not committed yet.
-    case path(String, commit: String?)
-    /// A line that is added to a file.
-    case line(Int, file: String, commit: String?)
-
-    /// As a refusal names it.
-    var said: String {
-      switch self {
-      case .message(let commit): "commit \(commit)'s message"
-      case .path(let path, let commit?): "commit \(commit), \(path), its path"
-      case .path(let path, nil): "\(path), not committed, its path"
-      case .line(let line, let file, let commit?): "commit \(commit), \(file):\(line)"
-      case .line(let line, let file, nil): "\(file):\(line), not committed"
-      }
-    }
-  }
-  let at: Place
-  let text: String
-}
-
-/// What is published, and the files among it that git takes for binary, whose lines are in none of the texts: each by the
-/// line git begins its patch with.
-private typealias TextsRead = (texts: [PublishedText], binary: Set<String>)
-
-/// What one commit publishes: its message, the paths of the files it adds, then the lines it adds, a merge's to every
-/// parent.
-private func textsAdded(by commit: String, short: String, repository: String) throws
-  -> TextsRead
-{
-  let message = try answer(git(["log", "-1", "--format=%B", commit]), in: repository)
-  let paths = try answer(
-    git(["show", "--format="] + addedPathsWords + mergeWords + [commit]), in: repository)
-  let (lines, binary) = try added(
-    in: answer(git(["show", "--format="] + patchWords + mergeWords + [commit]), in: repository))
-  return (
-    [PublishedText(at: .message(of: short), text: message)]
-      + texts(paths: paths, lines: lines, commit: short), binary
-  )
+  ) { sought in try look(for: sought).found }
 }
 
 /// Whether origin holds a commit already, by what this repository has of origin: its branches as origin/… or
@@ -272,48 +227,6 @@ private func saidOfBinary(_ files: Int) -> String {
     ? ""
     : " (but for the lines of \(files) file\(files == 1 ? "" : "s"), not read as git takes "
       + "\(files == 1 ? "it" : "them") for binary)"
-}
-
-/// `paths` as git gives them, each ended by a zero.
-private func texts(
-  paths: String, lines: [(file: String, at: Int, text: String)], commit: String?
-) -> [PublishedText] {
-  paths.split(separator: "\0").map {
-    PublishedText(at: .path(String($0), commit: commit), text: String($0))
-  } + lines.map { PublishedText(at: .line($0.at, file: $0.file, commit: commit), text: $0.text) }
-}
-
-/// Each place of `names` in the texts, as `<place>: <name>`.
-private func placesOfPrivateNames(in texts: [PublishedText], among names: Set<String>) -> [String] {
-  // of none, as in a private repository, no text is walked
-  if names.isEmpty { return [] }
-  return texts.flatMap { read in
-    privateNamesIn(read.text, among: names).map { "\(read.at.said): \($0)" }
-  }
-}
-
-/// Each place of a key in the texts, as `<place>: <kind>`, a message's with the line. The lines added to one file are
-/// read as one text, as the body of a private key stands on the line after its first.
-private func placesOfKeys(in texts: [PublishedText]) -> [String] {
-  var places: [String] = []
-  var rest = texts[...]
-  while let first = rest.first {
-    var together = rest.prefix(1)
-    if case .line(_, let file, let commit) = first.at {
-      together = rest.prefix {
-        guard case .line(_, let itsFile, let itsCommit) = $0.at else { return false }
-        return (itsFile, itsCommit) == (file, commit)
-      }
-    }
-    rest = rest[together.endIndex...]
-    for (line, kind) in keysOfLines(together.map(\.text)) {
-      let read = together[together.startIndex + line.text]
-      let at =
-        if case .message = read.at { "\(read.at.said):\(line.inIt)" } else { read.at.said }
-      places.append("\(at): \(kind)")
-    }
-  }
-  return places
 }
 
 /// The repository a text is read for, as the words that name a place to run it in call it.
@@ -649,9 +562,9 @@ struct FoundUnpublished {
 }
 
 /// The keys, and each of `names`, in what a push to origin would publish: in each commit origin lacks, its message, the
-/// paths of the files it adds and the lines it adds, then in what is not yet committed. Each is read from git once, and
-/// one commit is held at a time, as a first push publishes a whole history. Nil where origin has no branch of HEAD's
-/// history fetched.
+/// paths of the files it adds and the lines it adds, then in what is not yet committed. Each is read from git once and
+/// as git prints it, so that no file, commit or history is held (`LookAtWhatIsPublished`). Nil where origin has no
+/// branch of HEAD's history fetched.
 func keysAndPrivateNamesUnpublished(repository: String, names: Set<String>) throws
   -> FoundUnpublished?
 {
@@ -659,62 +572,17 @@ func keysAndPrivateNamesUnpublished(repository: String, names: Set<String>) thro
     let commits = try unpublishedCommits(repository: repository)
   else { return nil }
   let ordinary = try wordsStanding(in: published, among: names, repository: repository)
-  let sought = names.subtracting(ordinary)
   var all = FoundUnpublished(ordinary: ordinary.sorted())
   all.ofGitCrypt = try filesOfGitCrypt(committedBy: commits, repository: repository)
-  var binary: Set<String> = []
-  func look(in read: TextsRead) {
-    all.keys += placesOfKeys(in: read.texts)
-    all.found += placesOfPrivateNames(in: read.texts, among: sought)
-    binary.formUnion(read.binary)
-  }
+  var look = LookAtWhatIsPublished(
+    repository: repository, names: names.subtracting(ordinary), tellsLinesOfAMessage: false)
   for commit in commits {
     let short = try answer(git(["rev-parse", "--short", commit]), in: repository)
-    look(in: try textsAdded(by: commit, short: short, repository: repository))
+    try look.read(commit: commit, short: short)
   }
-  let head = try headOrNoFile(of: repository)
-  let paths = try answer(git(["diff"] + addedPathsWords + [head]), in: repository)
-  let changed = try added(in: answer(git(["diff"] + patchWords + [head]), in: repository))
-  look(in: (texts(paths: paths, lines: changed.lines, commit: nil), changed.binary))
-  let untracked = try untrackedPublished(in: repository)
-  look(
-    in: (
-      texts(
-        paths: untracked.paths.joined(separator: "\0"), lines: untracked.added.lines, commit: nil),
-      untracked.added.binary
-    ))
-  all.binaryFiles = binary.count
+  try look.readWhatIsNotCommitted(since: headOrNoFile(of: repository))
+  (all.keys, all.found, all.binaryFiles) = (look.keys, look.found, look.binary.count)
   return all
-}
-
-/// What a push would publish of the files git does not track yet: each one's path, and the lines a patch gives of
-/// them, as `added(in:)` reads a commit's. git itself shows them, as new files of a scratch
-/// index of their own (`git add --intent-to-add`), so each is text or binary by `gitJudgesWhatIsText`, read through
-/// its attributes (working-tree-encoding) as git would commit it, and found by its path's bytes, which may be no UTF-8.
-/// A folder git lists with a / at its end is a repository of its own, whose path alone is read: git adds none that
-/// has no commit. A file removed between git's listing and its adding (an editor's swap file) ends the check with
-/// git's error naming it, and the check is run again.
-private func untrackedPublished(in repository: String) throws -> (paths: [String], added: Added) {
-  try inFolder { scratch in
-    let (listed, index) = ("\(scratch)/listed", "\(scratch)/index")
-    try write(
-      whatIsPrintedBy: git(["ls-files", "-z", "--others", "--exclude-standard"]), to: listed,
-      in: repository)
-    let paths = try Data(contentsOf: URL(fileURLWithPath: listed)).split(separator: 0)
-    let named = paths.map { String(decoding: $0, as: UTF8.self) }
-    let files = paths.filter { $0.last != UInt8(ascii: "/") }
-    guard !files.isEmpty else { return (named, ([], [])) }
-    let pathspecs = "\(scratch)/pathspecs"
-    try Data(files.joined(separator: [0])).write(to: URL(fileURLWithPath: pathspecs))
-    // each path is the file's name, never a pattern (*.md, :x)
-    _ = try answer(
-      git(
-        [
-          "--literal-pathspecs", "add", "--intent-to-add", "--pathspec-from-file=\(pathspecs)",
-          "--pathspec-file-nul",
-        ], index: index), in: repository)
-    return (named, try added(in: answer(git(["diff"] + patchWords, index: index), in: repository)))
-  }
 }
 
 /// Where `one-gate test-main` fetches origin's main in a clone, leaving origin/main to the agents to move: what it holds
@@ -890,138 +758,9 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
     privateNamesIn(lines ?? "", among: names))
 }
 
-/// A patch as git prints it whatever the user's settings: a renamed file's lines as added, each path after a/ and b/,
-/// a file's lines as git commits them, and none of a binary file's, by `gitJudgesWhatIsText`.
-private let patchWords =
-  [
-    "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
-    "--unified=0",
-  ] + gitJudgesWhatIsText
-
-/// gitJudgesWhatIsText: a file is text or binary as git diff judges it, in each state alike (committed, staged,
-/// untracked): binary where `.gitattributes` says so (`binary`, `-diff`) or, with no attribute, where its first 8000
-/// bytes hold a zero; text where they hold none or `.gitattributes` says `diff`. A text file's added lines are read; a
-/// binary file's are not, as a chance word in compressed bytes would be refused with no fix to give, but its path is
-/// read all the same. A file is judged by git itself, in its patch ("Binary files … differ" and no line), and so are
-/// the words origin's tree holds (`git grep -I`), so a binary file origin holds and a change edits is read on neither
-/// side. The words keep git's judgment whatever the user's settings: no textconv driver shows a binary file as text;
-/// and no `--text` is ever given.
-private let gitJudgesWhatIsText = ["--no-textconv"]
-
-/// The paths of the files a commit or a diff adds, each ended by a zero and never quoted: a renamed file as one added,
-/// and a file of no line (empty, or not text), which a patch gives no `+++` header, as any other.
-private let addedPathsWords = ["--no-renames", "--diff-filter=A", "--name-only", "-z"]
-
-/// A commit shown as what it adds to every parent, whatever the user's `log.diffMerges`: a merge as git's combined diff,
-/// which gives a file only where it is new to every parent and a line with a column a parent, so a line or a file of
-/// one parent's is read in that parent's own commit, or not at all where origin holds it. Never given to `git diff`,
-/// where it turns a path a merge left in conflict into a combined diff of its stages.
-private let mergeWords = ["--diff-merges=dense-combined"]
-
 /// Whether a character is of a word as a name is read: a letter or a digit of any script, `_` or `-`.
 func isOfAWord(_ character: Character) -> Bool {
   character.isLetter || character.isNumber || character == "_" || character == "-"
-}
-
-/// What `added(in:)` reads in a patch: the lines, and each file git takes for binary, by the line its part of the patch begins
-/// with, but one that is deleted, which publishes nothing.
-typealias Added = (
-  lines: [(file: String, at: Int, text: String)], binary: Set<String>
-)
-
-/// The lines a patch adds, each with its file and line. The patch is read as bytes, split at each LF: a line of a CRLF
-/// file keeps its CR, which is of no word, and one that begins with a mark that joins the character before it still
-/// begins with `+`. A file's header (`--- a/…`, `+++ b/…`) comes only between its `diff` line and its first `@@` line,
-/// so an added line that begins with `++` (`+++…`) is read as a line. A path git quotes (a letter outside ASCII, a
-/// quote, a tab) is read back as git has it. A binary file gives no line (`gitJudgesWhatIsText`) and is named by itself.
-///
-/// A merge's combined diff marks each line with a column a parent, after a hunk header of one `@` more than the
-/// parents (`@@@ -<old>,<count> -<old>,<count> +<new>,<count> @@@`): a line is added where every column is `+`, and is
-/// the result's (counted for the next line's number) where no column is `-`; a line with `+` in some columns alone is
-/// one of a parent's, read in that parent's own commit. A plain patch is the same with one column.
-func added(in patch: String) throws -> Added {
-  let (plus, space) = (UInt8(ascii: "+"), UInt8(ascii: " "))
-  var file = ""
-  var inHunk = false
-  // one a parent: a combined diff's hunk header has one @ more than its parents
-  var columns = 1
-  var line = 0
-  var lines: [(file: String, at: Int, text: String)] = []
-  var binary: Set<String> = []
-  var (header, isDeleted) = ("", false)
-  for bytes in patch.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false) {
-    if bytes.starts(with: "diff ".utf8) {
-      (file, inHunk) = ("", false)
-      (header, isDeleted) = (String(decoding: bytes, as: UTF8.self), false)
-    } else if !inHunk, bytes.starts(with: "deleted file mode ".utf8) {
-      isDeleted = true
-    } else if !inHunk, !isDeleted, bytes.starts(with: "Binary files ".utf8) {
-      // "Binary files a/x and b/x differ", and of a merge "Binary files differ"
-      binary.insert(header)
-    } else if !inHunk, bytes.starts(with: "+++ ".utf8) {
-      // git ends the line with a tab when the path holds a space
-      var path = String(decoding: bytes.dropFirst("+++ ".utf8.count), as: UTF8.self)
-      if path.hasSuffix("\t") { path.removeLast() }
-      path = unquoted(path)
-      file = path.hasPrefix("b/") ? String(path.dropFirst(2)) : ""
-    } else if bytes.starts(with: "@@".utf8),
-      let ats = bytes.firstIndex(where: { $0 != UInt8(ascii: "@") }), bytes[ats] == space
-    {
-      // @@ -<old>,<count> +<new>,<count> @@, with a -<old>,<count> a parent
-      let header = String(decoding: bytes, as: UTF8.self)
-      guard
-        let start = header.split(separator: " ").dropFirst().first(where: { $0.hasPrefix("+") })?
-          .dropFirst().split(separator: ",").first.flatMap({ Int($0) })
-      else {
-        // what git writes after the header's own end is a line of the file, cut, which may be a part of a key
-        let words = header.split(separator: " ", omittingEmptySubsequences: false)
-        let end = words.dropFirst().firstIndex { $0.hasPrefix("@@") } ?? 0
-        throw Refused(
-          "the look for keys and private names read a hunk header with no +<line>,<count> it could read in \(file): "
-            + "\(words[...end].joined(separator: " ")); this is a fault of OneGate's, as git writes one in each "
-            + "header: report it to OneGate with this line")
-      }
-      (inHunk, columns, line) = (true, bytes.distance(from: bytes.startIndex, to: ats) - 1, start)
-    } else if inHunk {
-      let marks = bytes.prefix(columns)
-      // a line of a parent's that the result lacks (a - in a column), or git's "\ No newline at end of file"
-      guard marks.count == columns, marks.allSatisfy({ $0 == plus || $0 == space }) else {
-        continue
-      }
-      if marks.allSatisfy({ $0 == plus }) {
-        lines.append((file, line, String(decoding: bytes.dropFirst(columns), as: UTF8.self)))
-      }
-      line += 1
-    }
-  }
-  return (lines, binary)
-}
-
-/// A path as git quotes it, in C's way with each byte outside ASCII as three octal digits, read back to its text.
-private func unquoted(_ path: String) -> String {
-  guard path.count >= 2, path.hasPrefix("\""), path.hasSuffix("\"") else { return path }
-  var bytes: [UInt8] = []
-  var rest = Substring(path.dropFirst().dropLast()).utf8[...]
-  let escapes: [UInt8: UInt8] = [
-    UInt8(ascii: "n"): 10, UInt8(ascii: "t"): 9, UInt8(ascii: "\""): 34, UInt8(ascii: "\\"): 92,
-    UInt8(ascii: "a"): 7, UInt8(ascii: "b"): 8, UInt8(ascii: "f"): 12, UInt8(ascii: "r"): 13,
-    UInt8(ascii: "v"): 11,
-  ]
-  while let byte = rest.popFirst() {
-    guard byte == UInt8(ascii: "\\"), let next = rest.first else {
-      bytes.append(byte)
-      continue
-    }
-    let octal = rest.prefix(3)
-    if octal.count == 3, octal.allSatisfy({ (48...55).contains($0) }) {
-      bytes.append(octal.reduce(0) { $0 * 8 + ($1 - 48) })
-      rest = rest.dropFirst(3)
-    } else {
-      bytes.append(escapes[next] ?? next)
-      rest = rest.dropFirst()
-    }
-  }
-  return String(decoding: bytes, as: UTF8.self)
 }
 
 /// Each of `names` that `text` holds as a word of its own, in any case, once, in the order they first stand: a word
@@ -1038,7 +777,7 @@ func privateNamesIn(_ text: String, among names: Set<String>) -> [String] {
 }
 
 /// What a word that stands between hyphens is read as, `kite` in `--kite`.
-private func withoutHyphensAtItsEnds(_ word: Substring) -> Substring {
+func withoutHyphensAtItsEnds(_ word: Substring) -> Substring {
   let begun = word.drop(while: { $0 == "-" })
   guard let last = begun.lastIndex(where: { $0 != "-" }) else { return begun }
   return begun[...last]
@@ -1053,17 +792,24 @@ func asReadInAText(_ name: some StringProtocol) -> String {
   return read.allSatisfy { $0 == "." } ? String(name) : read
 }
 
+/// Of how many words between dots the name of the most is.
+func mostWordsOfAName(among names: Set<String>) -> Int {
+  1 + (names.map { $0.count(where: { $0 == "." }) }.max() ?? 0)
+}
+
+/// Whether a character is of words that stand joined by dots.
+func isOfARunOfWords(_ character: Character) -> Bool { isOfAWord(character) || character == "." }
+
 /// Each place where `privateNamesIn` finds one. Two may share a word, as those of `kite` and of `kite.js`.
 func placesOfPrivateNames(in text: String, among names: Set<String>) -> [(
   name: String, range: Range<String.Index>
 )] {
   var found: [(name: String, range: Range<String.Index>)] = []
-  let mostWords = 1 + (names.map { $0.count(where: { $0 == "." }) }.max() ?? 0)
-  func isOfARun(_ character: Character) -> Bool { isOfAWord(character) || character == "." }
+  let mostWords = mostWordsOfAName(among: names)
   // a run at a time, never a list of all the words: a text of 40 MB split into one held 370 MB
   var rest = text[...]
-  while let start = rest.firstIndex(where: isOfARun) {
-    let end = rest[start...].firstIndex(where: { !isOfARun($0) }) ?? rest.endIndex
+  while let start = rest.firstIndex(where: isOfARunOfWords) {
+    let end = rest[start...].firstIndex(where: { !isOfARunOfWords($0) }) ?? rest.endIndex
     let words = rest[start..<end].split(separator: ".", omittingEmptySubsequences: false)
       .map(withoutHyphensAtItsEnds)
     for first in words.indices {
