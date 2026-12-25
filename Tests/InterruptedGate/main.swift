@@ -450,8 +450,8 @@ if place == "asks-why-simctl-hangs" {
   if place == "ends-hung-tests" {
     // starts the program given, the file that its output goes to its one word, and ends it as a swift test that hangs once
     // it has made `<file>.ready`. When it was asked for its stacks, which it says by the file `<file>.asked`, this process
-    // has no file left to open from there; with "signalled" after the two it is then sent a signal too. With "unnamed" it
-    // has none from before that end, so that the run's processes are never named
+    // has no file left to open from there, but with "reads-files" after the two; with "signalled" as the last word it is
+    // then sent a signal too. With "unnamed" it has none from before that end, so that the run's processes are never named
     let words = Array(CommandLine.arguments.dropFirst(2))
     let output = words[1]
     @Sendable nonisolated func wait(for file: String) {
@@ -466,7 +466,7 @@ if place == "asks-why-simctl-hangs" {
           if words.last == "unnamed" { leaveNoFileToOpen() }
           Thread.detachNewThread {
             wait(for: "\(output).asked")
-            leaveNoFileToOpen()
+            if !words.contains("reads-files") { leaveNoFileToOpen() }
             if words.last == "signalled" { kill(getpid(), SIGTERM) }
           }
           return try endOfHungSwiftTests(hung, printingTo: printed, root: "/")

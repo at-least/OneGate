@@ -30,8 +30,8 @@ private let readBySample = """
       794 Thread_179260648   DispatchQueue_15: com.apple.root.default-qos.cooperative  (concurrent)
         794 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x19a7d1b9c]
           794 $s9KiteTests4TestfMp_@Sendable ()  (in KiteTests) + 1  [0x1029fe9a9]  /var/folders/v9/T/swift-generated-sources/@__swiftmacro_9KiteTests.swift:6
-            794 closure #1 in Kite.hang(in:)  (in KiteTests) + 12  [0x1029fed54]  /private/home/a/kite/Tests/KiteTests/T.swift:4
-              794 waitForTheString()  (in KiteTests) + 40  [0x1029ff170]  /private/home/a/kite/Sources/Kite/Kite.swift:2
+            794 closure #1 in Kite.hang(in:)  (in KiteTests) + 12  [0x1029fed54]  /home/a/kite/Tests/KiteTests/T.swift:4
+              794 waitForTheString()  (in KiteTests) + 40  [0x1029ff170]  /home/a/kite/Sources/Kite/Kite.swift:2
                 794 __semwait_signal  (in libsystem_kernel.dylib) + 8  [0x19a79a4c8]
   """
 
@@ -44,6 +44,31 @@ private let readBySample = """
   ]
   #expect(framesByThread(printedBySwift: printedBySwift, root: "/home/a/kite") == [[], stood])
   #expect(framesByThread(readBySample: readBySample, root: "/home/a/kite") == [[], stood])
+}
+
+/// Another folder that ends as the repository's path does holds none of its files. The compiler writes a path as it was
+/// given it, or with its links followed.
+@Test func aFileIsTheRepositorysWhereItsPathBeginsWithTheRepositorys() throws {
+  func stood(at file: String, root: String) -> [[String]] {
+    let sampled = "8 Thread_1\n  8 waits()  (in A) + 1  [0x1]  \(file):2"
+    let printed = "Thread 0 crashed:\n0 0x1 waits() + 1 in A at \(file):2:1"
+    let bySample = framesByThread(readBySample: sampled, root: root)
+    #expect(bySample == framesByThread(printedBySwift: printed, root: root), "\(file)")
+    return bySample
+  }
+  #expect(stood(at: "/app/Sources/A.swift", root: "/app") == [["waits() (Sources/A.swift:2)"]])
+  #expect(stood(at: "/external/app/Sources/A.swift", root: "/app") == [[]])
+  #expect(stood(at: "/apple/A.swift", root: "/app") == [[]])
+  #expect(stood(at: "/a/A.swift", root: "/") == [["waits() (a/A.swift:2)"]])
+  try inFolder { folder in
+    try write(["real/A.swift": ""], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/link", withDestinationPath: "\(folder)/real")
+    for way in ["link", "real"] {
+      #expect(
+        stood(at: "\(folder)/\(way)/A.swift", root: "\(folder)/link") == [["waits() (A.swift:2)"]])
+    }
+  }
 }
 
 private let header = "*** Signal 3: Backtracing from 0x7f954409b247... done ***"

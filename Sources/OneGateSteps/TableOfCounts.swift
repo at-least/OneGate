@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "9dc047f24dec41bcdb97bd2d478ed412bb5e484b9a999c703747b309fefc9b44"
+package let hashOfWhatRunsAStep = "6f10413105b697f3a0cba7f3261b3a1a9e91e597c6384c7a920c1da1a47961d4"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "9dc047f2: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "6f104131: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -128,4 +128,5 @@ package let whyNoOtherCountIsRaised =
   + "a file that a \"refuse-lines\" reads is taken for one that is gone only where the system says that nothing stands at its path: one in a folder that may not be entered, which it took for gone too, ended the run before it as the files are listed, so no step that passed meets it; "
   + "an entry of another kind than \"run\" is told of no \"prints-its-fix\" that it could take, and one that has it is told to delete it and to say its \"fix\" at once: the same descriptions are refused, in other words; "
   + "what a \"swift-test\" that hung printed is told whole, before the stacks it was asked for and after them, where all from the first line like their beginning on was taken for them: it is asked, ended and refused as before; "
-  + "what the system says of an error is read in one place, on macOS into words of the call that asks for them, where two threads shared one place: the same words, and never those of another error; of several files that cannot be read the first in their order is told, where the one read last was: the run is refused as before"
+  + "what the system says of an error is read in one place, on macOS into words of the call that asks for them, where two threads shared one place: the same words, and never those of another error; of several files that cannot be read the first in their order is told, where the one read last was: the run is refused as before; "
+  + "a \"swift-test\" that hung is asked for its stacks once, as before, and is given until each of its test processes has printed them, where it was ended once the first had; a signal ends that wait, and a frame is of the repository where its path begins with the repository's: no run that passed hung, so what is refused is as before"
