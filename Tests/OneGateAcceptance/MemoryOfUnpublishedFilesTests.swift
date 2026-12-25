@@ -77,3 +77,53 @@ func theMemoryOfAGateDoesNotFollowHowManyKeysAreNotPushed(isCommitted: Bool) thr
   let (few, many) = (try held(thousands: 1), try held(thousands: 300))
   #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
 }
+
+/// The most memory that `one-gate private-names --text … --replaced-by …` held of a text of `bytes`, which `block` makes up
+/// by standing in it again and again, and what it said.
+private func memoryHeld(ofATextOf bytes: Int, madeOf block: String) throws -> (
+  held: Int, said: String
+) {
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    try setOriginOnGitHub(in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    let text = "\(folder)/../text.md"
+    try write(["../text.md": ""], in: folder)
+    let file = try FileHandle(forWritingTo: URL(fileURLWithPath: text))
+    let blocks = Data(String(repeating: block, count: (1 << 20) / block.utf8.count).utf8)
+    for _ in 0..<(bytes / blocks.count) { try file.write(contentsOf: blocks) }
+    try file.close()
+    let said = try attempt(
+      [
+        try besideTheTests("interrupted-gate"), "memory-of-private-names", "--text", "../text.md",
+        "--replaced-by", "an app",
+      ], in: folder
+    ).text.asOneLog
+    let held = try #require(said.components(separatedBy: "held at most ").last)
+    return (
+      try #require(Int(held.trimmingCharacters(in: .newlines)), "\(said.suffix(500))"), said
+    )
+  }
+}
+
+/// It is held whole, so one past the bound is refused by its length, and no more of it is read.
+@Test func aTextPastItsBoundIsRefusedAndNotHeld() throws {
+  let short = try memoryHeld(ofATextOf: 17 << 20, madeOf: "of kite\n")
+  let long = try memoryHeld(ofATextOf: 300 << 20, madeOf: "of kite\n")
+  for text in [short, long] {
+    #expect(
+      text.said.contains("holds more than the 16777216 bytes that --text reads"), "\(text.said)")
+    #expect(text.said.contains("ended with 1 after 0 bytes\n"), "\(text.said)")
+  }
+  #expect(long.held - short.held < 10_000_000, "\(short.held) bytes, then \(long.held)")
+}
+
+/// Below the bound it holds the text some times over, and nothing of each find, nor of each word of those joined by dots.
+@Test(arguments: ["kite ", "kite."])
+func theMemoryOfATextDoesNotFollowItsFinds(block: String) throws {
+  let bytes = 4 << 20
+  let none = try memoryHeld(ofATextOf: bytes, madeOf: "of none\n")
+  let text = try memoryHeld(ofATextOf: bytes, madeOf: block)
+  #expect(text.said.contains("ended with 0 after "), "\(text.said.suffix(500))")
+  // some 800 000 finds, at less than 32 bytes each: what is written of each is longer than what is read, by the words given
+  #expect(text.held - none.held < 25_000_000, "\(none.held) bytes, then \(text.held)")
+}

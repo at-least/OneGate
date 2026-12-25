@@ -689,6 +689,16 @@ if place == "private-names" {
       Array(CommandLine.arguments.dropFirst(2)), say: say,
       privateRepositories: { [PrivateRepository("owner/kite", nameMayBeSaid: false)] }))
 }
+if place == "memory-of-private-names" {
+  // one-gate private-names with the words after, GitHub's list given, how many bytes it printed of a text, and the most
+  // memory
+  var printed = 0
+  let status = privateNamesMain(
+    Array(CommandLine.arguments.dropFirst(2)), say: say, print: { printed = $0.utf8.count },
+    privateRepositories: { [PrivateRepository("owner/kite", nameMayBeSaid: false)] })
+  print("ended with \(status) after \(printed) bytes\nheld at most \(mostMemoryHeld())")
+  exit(0)
+}
 if place == "reader-gone" {
   // a gate of a step whose program ignores SIGPIPE and writes the file given as it is asked to end, and which writes a
   // line once that program runs, whose reader is gone; its own lines are kept from there, as the first would end it sooner

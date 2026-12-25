@@ -1895,13 +1895,14 @@ the lines it adds) for keys that give access to a service and for files that git
 every repository, and for the names of the owner's private repositories, in a public one. `one-gate private-names
 --commit <commit> <commit>…` reads several so in one pass, and `one-gate private-names --commit --stdin` those whose
 names stand on its standard input, one a line, of which there may be any number: the way for a hook before each push
-(below). `one-gate private-names --text <file>` reads a file's text for both, for a text about to be published where the
-repository's readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each key and each name
-written as the words, saying on standard error, as a line of JSON, how many places of each name and how many keys of
-each kind were. Each runs inside the checkout of the repository the words go to, a mirror of it (`git clone --mirror`),
-or a bare repository with origin's branch fetched into origin/…: `privateNamesMain` in
-Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with. It needs git alone for
-the keys, and gh too for the names, and no `one-gate.json`.
+(below). `one-gate private-names --text <file>` reads a file's text for both, for a text about to be published where
+the repository's readers see it (an issue), of no more bytes than `mostBytesOfAText` of
+[Sources/OneGate/PrivateNames.swift](Sources/OneGate/PrivateNames.swift) says, and with `--replaced-by "<words>"`
+prints that text with each key and each name written as the words, saying on standard error, as a line of JSON, how
+many places of each name and how many keys of each kind were. Each runs inside the checkout of the repository the
+words go to, a mirror of it (`git clone --mirror`), or a bare repository with origin's branch fetched into origin/…:
+`privateNamesMain` in Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with.
+It needs git alone for the keys, and gh too for the names, and no `one-gate.json`.
 
 A push of many commits is one call. GitHub is asked for the names once and origin's tree is read once, git prints all
 the commits in one pass, and each is read to the end, whatever another holds. Each commit that is refused has one line

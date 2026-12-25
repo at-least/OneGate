@@ -1373,6 +1373,9 @@ private func ended(
       "kite" + String(repeating: ".github", count: 9), String(repeating: "(X)", count: 10),
       ["kite": 1, ".github": 9]
     ),
+    // the sign of kelvin, which is a k in small letters and takes three bytes for its one
+    ("\u{212A}ITE.js", "X", ["kite.js": 1]),
+    (String(repeating: "kite", count: 1000), String(repeating: "kite", count: 1000), [:]),
     ("kiteboard\n", "kiteboard\n", [:]),
     ("", "", [:]),
   ] as [(String, String, [String: Int])])

@@ -115,19 +115,25 @@ func replacingPrivateNames(in text: String, among names: Set<String>, by words: 
   }
   var (text, counts): (String, [String: Int]) = (text, [:])
   for _ in 0..<mostReplacings {
-    let places = placesOfPrivateNames(in: text, among: names)
-    if places.isEmpty { break }
     var written = ""
     var end = text.startIndex
-    // of two that share a word the first is taken, and of two that begin together the longer
-    for (name, range) in places.sorted(by: {
-      ($0.range.lowerBound, $1.range.upperBound) < ($1.range.lowerBound, $0.range.upperBound)
-    }) where range.lowerBound >= end {
-      written += text[end..<range.lowerBound] + words
+    var next: (name: String, at: Range<String.Index>)?
+    func writeTheNext() {
+      guard let (name, range) = next, range.lowerBound >= end else { return }
+      written += text[end..<range.lowerBound]
+      written += words
       end = range.upperBound
       counts[name, default: 0] += 1
     }
-    text = written + text[end...]
+    // of two that share a word the first is taken, and of two that begin together the longer, which comes after the other
+    eachPlaceOfAPrivateName(in: text, among: names) { name, range in
+      if next?.at.lowerBound != range.lowerBound { writeTheNext() }
+      next = (name, range)
+    }
+    writeTheNext()
+    if next == nil { break }
+    written += text[end...]
+    text = written
   }
   if let name = privateNamesIn(text, among: names).first {
     throw Refused(
