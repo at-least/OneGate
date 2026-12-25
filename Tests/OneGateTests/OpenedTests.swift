@@ -332,3 +332,15 @@ private func what(_ line: String) throws -> Opened.What? {
     }
   }
 #endif
+
+/// Taken for none, a run whose end stands there would be waited for as one that still goes on.
+@Test func anEndOfATracedRunThatIsNotReadIsNotTakenForNone() throws {
+  try inFolder { folder in
+    let steps = "\(folder)/steps"
+    #expect(try TracedEnd.read(beside: steps) == nil)
+    // a folder is no file to be read
+    try write(["steps.end/a": ""], in: folder)
+    let refused = #expect(throws: NotRead.self) { try TracedEnd.read(beside: steps) }
+    #expect(refused?.path == "\(steps).end")
+  }
+}

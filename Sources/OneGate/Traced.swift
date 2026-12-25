@@ -30,7 +30,8 @@ package func tracerOfThisProcess() throws -> Tracer? {
   #if os(Linux)
     let status = try String(contentsOfFile: "/proc/self/status", encoding: .utf8)
     return try tracer(inStatus: status).map { process in
-      let name = try? String(contentsOfFile: "/proc/\(process)/comm", encoding: .utf8)
+      // that it traces this one is known all the same, and its description says that the name was not read
+      let name = try? textInUTF8(ofFile: "/proc/\(process)/comm")
       return Tracer(process: process, name: name?.trimmingCharacters(in: .newlines))
     }
   #else

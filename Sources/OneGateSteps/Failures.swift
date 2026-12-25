@@ -33,8 +33,8 @@ func kept(
     try files.createDirectory(atPath: folder, withIntermediateDirectories: true)
     for old in try files.contentsOfDirectory(atPath: folder) {
       let path = "\(folder)/\(old)"
-      // another gate may have deleted it meanwhile
-      guard let made = try? files.attributesOfItem(atPath: path)[.modificationDate] as? Date,
+      // another gate may have deleted it meanwhile; where the folder lets none of its files be looked at, it takes none either
+      guard let made = try attributesIfThere(at: path)?[.modificationDate] as? Date,
         now.timeIntervalSince(made) > failuresKeptDays * 24 * 3600
       else { continue }
       try? files.removeItem(atPath: path)
@@ -52,4 +52,23 @@ func kept(
   } catch {
     return "all it printed is kept nowhere: \(error)"
   }
+}
+
+/// Moves `bundle`, the record that a run which is refused wrote of itself, into `folder` as `name`, and answers what the
+/// refusal says of it, in brackets: where it is, or why it is kept nowhere. Nothing is said where the run wrote none.
+func keptRecord(_ bundle: String, as name: String, in folder: String) -> String {
+  do {
+    guard try attributesIfThere(at: bundle) != nil else { return "" }
+  } catch {
+    return " (the run's whole record is kept nowhere: \(error))"
+  }
+  let record = "\(folder)/\(name)"
+  do {
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    try FileManager.default.moveItem(atPath: bundle, toPath: record)
+  } catch {
+    return
+      " (the run's whole record is kept nowhere, as it cannot be moved to \(record): \(systemsWords(of: error)))"
+  }
+  return " (the run's whole record: \(record))"
 }

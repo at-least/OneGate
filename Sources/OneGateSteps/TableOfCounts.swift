@@ -56,24 +56,14 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "25cb3f8672aeaed0cf839e28361c19fb3d3c8f9a262e9d041dcb59df1288b627"
+package let hashOfWhatRunsAStep = "1c613d5fa3c4aec68bb26640334f1f2ec9f5a350d2a7fca5e06daa8b02adc5b0"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "25cb3f86: more of git's variables are left out of what each step is given and of what each git of OneGate's own is "
-  + "started with, for which the count of every step is raised, and a repository of OneGate's own is made with no template; "
-  + "no kind's words and nothing of how what it printed is judged changed, so no kind's own count is raised beside it; "
-  + "a file that a \"refuse-lines\" reads is taken for one that is gone only where the system says that nothing stands at its path: one in a folder that may not be entered, which it took for gone too, ended the run before it as the files are listed, so no step that passed meets it; "
-  + "an entry of another kind than \"run\" is told of no \"prints-its-fix\" that it could take, and one that has it is told to delete it and to say its \"fix\" at once: the same descriptions are refused, in other words; "
-  + "what a \"swift-test\" that hung printed is told whole, before the stacks it was asked for and after them, where all from the first line like their beginning on was taken for them: it is asked, ended and refused as before; "
-  + "what the system says of an error is read in one place, on macOS into words of the call that asks for them, where two threads shared one place: the same words, and never those of another error; of several files that cannot be read the first in their order is told, where the one read last was: the run is refused as before; "
-  + "a \"swift-test\" that hung is asked for its stacks once, as before, and is given until each of its test processes has printed them, where it was ended once the first had; a signal ends that wait, and a frame is of the repository where its path begins with the repository's: no run that passed hung, so what is refused is as before; "
-  + "a result in macOS's log ends a question on the screen where the same tccd asked it, by which only what is said of a simctl that hangs is told: no step is judged by it; "
-  + "the hold of a run's own simulator goes at its end where simctl answered each time it was asked for one, or was never asked, and one that a killed run left stays as before: a hold that stayed made later runs look for a simulator that never was, and refused none; "
-  + "each git of OneGate's own, and no program of a step, is started with GIT_GRAFT_FILE, by which it reads none of the clone's info/grafts; what a program prints is read as it comes, and a question asked of one, with variables of its own where a caller gives them, which nothing that runs a step does; "
-  + "the copy of git's index that the tree of the files is written by is made by a function of its own, runs no hook of the user's and leaves nothing in the repository's git folder, and that tree holds what stands on the disk outside a sparse checkout's cone too: each step is run as it was; "
-  + "the warnings that a step's tests recorded are told beside its count of tests, read from what it printed as its skipped tests are, and an \"xcodebuild-test\" says that it reads none: "
-  + "none fails a step; the last line of a run that counts warnings is made whole where it was cut, as that of one with issues was, so a run is passed that was refused, and none is refused that passed; "
-  + "and the description of an issue ends at a warning's line, by which a refusal's words alone change"
+  "1c613d5f: the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
+  + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
+  + "a java that is there and does not start, or ends with an error, is told as that where it was told as none on the PATH: the same starts are refused, in other words; "
+  + "the record of an \"xcodebuild-test\" that is refused is said to be kept nowhere, with why, where it was left out unsaid, and a failure's output is kept nowhere for the same cause as before, which is told now: a refusal's words alone change; "
+  + "which files run is asked of the system itself, with the same answers: one that this process may not look at was none before too"

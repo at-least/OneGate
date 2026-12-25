@@ -16,12 +16,11 @@ struct ProgramOfARun {
     let size: Int?
     let written: Date?
 
-    /// nil where no file is at `path`, past its links.
-    init?(_ path: String) {
+    /// nil where no file is at `path`, past its links. One that cannot be looked at is an error, as nil would tell its
+    /// reader that the program is gone.
+    init?(_ path: String) throws(NotRead) {
       let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-      guard let given = try? FileManager.default.attributesOfItem(atPath: resolved) else {
-        return nil
-      }
+      guard let given = try attributesIfThere(at: resolved) else { return nil }
       volume = (given[.systemNumber] as? NSNumber)?.intValue
       file = (given[.systemFileNumber] as? NSNumber)?.intValue
       size = (given[.size] as? NSNumber)?.intValue
@@ -36,13 +35,13 @@ struct ProgramOfARun {
     let named = name.contains("/") ? name : (try? programOnPath(name)) ?? own
     let isOwn = URL(fileURLWithPath: named).resolvingSymlinksInPath().path == own
     path = isOwn ? URL(fileURLWithPath: named).path : own
-    identity = Identity(path)
+    identity = try Identity(path)
     hash = try sha256(of: own)
   }
 
   /// Why the program at its path is another version than this one, or nil: other bytes than when the run began, or no file.
   mutating func whyReplaced() throws -> String? {
-    guard let now = Identity(path) else {
+    guard let now = try Identity(path) else {
       return "there is no \(path) any more, the program this run was started by"
     }
     if now == identity { return nil }

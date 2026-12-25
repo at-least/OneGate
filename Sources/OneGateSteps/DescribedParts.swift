@@ -614,15 +614,9 @@ private final class DescribedRun {
     let output = log.asOneLog
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
-      let record = "\(failuresFolder)/\(name).xcresult"
-      let kept =
-        (try? FileManager.default.createDirectory(
-          atPath: failuresFolder, withIntermediateDirectories: true)) != nil
-        && (try? FileManager.default.moveItem(atPath: bundle, toPath: record)) != nil
+      let ofTheRecord = keptRecord(bundle, as: "\(name).xcresult", in: failuresFolder)
       return Refused(
-        failure(
-          output, why: lines, said: said + (kept ? " (the run's whole record: \(record))" : "")),
-        end: end == .exited(0) ? nil : end)
+        failure(output, why: lines, said: said + ofTheRecord), end: end == .exited(0) ? nil : end)
     }
     func record(_ part: String) throws -> Data {
       Data(

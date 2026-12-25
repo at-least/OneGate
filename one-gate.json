@@ -79,6 +79,15 @@
           "fix": "write systemsWords() for errno, or systemsWords(of: error), of Sources/OneGateSteps/SystemsWords.swift"
         },
         {
+          "check": "what-is-not-read-is-not-taken-for-none",
+          "why": "its nil means both that nothing stands at the path and that what stands there was not read, which is then passed over, left out or told as gone, with no word of it. This names a try? before one of these calls on the same line, and FileHandle(forReadingAtPath:), whose nil means the same. It does not see: a call on the line after its try?; FileManager's contents(atPath:), fileExists, enumerator and destinationOfSymbolicLink",
+          "refuse-lines": {
+            "pattern": "try\\? .*(\\b(String|Data)\\(contentsOf|\\.(attributesOfItem|contentsOfDirectory)\\()|\\bFileHandle\\(forReadingAtPath:",
+            "among": ["Sources"]
+          },
+          "fix": "write try textIfThere(ofFile:), bytesIfThere(ofFile:), attributesIfThere(at:) or namesIfThere(inFolder:), of Sources/OneGateSteps/Files.swift, whose nil is of nothing at the path alone and whose error names the file and the system's words; where the caller cannot throw, catch that error and say it in what the caller tells"
+        },
+        {
           "check": "no-test-asks-github",
           "why": "git asks an origin at GitHub over the network, so the test waits for it and hangs on what it answers. This names an address written where git is given it; it does not see one under a variable's name",
           "refuse-lines": {
