@@ -382,15 +382,24 @@ private func productsTaken(
   }
 }
 
-/// The modules a module map declares, without those inside another (`module zip { module io { … } }`).
+/// The modules a module map declares, without those inside another (`module zip { module io { … } }`), which alone may be
+/// `explicit`, as clang refuses that of one at the top. A brace in a comment, of either form, or in the name of a file is
+/// none.
 private func modulesDeclared(inMap text: String) -> [String] {
+  let words = text.matches(of: /\/\*(?s:.*?)(?:\*\/|\z)|\/\/.*|(".*?"|\w+|[{}])/).compactMap(
+    \.output.1)
   var depth = 0
-  return text.split(whereSeparator: \.isNewline).compactMap { written in
-    let line = written.prefix(upTo: written.firstRange(of: "//")?.lowerBound ?? written.endIndex)
-    defer { depth += line.count { $0 == "{" } - line.count { $0 == "}" } }
-    guard depth == 0 else { return nil }
-    return line.firstMatch(of: /^\s*(?:framework\s+)?module\s+"?(\w+)/).map { String($0.1) }
+  var modules: [String] = []
+  for (word, next) in zip(words, words.dropFirst() + [""]) {
+    switch word {
+    case "{": depth += 1
+    case "}": depth -= 1
+    case "module" where depth == 0:
+      if let name = next.wholeMatch(of: /"?(\w+)"?/)?.output.1 { modules.append(String(name)) }
+    default: break
+    }
   }
+  return modules
 }
 
 /// A product as its package describes it.

@@ -312,6 +312,42 @@ private let one = "public let one = 1\n"
   }
 }
 
+/// clang reads a comment as C's, and what stands in one or in the name of a file opens and closes nothing.
+@Test func theCommentsOfAModuleMapNameNoModuleAndCloseNone() throws {
+  let map = """
+    /* once
+    module old { */ module zipper [system] { /* } */
+      header "}.h" // }
+      module inner { export * } }
+    /* { */ framework
+    module "second" { header "b.h" }
+
+    """
+  try inRepository([
+    "Package.swift": manifest(
+      "P",
+      """
+      targets: [
+        .target(name: "CNamed"), .target(name: "First", dependencies: ["CNamed"]),
+        .target(name: "Second", dependencies: ["CNamed"]), .target(name: "Unused", dependencies: ["CNamed"]),
+      ]
+      """),
+    "Sources/CNamed/a.c": "int a = 1;\n",
+    "Sources/CNamed/include/}.h": "extern int a;\n",
+    "Sources/CNamed/include/module.modulemap": map,
+    "Sources/First/a.swift": "import zipper\n",
+    "Sources/Second/a.swift": "import second\n",
+    "Sources/Unused/a.swift": "import inner\nimport old\n",
+  ]) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Unused depends on the target CNamed, and none of its files imports second or zipper: delete \"CNamed\" "
+          + "from its dependencies"
+      ])
+  }
+}
+
 @Test func whatIsNotThereToBeImportedMayBeDependedOn() throws {
   try inRepository([
     "Package.swift": manifest(
