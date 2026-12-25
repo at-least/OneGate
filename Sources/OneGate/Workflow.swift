@@ -4,7 +4,7 @@ import Yams
 /// The file by which GitHub's machines run a public repository's gate on Linux. `one-gate due` names no run on Linux of a
 /// repository that has it, so one that calls another workflow would leave Linux with no full run at all; macOS's is run
 /// on a Mac of one's own, as `one-gate due` names it, whatever the repository has.
-package let gateWorkflow = ".github/workflows/gate.yml"
+let gateWorkflow = ".github/workflows/gate.yml"
 
 /// What gate-on-github.yml takes under `with:`. GitHub refuses a call that names another before it begins a job, so no
 /// note of a failure is left either.
@@ -29,7 +29,7 @@ private func gateCalls(at address: String, in workflow: Node?) -> [Node] {
 
 /// The systems the gate's call gives, `systems: '["Linux"]'` (a repository on an older OneGate may give macOS too): none where the workflow calls no
 /// gate-on-github.yml, or calls it by OneGate's former address, by which GitHub begins no run. Refused where the workflow does not parse, which `refuseAGateWorkflowOffTheStandard` refuses too.
-package func systemsOfTheGateCall(_ workflow: String) throws -> [GateSystem] {
+func systemsOfTheGateCall(_ workflow: String) throws -> [GateSystem] {
   let parsed: Node?
   do throws(YAMLNotParsed) {
     parsed = try parsedYAML(workflow, by: .default)

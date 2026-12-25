@@ -6,7 +6,7 @@ let wordsOfEachClone =
   "\(eachClone) <folder of clones> [\(cloneElsewhere) <folder of one elsewhere>]…"
 
 /// A worktree's .git is a file, and its clone is looked at itself.
-package func isClone(_ path: String) -> Bool { isFolder("\(path)/.git") }
+func isClone(_ path: String) -> Bool { isFolder("\(path)/.git") }
 
 /// A clone with no checkout, whose folder is git's own (`git clone --bare`, `--mirror`).
 func isBareClone(_ path: String) -> Bool {

@@ -16,13 +16,13 @@ func undecidedRef(of system: GateSystem) -> String {
 /// The note of a commit in `failuresRef`. What a system's gate printed or ended with stands under a line
 /// `-- <system>` of its own. What stands before the first such line is GitHub's: its run's page, and what kept a gate from
 /// its beginning; so a note with nothing there is of no run of GitHub's.
-package struct FailureNote: Equatable {
+struct FailureNote: Equatable {
   private(set) var ofGitHubsRun = ""
   private(set) var sections: [(system: GateSystem, text: String)] = []
 
-  package static func == (one: Self, other: Self) -> Bool { one.text == other.text }
+  static func == (one: Self, other: Self) -> Bool { one.text == other.text }
 
-  package init(_ note: String) {
+  init(_ note: String) {
     var before: [Substring] = []
     var parts: [(system: GateSystem, lines: [Substring])] = []
     for line in note.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -60,7 +60,7 @@ package struct FailureNote: Equatable {
 
   /// The note as GitHub's run left it, whole but for the sections a machine of one's own wrote; nil where no run of
   /// GitHub's noted a failure.
-  package var ofGitHub: String? {
+  var ofGitHub: String? {
     if ofGitHubsRun.isEmpty { return nil }
     var kept = self
     kept.sections.removeAll { Self.isOfAMachine($0.text) }
@@ -90,7 +90,7 @@ package struct FailureNote: Equatable {
 
 /// The steps the gate's last lines name, or where it came to none, the last line printed, so that two failures of no
 /// step are not taken for one.
-package func whatFailedOnCI(_ note: String) -> String {
+func whatFailedOnCI(_ note: String) -> String {
   let lines = note.split(separator: "\n").map(String.init)
   let ends = lines.filter { $0.hasPrefix("gate: failed at ") || $0.hasPrefix("gate: stopped at ") }
     .map { String($0.dropFirst("gate: ".count)) }
@@ -168,7 +168,7 @@ func noteUndecided(
   switch run.end {
   case .passedAtTheSecondRun: ends.append("passed when it ran once more")
   case .foundAPass: ends.append(run.failures[0].whosePass)
-  case .passed, .notForThisSystem, .failed: break
+  case .passed, .failed: break
   }
   // to the thousandth, as a line that is there already is added once: of two runs that end in one second each counts
   let ended = time.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))

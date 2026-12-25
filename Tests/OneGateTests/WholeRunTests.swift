@@ -19,10 +19,10 @@ private func ran(
     let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { _, _ in
       began += 1
       return GateRun(
-        end: ends[began - 1], log: "\(folder)/log", gaveWay: false,
+        end: ends[began - 1], log: "\(folder)/log",
         stopped: stopped.dropFirst(began - 1).first ?? .nowhereItNames)
     }
-    return (try #require(run), began)
+    return (run, began)
   }
 }
 
@@ -45,9 +45,9 @@ private func ran(
 /// What failed is compared with a later commit's by this, so it names neither the file nor the error.
 @Test func aRunThatNamedNoStepAndWhoseOutputCannotBeReadIsKeptAsThat() throws {
   let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { _, _ in
-    GateRun(end: .exited(1), log: "/none/log", gaveWay: false, stopped: .nowhereItNames)
+    GateRun(end: .exited(1), log: "/none/log", stopped: .nowhereItNames)
   }
-  #expect(run?.end == .failed(at: "no step it names, and what it printed could not be read"))
+  #expect(run.end == .failed(at: "no step it names, and what it printed could not be read"))
 }
 
 /// A log that cannot be deleted is an error, and no log kept unseen.
@@ -177,9 +177,9 @@ private func ran(
       let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { words, variables in
         ran.append((words, variables[secondTryVariable]))
         return GateRun(
-          end: .exited(1), log: "\(folder)/log", gaveWay: false, stopped: stopped)
+          end: .exited(1), log: "\(folder)/log", stopped: stopped)
       }
-      #expect(run?.end == .failed(at: key))
+      #expect(run.end == .failed(at: key))
       #expect(ran.count == 2)
       #expect(ran.first?.words == ["one-gate", "test", "--all", "--note"])
       #expect(ran.first?.told == nil)
@@ -316,40 +316,11 @@ private func ran(
       let run = try ran(
         [.exited(1), .exited(0)], stopped: [.afterItsLastPart(why), second]
       ).run
-      let told = message(
-        of: run,
-        by: ToldBy(
-          run: "A run", onceMended: "it runs again", inPlaceOfAMend: nil, whatGivesAPass: "A pass.",
-          also: "", readFrom: .itsTop), commits: "")
+      let told = message(of: run, named: "A run", inPlaceOfAMend: nil, also: "", commits: "")
       #expect(
-        told.contains("A run did not pass: \(why.said), \(how)\n\(mend)below, names, "), "\(told)")
+        told.contains("A run did not pass: \(why.said), \(how)\n\(mend)above, names, "), "\(told)")
       #expect(!told.contains("chance"), "\(told)")
       #expect(!told.contains("docker"), "\(told)")
     }
-  }
-}
-
-/// Of a run by a program that runs the commit again by itself, which says nothing in place of a mend: one try that failed
-/// for a reason of its own asks for a mend all the same.
-@Test func aFailureForAnotherRepositorysCrashAloneAsksForNoMend() throws {
-  let step = WhereAGateStopped.parts(["failed at p/a"])
-  let crash = WhereAGateStopped.parts(["failed at p/a"], isOfAnothersCrash: true)
-  for (tries, ends, isToBeMended) in [
-    ([crash, crash], [.exited(1), .exited(1)], false), ([crash], [.exited(1), .exited(0)], false),
-    ([crash, step], [.exited(1), .exited(1)], true),
-    ([step, crash], [.exited(1), .exited(1)], true),
-    ([step], [.exited(1), .exited(0)], true),
-  ] as [([WhereAGateStopped], [End], Bool)] {
-    let told = message(
-      of: try ran(ends, stopped: tries).run,
-      by: ToldBy(
-        run: "A run", onceMended: "it runs again", inPlaceOfAMend: nil, whatGivesAPass: "A pass.",
-        also: "", readFrom: .itsTop), commits: "")
-    #expect(told.contains("Nothing of it is to be mended: ") == !isToBeMended, "\(told)")
-    let asksForAMend = ["Mend it before new work: ", "mend the test or what it waits"].contains {
-      told.contains($0)
-    }
-    #expect(asksForAMend == isToBeMended, "\(told)")
-    if !isToBeMended { #expect(told.contains("The commit has no note of a pass"), "\(told)") }
   }
 }

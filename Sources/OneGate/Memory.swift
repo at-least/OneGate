@@ -2,10 +2,10 @@ import Foundation
 
 /// The memory a run of the gate begins with at least, in bytes: with less, the machine moves what every program holds to
 /// its disk, and stands still for all of them.
-package let memoryForARun = 4 << 30
+let memoryForARun = 4 << 30
 
 /// The memory programs may take before the system must move any to its disk, in bytes.
-package func freeMemory() throws -> Int {
+func freeMemory() throws -> Int {
   #if os(Linux)
     let said = try String(contentsOfFile: "/proc/meminfo", encoding: .utf8)
     guard let kilobytes = said.firstMatch(of: /MemAvailable: +([0-9]+) kB/).flatMap({ Int($0.1) })
@@ -23,7 +23,7 @@ package func freeMemory() throws -> Int {
   #endif
 }
 
-package func gigabytes(_ bytes: Int) -> String {
+func gigabytes(_ bytes: Int) -> String {
   let tenths = (bytes * 10) >> 30
   return "\(tenths / 10).\(tenths % 10) GB"
 }

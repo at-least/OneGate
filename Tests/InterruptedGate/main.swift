@@ -182,13 +182,9 @@ if place == "output-told" {
   let log = CommandLine.arguments.dropFirst(2).first ?? ""
   exitOnError {
     let run = try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) { _, _ in
-      GateRun(end: .exited(1), log: log, gaveWay: false, stopped: .nowhereItNames)
+      GateRun(end: .exited(1), log: log, stopped: .nowhereItNames)
     }
-    guard let run else { throw Refused("no run came to its end") }
-    let teller = ToldBy(
-      run: "A run", onceMended: "it runs again", inPlaceOfAMend: nil, whatGivesAPass: "A pass.",
-      also: "", readFrom: .itsEnd)
-    print(message(of: run, by: teller, commits: ""))
+    print(message(of: run, named: "A run", inPlaceOfAMend: nil, also: "", commits: ""))
   }
   print("held at most \(mostMemoryHeld())")
   exit(0)

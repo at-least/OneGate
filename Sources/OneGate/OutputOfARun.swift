@@ -116,17 +116,13 @@ private func firstLinesOfFailures(in log: String, butThoseIn end: String) throws
   return lines
 }
 
-/// What each run printed last that named no step, and with `each` that did too, said once where both printed the same.
-func printedLast(_ failures: [Failure], each: Bool) -> [String] {
-  let printed = failures.map { failure in
-    each
-      ? endOfOutputWithEachFailure(failure.run.log)
-      : failure.isSaidByItsOutput ? endOfOutput(failure.run.log) : nil
+/// What each run printed last, said once where both printed the same.
+func printedLast(_ failures: [Failure]) -> [String] {
+  let printed = failures.map { endOfOutputWithEachFailure($0.run.log) }
+  if printed.count == 2, printed[0] == printed[1] {
+    return ["Both runs printed last:\n\(printed[0])"]
   }
-  if printed.count == 2, let first = printed[0], first == printed[1] {
-    return ["Both runs printed last:\n\(first)"]
-  }
-  return zip(["first", "second"], printed).compactMap { run, printed in
-    printed.map { "The \(run) run printed last:\n\($0)" }
+  return zip(["first", "second"], printed).map { run, printed in
+    "The \(run) run printed last:\n\(printed)"
   }
 }

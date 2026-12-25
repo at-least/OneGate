@@ -61,11 +61,6 @@ func runUnattended(
             ]) { $1 }, logs: ready.logs, began: { logs.append($0) }, say: say)
         }
       }
-      guard let run else {
-        fatalError(
-          "wholeRun(by:recordBefore:givesWay:firstEnded:_:) answers nil for a run that gives way, and none was asked to"
-        )
-      }
       do { return try told(run, ready, say: say) } catch {
         // the end of a signal is told by itself below
         try refuseIfInterrupted()
@@ -122,8 +117,6 @@ private func whatItCameTo(_ run: WholeRun, _ ready: Ready) -> (said: String, sta
     )
   }
   switch run.end {
-  case .notForThisSystem:
-    fatalError("ready(_:in:home:program:say:) refuses a gate that does not run on this system")
   case .passed where run.isNotNoted:
     return ("\(beginning) passed every step, and origin has no note of it", passedWithNoNote)
   case .passed:
@@ -147,8 +140,6 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
   var inPlaceOfAMend: String?
   let isTheCommits = isOfTheCommit(run.failures)
   switch run.end {
-  case .notForThisSystem:
-    fatalError("whatItCameTo(_:_:) answers for no run of another system")
   case .passed where run.isNotNoted:
     say(.failed(endOfOutput(run.logs[0])))
     let does = try whatNotingAgainDoes(
@@ -182,15 +173,16 @@ private func told(_ run: WholeRun, _ ready: Ready, say: (Line) -> Void) throws -
       "The failure is noted on the commit, \(failuresRef): one-gate due does not name the commit again, and one-gate "
       + "passed says what failed."
   }
-  let teller = ToldBy(
-    run: "one-gate test --all --note \(Run.unattended) of \(ready.of)",
-    onceMended: "one-gate due names its new tip", inPlaceOfAMend: inPlaceOfAMend,
-    whatGivesAPass: "a run that passes at once gives it one, as one-gate test --all --note does.",
-    also: refusal.map {
+  let howItIsNoted =
+    refusal.map {
       "How it ended is NOT noted on the commit, so one-gate due names it again as if it had not run: \($0)"
-    } ?? noted, readFrom: .itsEnd)
+    } ?? noted
   let commits = try commitsSinceAPass(to: commit, in: repository)
-  say(.failed(message(of: run, by: teller, commits: commits)))
+  say(
+    .failed(
+      message(
+        of: run, named: "one-gate test --all --note \(Run.unattended) of \(ready.of)",
+        inPlaceOfAMend: inPlaceOfAMend, also: howItIsNoted, commits: commits)))
   say(.failed("\(came) (exit status \(status))"))
   return status
 }

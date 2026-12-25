@@ -275,7 +275,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
       )
     ]
   let rows = places.map { said, stopped in
-    let run = GateRun(end: .exited(1), log: "", gaveWay: false, stopped: stopped)
+    let run = GateRun(end: .exited(1), log: "", stopped: stopped)
     let failure = Failure(key: "", told: "", isSaidByItsOutput: false, run: run)
     let whose = isOfTheCommit([failure]) ? "the commit's" : "not surely the commit's"
     return "| \(said) | \(whose) |"

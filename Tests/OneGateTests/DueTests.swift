@@ -750,12 +750,9 @@ func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed(noting:
       try git(["config", key, value], in: app.clone)
     }
     let repository = try Repository(holding: app.clone)
-    let run = try #require(
-      try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) { _, _ in
-        GateRun(
-          end: .signaled(SIGKILL), log: "\(app.folder)/none", gaveWay: false,
-          stopped: .nowhereItNames)
-      })
+    let run = try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) { _, _ in
+      GateRun(end: .signaled(SIGKILL), log: "\(app.folder)/none", stopped: .nowhereItNames)
+    }
     for ended in [1_797_000_000.2502, 1_797_000_000.2512] {
       let time = Date(timeIntervalSince1970: ended)
       #expect(try noteUndecided(run, of: try app.tip(), in: repository, at: time) { _ in } == nil)
@@ -774,13 +771,12 @@ func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed(noting:
     }
     let repository = try Repository(holding: app.clone)
     try write(["log": "p: ui failed: OtherTests (/home/me/xctest.ips)\n"], in: app.folder)
-    let ran =
+    let run =
       try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) { _, _ in
         GateRun(
-          end: .exited(1), log: "\(app.folder)/log", gaveWay: false,
+          end: .exited(1), log: "\(app.folder)/log",
           stopped: .parts(["failed at p/ui"], isOfAnothersCrash: true))
       }
-    let run = try #require(ran)
     #expect(!isOfTheCommit(run.failures))
     #expect(
       try noteUndecided(run, of: try app.tip(), in: repository, at: Date()) { _ in } == nil)
@@ -805,9 +801,9 @@ func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed(noting:
       try write(["log": "\(printed)\n"], in: app.folder)
       let run = try wholeRun(by: "one-gate", recordBefore: RecordBefore(tree: "", lines: 0)) {
         _, _ in
-        GateRun(end: .exited(1), log: log, gaveWay: false, stopped: stopped)
+        GateRun(end: .exited(1), log: log, stopped: stopped)
       }
-      let failures = try #require(run).failures
+      let failures = run.failures
       #expect(try noteFailure(failures, of: try app.tip(), in: repository) { _ in } == nil)
       let note = try gitAnswer(["notes", "--ref=gate-failed", "show", "main"], in: app.origin)
       #expect(!note.contains("/home/"), "\(note)")

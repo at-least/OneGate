@@ -2,7 +2,7 @@
 /// where none runs, so that a program that waits for them looks for no process by a name of its own. A run of every step
 /// on Linux has a second line, of the program in its container. One that is `--unattended` is the run it starts, whose lines
 /// stand for both.
-package func gatesRunning() throws -> [String] {
+func gatesRunning() throws -> [String] {
   // not ps, which on macOS no program in a sandbox may start, as it is setuid root; -a takes in on macOS what started
   // this program, which a gate may be
   let words = ["pgrep", "-afl", " (test|reads)( |$)"]

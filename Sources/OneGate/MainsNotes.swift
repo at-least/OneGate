@@ -1,4 +1,4 @@
-package import Foundation
+import Foundation
 
 /// Where a look (`one-gate due`) puts origin's main in a clone, a ref of its own, as origin/main is the agents' to move:
 /// what it holds is origin's though origin/main lags.
@@ -12,13 +12,13 @@ private let notesOfALook = "refs/notes/one-gate-due"
 private let mainsCommitsRead = 200
 
 /// How long the reads of a gate that did not change are taken to be whole: a test may come to open another file.
-package let readsHoldFor: TimeInterval = 7 * 24 * 3600
+let readsHoldFor: TimeInterval = 7 * 24 * 3600
 /// How long until reads that could not be judged are tried, and told of, once more.
-package let readsTriedAgainAfter: TimeInterval = 24 * 3600
+let readsTriedAgainAfter: TimeInterval = 24 * 3600
 
 /// How long a commit may be without an end of GitHub's run: a schedule of once a day, which GitHub may begin late, its
 /// machines' queue and the run.
-package let longestWaitForCI: TimeInterval = 30 * 3600
+let longestWaitForCI: TimeInterval = 30 * 3600
 
 /// Fetches origin's main into the clone and answers its commit; with no refmap, which would move origin/main too.
 func fetchedMain(in clone: String) throws -> String {
@@ -31,20 +31,16 @@ func fetchedMain(in clone: String) throws -> String {
 }
 
 /// What origin's notes say of main's commits, as a look fetched them into `clone`.
-package final class MainsNotes: ~Sendable {
+final class MainsNotes: ~Sendable {
   let clone: String
-  private let refused: (Refused) throws -> Void
   /// The commits a ref asked for has a note on, where those are no more than `commitsAtOnce`: one list of it holds for the
   /// whole look.
   private var listed: [String: Set<String>] = [:]
 
-  /// `refused` is told where git does not list the notes of a ref, or does not give one it lists, and may throw it: a
-  /// look that goes on takes the ref for one with no notes, and a note for one that cannot be read.
-  package init(
-    fetchedInto clone: String, refused: @escaping (Refused) throws -> Void
+  init(
+    fetchedInto clone: String
   ) throws {
     self.clone = clone
-    self.refused = refused
     _ = try answer(
       git([
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", "origin",
@@ -68,20 +64,14 @@ package final class MainsNotes: ~Sendable {
     var noted: Set<String> = []
     var all: Set<String> = []
     var notes = 0
-    do {
-      try eachLine(printedBy: git(["notes", "--ref=\(fetched(ref))", "list"]), in: clone) { line in
-        // <the note's contents> <the commit>
-        guard let space = line.utf8.lastIndex(of: UInt8(ascii: " ")) else { return false }
-        let commit = String(line[line.utf8.index(after: space)...])
-        notes += 1
-        if notes <= commitsAtOnce { all.insert(commit) }
-        if asked.contains(commit) { noted.insert(commit) }
-        return false
-      }
-    } catch let refusal as Refused {
-      try refuseIfInterrupted()
-      guard case .exited? = refusal.end else { throw refusal }
-      try refused(refusal)
+    try eachLine(printedBy: git(["notes", "--ref=\(fetched(ref))", "list"]), in: clone) { line in
+      // <the note's contents> <the commit>
+      guard let space = line.utf8.lastIndex(of: UInt8(ascii: " ")) else { return false }
+      let commit = String(line[line.utf8.index(after: space)...])
+      notes += 1
+      if notes <= commitsAtOnce { all.insert(commit) }
+      if asked.contains(commit) { noted.insert(commit) }
+      return false
     }
     if notes > commitsAtOnce { return (noted, notes) }
     listed[ref] = all
@@ -94,12 +84,9 @@ package final class MainsNotes: ~Sendable {
       ? contents(ofTheNoteOn: commit, in: ref) : nil
   }
 
-  /// Of a note that git lists. One that cannot be read, as where a clone that holds no blobs cannot fetch it, reads as
-  /// `noteNotRead` where `refused` lets the look go on.
+  /// Of a note that git lists.
   private func contents(ofTheNoteOn commit: String, in ref: String) throws -> String {
-    try answerWhereItPasses(
-      git(["notes", "--ref=\(fetched(ref))", "show", commit]), in: clone, refused: refused)
-      ?? noteNotRead
+    try answer(git(["notes", "--ref=\(fetched(ref))", "show", commit]), in: clone)
   }
 
   /// The failure noted on a commit of `noted`, by GitHub's run or a machine of one's own.
@@ -206,7 +193,7 @@ package final class MainsNotes: ~Sendable {
   }
 
   /// What GitHub's runs of `systems` came to on main's last commits.
-  package func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
+  func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
     // by the first parent alone, as a branch's commits that were never main's tip would count as waiting for GitHub
     let commits = try answer(
       git(["rev-list", "--first-parent", "-n", "\(mainsCommitsRead)", tip]), in: clone
@@ -223,8 +210,7 @@ package final class MainsNotes: ~Sendable {
       return noteOfTheEnd != nil
     }
     return OnGitHub(
-      commits: commits, ended: ended, lastPassed: commits.first(where: passed),
-      noteOfTheEnd: noteOfTheEnd)
+      commits: commits, ended: ended, noteOfTheEnd: noteOfTheEnd)
   }
 
   /// The last look of `one-gate reads --note` at main's commits, nil where none is noted. However many came after it, as
@@ -259,16 +245,15 @@ private let commitsAtOnce = 10_000
 private let looksReadAtOnce = 100
 
 /// What GitHub's runs came to on main's last commits.
-package struct OnGitHub {
+struct OnGitHub {
   /// The newest first.
   let commits: [String]
-  package let ended: EndOfACommit?
-  package let lastPassed: String?
+  let ended: EndOfACommit?
   /// What GitHub's run noted on the commit, where `ended` is a failure.
   fileprivate let noteOfTheEnd: String?
 
   /// What GitHub's run noted on the commit `ended` says failed.
-  package func noteOfTheFailure(_ commit: String) -> String {
+  func noteOfTheFailure(_ commit: String) -> String {
     guard ended == .failed(commit), let noteOfTheEnd else {
       fatalError("onGitHub(running:tip:) took \(commit) for no failure, or for one with no note")
     }
@@ -294,11 +279,8 @@ struct OnOwnMachines {
   var lastPassed: String?
 }
 
-/// What a note that git lists and does not give is told as.
-let noteNotRead = "its note cannot be read"
-
 /// What the whole gate's runs of a commit came to, GitHub's or those of a machine of one's own, by the notes on it.
-package enum EndOfACommit: Equatable {
+enum EndOfACommit: Equatable {
   case passed(String)
   case failed(String)
 
@@ -311,7 +293,7 @@ package enum EndOfACommit: Equatable {
 
 /// The end of the newest of the commits that has one, the newest given first. A pass noted after a failure, as of a run
 /// begun again, stands over it.
-package func newestEnd(
+func newestEnd(
   of commits: [String], passed: (String) -> Bool, failed: (String) throws -> Bool
 ) rethrows -> EndOfACommit? {
   for commit in commits {
@@ -322,18 +304,12 @@ package func newestEnd(
 }
 
 /// The last run of one-gate reads that came to its end, as `one-gate reads --note` notes it.
-package struct ReadsLook: Codable, Equatable {
+struct ReadsLook: Codable, Equatable {
   /// Git's id of `one-gate.json`, where the steps declare them.
-  package var gate: String
-  package var at: Date
+  var gate: String
+  var at: Date
   /// False where the run ended before it held every step.
-  package var judged: Bool
-
-  package init(gate: String, at: Date, judged: Bool) {
-    self.gate = gate
-    self.at = at
-    self.judged = judged
-  }
+  var judged: Bool
 
   func line() throws -> String {
     let encoder = JSONEncoder()
@@ -358,7 +334,7 @@ let readsRef = "refs/notes/gate-reads"
 /// Whether the steps' reads of a commit that passed are to be held against what they open: where the gate changed since
 /// the last look, or `readsHoldFor` went by. Beside the pass and never in it, as a program may end otherwise when
 /// traced.
-package func readsAreDue(after last: ReadsLook?, gate: String, at now: Date) -> Bool {
+func readsAreDue(after last: ReadsLook?, gate: String, at now: Date) -> Bool {
   guard let last, last.gate == gate else { return true }
   return now.timeIntervalSince(last.at) >= (last.judged ? readsHoldFor : readsTriedAgainAfter)
 }

@@ -119,7 +119,7 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
   case nil: break
   }
   let described = try file(descriptionFile)
-  let notes = try MainsNotes(fetchedInto: clone, refused: { throw $0 })
+  let notes = try MainsNotes(fetchedInto: clone)
   func due(of commit: String = tip) -> Due {
     Due(repository: name, origin: origin, commit: commit)
   }

@@ -2,7 +2,7 @@
 /// moves by itself, so both programs stand on a machine until each has, and this one runs nothing that goes by a
 /// description where the former one's stands, but for `one-gate format`, which moves it (`moveFromTheFormerProgram`).
 let formerProgram = "onegate"
-package let formerDescriptionFile = "onegate.json"
+let formerDescriptionFile = "onegate.json"
 let formerContainerFile = "onegate.Dockerfile"
 /// OneGate's address on GitHub, and the one it had, which GitHub sends on for a clone and for a page, and for no
 /// workflow.
@@ -38,14 +38,14 @@ private let mendOfBoth =
   + "\(formerDescriptionFile))"
 
 /// Why a clone whose main holds the former program's description is left out.
-package enum LeftOutForTheFormerDescription: CustomStringConvertible {
+enum LeftOutForTheFormerDescription: CustomStringConvertible {
   /// A state that passes: the former program runs what is due there.
   case hasNotMoved
   /// A mistake somebody has to mend, as neither program runs anything there. `one-gate test` refuses both files, so a
   /// push of main past a gate alone brings it.
   case holdsBoth
 
-  package var description: String {
+  var description: String {
     switch self {
     case .hasNotMoved: "it has not moved to one-gate yet: its main has \(formerDescriptionFile)"
     case .holdsBoth:
@@ -57,7 +57,7 @@ package enum LeftOutForTheFormerDescription: CustomStringConvertible {
 /// Why a clone is left out whose main, of which `has` is asked, holds the former program's description; nil where it holds
 /// none. It is asked before what GitHub's runs came to is told, as the mend would be told in the words of a program that
 /// runs nothing there.
-package func whyLeftOutForTheFormerDescription(
+func whyLeftOutForTheFormerDescription(
   where has: (String) throws -> Bool
 ) throws -> LeftOutForTheFormerDescription? {
   guard try has(formerDescriptionFile) else { return nil }

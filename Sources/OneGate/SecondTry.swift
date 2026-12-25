@@ -69,7 +69,7 @@ struct SecondTry: Codable, Equatable {
 }
 
 /// How much a tree's record held as a run began: lines are added at its end alone, so a pass after them came later.
-package struct RecordBefore: Codable, Equatable, Sendable {
+struct RecordBefore: Codable, Equatable, Sendable {
   let tree: String
   let lines: Int
 
@@ -80,7 +80,7 @@ package struct RecordBefore: Codable, Equatable, Sendable {
 
   /// Of the commit checked out in `folder`, whose files a gate that is tried twice has as they were committed. Git is not
   /// asked for the files, as filters of the clone may need variables that the gate alone is given.
-  package init(in folder: String) throws {
+  init(in folder: String) throws {
     let repository = try Repository(holding: folder)
     let tree = try answer(git(["rev-parse", "HEAD^{tree}"]), in: folder)
       .trimmingCharacters(in: .whitespacesAndNewlines)
