@@ -387,7 +387,10 @@ package final class Steps: ~Sendable {
 
   /// Whether this run leaves out what passed before: `one-gate test` alone does.
   var goesByPasses: Bool {
-    if case .changed = running { true } else { false }
+    switch running {
+    case .changed, .again: true
+    case .all, .traced, .byHand: false
+    }
   }
 
   /// Why this run need not run the check or the step, by what it passed for before; nil where it is to run.
@@ -404,6 +407,10 @@ package final class Steps: ~Sendable {
   private func standing(
     of name: String, _ recorded: StepOfARecord, onlyInAll: Bool = false
   ) throws(PartStopped) -> Standing {
+    if case .again(let failed) = running {
+      return failed.contains(recorded.name)
+        ? .runs : .isSkipped(why: "it did not fail in the first try")
+    }
     guard case .changed(let since, let runningAgain) = running,
       !runningAgain.contains(recorded.name)
     else { return .runs }
@@ -772,6 +779,10 @@ package enum StepsRun: Sendable {
   case all(sinceLastPass: [LastPass])
   /// With `runningAgain` each step named there, as `<part>/<step>`, whatever changed.
   case changed(sinceLastPass: [LastPass], runningAgain: Set<String> = [])
+  /// The steps named, as `<part>/<step>`, which failed in a run of all before this one, whose files these are and whose
+  /// record is gone. Of the others those with no `"reads"` run too, and each check of a part of which anything runs, as
+  /// nothing says who takes what they build.
+  case again(steps: Set<String>)
   /// Every step, its time noted for `one-gate reads`.
   case traced(StepsNoted)
   /// Every step, for work under way: nothing is recorded.
@@ -845,7 +856,8 @@ package func runParts(
         isOfAnothersCrash = false
       }
       if !stopped.isSaid { say(.failed("\(part.name): \(stopped)")) }
-      ends.append("stopped at \(stopped.at.map { "\(part.name)/\($0)" }.joined(separator: " "))")
+      ends.append(
+        "\(stoppedAt) \(stopped.at.map { "\(part.name)/\($0)" }.joined(separator: " "))")
       break
     }
     let (untested, isForWhatShips) = try shippedUntested(
@@ -934,6 +946,9 @@ private func shippedUntested(
 
 /// How an end of a run begins that names the steps that failed, each a word after it.
 package let failedAt = "failed at"
+
+/// How one begins that names the checks that ended it.
+package let stoppedAt = "stopped at"
 
 package let leftMark = "; left to "
 

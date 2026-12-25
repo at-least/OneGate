@@ -182,8 +182,11 @@ private func gateAnswer(
           }
         }
       }
+      // a second try is made as the first was, though it is of some steps alone
+      let beginsAContainer =
+        GateSystem.current == .linux && !inAContainer && (asked.run == .all || secondTry != nil)
       // a run of all says it of the tree its pass is recorded for
-      guard asked.run == .all else {
+      guard asked.run == .all || beginsAContainer else {
         // the look at the files comes after what may take seconds, as a file that changed in them would be held to nothing
         // where the files had met the standard before
         try workflowLookedAtOutsideAContainer()
@@ -203,7 +206,7 @@ private func gateAnswer(
       let status: Int32
       let on: String
       let times: RunTimes?
-      if GateSystem.current == .linux, !inAContainer {
+      if beginsAContainer {
         try workflowLookedAt()
         try commitsLookedAt()
         let names = parts.map(\.name)

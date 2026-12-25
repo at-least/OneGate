@@ -256,6 +256,26 @@ package final class StepPasses: ~Sendable {
   }
 }
 
+/// Adds to the records of `repository` each step that failed when it last ran in `copy`, a clone of it with records of its
+/// own, and answers their names, as `<part>/<step>`: a run of the changed steps here goes by a failure until the step
+/// passed. No pass is taken.
+package func takeFailures(from copy: Repository, into repository: Repository) throws -> [String] {
+  let (theirs, ours) = (
+    try copy.recordFile(of: "steps"), try repository.recordFile(of: "steps")
+  )
+  guard FileManager.default.fileExists(atPath: theirs) else { return [] }
+  var taken: [String] = []
+  for step in try FileManager.default.subpathsOfDirectory(atPath: theirs).sorted()
+  where !isFolder("\(theirs)/\(step)") {
+    let lines = String(decoding: try bytes(ofFile: "\(theirs)/\(step)"), as: UTF8.self)
+    let last = lines.split(separator: "\n").compactMap { StepEnd(line: String($0)) }.last
+    guard let last, !last.passed else { continue }
+    try append(last.line, to: "\(ours)/\(step)")
+    taken.append(step)
+  }
+  return taken
+}
+
 func withoutEndingSlashes(_ path: String) -> String {
   var path = path[...]
   while path.hasSuffix("/") { path.removeLast() }

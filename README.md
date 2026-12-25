@@ -1449,14 +1449,10 @@ one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
 - A run begun on a quiet main gives way: `one-gate test --all --give-way` ends, recording no pass, once another run
   waits for its checkout or for the gate's `"lock"`. It is begun again at a later look. A gate that takes no lock runs beside an agent's, at
   the priority the timer's job gives the background.
-- After a failure each step that failed runs once more, whatever its `"reads"` and `"only-in-all"` say, or every step
-  when the first run does not tell which are to (`stepsToRunAgain` in Sources/OneGate/WhereAGateStopped.swift). This
-  second try records no pass, as one that comes after a failure is left to chance, and says so
-  (Sources/OneGate/SecondTry.swift). It runs nothing where a pass of every step for the same files was recorded since
-  the first try began, as by a run in another worktree of the clone, and that is told as what it is. What failed (with
-  the end of the output, where the gate ended by itself and named no step), whether it passed then, the commits since
-  the last full pass and the files all was printed to go to the repository's session by `<tell> linux|macos --from
-  one-gate <repository> <text>`, the system whose gate it is about, once for the same steps in `toldAgainAfter` in
+- After a failure what failed runs once more ("Where each try runs", below). What failed (with the end of the output,
+  where the gate ended by itself and named no step), whether it passed then, the commits since the last full pass and the
+  files all was printed to go to the repository's session by `<tell> linux|macos --from one-gate <repository> <text>`,
+  the system whose gate it is about, once for the same steps in `toldAgainAfter` in
   Sources/OneGateBackground/Schedule.swift. `<tell>` ends with 0 where the session has the
   message, with 3 where it sent nothing, and with any other status where it does not know (its messenger gave no answer
   in time, its connection broke), its words saying where to look. A message is sent again at each look where `<tell>`
@@ -1588,8 +1584,8 @@ lacking is no failure of the commit:
 
 With no Swift on the `PATH` none of this is come to, and it ends the same way. All that the gate prints goes into files
 of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift, named as each run begins, each with a file `<name>.stopped`
-beside it in which the gate says where it stopped, by which this run judges its end. After a failure the failed
-steps run once more, as after `one-gate test-main`'s, and that second try records no pass either. The end of what each
+beside it in which the gate says where it stopped, by which this run judges its end. After a failure what failed runs once
+more ("Where each try runs", below). The end of what each
 run printed comes first, so that a program that keeps the last lines alone has all that is to be known: what failed each
 time, what is wanted, where it is noted, the commits since the last pass noted, and the files with the whole output.
 That line begins with `All it printed: `, and stands at every end once a run began, a pass too; the output before it may
@@ -1616,6 +1612,31 @@ refused it, by the words of `LookBeforeTheParts` in Sources/OneGate/LookBeforeTh
 (`gate: stopped at the standard, before its first part, with exit status 1`); of one refused after its last part it
 writes why, by the words of `StopAfterTheParts` in Sources/OneGate/WhereAGateStopped.swift, and its exit status, and no
 path; of one that ended at none of these, that and its exit status alone.
+
+#### Where each try runs
+
+A whole gate that nobody watches, `--unattended`'s and `one-gate test-main`'s, is tried twice where the first try fails, and
+once where that came to its bound.
+
+| system | the first try, of every step | the second try, of what failed |
+| --- | --- | --- |
+| Linux | in a container of `one-gate.Dockerfile` | in another, made as the first one's, its image built anew |
+| macOS | in the checkout | in the checkout, as the first left it |
+
+- The second is of each step that failed, whatever its `"reads"` and `"only-in-all"` say, or of every step where the
+  first does not tell which are to run (`stepsToRunAgain` in Sources/OneGate/WhereAGateStopped.swift): a check ended it,
+  so that some steps did not run, or it ended before its first part. Beside a step that failed, each check of its part
+  runs, the steps it needs, and what `one-gate test` never leaves out.
+- On Linux no try runs on the machine itself, as what the machine has by chance would make a step pass there that fails
+  for each who has the commit alone: a package that `one-gate.Dockerfile` does not install fails both. Where no
+  container could be made, the second try asks docker for one again. It finds nothing that the first one built, so a
+  build that failed begins from nothing.
+- The second records no pass, of a step or of the whole, as one that comes after a failure is left to chance, and says so
+  (Sources/OneGate/SecondTry.swift). A step that fails in it is recorded in the clone as failed, so that `one-gate test`
+  runs it until it passed. That run is on the machine itself: a step that passes by it and fails in both tries needs what
+  the machine has, and `one-gate test --all` alone shows it again.
+- It runs nothing where a pass of every step for the same files was recorded since the first try began, as by a run in
+  another worktree of the clone, and that is told as what it is.
 
 #### Whose a failure is
 

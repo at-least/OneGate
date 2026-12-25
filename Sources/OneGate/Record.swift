@@ -277,6 +277,8 @@ func runGate(
     let status =
       switch run {
       case .all: try runAll(parts, in: repository, secondTry: secondTry, say: say)
+      case .changed where secondTry?.isInANewContainer == true:
+        try runAgain(parts, in: repository, secondTry: secondTry, since: began, say: say)
       case .changed:
         try runChanged(parts, in: repository, secondTry: secondTry, since: began, say: say)
       case .traced(let file): try runTraced(parts, in: repository, notedIn: file, say: say)
@@ -778,11 +780,62 @@ private func runChanged(
       program: try hashOfTheProgram.get(),
       recordingPasses: secondTry == nil)
     : nil
-  let ran = try runParts(
-    parts,
+  let last: String
+  if let pass {
+    let commit = pass.commit.prefix(12)
+    last =
+      pass.after == 0
+      ? "\(commit), HEAD, is the last commit every step passed for"
+      : "\(pass.after) commits since \(commit), the last one every step passed for"
+  } else {
+    // the steps that ran are why this line is read, so it says that it is of the time before them
+    last =
+      "before this run no commit of \(look.among) had every step passed for it on this system"
+      + (look.saidOfTheLastBefore ?? "")
+  }
+  return try runSteps(
+    of: parts,
     running: unrecorded == nil
       ? .changed(sinceLastPass: since, runningAgain: Set(failed)) : .all(sinceLastPass: []),
-    files: files, root: repository.root, passes: passes, say: say)
+    whichFailedBefore: failed, files: files, in: repository, passes: passes, since: began,
+    endingWith: last, say: say)
+}
+
+/// The second try of the steps that failed in a container, in a new one (`SecondTry.isInANewContainer`). No pass is looked
+/// for, as the machine did that, and this copy of the clone has none of the first try's.
+private func runAgain(
+  _ parts: [Part], in repository: Repository, secondTry: SecondTry?, since began: FilesAsARunBegan?,
+  say: @escaping (Line) -> Void
+) throws -> Int32 {
+  let failed = secondTry?.steps ?? []
+  let (tree, untrusted) = try repository.writeTree()
+  secondTry?.sayWhatItIs(say)
+  let unrecorded = try whyNoPassIsRecorded(untrusted)
+  if let (why, fix) = unrecorded {
+    say(.passed("gate: which steps fail is not recorded, as \(why)\(fix)"))
+  }
+  let passes =
+    unrecorded == nil
+    ? try StepPasses(
+      of: tree, in: repository, on: systemAndSwift(of: try toolchain()),
+      asking: VersionsOfTools(root: repository.root), program: try hashOfTheProgram.get(),
+      recordingPasses: false)
+    : nil
+  return try runSteps(
+    of: parts, running: .again(steps: Set(failed)), whichFailedBefore: failed,
+    files: try repository.files(), in: repository, passes: passes, since: began,
+    endingWith: "each step that failed in the first try passed", say: say)
+}
+
+/// Runs the parts as `running` says, records how their steps ended and says how the run did, by a last line that ends with
+/// `last` where it passed: no pass where one of the steps `failed` did not run.
+private func runSteps(
+  of parts: [Part], running: StepsRun, whichFailedBefore failed: [String], files: [String],
+  in repository: Repository, passes: StepPasses?, since began: FilesAsARunBegan?,
+  endingWith last: String, say: @escaping (Line) -> Void
+) throws -> Int32 {
+  let ran = try runParts(
+    parts, running: running, files: files, root: repository.root, passes: passes, say: say)
   let lookAtTheFiles = passes.flatMap { keep($0, say: say) }
   // before the last line, which names the steps that failed
   began?.sayWhichChanged(asOf: lookAtTheFiles, say)
@@ -800,19 +853,6 @@ private func runChanged(
         "gate: \(notRun.joined(separator: " ")) failed in the first try and did not run in this one, as no part has such "
           + "a step now, so whether it passes is not known"))
     return 1
-  }
-  let last: String
-  if let pass {
-    let commit = pass.commit.prefix(12)
-    last =
-      pass.after == 0
-      ? "\(commit), HEAD, is the last commit every step passed for"
-      : "\(pass.after) commits since \(commit), the last one every step passed for"
-  } else {
-    // the steps that ran are why this line is read, so it says that it is of the time before them
-    last =
-      "before this run no commit of \(look.among) had every step passed for it on this system"
-      + (look.saidOfTheLastBefore ?? "")
   }
   say(
     .passed(

@@ -531,7 +531,7 @@
 
   /// A step that fails in the container is named by its gate to the one outside, and by that to the run nobody watches,
   /// whose note names it, and no line of the step's that reads like the gate's.
-  /// The second try runs in the clone, by `one-gate test`: a step of a run of all alone too.
+  /// The second try runs in a container of its own: a step of a run of all alone too.
   @Test(arguments: ["", ", \"only-in-all\": true"])
   func anUnattendedRunWhoseStepFailsInItsContainerIsNotedByThatStep(more: String) throws {
     let gate = describedGate([
@@ -555,6 +555,46 @@
       #expect(ran.text.contains("gate: failed at planted/word"), "\(ran.text)")
       let note = try answer(["git", "notes", "--ref=gate-failed", "show", "main"], in: origin)
       // after the system's line and the one that holds a time
+      #expect(note.split(separator: "\n").dropFirst(2) == ["gate: failed at src/unit"], "\(note)")
+    }
+  }
+
+  /// The machine has the program, as a stand-in for a package installed there by chance, and the Dockerfile does not
+  /// install it: the step passes by `one-gate test` here, and fails at both tries of the whole gate, whose second makes a
+  /// container as the first does. The note says that the commit failed, and the last lines what such a step needs.
+  @Test func aPackageTheDockerfileLacksFailsBothTriesThoughTheMachineHasIt() throws {
+    let gate = describedGate([try step("unit", ["jq", "--version"])])
+    try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+      let laidOut = try oneGate("format", in: folder)
+      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      try write(["one-gate.Dockerfile": try image("curl")], in: folder)
+      try commit("a step that needs jq", in: folder)
+      let origin = "\(folder)/../origin"
+      try git(["init", "--quiet", "--bare", origin], in: folder)
+      try git(["remote", "add", "origin", origin], in: folder)
+      for (key, value) in [("user.name", "gate"), ("user.email", "gate@example.com")] {
+        try git(["config", key, value], in: folder)
+      }
+      try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
+      try git(["fetch", "--quiet", "origin"], in: folder)
+      let bin = "\(folder)/../bin"
+      try write(["jq": "#!/bin/sh\necho jq-of-the-machine\n"], in: bin)
+      try run(["chmod", "755", "\(bin)/jq"], output: .ofThisProcess, errors: .ofThisProcess)
+      let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
+      let environment = ProgramEnvironment.ofThisProcess(adding: ["PATH": path])
+      let here = try oneGate("test", in: folder, environment: environment)
+      try requirePassed(here)
+      #expect(here.text.contains("src: unit passed"), "\(here.text)")
+      let ran = try oneGate(
+        "test", "--all", "--note", "--unattended", in: folder, environment: environment)
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(
+        ran.text.components(separatedBy: "src: unit failed").count == 3,
+        "once in each try: \(ran.text)")
+      #expect(
+        ran.text.contains("they need what the machine has and that file does not install"),
+        "\(ran.text)")
+      let note = try answer(["git", "notes", "--ref=gate-failed", "show", "main"], in: origin)
       #expect(note.split(separator: "\n").dropFirst(2) == ["gate: failed at src/unit"], "\(note)")
     }
   }

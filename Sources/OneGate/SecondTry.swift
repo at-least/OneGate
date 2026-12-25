@@ -1,9 +1,10 @@
 import Foundation
 
 /// The second try of a whole gate that failed (`wholeRun`), as the gate that is one is told of it: what failed in the
-/// first. Each step named runs, whatever its `reads`, `only-in-all` and the record say of it. The first may have run in a
-/// container, whose record of the steps is gone with it and is of its own Swift. No pass is recorded, of a step or of the
-/// whole: one that comes after a failure is left to chance, and another run's, recorded meanwhile, is none of this one's.
+/// first. Each step named runs, whatever its `reads`, `only-in-all` and the record say of it. It runs where the first did:
+/// on Linux in a container of its own, made as the first one's was, as what the machine alone has would else make a step pass
+/// that fails for each who has the commit alone. No pass is recorded, of a step or of the whole: one that comes after a
+/// failure is left to chance, and another run's, recorded meanwhile, is none of this one's.
 struct SecondTry: Codable, Equatable {
   /// Those that failed, each as `<part>/<step>`, which `one-gate test` runs. Nil for `one-gate test --all`, where the
   /// first try named no step, or not each step that is to run.
@@ -11,6 +12,9 @@ struct SecondTry: Codable, Equatable {
   /// The passes that the first try began beside, which it ran all the same, as for files that ship from another commit or
   /// for another Swift: with nothing run again they would hide what failed. Nil where the first try ran nothing for them.
   let notCounted: RecordBefore?
+  /// Of the gate in the container of a second try that names steps, told by the one that made the container: what the
+  /// first try recorded of the others is gone with its container, so they are left out as those that did not fail there.
+  let isInANewContainer: Bool
 
   /// The words after `one-gate`.
   var words: [String] { steps == nil ? ["test", "--all"] : ["test"] }
@@ -51,7 +55,11 @@ struct SecondTry: Codable, Equatable {
     let runs =
       steps.map {
         "these steps failed in the first try and run in this one, whatever their reads say: "
-          + "\($0.joined(separator: " ")); the others run as one-gate test runs them"
+          + "\($0.joined(separator: " ")); "
+          + (isInANewContainer
+            ? "the others are skipped, as they did not fail there, but those with no "
+              + "\"\(DescriptionKey.reads.rawValue)\", as what they build may be taken by these"
+            : "the others run as one-gate test runs them")
       } ?? "every step runs"
     say(.passed("gate: no pass is recorded, as \(Self.whyNoPassIsRecorded); \(runs)"))
   }

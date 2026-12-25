@@ -4,8 +4,9 @@ import Foundation
 // here, as the pass such a run gives serves the steps outside it too, so a change of it is counted as one of the steps'
 // own (TableOfCounts.swift, which names what of a container's start is not here).
 
-/// The variables that a run in the container `name` is started with. `told` are the files of its home folder that OneGate
-/// itself writes to for the program that started the run, whose variables no step sees (`variablesOfOneGate`).
+/// The variables that a run in the container `name` is started with. `told` are those by which the program that started the
+/// run tells it of that run alone, as the files of its home folder that it is to write to, which no step sees
+/// (`variablesOfOneGate`).
 package func variablesOfARun(in name: String, home: String, told: [String: String]) -> [String:
   String]
 {

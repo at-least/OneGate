@@ -150,14 +150,13 @@ package func wholeRun(
       end: .failed(at: bound), isNotNoted: false, failures: [failure], logs: [first.log])
   }
   let failed = failure(of: first)
-  // the steps that failed, and of the others those this clone knows no pass of: on Linux the first try ran in a container,
-  // so what a step that failed uses of one that passed may not be built here. A run that named no step is run again too: a
-  // file that is not there and a docker that does not answer end it with the same exit status, and docker may answer by
-  // then. Never with --note: a pass at the second run is left to chance, and GitHub is not to take it as a pass
+  // the steps that failed, where the first try ran: on Linux in a container of their own. A run that named no step is run
+  // again too: a file that is not there and a docker that does not answer end it with the same exit status, and docker may
+  // answer by then. Never with --note: a pass at the second run is left to chance, and GitHub is not to take it as a pass
   let secondTry = SecondTry(
     steps: first.ownStatus == nil ? nil : first.stopped.stepsToRunAgain,
     // one that ran nothing for a pass found no fault in what that pass says
-    notCounted: first.stopped == .atARecordedPass ? nil : recordBefore)
+    notCounted: first.stopped == .atARecordedPass ? nil : recordBefore, isInANewContainer: false)
   let second = try run(
     [oneGate] + secondTry.words + (secondTry.steps == nil ? gives : []),
     [secondTryVariable: try secondTry.value()])
@@ -317,7 +316,7 @@ package func message(
         : run.failures.last?.stopped.needsARunOfAll == true
           ? "one-gate test --all alone is sure to show it again, as a step failed for a file it ships or left a folder that "
             + "cannot be removed, which its lines name. "
-          : "one-gate test runs those steps until they pass. ")
+          : "one-gate test runs those steps until they pass. \(whereATryRunsOnLinux)")
       + "Once the mend is on main, \(teller.onceMended). A mend that makes no commit, of a file "
       + "git ignores or of the machine, is not seen by it: one-gate test --all --note shows whether main passes then."
     wanted = teller.inPlaceOfAMend ?? nothingToMend.map { "\($0) \(noNoteOfAPass)" } ?? mend
@@ -330,6 +329,14 @@ package func message(
     ? printed + told + [commits(), files] : told + [files, commits()] + printed)
     .joined(separator: "\n")
 }
+
+/// What a mend of a step goes by on Linux, where a run by hand of the steps that failed is not made as the tries were; ""
+/// on macOS, where it is.
+private let whereATryRunsOnLinux =
+  GateSystem.current == .linux
+  ? "It runs them on the machine itself, and each try of a whole gate runs in a container of \(containerFile): where they "
+    + "pass by it, they need what the machine has and that file does not install, which one-gate test --all alone shows "
+    + "again. " : ""
 
 /// What is to be mended of a run whose steps each passed and did `why`; `output` is where the reader finds its lines, which
 /// name the file or the folder.

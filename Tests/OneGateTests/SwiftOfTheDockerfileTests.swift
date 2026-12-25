@@ -102,6 +102,34 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
     }
   }
 
+  /// A second try of the steps that failed is given the words of `one-gate test`, which runs on the machine: it goes on to
+  /// docker as a whole run does, and where that does not answer no step runs. In a process of its own, on whose PATH docker
+  /// is put and which is told that it is such a try.
+  @Test func aSecondTryOfTheStepsThatFailedRunsInNoOtherPlaceThanAContainer() async {
+    await #expect(processExitsWith: .success) {
+      try inRepository([containerFile: "FROM swift:6.4.3-trixie\n"]) { folder in
+        try putOnThePath("docker", "exit 1", in: "\(folder)/../bin")
+        let told = SecondTry(steps: ["src/unit"], notCounted: nil, isInANewContainer: false)
+        unsafe setenv(secondTryVariable, try told.value(), 1)
+        let ran = "\(folder)/../ran"
+        var said: [Line] = []
+        let status = gateRun(
+          ["test"], on: [.linux], repository: folder, inAContainer: false,
+          say: { said.append($0) }, privateRepositories: { [] }
+        ) {
+          [
+            Part("src") { (steps) throws(PartStopped) in
+              try steps.step("unit") { try Data().write(to: URL(fileURLWithPath: ran)) }
+            }
+          ]
+        }
+        try #require(status == 1, "\(said)")
+        try #require("\(said)".contains("docker does not answer"), "\(said)")
+        try #require(!FileManager.default.fileExists(atPath: ran), "\(said)")
+      }
+    }
+  }
+
   /// A whole run makes its container from that file, so a pass of files without it is not taken for one of such a run.
   @Test func aTreeThatPassedWithNoDockerfileIsRefusedWithTheFileToWrite() throws {
     try inRepository(["a": "1"]) { folder in

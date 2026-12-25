@@ -9,8 +9,8 @@ private var containersFolder: String { "\(NSHomeDirectory())/.cache/one-gate/con
 /// Where the container has this program: a folder of the PATH docker gives, as a step may run a subcommand of it.
 private let gateInTheContainer = "/usr/local/bin/one-gate"
 
-/// Runs `one-gate test --all` in a container made for this run alone from the repository's `containerFile`, and
-/// answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
+/// Runs `one-gate test --all`, or a second try of the steps it names, in a container made for this run alone from the
+/// repository's `containerFile`, and answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
 /// whatever the machine has.
 ///
 /// It holds a copy of the checkout's files as they are, with the history of its clone and origin's branches, the files
@@ -19,8 +19,10 @@ private let gateInTheContainer = "/usr/local/bin/one-gate"
 /// so a path printed there is one here. What it downloads of Swift packages and what a failed step printed stay on the
 /// machine. A pass is recorded in this clone, as that of a run on the machine is. Where the files fix no Swift
 /// (`whatFixesNoSwift`), a pass recorded of the Swift in the image it built ends the run with no container and no times.
-/// `program` is the file the container is given as this program. Of a second try no pass is recorded in this clone; the
-/// container's copy has one, by which it is known that every part passed, and which is gone with it.
+/// `program` is the file the container is given as this program. Of a second try no pass is recorded in this clone, and each
+/// step that failed is (`takeFailures`): one of every step records its pass in the container's copy, by which it is known
+/// that every part passed, and which is gone with it, and one of the steps it names ends with 0 once each of them passed.
+/// Nothing the first try built is there, as a build that goes on from a failed one may pass with nothing changed.
 func runInAContainer(
   repository: Repository, names: [String], secondTry: SecondTry? = nil,
   program: () throws -> String = { try ownProgramForTheContainer() }, say: @escaping (Line) -> Void
@@ -69,7 +71,9 @@ func runInAContainer(
   {
     return (0, on, nil)
   }
-  secondTry?.sayWhatItIs(say)
+  // one that names steps is said by the gate in the container, which is told them
+  let failedBefore = secondTry?.steps
+  if failedBefore == nil { secondTry?.sayWhatItIs(say) }
   let asked = try ContainerLabels(of: image, repository: repository)
   try inside.writeUsers(of: image, devices: asked.devices)
   try looking(at: .packages) { try inside.fetchPackagesReadWithAKey(say: say) }
@@ -77,7 +81,7 @@ func runInAContainer(
   defer { removeContainer(name, say: say) }
   say(
     .passed(
-      "gate: every step runs in a container of its own, \(name), made from \(containerFile) and gone once it ends"
+      "gate: \(failedBefore == nil ? "every step runs" : "the steps that failed run") in a container of its own, \(name), made from \(containerFile) and gone once it ends"
         + (memoryLimit().map { "; it has \(gigabytes($0)) of memory, as this session has" } ?? "")
         + (asked.boots ? "; it is booted by systemd, with the rights that needs" : "")
         + (asked.devices.isEmpty
@@ -94,8 +98,14 @@ func runInAContainer(
   say(.passed("gate: \(standing.said)"))
   let end = try during("the run in the container \(name)", inside: inside.place) {
     try started(
-      [gateInTheContainer, "test", "--all"], in: name, of: image, inside: inside,
-      standing: standing.words, asked: asked, repository: repository
+      [gateInTheContainer] + (secondTry?.words ?? ["test", "--all"]),
+      told: try failedBefore.map {
+        [
+          secondTryVariable: try SecondTry(steps: $0, notCounted: nil, isInANewContainer: true)
+            .value()
+        ]
+      } ?? [:], in: name, of: image, inside: inside, standing: standing.words, asked: asked,
+      repository: repository
     ).wait(stoppingAfter: containerBound)
   }
   // git is asked for what the run recorded alone, so where it gives no answer a run that failed still ends as it did
@@ -106,11 +116,19 @@ func runInAContainer(
   times?.steps.insert(imageStep, at: 0)
   times?.seconds = seconds(since: began)
   guard end == .exited(0) else {
+    if secondTry != nil { recordFailures(of: copyRead, in: repository, say: say) }
     if case .exited(let status) = end {
       try WhereAGateStopped.read(from: inside.stopped).writeForTheStarter()
       return (status, on, times)
     }
     throw Refused("the container \(name) ended with \(end)")
+  }
+  if failedBefore != nil {
+    say(
+      .passed(
+        "gate: each step that failed in the first try passed in the container, and that is not recorded in this clone, as "
+          + SecondTry.whyNoPassIsRecorded))
+    return (0, on, times)
   }
   let copy: Repository
   let recorded: String?
@@ -151,6 +169,27 @@ func runInAContainer(
   tellOfTheRecord("every part, for the tree \(tree)")
   say(.passed("gate: recorded for the tree \(tree) in this clone too"))
   return (0, on, times)
+}
+
+/// Has the steps that failed in the copy of a second try's container fail in this clone's records too. Where that cannot be
+/// done it is said, and the run ends as it did.
+private func recordFailures(
+  of copy: Result<Repository, any Error>, in repository: Repository, say: (Line) -> Void
+) {
+  do {
+    let failed = try takeFailures(from: try copy.get(), into: repository)
+    if failed.isEmpty { return }
+    say(
+      .passed(
+        "gate: recorded in this clone that \(failed.joined(separator: " ")) failed, so that one-gate test runs "
+          + "\(failed.count == 1 ? "it" : "each") until it passed"))
+  } catch {
+    if isInterrupted { return }
+    say(
+      .failed(
+        "gate: which steps failed in the container is not recorded in this clone, so one-gate test may skip one by a pass "
+          + "of before: \(error)"))
+  }
 }
 
 /// Seconds that docker's service is given to answer a question, which one that works answers at once.
@@ -528,20 +567,21 @@ func standingOfAContainer(cgroupDriver: String, user: uid_t) -> (words: [String]
   )
 }
 
-/// Starts `program` in a new container `name` of `image`, its output this process's. `standing` is what
-/// `standingOfAContainer` answers.
+/// Starts `program` in a new container `name` of `image`, its output this process's. `told` are the variables that tell it
+/// what this run is, and `standing` is what `standingOfAContainer` answers.
 private func started(
-  _ program: [String], in name: String, of image: String, inside: Inside, standing: [String],
+  _ program: [String], told: [String: String], in name: String, of image: String, inside: Inside,
+  standing: [String],
   asked: ContainerLabels, repository: Repository
 ) throws -> Running {
   let home = NSHomeDirectory()
   let user = "\(getuid()):\(getgid())"
   var variables = variablesOfARun(
     in: name, home: home,
-    told: [
+    told: told.merging([
       placeVariable: "\(home)/\(Inside.placeInHome)",
       whereItStoppedVariable: "\(home)/\(Inside.stoppedInHome)",
-    ])
+    ]) { $1 })
   var volumes = [
     "\(inside.home):\(home)", "\(inside.checkout):\(repository.root)",
     "\(inside.failures):\(inside.failures)",
