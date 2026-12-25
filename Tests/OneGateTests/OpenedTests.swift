@@ -310,10 +310,12 @@ private func what(_ line: String) throws -> Opened.What? {
 }
 
 #if os(Linux)
-  /// Programs side by side, of which each opens a file that is not there too: `eachOpened` reads no half of a call.
+  /// Programs side by side, of which each opens a file that is not there too: `eachOpened` reads no half of a call. The
+  /// folder's name holds the names of the calls that start a process, as a checkout's may, and keeps no other call by that.
   @Test(.startsAStrace) func theLogHoldsWholeEachCallThatWasDone() throws {
     try inFolder { folder in
-      let root = try answer(["realpath", folder])
+      let root = try answer(["realpath", folder]) + "/clone-and-fork"
+      try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: false)
       try createIfMissing("\(root)/a")
       let log = "\(root)/log"
       let script = "for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do cat a none & done; wait"

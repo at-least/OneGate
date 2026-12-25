@@ -186,13 +186,15 @@ func eachOpened(inLog file: String, _ see: (Opened) throws -> Void) throws {
 /// that keeps the lines `eachOpened` reads. `root` is the repository's folder, by its real path.
 func straceKeeping(in log: String, theFilesOf root: String, scratch: String) throws -> [String] {
   // the first line, which tells the gate's own process; the lines that name a file of the repository, as each library a
-  // program loads has one too; those that tell who started a process; and those of a runner of Swift's tests, wherever it
-  // is. A signal to the group leaves it, as it ends with strace, whose last lines it is to write
+  // program loads has one too; those that tell who started a process, by the call and its bracket, as a path may hold the
+  // call's name; and those of a runner of Swift's tests, wherever it is. A signal to the group leaves it, as it ends with
+  // strace, whose last lines it is to write
   try Data(
     """
     trap '' TERM
     IFS= read -r first && printf '%s\\n' "$first" >"$2"
-    grep -aF -e "$1" -e 'clone' -e 'fork' -e '-test-runner"' -e 'PackageTests.xctest"' >>"$2" || [ $? = 1 ]
+    grep -aF -e "$1" -e ' clone(' -e ' clone3(' -e ' fork(' -e ' vfork(' \\
+      -e '-test-runner"' -e 'PackageTests.xctest"' >>"$2" || [ $? = 1 ]
 
     """.utf8
   ).write(to: URL(fileURLWithPath: "\(scratch)/keep.sh"))
