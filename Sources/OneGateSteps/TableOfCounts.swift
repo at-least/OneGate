@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "9c0f80a7a0e959d23796700e192af25f4fc1b0ecccf26ce857b095a26bc6a10e"
+package let hashOfWhatRunsAStep = "59055a5178efb34385d6170889f8c158b10bfe02b766c6dc941f65e4660c62d8"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "9c0f80a7: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "59055a51: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -102,4 +102,5 @@ package let whyNoOtherCountIsRaised =
   + "a comment on the words of git names one user of them less; "
   + "the checks of a part that list its tests are named for a run by hand, which may ask one alone, and whether an entry runs here is asked in one place: the gate's own run lists the same tests after the same checks; "
   + "an \"xcodebuild-test\" may be given a text by a run by hand, which records no pass, and runs those of its tests that hold it: with none, xcodebuild is given the words it was, and what ran is judged as before; "
-  + "a \"refuse-lines\" says of the files that are no text what it said, by a function that the standard asks too: it refuses the same files and the same lines"
+  + "a \"refuse-lines\" says of the files that are no text what it said, by a function that the standard asks too: it refuses the same files and the same lines; "
+  + "a run of an \"xcodebuild-test\" that is refused tells the words of a failure from the run's record where xcodebuild printed none, and of an exit test that a sandbox kept from running that it was, for which macOS is asked whether OneGate runs in one: which run is refused is as before, and so is how each is started, and two words of its description are read by the standard too"
