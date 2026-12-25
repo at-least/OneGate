@@ -500,7 +500,8 @@ private func refuseEachPush(to origin: String) throws {
       let lines = ran.text.split(separator: "\n").map(String.init)
       let begun = try #require(lines.lastIndex { $0.contains(" did not pass: ") }, "\(ran.text)")
       let end = lines[begun...].joined(separator: "\n")
-      #expect(end.count < 2500, "\(end)")
+      // whatever the length of the folder that the two paths in it are in
+      #expect(end.replacing(sent.home, with: "~").count < 2500, "\(end)")
       var last = end.startIndex
       for part in [
         wanted, "noted on the commit, refs/notes/gate-", "None of the last 1000 commits that this",
@@ -671,9 +672,10 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
     #expect(try unattended.wait() == .signaled(SIGKILL))
     #expect(try other.wait() == .exited(0), "\(said(in: "\(beside)/other"))")
     #expect(said(in: "\(beside)/began") == "unattended\nended\nother\n")
+    // the try is started by the whole path of the program, at which its command may be cut before its other words
     #expect(
       said(in: "\(beside)/other").contains(
-        #/goes on \(\/[^\n]*\/gate-run\.try\.lock\): held since [^\n]*, by [^\n]*one-gate test --all [^\n]*it has been in the step src\/unit/#
+        #/goes on \(\/[^\n]*\/gate-run\.try\.lock\): held since [^\n]*, by [^\n]* in \/[^\n]*\/clone, process [^\n]*it has been in the step src\/unit/#
       ), "\(said(in: "\(beside)/other"))")
   }
 }

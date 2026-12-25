@@ -856,10 +856,11 @@ func twoRunsAtOnceNeverHaveTwoSimulatorsOn(first: String, end: End) throws {
     let second = said(in: "\(state)/second")
     #expect(
       second.contains("\(waits)\(state)/holds-turn/one simulator.lock): held since "), "\(second)")
-    // the first, by where it is and by what it does as the second waits
+    // the first, by where it is and by what it does as the second waits; its command begins with paths, at which it may
+    // be cut
     #expect(
       second.contains(
-        #/, by [^\n]*interrupted-gate simulator [^\n]* it has been in the program sh -c [^\n]*\. A bound/#
+        #/, by [^\n]* in \/[^\n]*, process [0-9]+[^\n]* it has been in the program sh -c [^\n]*\. A bound/#
       ),
       "\(second)")
     #expect(second.contains(/one-gate: waited \d+s for this Mac's turn/), "\(second)")

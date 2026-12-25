@@ -323,10 +323,10 @@ private func names(in folder: String) throws -> [String] {
       let folder = "\(running)/\(try #require(try names(in: running).first, "\(ran.text)"))"
       let why =
         "\(folder)/tmp/mounted: a mount, of which nothing is removed: umount '\(folder)/tmp/mounted'"
+      let left = "the folder \(folder), which cannot be deleted: \(why)"
+      #expect(ran.last.contains(" Left: \(asASignalsLineNames(left)). "), "\(ran.text)")
       #expect(
-        ran.last.contains(" Left: the folder \(folder), which cannot be deleted: \(why). "),
-        "\(ran.text)")
-      #expect(ran.text.contains("\(folder) is not deleted, delete it by hand: "), "\(ran.text)")
+        ran.text.contains("\(folder) is not deleted, delete it by hand: \(why)"), "\(ran.text)")
       #expect(try names(in: folder) == ["tmp"], "\(ran.text)")
       #expect(try names(in: "\(folder)/tmp") == ["mounted"], "\(ran.text)")
       #expect(try String(contentsOfFile: "\(home)/machines/file", encoding: .utf8) == "kept")
@@ -417,6 +417,13 @@ func aSignalLeavesNoRefOfAReviewsNote(at: String) throws {
   }
 }
 
+/// `thing` as the last line of a run that a signal ended names it: cut, where the paths in it are long.
+private func asASignalsLineNames(_ thing: String) -> String {
+  let (kept, isCut) = cutWithoutKeys(
+    thing, to: .firstCharacters(charactersOfAThingASignalsLineNames))
+  return isCut ? "\(kept) …" : kept
+}
+
 /// A ref that git deletes neither before the note is built nor after is named with the command that deletes it: in the last
 /// line of a run a signal ended, and on a line of its own in one that none did.
 @Test(arguments: [true, false])
@@ -439,7 +446,9 @@ func aRefOfAReviewsNoteThatIsLeftIsSaid(isSignalled: Bool) throws {
     let left = "the ref \(ref) of \(root): git update-ref -d \(ref) deletes it"
     #expect(try gitAnswer(["for-each-ref", "--format=%(refname)"], in: folder).contains(ref))
     #expect(
-      isSignalled ? ran.last.contains(" Left: \(left). ") : ran.last == "gate: left \(left)",
+      isSignalled
+        ? ran.last.contains(" Left: \(asASignalsLineNames(left)). ")
+        : ran.last == "gate: left \(left)",
       "\(ran.text)")
   }
 }

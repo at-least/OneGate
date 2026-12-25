@@ -1,5 +1,8 @@
 import Foundation
 
+/// How much of its command a holder says of itself, counted once its keys are told by their kinds.
+package let charactersOfAHoldersCommand = 300
+
 /// Who holds a lock of OneGate's, by the words that the holder itself wrote: `FilesOfALock.theHolder()` answers one for as long as it
 /// lives and holds the lock, and none after.
 struct HolderOfALock: Codable, Equatable, Sendable {
@@ -35,7 +38,8 @@ struct HolderOfALock: Codable, Equatable, Sendable {
   /// This process, which took the lock at `since`.
   static func thisProcess(since: Date, work: Work?) -> HolderOfALock {
     let (command, leavesOut) = cutWithoutKeys(
-      onOneLineWithoutKeys(typedInAShell(wordsOfTheGate)), to: .firstCharacters(300))
+      onOneLineWithoutKeys(typedInAShell(wordsOfTheGate)),
+      to: .firstCharacters(charactersOfAHoldersCommand))
     return HolderOfALock(
       command: leavesOut ? "\(command) …" : command, process: getpid(),
       numbers: numbersOfProcesses(), folder: onOneLineWithoutKeys(folderOfTheGate), since: since,

@@ -11,14 +11,22 @@ private struct Holder: ~Copyable {
   let letGo: String
 }
 
-/// Given once it holds the lock of the gate `name`.
+/// Given once it holds the lock of the gate `name`. Its command is `holding(name)` and then `words`, wherever the checkout and
+/// `folder` lie, as the command that a line tells is cut: its first word and the two files it is given are no paths.
 private func aHolder(of name: String, in folder: String, words: [String] = []) throws -> Holder {
-  let (ready, letGo) = ("\(folder)/ready", "\(folder)/let-go")
   let program = try Running(
-    [try besideTheTests("interrupted-gate"), "holds-lock", name, ready, letGo] + words, in: folder,
-    output: .ofThisProcess, errors: .ofThisProcess)
+    [
+      "bash", "-c", #"exec -a interrupted-gate "$0" "$@""#, try besideTheTests("interrupted-gate"),
+      "holds-lock", name, "ready", "let-go",
+    ] + words, in: folder, output: .ofThisProcess, errors: .ofThisProcess)
+  let ready = "\(folder)/ready"
   try wait { FileManager.default.fileExists(atPath: ready) }
-  return Holder(program: program, process: try #require(Int32(said(in: ready))), letGo: letGo)
+  return Holder(
+    program: program, process: try #require(Int32(said(in: ready))), letGo: "\(folder)/let-go")
+}
+
+private func holding(_ name: String) -> String {
+  "interrupted-gate holds-lock \(name) ready let-go"
 }
 
 private func lockPath(of name: String) -> String {
@@ -57,9 +65,8 @@ private let notSaid = "what holds it has not said who it is, "
       "\(first)")
     #expect(later.hasPrefix("one-gate: still waiting, for "), "\(later)")
     for line in [first, later] {
-      #expect(line.contains(#/[0-9]+s ago, by [^ ]*interrupted-gate holds-lock /#), "\(line)")
-      // the folder as the program has it, where links lead
-      #expect(line.contains(#/ in \/[^ ]+, process /#), "\(line)")
+      // the folder is as the program has it, where links lead
+      #expect(line.contains("s ago, by \(holding(name)) in /"), "\(line)")
       #expect(line.contains(", process \(process)"), "\(line)")
     }
     #expect(
@@ -82,11 +89,41 @@ private let notSaid = "what holds it has not said who it is, "
       lines.append(text($0))
     }
     #expect(try holder.program.wait() == .signaled(SIGKILL))
-    #expect(
-      lines.first?.contains(#/ by [^,]*<a GitHub token>.* in \/[^ ]*\/<a GitHub token>, process /#)
-        == true,
-      "\(lines)")
+    let line = try #require(lines.first)
+    #expect(line.contains(" by \(holding(name)) KEY=<a GitHub token> in /"), "\(line)")
+    #expect(line.contains("/<a GitHub token>, process "), "\(line)")
     #expect(!lines.joined().contains(madeUpToken), "\(lines)")
+  }
+}
+
+/// The key stands across the place where the command is cut: its kind, which is shorter, ends before that place, or is
+/// itself cut there.
+@Test(arguments: [(charactersBeforeTheCut: 20, isKindWhole: true), (6, false)])
+func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
+  charactersBeforeTheCut: Int, isKindWhole: Bool
+) throws {
+  let name = "test-\(UUID().uuidString)"
+  defer { removeTheLock(ofTheGate: name) }
+  try inFolder { folder in
+    let filled =
+      charactersOfAHoldersCommand - charactersBeforeTheCut
+      - "\(holding(name))  KEY=".count
+    let filler = String(repeating: "x", count: filled)
+    let holder = try aHolder(of: name, in: folder, words: [filler, "KEY=\(madeUpToken)", "last"])
+    let process = holder.process
+    var lines: [String] = []
+    try holdTheGateLock(named: name, givingWay: false) {
+      if lines.isEmpty { kill(process, SIGKILL) }
+      lines.append(text($0))
+    }
+    #expect(try holder.program.wait() == .signaled(SIGKILL))
+    let line = try #require(lines.first)
+    let before = " by \(holding(name)) \(filler) KEY="
+    #expect(line.contains("\(before)<a GitHub token>") == isKindWhole, "\(line)")
+    #expect(line.contains("\(before)<a Gi"), "\(line)")
+    #expect(line.contains(" … in /"), "the command is not cut: \(line)")
+    #expect(!showsAnyOfTheToken(line), "\(line)")
+    #expect(!line.contains(madeUpToken.prefix(4)), "\(line)")
   }
 }
 

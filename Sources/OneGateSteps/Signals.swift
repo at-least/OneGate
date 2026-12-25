@@ -433,10 +433,13 @@ package func tellOfWhatIsLeft(_ what: String, later: String = "", say: (Line) ->
   if !isInterrupted { say(.failed("gate: left \(what)\(later)")) }
 }
 
+/// How much a signal's last line tells of each thing it names, counted once its keys are told by their kinds.
+package let charactersOfAThingASignalsLineNames = 600
+
 /// A script among a program's words, or an error, has lines of its own, and may fill pages.
 private func onOneLine(_ text: String) -> String {
   let (line, leavesOut) = cutWithoutKeys(
-    onOneLineWithoutKeys(text), to: .firstCharacters(600))
+    onOneLineWithoutKeys(text), to: .firstCharacters(charactersOfAThingASignalsLineNames))
   return leavesOut ? "\(line) …" : line
 }
 
