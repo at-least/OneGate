@@ -880,31 +880,27 @@ func aKeyIsFoundInACloneOfEachKind(_ kind: KindOfAClone) throws {
   try inRepository(["README.md": "a\n"], ids: kind == .sha256 ? "sha256" : "sha1") { origin in
     try write(["old.txt": key], in: origin)
     try commit("A key", in: origin)
-    let first = try gitAnswer(["rev-parse", "HEAD"], in: origin)
-    try write(["old.txt": "none\n"], in: origin)
-    try commit("None", in: origin)
-    try git(["config", "uploadpack.allowFilter", "true"], in: origin)
-    try git(["config", "uploadpack.allowAnySHA1InWant", "true"], in: origin)
+    let ofTheKey = try gitAnswer(["rev-parse", "HEAD"], in: origin)
+    // of a shallow clone the one commit it holds, which adds all that stands in it
+    if kind != .shallow {
+      try write(["old.txt": "none\n"], in: origin)
+      try commit("None", in: origin)
+    }
     let clone = "\(origin)/../clone"
-    let words =
+    let words: [String]? =
       switch kind {
       case .sha256: ["clone", "--quiet", origin, clone]
       case .borrowing: ["clone", "--quiet", "--shared", origin, clone]
       case .worktree: ["worktree", "add", "--quiet", "-b", "other", clone]
       case .shallow: ["clone", "--quiet", "--depth=1", "file://\(origin)", clone]
-      case .partial: ["clone", "--quiet", "--filter=blob:none", "file://\(origin)", clone]
+      case .partial: nil
       }
     if kind == .worktree {
       try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: origin)
     }
-    try git(words, in: origin)
-    if kind != .shallow {
-      let read = ended(["--commit", first], in: clone)
-      #expect(read.said.contains(", old.txt:1: an Anthropic key"), "\(read)")
-    } else {
-      // the one commit it holds adds all that stands in it
-      #expect(ended(["--commit", "HEAD"], in: clone).status == 0)
-    }
+    if let words { try git(words, in: origin) } else { _ = try partialClone(of: origin) }
+    let read = ended(["--commit", ofTheKey], in: clone)
+    #expect(read.said.contains(", old.txt:1: an Anthropic key"), "\(read)")
     try write(["new.txt": key], in: clone)
     try commit("Another key", in: clone)
     try write(["README.md": key, "more.txt": key], in: clone)
@@ -912,6 +908,38 @@ func aKeyIsFoundInACloneOfEachKind(_ kind: KindOfAClone) throws {
     #expect(refused.contains(", new.txt:1: an Anthropic key\n"), "\(refused)")
     #expect(refused.contains("README.md:1, not committed: an Anthropic key\n"), "\(refused)")
     #expect(refused.contains("more.txt:1, not committed: an Anthropic key\n"), "\(refused)")
+  }
+}
+
+/// A partial clone of `origin`, which holds of its files those alone that are checked out.
+private func partialClone(of origin: String) throws -> String {
+  try git(["config", "uploadpack.allowFilter", "true"], in: origin)
+  try git(["config", "uploadpack.allowAnySHA1InWant", "true"], in: origin)
+  let clone = "\(origin)/../clone"
+  try git(["clone", "--quiet", "--filter=blob:none", "file://\(origin)", clone], in: origin)
+  return clone
+}
+
+/// Which files that a partial clone lacks.
+private func lacking(in clone: String) throws -> [String] {
+  try gitAnswer(["rev-list", "--objects", "--all", "--missing=print"], in: clone)
+    .split(separator: "\n").filter { $0.hasPrefix("?") }.map { String($0.dropFirst()) }
+}
+
+/// The .gitattributes of a commit that a partial clone lacks is asked for, also where the commit does not change it: git
+/// takes one that is not there for none, and the file would be binary.
+@Test func theAttributesThatAPartialCloneLacksAreAskedFor() throws {
+  try inRepository([".gitattributes": "*.bin diff\n"]) { origin in
+    let attributes = try gitAnswer(["rev-parse", "HEAD:.gitattributes"], in: origin)
+    try write(["a.bin": "\u{0}\n\(anthropic.whole)\n"], in: origin)
+    try commit("A key", in: origin)
+    let ofTheKey = try gitAnswer(["rev-parse", "HEAD"], in: origin)
+    try write([".gitattributes": "# none\n", "a.bin": "none\n"], in: origin)
+    try commit("None", in: origin)
+    let clone = try partialClone(of: origin)
+    try #require(try lacking(in: clone).contains(attributes))
+    let read = ended(["--commit", ofTheKey], in: clone)
+    #expect(read.said.contains(", a.bin:2: an Anthropic key"), "\(read)")
   }
 }
 
