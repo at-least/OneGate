@@ -16,7 +16,9 @@
   that notes its pass where it recorded one, by that program's whole path, as a pass counts for the program that gave it
   alone.
 - A version is tagged once `make test` passes on Linux and `make mac`, the gate on the Mac in a copy of the tree,
-  passes: the sources have branches for each system.
+  passes: the sources have branches for each system. Once the tag is pushed, origin's branch `released`, at which
+  GitHub's runs take the gate, is moved to it: where that is forgotten, `one-gate test` refuses the next version, with
+  the commands that move it.
 
 ## On macOS
 
