@@ -72,12 +72,33 @@ enum EndOfATurn: Equatable, Sendable {
 
 /// How far a turn came, told by what makes it as it comes there, by which an error that ends it is known for one that cost no
 /// review, one that lost the end of a review, or one that lost nothing.
-enum StageOfATurn: Sendable {
+enum StageOfATurn: Equatable, Sendable {
   case beforeTheReviewer
   /// Its reviewer is started, or has ended.
   case reviewing
+  /// What came of it, points or an end, is being written on origin, which may have it or not. `isOfAReviewer` is false where
+  /// none was started, as of a range that asks nobody anything or of findings that stood with no note.
+  case writing(isOfAReviewer: Bool)
   /// Its end is on origin.
   case noted
+
+  /// The stage as what came of the turn is written.
+  var asItWrites: StageOfATurn {
+    switch self {
+    case .beforeTheReviewer: .writing(isOfAReviewer: false)
+    case .reviewing: .writing(isOfAReviewer: true)
+    case .writing, .noted: self
+    }
+  }
+
+  /// How a turn ended that an error ended here.
+  var endByAnError: EndOfATurn {
+    switch self {
+    case .beforeTheReviewer, .writing(isOfAReviewer: false): .notBegun
+    case .reviewing, .writing(isOfAReviewer: true): .notNoted
+    case .noted: .failedOnceNoted
+    }
+  }
 }
 
 /// How long a reviewer begins nothing once its quota was found spent, in seconds: a review that is tried costs a sandbox and a

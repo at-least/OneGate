@@ -97,6 +97,41 @@
     return end == .exited(0) ? text : nil
   }
 
+  /// A range that is named is reviewed in the sandbox from a clone with no file checked out, though the default branch moved on
+  /// since, with the history of that range in the reviewer's copy, and is not reviewed a second time.
+  @Test func aRangeThatIsNamedIsReviewedFromACloneWithNoFiles() throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let environment = ProgramEnvironment.ofThisProcess(adding: ["HOME": home])
+      let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
+      try requirePassed(try oneGate("review", "range", in: checkout, environment: environment))
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      _ = try pushed(["kite.txt": "another\n"], "Another kite", in: checkout)
+      let folder = (checkout as NSString).deletingLastPathComponent
+      let clone = "\(folder)/elsewhere"
+      try git(["clone", "--quiet", "--no-checkout", "\(folder)/kite.git", clone], in: folder)
+      try reviewer(
+        """
+        [ "$(cat kite.txt)" = "a kite" ] || { echo "it holds $(cat kite.txt)"; exit 1; }
+        [ "$(git log --format=%s | head -1)" = "Add a kite" ] || { echo "$(git log)"; exit 1; }
+        echo 'Points raised: 0'
+
+        """, in: home)
+      func one() throws -> (end: End, text: String) {
+        try oneGate(
+          "review", "one", "--reviewer", "fake", "range", "\(start)..\(tip)", in: clone,
+          environment: environment)
+      }
+      let (end, text) = try one()
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 0",
+        "\(text)")
+      #expect(try FileManager.default.contentsOfDirectory(atPath: clone) == [".git"])
+      let again = try one()
+      #expect(again.end == .exited(79), "\(again.text)")
+    }
+  }
+
   /// A repository the reviewer reviewed no range of has a start noted on its tip; the range after it is reviewed in a
   /// sandbox given its history cut at the start, in a copy it writes in, without the paths left out, and a folder it writes its
   /// points in; each point is a finding with its regular proofs, one that a proof's own .gitignore matches among them,

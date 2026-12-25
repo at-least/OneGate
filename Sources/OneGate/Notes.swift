@@ -5,10 +5,11 @@ let notesFolder = "refs/notes/gate/"
 /// Each system writes a ref of its own, so that neither's push meets the other's.
 func noteRef(of system: GateSystem) -> String { notesFolder + system.rawValue.lowercased() }
 
-/// `one-gate test --all --note`'s exit status when every step passed and origin has no note of it, as origin did not take it
-/// or git could not read HEAD or the record of the pass: once that is mended the same words note it, but as
-/// `whatNotingAgainDoes` says where the image may have another Swift by then, and no step failed.
-package let passedWithNoNote: Int32 = 75
+/// The exit status where what was asked for was done to its end and origin has no note of it, as origin did not take it or
+/// git could not tell what is to be noted: of `one-gate test --all --note`, each of whose steps passed, so that the same
+/// words note it once that is mended, but as `whatNotingAgainDoes` says where the image may have another Swift by then; and
+/// of `one-gate review one`, whose reviewer was started (`EndOfOneReview`).
+package let doneWithNoNote: Int32 = 75
 
 /// The exit status of `one-gate test --all --note --unattended` where the first run failed as the commit's failure does
 /// (`isOfTheCommit`), and the second passed, or found a pass of every step recorded meanwhile.
@@ -19,8 +20,9 @@ let passedAtTheSecondRunAlone: Int32 = 76
 /// program that starts it asks for no mend of the commit, as it does at 1.
 let notSurelyTheCommits: Int32 = 78
 
-/// The exit status of `one-gate test --all --note --unattended` where no run came to an end, so nothing is known of the
-/// commit and nothing is noted of it.
+/// The exit status where a machine could not do what another program sent it, so that nothing is known of the commit and
+/// nothing is noted of it: of `one-gate test --all --note --unattended`, no run of which came to an end, and of `one-gate
+/// review one`, which started no reviewer (`EndOfOneReview`).
 package let couldNotRun: Int32 = 77
 
 /// What the command that notes a recorded pass (`typedToNoteThePass`) does, said after it as its subject: `noStep`, which

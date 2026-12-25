@@ -240,7 +240,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     "With \(atTheSecond) the first try failed as a commit's failure does, and the second passed.",
     "It is \(atTheSecond) too where the second try ran nothing",
     "With \(notSurelyTheCommits) nothing is wrong with the commit for all that is known",
-    "with \(notJudged) where it could not judge them all, and with \(passedWithNoNote) where it found nothing and origin "
+    "with \(notJudged) where it could not judge them all, and with \(doneWithNoNote) where it found nothing and origin "
       + "did not take its note.",
     "A Linux machine with no `strace` ends it with \(notJudged) and nothing noted",
   ] {
@@ -323,7 +323,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   #expect(
     try rows(under: "| exit status | how it ended | noted on the commit |")
       == [
-        0, passedWithNoNote, 1, passedAtTheSecondRunAlone, notSurelyTheCommits, couldNotRun,
+        0, doneWithNoNote, 1, passedAtTheSecondRunAlone, notSurelyTheCommits, couldNotRun,
       ].map(String.init) + ["128 and a signal's number"])
   #expect(try readme().contains(", or `\(Due.noPass)` where no commit of main has one"))
   for command in [Due.wholeGate, Due.reads] {
@@ -332,6 +332,25 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   for ref in [failuresRef, undecidedFolder, readsRef] {
     #expect(try readme().contains("`\(ref)"), "\(ref)")
   }
+}
+
+/// Another program reads how one review that it sent to a machine ended, by the README's table, and names it by its usages.
+@Test func theREADMESaysHowOneReviewIsNamedAndEachWayItEnds() throws {
+  let rows =
+    EndOfOneReview.allCases.map { "| \($0.status) | \($0.said) |" }
+    + [
+      "| 128 and a signal's number | a signal ended it, and the last lines say what of it is on origin |"
+    ]
+  let table = (["| exit status | how it ended |", "| --- | --- |"] + rows).joined(separator: "\n")
+  #expect(
+    try readme().contains("\n\n\(table)\n\n"),
+    "README.md's table of how one review ends is to be:\n\(table)")
+  let usages = usagesOfOneReview.map { "one-gate review \($0)" }.joined(separator: "\n")
+  #expect(
+    try readme().contains("```\n\(usages)\n```"), "README.md is to name one review as:\n\(usages)")
+  #expect(
+    Set(EndOfOneReview.allCases.map(\.status)).count == EndOfOneReview.allCases.count,
+    "a status says one end")
 }
 
 @Test func theREADMENamesTheDescriptionOfARepositoryThatHasNotMoved() throws {
@@ -451,7 +470,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
 @Test func theWorkflowTriesAgainOnTheStatusOfANoteNotPushed() throws {
   let workflow = try String(
     contentsOf: root.appending(path: ".github/workflows/gate-on-github.yml"), encoding: .utf8)
-  #expect(workflow.contains("if ((status != \(passedWithNoNote))); then break; fi"))
+  #expect(workflow.contains("if ((status != \(doneWithNoNote))); then break; fi"))
 }
 
 /// The hook that README.md shows, run by git at a push: it stops one that publishes a key and one whose commits cannot be

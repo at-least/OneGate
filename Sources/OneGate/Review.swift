@@ -561,16 +561,29 @@ struct ReviewMachineFile {
   static let findingsWanted =
     "\"findings\": \"<the git address of the private repository of findings>\""
 
-  init(home: String) throws {
-    path = "\(home)/\(reviewFileInHome)"
-    let wanted =
-      "write \(path) as a JSON object of \(Self.findingsWanted), and on a machine that reviews "
+  private static func wanted(at path: String) -> String {
+    "write \(path) as a JSON object of \(findingsWanted), and on a machine that reviews "
       + "\"reviewers\": [\(Reviewer.wanted), …], \(MemoryOfReviews.wanted) and \"shown\": [\"<whole path of the machine's tools that a review may "
       + "run>\", …]"
-    let data: Data
-    do throws(NotRead) { data = try bytes(ofFile: path) } catch {
-      throw error.isGone ? Refused("there is no \(path): \(wanted)") : error
+  }
+
+  /// The file as it is written under `home`, which is refused where it is not there or cannot be read.
+  static func written(under home: String) throws -> (path: String, text: Data) {
+    let path = "\(home)/\(reviewFileInHome)"
+    do throws(NotRead) { return (path, try bytes(ofFile: path)) } catch {
+      throw error.isGone ? Refused("there is no \(path): \(wanted(at: path))") : error
     }
+  }
+
+  init(home: String) throws {
+    let file = try Self.written(under: home)
+    try self.init(file.text, at: file.path)
+  }
+
+  /// What `data` says, the bytes of the file `path`, refused where it is not written as it is to be.
+  init(_ data: Data, at path: String) throws {
+    self.path = path
+    let wanted = Self.wanted(at: path)
     // for the line of a mistake, which JSONSerialization does not give
     do { _ = try jsonWithLines(data) } catch {
       throw Refused("\(path):\(error.line): \(error.why)")

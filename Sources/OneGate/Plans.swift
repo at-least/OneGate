@@ -326,18 +326,19 @@ func reviewLines(of commit: String, repository: String) throws -> [String] {
     git(["for-each-ref", "--format=%(refname)", reviewNotesFetched]),
     in: repository
   ).split(separator: "\n")
-  var lines: [String] = []
-  for ref in refs {
-    let note = try answerWhereItPasses(
-      git(["notes", "--ref", String(ref), "show", commit]), in: repository,
-      refused: { refused in
-        // where the commit has no note in the ref
-        guard refused.end != .exited(1) else { return }
-        throw Refused(
-          "the note on \(commit) in \(ref) of \(repository) cannot be read, so whether it is reviewed is not known: "
-            + "\(refused)", end: refused.end)
-      })
-    lines += (note ?? "").split(separator: "\n").map(String.init)
-  }
-  return lines
+  return try refs.flatMap { try linesOfTheNote(on: commit, in: String($0), repository: repository) }
+}
+
+/// Every line of the note of a review that `ref` has on `commit`, none where it has no such note.
+func linesOfTheNote(on commit: String, in ref: String, repository: String) throws -> [String] {
+  let note = try answerWhereItPasses(
+    git(["notes", "--ref", ref, "show", commit]), in: repository,
+    refused: { refused in
+      // where the commit has no note in the ref
+      guard refused.end != .exited(1) else { return }
+      throw Refused(
+        "the note on \(commit) in \(ref) of \(repository) cannot be read, so whether it is reviewed is not known: "
+          + "\(refused)", end: refused.end)
+    })
+  return (note ?? "").split(separator: "\n").map(String.init)
 }

@@ -363,12 +363,26 @@ func saidOfTheParts(of reads: [PathBeingRead]) -> [String] {
   }
 }
 
+/// A part of a path that is read whole as one is named: the path, the commit it is read at, whole, and the part.
+struct NamedPart: Equatable, Sendable {
+  let path: String
+  let commit: String
+  let part: RangePart
+
+  func isOf(_ read: PathBeingRead) -> Bool { read.path == path && read.commit == commit }
+  func isOf(_ turn: PartLine) -> Bool {
+    turn.path == path && turn.commit == commit && turn.part == part
+  }
+}
+
 /// Which open parts may have a turn.
 enum PartsAsked: Equatable {
   /// Those due at that time and not given up, as the timer's run gives them.
   case due(at: Date)
   /// Any, those given up after all others, as someone asks for one now.
   case anyNow
+  /// That one alone, due or not and given up or not, for as long as it is open.
+  case named(NamedPart)
 }
 
 /// Of the open parts that are `asked` for, the one due longest.
@@ -380,6 +394,7 @@ func partDueLongest(_ reads: [PathBeingRead], _ asked: PartsAsked) -> (
     switch asked {
     case .due(let now): !one.part.isGivenUp && one.part.due <= now
     case .anyNow: true
+    case .named(let named): named.isOf(one.read) && named.part == one.part.part
     }
   }
   return due.min { a, b in

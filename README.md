@@ -273,6 +273,9 @@ and which goes with the run ("The temporary folder of a run", below).
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.
   `reviewRange` in Sources/OneGate/RangeRun.swift says each step.
+- `one-gate review one --reviewer <name> …` makes one review that its words name exactly, on any machine that is set up as
+  for the others, for a program that sends each review that is due to one of several, and says by its exit status how it
+  ended ("One review sent to a machine", below).
 
 ### `one-gate.json`
 
@@ -1744,6 +1747,52 @@ that it is (`isOfTheCommit` in Sources/OneGate/FailureNote.swift). The words are
 words or files are refused, with 69 where it could not judge them all, and with 75 where it found nothing and origin did
 not take its note. A Linux machine with no `strace` ends it with 69 and nothing noted, so that another may do it, and so
 does a process that is traced already; on macOS it ends with 1, notes nothing and says to run it on Linux.
+
+### One review sent to a machine
+
+`one-gate review one` is for a program that knows which reviews are due and has each made on one of several machines: that
+one says which and where, and reads the last line, or the exit status, which say the same. `one-gate review plan`, `range`
+and `waiting` (above) are for whoever works on one machine, and look for themselves what is to be reviewed.
+
+```
+one-gate review one --reviewer <name> range <A>[,<A>…]..<B>
+one-gate review one --reviewer <name> plan <commit>
+one-gate review one --reviewer <name> part <path> <commit> <i>-of-<k>
+```
+
+It runs in a clone of the repository, for which one with no files checked out (`git clone --no-checkout <address>`) is
+enough, on a machine as `one-gate review range` needs it. Each commit is given by its whole hash. It fetches origin and
+the notes, looks whether exactly this review is still to be made, makes it as the others do, and ends. It takes no other in
+its place, and judges no time: whoever names a review has seen that it is due.
+
+- A range is still to be made while the reviewer's ranges begin after exactly the commits before the `..`, by its notes,
+  and origin's default branch holds the last commit, which the reviewer has not reviewed. That the branch moved on past it
+  changes nothing.
+- A plan is, while no line of the reviewer for a plan stands on the commit, which a branch of origin holds.
+- A part of a path that is read whole is, while it is open for the reviewer, one that waits until someone asks too.
+
+The notes are fetched again just before anything of the review is written, and again before a push that another one came
+before. Where another machine noted a review of the same
+by then, one that failed too, nothing is written, noted or told, and it ends as one that was no longer to be made. One
+review of a repository by a reviewer is made at a time on a machine, those of the other commands counted.
+
+A failed plan's review is noted at once. A plan's spent quota is noted by nobody: the check of plans takes such a note for
+an answer, so it is for the program that asked each reviewer to note it, once the last has answered.
+
+| exit status | how it ended |
+| --- | --- |
+| 0 | reviewed, and its end is on origin, as is that of a range that asks nobody anything |
+| 79 | no longer to be made |
+| 80 | the reviewer's quota is spent |
+| 81 | the review failed, and the failure is on origin |
+| 82 | reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: the lines before say what to send to whom |
+| 75 | reviewed, but its end is not on origin |
+| 77 | no reviewer was started, as something is missing here, which another machine may have |
+| 1 | the words, or the machine's file as it is written, are refused |
+| 128 and a signal's number | a signal ended it, and the last lines say what of it is on origin |
+
+What the shared code would print of the variables that an entry's `environment` names, a missing one's name too, stands in
+no line of this command, as its lines go to another machine: they name the reviewer and that key.
 
 ### A commit, or a text to publish
 

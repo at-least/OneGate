@@ -399,26 +399,22 @@ extension ReviewTurn {
       switch kind {
       case .plan(let commit):
         let plan = try PlanToReview(commit, in: clone, of: pair.repository)
-        return .answered(
-          try answerOnAPlan(
-            plan, by: reviewer, shown: shown, home: home, unlessNoted: true,
-            bound: times.ofAPlan, reaches: { stage = $0 }, say: say))
+        let answer = try answerOnAPlan(
+          plan, by: reviewer, shown: shown, home: home, .unlessNoted,
+          bound: times.ofAPlan, reaches: { stage = $0 }, say: say)
+        return .answered(answer ?? .finished)
       case .range, .rangeOfNoReviewer:
-        switch try reviewRange(
-          of: clone, by: reviewer, shown: shown, findings: findings, home: home, dueAt: now,
+        let turn = try reviewRange(
+          of: clone, by: reviewer, shown: shown, findings: findings, home: home, .next(dueAt: now),
           startsAReviewer: kind == .range, bound: times.ofARange, reaches: { stage = $0 }, say: say)
-        {
-        case .ended(.failed(_, let why)): return failed(refusal(ofAFailureAs: why))
-        case .ended(.quotaSpent): return .quotaSpent
-        case .ended(.points), .passedOver, nil: return .done
-        }
+        if let why = refusal(ofAFailureOf: turn) { return failed(why) }
+        return turn?.end ?? .done
       case .part:
         let turn = try readNextPart(
           of: clone, by: reviewer, shown: shown, findings: findings, home: home, .due(at: now),
           bound: times.ofARange, reaches: { stage = $0 }, say: say)
         if let why = refusal(ofAFailureOf: turn) { return failed(why) }
-        if case .quotaSpent? = turn?.end { return .quotaSpent }
-        return .done
+        return turn?.endOfTheTurn ?? .done
       }
     } catch {
       // after a signal the points that were not told are said too, as nothing else tells anyone to send them
@@ -426,11 +422,7 @@ extension ReviewTurn {
         say(
           .failed("one-gate review: \(error)\(said(ofWhatFollows: stage, by: times.afterAnError))"))
       }
-      switch stage {
-      case .beforeTheReviewer: return .notBegun
-      case .reviewing: return .notNoted
-      case .noted: return .failedOnceNoted
-      }
+      return stage.endByAnError
     }
   }
 
@@ -438,8 +430,10 @@ extension ReviewTurn {
     let what: String
     let rest: TimeInterval
     switch stage {
-    case .beforeTheReviewer: (what, rest) = ("no reviewer was started", rests.ofNoReview)
-    case .reviewing: (what, rest) = ("the review's end is not on origin", rests.ofALostEnd)
+    case .beforeTheReviewer, .writing(isOfAReviewer: false):
+      (what, rest) = ("no reviewer was started", rests.ofNoReview)
+    case .reviewing, .writing(isOfAReviewer: true):
+      (what, rest) = ("the review's end is not on origin", rests.ofALostEnd)
     case .noted: return "; its end is on origin, so it is not made again"
     }
     return

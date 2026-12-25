@@ -22,6 +22,9 @@ package func inAFolderOfItsOwn(_ words: [String], _ work: () -> Int32) -> Int32 
     } catch {
       if let status = interruptedStatus { return status }
       say(.failed("one-gate: \(error)"))
+      if asksForOneReview(words) {
+        return EndOfOneReview.noReviewerStarted.told(of: "one review", say: { say($0) })
+      }
       return statusWhereNothingRan(words)
     }
   }
@@ -73,6 +76,10 @@ package func oneGate(_ words: [String], in folder: String, home: String) -> Int3
   case "due":
     return saidWhenSignalled { ending { try sayWhatIsDue(rest, from: folder, say: say) } }
   case "private-names": return privateNamesMain(rest, in: folder, say: say)
+  case "review" where asksForOneReview(words):
+    return saidWhenSignalled {
+      reviewOne(Array(rest.dropFirst()), in: folder, home: home, say: { say($0) })
+    }
   case "review":
     return saidWhenSignalled {
       ending {

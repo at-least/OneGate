@@ -123,7 +123,7 @@ func wholeRun(
   _ run: (_ words: [String], _ variables: [String: String]) throws -> GateRun
 ) throws -> WholeRun {
   let first = try run([oneGate, "test", "--all", "--note"], [:])
-  let isNotNoted = first.end == .exited(passedWithNoNote)
+  let isNotNoted = first.end == .exited(doneWithNoNote)
   if first.end == .exited(0) || isNotNoted {
     return WholeRun(end: .passed, isNotNoted: isNotNoted, failures: [], logs: [first.log])
   }

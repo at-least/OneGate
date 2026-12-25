@@ -126,7 +126,7 @@ private let other: GateSystem = GateSystem.current == .linux ? .macOS : .linux
     #expect(gate(["passed", "HEAD"]).status == 1)
     #expect(gate(["systems"]).lines == [.passed("Linux macOS")])
     try FileManager.default.removeItem(atPath: origin)
-    #expect(gate(["test", "--all", "--note"], on: [.current]).status == passedWithNoNote)
+    #expect(gate(["test", "--all", "--note"], on: [.current]).status == doneWithNoNote)
 
     // a commit a push would publish is refused a message whose trailers git does not read
     try git(["init", "--quiet", "--bare", origin], in: folder)

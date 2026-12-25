@@ -915,11 +915,12 @@ private func commitAKey(in folder: String) throws {
 
 /// A program tells by the status alone that a key was found, and takes no kind for a repository's name.
 @Test func theStatusOfAKeyIsOfNothingElse() {
-  let others = [
-    1, privateNameFound, notJudged, passedWithNoNote, passedAtTheSecondRunAlone,
-    notSurelyTheCommits,
-    couldNotRun, notEachLookedAt,
-  ]
+  let others =
+    [
+      1, privateNameFound, notJudged, doneWithNoNote, passedAtTheSecondRunAlone,
+      notSurelyTheCommits,
+      couldNotRun, notEachLookedAt,
+    ] + EndOfOneReview.allCases.map(\.status)
   #expect(!others.contains(keyFound))
 }
 

@@ -652,7 +652,7 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
     try git(["update-ref", "refs/remotes/origin/main", tip], in: folder)
     try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
     #expect(try PlanToReview("HEAD", in: folder, of: "app").commit == tip)
-    let refused = #expect(throws: Refused.self) {
+    let refused = #expect(throws: NoPlanToReview.self) {
       try PlanToReview("nowhere", in: folder, of: "app")
     }
     #expect(refused?.description.hasPrefix("there is no commit nowhere in ") == true)

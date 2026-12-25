@@ -14,6 +14,10 @@ package struct Subcommand: Sendable {
   package let place: Place
 
   init(_ name: String, _ usages: String..., at place: Place = .checkout) {
+    self.init(name, usages: usages, at: place)
+  }
+
+  init(_ name: String, usages: [String], at place: Place) {
     self.name = name
     self.usages = usages.isEmpty ? [""] : usages
     self.place = place
@@ -37,11 +41,13 @@ package let subcommands: [Subcommand] = [
     "reads", "[--give-way] [--note] (runs every check and step of the gate, under strace)"),
   Subcommand("running", at: .anywhere),
   Subcommand(
-    "review", "findings [\(listsNotReviewed)|\(listsNotTakenUp)] [--newest <n>]",
-    "close <id> [<id>…] mended <commit>",
-    "close <id> [<id>…] no-fault \"<why>\"", "close <id> [<id>…] not-taken-up \"<why>\"",
-    "plan <commit>", "range", "waiting \(wordsOfEachClone)",
-    at: .anywhere),
+    "review",
+    usages: [
+      "findings [\(listsNotReviewed)|\(listsNotTakenUp)] [--newest <n>]",
+      "close <id> [<id>…] mended <commit>",
+      "close <id> [<id>…] no-fault \"<why>\"", "close <id> [<id>…] not-taken-up \"<why>\"",
+      "plan <commit>", "range", "waiting \(wordsOfEachClone)",
+    ] + usagesOfOneReview, at: .anywhere),
   Subcommand("shipped", "<folder>"),
   Subcommand("simulator", simulatorWords),
   Subcommand(
@@ -406,7 +412,7 @@ private func noted(
     return 0
   } catch let error as NotNoted {
     say(.failed("gate: \(error)"))
-    return passedWithNoNote
+    return doneWithNoNote
   }
 }
 

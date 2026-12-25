@@ -320,7 +320,7 @@ func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) thr
       ["test", "--all", "--note"], on: [.current], repository: folder, inAContainer: true,
       say: { lines.append($0) }
     ) { [part] }
-    #expect(status == passedWithNoNote, "\(lines)")
+    #expect(status == doneWithNoNote, "\(lines)")
     for said in [
       "gate: the pass is recorded for no tree, as recording it failed: ",
       "gate: how long each step took is kept nowhere, which changes nothing of how the run ended: ",

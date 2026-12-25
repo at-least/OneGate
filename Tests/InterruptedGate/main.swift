@@ -568,7 +568,7 @@ if place == "review-noted" {
   // on HEAD of the folder's checkout
   exit(
     saidWhenSignalled {
-      exitOnError {
+      _ = exitOnError {
         try appendNote(
           ["fake a-model plan 0"], on: "HEAD", of: reviewer,
           in: FileManager.default.currentDirectoryPath, again: "it", answer: nil,

@@ -215,9 +215,6 @@ struct RangeReviewed {
   let answer: String
   let raised: String
 
-  /// `<A>[,<A>…]..<B>`, as its note and its findings name it.
-  var reviewed: String { "\(range.excluded.joined(separator: ","))..\(range.tip)" }
-
   var given: String {
     switch form {
     case .history: "the range's history cut at its first A"
@@ -261,7 +258,7 @@ func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, l
     repository: \(review.repository)
     reviewer: \(review.reviewer.name)
     model: \(review.reviewer.model)
-    reviewed: \(review.reviewed)
+    reviewed: \(review.range.words)
     point: \(point.number) of \(total)
     machine: \(review.machine)
     system: linux
@@ -270,7 +267,7 @@ func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, l
     # \(point.title)
 
     Point \(point.number) of \(total) of the review by \(review.reviewer.name) (\(review.reviewer.model)) of the range \
-    `\(review.reviewed)` of \(review.repository), given \(review.given). The whole answer is on \(review.machine) at \
+    `\(review.range.words)` of \(review.repository), given \(review.given). The whole answer is on \(review.machine) at \
     `\(review.answer)`.
 
     **The reviewer could build and run tests, and the point says what it ran, or that it ran nothing. Check it in the \
@@ -312,7 +309,7 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
     repository: \(review.repository)
     reviewer: \(review.reviewer.name)
     model: \(review.reviewer.model)
-    reviewed: \(review.reviewed)
+    reviewed: \(review.range.words)
     failures: \(failures)
     machine: \(review.machine)
     system: linux
@@ -320,7 +317,7 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
     ---
     # Review failed (\(review.reviewer.name) \(review.reviewer.model)): the range ending at \(tip)
 
-    The review of the range `\(review.reviewed)` of \(review.repository) by \(review.reviewer.name) \
+    The review of the range `\(review.range.words)` of \(review.repository) by \(review.reviewer.name) \
     (\(review.reviewer.model)) failed on \(review.machine) at \(review.raised), its failure \(failures) of a range ending \
     there.
 
@@ -377,6 +374,7 @@ func findingsOfARange(
       let tip = failed.id.dropFirst(ofFailures.count).prefix(12)
       return review.range.commits.contains { $0.hasPrefix(tip) }
     }
-    return points + mended.map { $0.closed(.reviewed(range: review.reviewed), at: review.raised) }
+    return points
+      + mended.map { $0.closed(.reviewed(range: review.range.words), at: review.raised) }
   }
 }

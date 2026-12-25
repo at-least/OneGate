@@ -223,20 +223,24 @@ extension PartUnderReview {
   }
 
   /// The points of a turn written as findings with their proofs, in one commit pushed, each with `line`, the turn's own,
-  /// by which a run that ended before it noted that is completed; none where there is no point.
+  /// by which a run that ended before it noted that is completed; none where there is no point. Given is whether they, and
+  /// the line after them, may be written, which is asked anew for each push.
   func writeFindings(
     of answered: PartAnswered, line: String, findings: String, home: String, folder: String,
-    say: (Line) -> Void
-  ) throws {
+    where mayBeWritten: () throws -> Bool, say: (Line) -> Void
+  ) throws -> Bool {
     guard !answered.given.points.isEmpty else {
       for left in answered.given.leftOut { say(.passed("one-gate review: left out: \(left)")) }
-      return
+      return try mayBeWritten()
     }
-    try withFindings(at: findings, home: home, say: say) { findings in
+    return try withFindings(at: findings, home: home, say: say) { findings in
       let prefix = prefixOfPartFindings(repository, at: read.commit, by: reviewer.name)
+      var isLeft = false
       let pushed = try findings.change(
         nothing: "the turn's findings were not written; its answer is \(answer)", say: say
       ) { standing in
+        isLeft = try !mayBeWritten()
+        if isLeft { return nil }
         let before = try standing.of(repository).compactMap { finding in
           finding.id.hasPrefix(prefix) ? Int(finding.id.dropFirst(prefix.count)) : nil
         }.max()
@@ -252,11 +256,13 @@ extension PartUnderReview {
         return ChangeOfFindings(
           made, proofs: proofs, message: "\(repository) \(words) by \(reviewer.name)")
       }
-      guard let pushed else { return }
-      say(
-        .passed(
-          "one-gate review: \(answered.given.points.count) findings written to \(findings.origin) as \(pushed)"
-        ))
+      if let pushed {
+        say(
+          .passed(
+            "one-gate review: \(answered.given.points.count) findings written to \(findings.origin) as \(pushed)"
+          ))
+      }
+      return !isLeft
     }
   }
 
@@ -339,13 +345,23 @@ struct PartTurn: Equatable {
   let failure: String
   /// Whether the part is given no other turn until someone asks.
   let isGivenUp: Bool
+
+  var endOfTheTurn: EndOfATurn {
+    switch end {
+    case .points: .done
+    case .quotaSpent: .quotaSpent
+    case .failed: .failed
+    }
+  }
 }
 
 /// The next open part of a path of `clone` read by `reviewer`, under its lock, as `reviewRange` reviews a range: its points
 /// written as findings first, then its line noted on the commit the path is read at. One that a spent quota ended before it
 /// had written a point is noted nowhere, as a range is not. Which part is next is looked for once
 /// the lock is held (`partDueLongest`); nil where none is, which is said. A part whose files were left unread by a
-/// `turnsOfAPart`th turn is told to the repository's session. How far it came is told to `reaches`.
+/// `turnsOfAPart`th turn is told to the repository's session. How far it came is told to `reaches`. Of a part that is named
+/// origin's notes are fetched again just before anything is written, as `reviewRange` does with a range: nil where another
+/// machine noted a turn of it by then.
 func readNextPart(
   of clone: String, by reviewer: Reviewer, shown: [String], findings: String, home: String,
   _ asked: PartsAsked,
@@ -355,12 +371,49 @@ func readNextPart(
   let repository = try reviewedName(of: clone)
   return try inTurn(of: reviewer, repository, home: home, say: say) {
     try fetchForReviews(clone, say: say)
-    try noteTheTurnsThatStand(
-      of: clone, repository, by: reviewer, findings: findings, home: home, say: say)
+    // where no part is named, how far the note of such a turn came says nothing of the turn that is had after it
+    let stood = try noteTheTurnsThatStand(
+      of: clone, repository, by: reviewer, findings: findings, home: home, asked,
+      reaches: { if asked.isOfOne { reaches($0) } }, say: say)
     let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
     guard let (read, part) = partDueLongest(reads, asked) else {
-      say(.passed("one-gate review: \(clone) has no part of a path to be read now"))
+      if asked.isOfOne, let stood {
+        say(
+          .passed(
+            "one-gate review: nothing is read, as the turn whose findings stood is that of \(stood.words)"
+          ))
+        return stood
+      }
+      say(
+        .passed(
+          "one-gate review: \(clone) has no part of a path to be read now"
+            + (asked.isOfOne ? ", as the one that is named is not open for \(reviewer.name)" : "")))
       return nil
+    }
+    let before = Set(try linesNoted(by: reviewer.name, in: clone))
+    /// Whether what came of the turn may be written, as `reviewRange` asks it of a range: not of a part that was named, where
+    /// another machine noted a turn of it since then or it is open no more, which is said.
+    func mayBeWritten() throws -> Bool {
+      if case .named(let named) = asked {
+        let (new, isOpen) = try lookingAgain {
+          try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
+          let new = try linesNoted(by: reviewer.name, in: clone).first { line in
+            !before.contains(line) && PartLine(line, of: reviewer.name).map(named.isOf) ?? false
+          }
+          let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
+          return (new, partDueLongest(reads, asked) != nil)
+        }
+        if new != nil || !isOpen {
+          say(
+            .passed(
+              "one-gate review: nothing of the turn is written, as it is to be made no longer: "
+                + (new.map { "another machine noted it meanwhile: \($0)" }
+                  ?? "the part is not open any more")))
+          return false
+        }
+      }
+      reaches(.writing(isOfAReviewer: true))
+      return true
     }
     let raised = try withFindings(at: findings, home: home, say: say) { findings in
       try findings.of(repository).filter {
@@ -384,22 +437,24 @@ func readNextPart(
       try PartLine.written(
         reviewer, part.part, of: read.path, at: read.commit, asked: part.files, end: answered.end)
     }
-    let answered = try withAReviewsFolder(home: home, say: say) { folder in
+    let ended: PartAnswered? = try withAReviewsFolder(home: home, say: say) { folder in
       reaches(.reviewing)
       let answered = try review.answered(
         shown: shown, home: home, folder: folder, bound: bound, say: say)
+      if case .quotaSpent = answered.end, answered.given.points.isEmpty { return answered }
       do {
-        try review.writeFindings(
+        let isWritten = try review.writeFindings(
           of: answered, line: try line(of: answered), findings: findings, home: home,
-          folder: folder, say: say)
-        return answered
+          folder: folder, where: mayBeWritten, say: say)
+        return isWritten ? answered : nil
       } catch {
         try refuseIfInterrupted()
         if error is PushOfNoKnownEnd { throw error }
         // with none of its points kept, the part is read again as it was
-        return review.failed(as: error, hasRun: false)
+        return try mayBeWritten() ? review.failed(as: error, hasRun: false) : nil
       }
     }
+    guard let answered = ended else { return nil }
     if case .quotaSpent = answered.end {
       let hasPoints = !answered.given.points.isEmpty
       say(
@@ -419,10 +474,12 @@ func readNextPart(
     if case .failed(_, _, let files) = answered.end { unread = files }
     try note(
       try line(of: answered), of: part, in: read, leaving: unread, clone: clone, repository,
-      by: reviewer, answer: review.answer, reaches: reaches, say: say)
+      by: reviewer, answer: review.answer, again: asked.command(of: reviewer), reaches: reaches,
+      say: say)
     say(
       .passed("one-gate review: the answer is \(review.answer) (\(seconds(since: began))s)"))
-    try sayWhatIsLeft(of: read, in: clone, by: reviewer, say: say)
+    // of a part that was named, its end is all that is asked for
+    if !asked.isOfOne { try sayWhatIsLeft(of: read, in: clone, by: reviewer, say: say) }
     return PartTurn(
       words: review.words, end: answered.end, failure: answered.failure,
       isGivenUp: unread != nil && part.cutShort + 1 >= turnsOfAPart)
@@ -434,8 +491,8 @@ func readNextPart(
 /// line, again, and so the message, while a line whose message was lost would be told by nobody.
 private func note(
   _ line: String, of part: OpenPart, in read: PathBeingRead, leaving unread: [String]?,
-  clone: String, _ repository: String, by reviewer: Reviewer, answer: String?,
-  reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
+  clone: String, _ repository: String, by reviewer: Reviewer, answer: String?, again: String,
+  reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws {
   var notTold: (any Error)?
   if let unread, part.cutShort + 1 == turnsOfAPart {
@@ -445,26 +502,48 @@ private func note(
     } catch { notTold = error }
   }
   try appendNote(
-    [line], on: read.commit, of: reviewer, in: clone, again: "one-gate review range in \(clone)",
+    [line], on: read.commit, of: reviewer, in: clone, again: "\(again) in \(clone)",
     answer: answer, say: say)
   reaches(.noted)
   say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
   if let notTold { throw notTold }
 }
 
-/// Notes each turn whose findings stand with no line of it, as a run ended between its two pushes: each finding holds the line.
+extension PartsAsked {
+  fileprivate var isOfOne: Bool { if case .named = self { true } else { false } }
+
+  /// Whether a turn that stands with no note is noted: each is, but where one part is named.
+  fileprivate func takes(_ turn: PartLine) -> Bool {
+    if case .named(let named) = self { named.isOf(turn) } else { true }
+  }
+
+  /// What is run again for a turn whose note origin did not take.
+  fileprivate func command(of reviewer: Reviewer) -> String {
+    guard case .named(let named) = self else { return "one-gate review range" }
+    return NamedReview(reviewer: reviewer.name, kind: .part(named)).command
+  }
+}
+
+/// Notes each turn whose findings stand with no line of it, as a run ended between its two pushes: each finding holds the
+/// line. Where one part is named, that one's turns alone, by the notes fetched again once the findings are read. Given is one
+/// that finished its part.
 private func noteTheTurnsThatStand(
   of clone: String, _ repository: String, by reviewer: Reviewer, findings: String, home: String,
-  say: (Line) -> Void
-) throws {
-  let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
-  guard !reads.isEmpty else { return }
+  _ asked: PartsAsked, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
+) throws -> PartTurn? {
+  var reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
+  guard !reads.isEmpty else { return nil }
   let standing = try withFindings(at: findings, home: home, say: say) { try $0.of(repository) }
+  if asked.isOfOne {
+    try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
+    reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
+  }
   let noted = Set(try linesNoted(by: reviewer.name, in: clone))
   var added: Set<String> = []
+  var finished: PartTurn?
   for finding in standing where finding["kind"] == "path" && finding["reviewer"] == reviewer.name {
     guard let line = finding["note"], !noted.contains(line), added.insert(line).inserted,
-      let turn = PartLine(line, of: reviewer.name),
+      let turn = PartLine(line, of: reviewer.name), asked.takes(turn),
       let read = reads.first(where: { $0.path == turn.path && $0.commit == turn.commit }),
       let part = read.open.first(where: { $0.part == turn.part })
     else { continue }
@@ -478,12 +557,22 @@ private func noteTheTurnsThatStand(
       case .failed(_, .all?): part.files
       default: nil
       }
+    reaches(.writing(isOfAReviewer: false))
     try note(
       line, of: part, in: read, leaving: unread, clone: clone, repository, by: reviewer,
-      answer: nil,
-      say: say)
+      answer: nil, again: asked.command(of: reviewer), reaches: reaches, say: say)
+    if case .points(let count) = turn.end {
+      finished = PartTurn(
+        words:
+          "part \(turn.part.index) of \(turn.part.of) of \(turn.path) at \(turn.commit.prefix(12))",
+        end: .points(count), failure: "", isGivenUp: false)
+    } else {
+      // the part is open, and has another turn
+      reaches(.beforeTheReviewer)
+    }
   }
   if !added.isEmpty { try fetchForReviews(clone, say: say) }
+  return finished
 }
 
 /// Says how much of `read` is open once a turn of it is noted.

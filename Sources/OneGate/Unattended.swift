@@ -118,7 +118,7 @@ private func whatItCameTo(_ run: WholeRun, _ ready: Ready) -> (said: String, sta
   }
   switch run.end {
   case .passed where run.isNotNoted:
-    return ("\(beginning) passed every step, and origin has no note of it", passedWithNoNote)
+    return ("\(beginning) passed every step, and origin has no note of it", doneWithNoNote)
   case .passed:
     return (
       "\(beginning) passed every step, and origin has the note of it, \(noteRef(of: .current))", 0
@@ -237,7 +237,7 @@ private func commitsSinceAPass(to commit: String, in repository: Repository) thr
 
 /// `one-gate reads --note`: a look, and that it was noted on the commit in `readsRef`, by which `one-gate due` knows when
 /// the next is due. It is noted whatever the look found, but for one that a signal or an error of its own ended, and
-/// ends as the look does; one that found nothing and could not be noted ends with `passedWithNoNote`.
+/// ends as the look does; one that found nothing and could not be noted ends with `doneWithNoNote`.
 func notingTheLook(
   in repository: Repository, say: (Line) -> Void, _ look: () throws -> Int32
 ) throws -> Int32 {
@@ -273,5 +273,5 @@ func notingTheLook(
       "gate: origin has no note of this look at the reads, so one-gate due names it again: \(refusal)"
     ))
   let status = try ended.get()
-  return status == 0 ? passedWithNoNote : status
+  return status == 0 ? doneWithNoNote : status
 }
