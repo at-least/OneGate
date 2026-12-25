@@ -215,6 +215,32 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
+  /// `run --name` of docker's is what the gate stands in, and is ended here by a signal, once the gate in it has said its
+  /// place: the refusal says which step it stood in, and what bounds that alone.
+  @Test func aContainerThatIsEndedIsToldWithTheStepItStoodIn() throws {
+    let ended = docker.replacing(
+      "kill -TERM $PPID",
+      with: """
+        for word; do
+          case $word in
+            *:"$home") mkdir -p "${word%:*}/.cache/one-gate"
+              printf 'in the step app/unit' >"${word%:*}/.cache/one-gate/place" ;;
+          esac
+        done
+        kill -KILL $$
+        """)
+    try besideStandIns(["docker": ended], files: ["one-gate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      try write(["cgroup-driver": "systemd"], in: home)
+      let ran = try run("whole-run-in-a-container")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(
+        ran.text.contains(" ended with signal 9, as its gate was in the step app/unit: "),
+        "\(ran.text)")
+      #expect(ran.text.contains("\"stops-after\""), "\(ran.text)")
+    }
+  }
+
   /// An image that is to be booted by systemd and holds none, by docker's own words of the start, or one whose /sbin/init
   /// ends at once: each is refused with what the image needs.
   @Test(arguments: [

@@ -171,10 +171,16 @@ private func booted(_ udid: String, say: (Line) -> Void) throws -> String {
   let state = try stateOf(udid, say: say)
   guard state == simulatorOn else {
     throw Refused(
-      "simctl bootstatus -b answered that \(udid) is up, and simctl lists it as \(state)")
+      "simctl bootstatus -b answered that \(udid) is up, and simctl lists it as \(state)\(whereASimulatorsEndIsTold)"
+    )
   }
   return udid
 }
+
+/// Ends the refusal of a simulator that is not as it was asked for: OneGate knows no fix of what CoreSimulator does.
+private let whereASimulatorsEndIsTold =
+  ": no fix is known, so look at the end of ~/Library/Logs/CoreSimulator/CoreSimulator.log for what CoreSimulator says of it, "
+  + "and for a program that shuts every simulator down (simctl shutdown all), then run the gate again"
 
 private let simulatorOn = "Booted"
 
@@ -338,7 +344,8 @@ private func waitUntilOff(_ udid: String, say: (Line) -> Void) throws -> ListedS
     }
     sleep(1)
   }
-  throw Refused("the simulator \(udid) is not off a minute after simctl shutdown")
+  throw Refused(
+    "the simulator \(udid) is not off a minute after simctl shutdown\(whereASimulatorsEndIsTold)")
 }
 
 /// Whether its processes came to use under half a CPU second a second, twice in a row, within 60 looks: one first
@@ -363,7 +370,8 @@ private func cpuSecondsUsed(by udid: String) throws -> Double {
   let listed = try answer(["ps", "-axww", "-o", "pid=,ppid=,time=,command="])
   guard let used = cpuSecondsUsed(by: udid, listed: listed) else {
     throw Refused(
-      "the simulator \(udid) went off while it was waited for: no launchd_sim of it runs")
+      "the simulator \(udid) went off while it was waited for: no launchd_sim of it runs\(whereASimulatorsEndIsTold)"
+    )
   }
   return used
 }

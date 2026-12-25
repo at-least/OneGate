@@ -120,3 +120,15 @@ private let workflow = [gateWorkflow: gateWorkflowToWrite]
     }
   }
 }
+
+@Test func aFileThatDoesNotSayWhereAGateStoppedIsRefusedWithWhatToLookFor() throws {
+  try inFolder { folder in
+    try write(["stopped": "a step's own words"], in: folder)
+    let refused = #expect(throws: Refused.self) {
+      try WhereAGateStopped.read(from: "\(folder)/stopped")
+    }
+    let said = "\(try #require(refused))"
+    #expect(said.contains("look for a step that writes over it"), "\(said)")
+    #expect(said.hasSuffix("It holds: a step's own words"), "\(said)")
+  }
+}

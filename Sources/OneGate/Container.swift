@@ -136,7 +136,11 @@ func runInAContainer(
       try WhereAGateStopped.read(from: inside.stopped).writeForTheStarter()
       return (status, on, times)
     }
-    throw Refused("the container \(name) ended with \(end)")
+    throw Refused(
+      "the container \(name) ended with \(end)\(try saidOfThePlace(in: inside.place)): where that is a step that ran for too "
+        + "long, give its entry in \(descriptionFile) a \"\(DescriptionKey.stopsAfter.rawValue)\", which ends its program "
+        + "alone and tells what it printed; where it is not, look at docker events and at the kernel's log (journalctl -k) for what "
+        + "ended it, as no fix is known")
   }
   if failedBefore != nil {
     say(

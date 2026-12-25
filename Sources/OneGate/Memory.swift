@@ -11,14 +11,20 @@ func freeMemory() throws -> Int {
     guard let kilobytes = said.firstMatch(of: /MemAvailable: +([0-9]+) kB/).flatMap({ Int($0.1) })
     else {
       throw Refused(
-        "/proc/meminfo has no MemAvailable: "
+        "/proc/meminfo has no MemAvailable, by which a run waits for the memory it begins with: each kernel since Linux 3.14 "
+          + "writes it, so look at what stands in the file's place here, a container's or a sandbox's own. It holds: "
           + cutWithoutKeys(said, to: .firstCharacters(300)).text)
     }
     return kilobytes << 10
   #else
     let said = try answer(["memory_pressure", "-Q"])
     guard let free = said.firstMatch(of: /free percentage: ([0-9]+)%/).flatMap({ Int($0.1) })
-    else { throw Refused("memory_pressure -Q told no free percentage: \(said)") }
+    else {
+      throw Refused(
+        "memory_pressure -Q told no line \"free percentage: <number>%\", by which a run waits for the memory it begins with: run "
+          + "it by hand; where this macOS words that line otherwise, OneGate has to read the new words, as no other fix is "
+          + "known. It told: \(cutWithoutKeys(said, to: .firstCharacters(300)).text)")
+    }
     return Int(ProcessInfo.processInfo.physicalMemory) / 100 * free
   #endif
 }

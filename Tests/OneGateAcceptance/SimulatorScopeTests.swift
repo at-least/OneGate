@@ -506,6 +506,7 @@ private func plantASettled(in state: String) throws {
   }
   let said = /simctl bootstatus -b answered that id-[0-9]+ is up, and simctl lists it as Shutdown/
   #expect(ran.text.contains(said), "\(ran.text)")
+  #expect(ran.text.contains("look at the end of ~/Library/Logs/CoreSimulator/"), "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")
   #expect(ran.end != .exited(0), "\(ran.text)")
   #expect(!ran.text.contains("given off"), "\(ran.text)")

@@ -370,7 +370,9 @@ package func whileWriting<Made>(
   let what = "the folder one-gate format writes in"
   let descriptor = unsafe open(repository, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
   guard descriptor >= 0 else {
-    throw Refused("cannot open \(what), \(repository): \(systemsWords())")
+    throw Refused(
+      "cannot open \(what), \(repository): \(systemsWords()): look at ls -ld \(quotedForTheShell(repository)), as this user has "
+        + "to be allowed to read it")
   }
   defer { close(descriptor) }
   let isAlone = lock(descriptor, LOCK_EX | LOCK_NB) == 0
@@ -390,11 +392,14 @@ package func whileWriting<Made>(
 /// What comes by a lock's `.waiting`.
 private let whichAWaitIsSeen = "which a run that gives way sees that another waits"
 
-/// `use` is what comes by it, as a refusal says it after "by".
+/// `use` is what comes by it, as a refusal says it after "by". `fix` ends that, after what mends the file itself.
 private func opened(_ path: String, by use: String, fix: String = "") throws -> Int32 {
   let descriptor = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {
-    throw Refused("cannot open \(path), by \(use): \(systemsWords())\(fix)")
+    let why = systemsWords()
+    throw Refused(
+      "cannot open \(path), by \(use): \(why)\(fix.isEmpty ? ": look at ls -ld \(quotedForTheShell(path)) \(quotedForTheShell(folderHolding(path))), as this user has to be allowed to write it" : fix)"
+    )
   }
   return descriptor
 }
@@ -406,7 +411,9 @@ private func takesAtOnce(_ descriptor: Int32, _ lock: Int32, _ path: String, by 
   if flock(descriptor, lock | LOCK_NB) == 0 { return true }
   guard errno == EWOULDBLOCK else {
     throw Refused(
-      "cannot take \(path), by \(use): \(systemsWords())")
+      "cannot take \(path), by \(use): \(systemsWords()): look at the file system it is on (df \(quotedForTheShell(path))), as one "
+        + "that gives no lock (flock), as some mounted over a network do, holds no gate's: use a clone on another"
+    )
   }
   return false
 }

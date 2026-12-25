@@ -75,6 +75,16 @@ struct HolderOfALock: Codable, Equatable, Sendable {
   }
 }
 
+/// Where a gate that has ended stood, by the `file` it said its place in: `, as its gate was in the step app/unit`, and what
+/// the one that it started itself said.
+package func saidOfThePlace(in file: String) throws -> String {
+  guard let place = try textIfThere(ofFile: file) else {
+    return ", before its gate said what it was doing"
+  }
+  let work = HolderOfALock.Work(text: place, since: Date(), inside: placeFurtherIn(than: file))
+  return ", as its gate was \(onOneLineWithoutKeys(place))\(work.saidInside)"
+}
+
 private let numbersNotKnown = "not known"
 
 /// What `numbersOfProcesses` answers outside every container and sandbox: on Linux the kernel gives the machine's first set

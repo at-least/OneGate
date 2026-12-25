@@ -46,8 +46,10 @@ enum WhereAGateStopped: Codable, Equatable {
       return try JSONDecoder().decode(Self.self, from: data)
     } catch {
       throw Refused(
-        "\(file) does not say where a gate of OneGate \(oneGateVersion) stopped: "
-          + String(decoding: data, as: UTF8.self))
+        "\(file) does not say where a gate of OneGate \(oneGateVersion) stopped, and that gate alone writes it: look for a "
+          + "step that writes over it or a gate of another version (one-gate --version) that ran in its place, as no fix is known. "
+          + "It holds: \(cutWithoutKeys(String(decoding: data, as: UTF8.self), to: .firstCharacters(300)).text)"
+      )
     }
   }
 

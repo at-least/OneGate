@@ -111,7 +111,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
         [.posixPermissions: 0o555], ofItemAtPath: "\(folder)/locked")
     }
   } throws: {
-    "\($0)".hasPrefix("\(kept) cannot be removed: ")
+    "\($0)".hasPrefix("\(kept) cannot be removed: ") && "\($0)".contains("then rm -rf '\(kept)'")
   }
   try removeWhatWasKept(kept)
 }
