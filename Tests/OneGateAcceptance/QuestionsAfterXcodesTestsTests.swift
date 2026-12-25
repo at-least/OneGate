@@ -167,10 +167,11 @@ private struct Seconds {
   var forAReport = secondsUntilATestGivesUp
 }
 
-/// Runs the "xcodebuild-test" on the stand-ins, its entry saying `more`.
+/// Runs the "xcodebuild-test" on the stand-ins, its entry saying `more`, by a OneGate that takes itself for one in a sandbox
+/// where `inASandbox` says so.
 private func run(
   _ planted: [String: String], seconds: Seconds = Seconds(), and moreSteps: String = "",
-  saying more: String = "", filter: String? = nil
+  saying more: String = "", filter: String? = nil, inASandbox: Bool = false
 ) throws -> Ran {
   try inTheKitesRepository(
     programs: [
@@ -191,6 +192,7 @@ private func run(
         "env", "ONE_GATE_STOPPED=\(state)/stopped",
         try besideTheTests("interrupted-gate"), "steps-of-xcodebuild", "\(state)/reports",
         "\(seconds.forTheRecord)", "\(seconds.forAnAnswer)", "\(seconds.forAReport)",
+        "\(inASandbox)",
       ] + (filter.map { [$0] } ?? []), in: folder,
       environment: .ofThisProcess(adding: [
         // by which Foundation finds the home on macOS, and by no HOME
@@ -338,7 +340,8 @@ func aCrashOfAToolThisRunBuiltIsToldThoughEveryTestPassed(built: String) throws 
   #expect(
     ran.says(
       "; where a test means the crash, have it come in an exit test of Swift Testing (#expect(processExitsWith: .failure)), "
-        + "whose report macOS writes elsewhere, or have the program end with a status, where it is a tool of its own"
+        + "whose report macOS writes elsewhere, and in a target that swift test runs where the gate runs in a sandbox too, as "
+        + "xcodebuild runs no exit test in one; or have the program end with a status, where it is a tool of its own"
     ),
     "\(ran.text)")
 }
@@ -450,7 +453,7 @@ private func crash(in symbol: String = "steps(on:)") -> String {
 /// `reports`, each a file by its name.
 private func runOfTestsThatFail(
   _ failures: [String: [String]], reports: [String: String], adding more: [String: String] = [:],
-  seconds: Seconds = Seconds(), and moreSteps: String = ""
+  seconds: Seconds = Seconds(), and moreSteps: String = "", inASandbox: Bool = false
 ) throws -> Ran {
   let cases = ["flies()", "lands()"].map { test in
     let texts = (failures[test] ?? []).map { #"{"name": "\#($0)", "nodeType": "Failure Message"}"# }
@@ -467,7 +470,63 @@ private func runOfTestsThatFail(
       "xcresulttool-does": #"cat "$state/record.json"; exit"#, "written/.keep": "",
       "run-does":
         #"cp "$state/written/"* "$state/reports/" 2>&-; echo "** TEST EXECUTE FAILED **"; exit 65"#,
-    ].merging(written) { $1 }.merging(more) { $1 }, seconds: seconds, and: moreSteps)
+    ].merging(written) { $1 }.merging(more) { $1 }, seconds: seconds, and: moreSteps,
+    inASandbox: inASandbox)
+}
+
+/// Of tests in worker processes xcodebuild prints how each ended alone, and the bundle alone has the words.
+@Test func whatFailedATestIsToldFromTheRecordWhereXcodebuildPrintedNoWordOfIt() throws {
+  let failures = ["flies()": ["Expectation failed: 1 + 1 == 3"], "lands()": ["no wind"]]
+  let ran = try runOfTestsThatFail(failures, reports: [:])
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  let told = """
+    the tests below failed for what the run's record says, as xcodebuild printed no word of it:
+    ✘ Test KiteTests/flies() recorded an issue: Expectation failed: 1 + 1 == 3
+    ✘ Test KiteTests/lands() recorded an issue: no wind
+    xcodebuild ended with exit status 65: mend what the lines above say
+    """
+  #expect(ran.text.contains(told), "\(ran.text)")
+  let printed = try runOfTestsThatFail(
+    failures, reports: [:],
+    adding: [
+      "run-does": """
+      echo "✘ Test flies() recorded an issue at a.swift:6:24: Expectation failed: 1 + 1 == 3"
+      echo "a.swift:9: error: -[KiteTests lands] : no wind"
+      echo "** TEST EXECUTE FAILED **"
+      exit 65
+      """
+    ])
+  #expect(printed.end == .exited(1), "\(printed.text)")
+  #expect(printed.text.contains("error: -[KiteTests lands] : no wind"), "\(printed.text)")
+  #expect(!printed.text.contains("the run's record says"), "\(printed.text)")
+}
+
+/// The test is right wherever the gate runs in no sandbox, and else its host is an app's, so the words differ.
+@Test(arguments: [
+  (true, "OneGate itself runs in one here, "), (false, "OneGate runs in none, so the tests' host "),
+])
+func anExitTestThatXcodeRunsInNoSandboxIsToldAsThatByTheStep(
+  isInASandbox: Bool, whose: String
+) throws {
+  let notRun =
+    #"A system failure occurred: Error Domain=com.apple.XCTestErrorDomain Code=109 \"Exit tests are not supported\""#
+  let never =
+    #"Expectation failed: expected exit status \".failure\", but \".exitCode(EXIT_SUCCESS)\" was reported instead"#
+  let alone = try runOfTestsThatFail(
+    ["flies()": [notRun, never]], reports: [:], inASandbox: isInASandbox)
+  #expect(alone.end == .exited(1), "\(alone.text)")
+  #expect(
+    alone.text.contains(
+      "xcodebuild ended with exit status 65: KiteTests/flies() failed as xcodebuild runs no exit test "
+    ),
+    "\(alone.text)")
+  #expect(alone.text.contains(whose), "\(alone.text)")
+  let beside = try runOfTestsThatFail(
+    ["flies()": [notRun, never], "lands()": ["no wind"]], reports: [:], inASandbox: isInASandbox)
+  #expect(
+    beside.text.contains(
+      "xcodebuild ended with exit status 65: mend what the lines above say; KiteTests/flies() failed as "
+    ), "\(beside.text)")
 }
 
 private let first = "xctest-2126-12-24-140101.ips"

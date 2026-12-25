@@ -401,11 +401,19 @@ is `true` is left out where it is not so.
     where it is told no address ends the gate before any test ran, so it is to start without one; and a build setting
     (`NAME=value`) that `"under"` adds to the run's words is refused, as nothing is built by it. An address found at the
     run goes to the tests as the variable `TEST_RUNNER_<NAME>` of the environment `"under"` starts xcodebuild in, which
-    a test reads as `<NAME>`. The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of
+    a test reads as `<NAME>`. Where a test failed and xcodebuild printed no word of why, as of tests that run in worker
+    processes (`parallelizable` YES in the scheme), the words are told from the result bundle, each with the test's
+    name, in the bound that printed ones have.
+    The bundle of a run it refuses is kept, and one that hangs is refused with the stacks of
     the apps it started. A run whose tests all passed is refused where a process crashed meanwhile that had something of
     its build loaded, as a tool of the tests, or the one that held them as it exited, which macOS's crash report alone
     tells; the refusal names that report. A crash that a test means is refused so too, but not in an exit test of Swift
-    Testing (`#expect(processExitsWith: .failure)`), whose report macOS writes to another folder. How many tests ran is
+    Testing (`#expect(processExitsWith: .failure)`), whose report macOS writes to another folder. xcodebuild runs no
+    exit test in a sandbox, where `swift test` does. A test that failed for that is told with the cause: OneGate's own
+    sandbox, outside which the test holds, or the App Sandbox of the app that holds the tests. So an exit test goes into
+    a target that `swift test` runs, or, where it needs the app, has a condition that skips it in a sandbox, which the
+    refusal gives to copy.
+    How many tests ran is
     said before that is looked for: where nothing tells whether a report is of these tests the run is refused too, but
     not for one that cannot be read and that macOS named for no process of theirs and no program built, which is said;
     and so is a run since whose start macOS dated an old report of a process of the tests' name anew, as it does for the

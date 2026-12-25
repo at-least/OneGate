@@ -680,16 +680,29 @@ private final class DescribedRun {
         "xcodebuild ended with \(end), as \(whose): nothing in this repository is to be mended for it, run it again"
       )
     }
+    func whyItFailed() -> String {
+      let printed = why(output, marks: xcodeMarks)
+      let notPrinted = (try? ran.get().failuresNotPrinted(in: output)) ?? ""
+      if notPrinted.isEmpty { return printed }
+      return
+        "\(printed)\nthe tests below failed for what the run's record says, as xcodebuild printed no word of it:\n"
+        + why(notPrinted, of: "lines of the record")
+    }
     try running.withFix {
-      if let settings { throw refused(why(output, marks: xcodeMarks), settings) }
+      if let settings { throw refused(whyItFailed(), settings) }
       guard end == .exited(0) else {
+        let failed = try? ran.get()
+        let exitTests = failed?.exitTestsNotRun(isInASandbox: questions.isInASandbox)
+        let toMend =
+          failed?.failedForExitTestsNotRunAlone == true ? nil : "mend what the lines above say"
         throw refused(
-          why(output, marks: xcodeMarks),
-          "xcodebuild ended with \(end): mend what the lines above say\(beside)")
+          whyItFailed(),
+          "xcodebuild ended with \(end): "
+            + [toMend, exitTests].compactMap(\.self).joined(separator: "; ") + beside)
       }
       guard !output.contains(startedAgain) else {
         throw refused(
-          why(output, marks: xcodeMarks),
+          whyItFailed(),
           "xcodebuild ended with exit status 0, and it had started the tests' process again after it crashed or stood still: "
             + "mend what the test that ran before the line above does\(beside)")
       }
@@ -699,13 +712,13 @@ private final class DescribedRun {
       } catch {
         // nothing else says what each test came to
         throw refused(
-          why(output, marks: xcodeMarks),
+          whyItFailed(),
           "xcodebuild ended with exit status 0, and its record, which alone says what each test came to, could not be read "
             + "by xcrun xcresulttool: \(error)\nthis tells of no test that failed: run it again")
       }
       time.ran(SlowestSuites(of: whatRan.suites))
       if let refusal = tests.refusal(listed: listed.on, ran: whatRan) {
-        throw refused(why(output, marks: xcodeMarks), "\(refusal)\(beside)")
+        throw refused(whyItFailed(), "\(refusal)\(beside)")
       }
       // before what is asked of the machine, as no answer to that changes how the tests ended
       sayWhatRan(whatRan, listed: listed, of: tests, others: others, named: running.entry.name)
@@ -718,12 +731,12 @@ private final class DescribedRun {
       } catch {
         try refuseIfInterrupted()
         throw refused(
-          why(output, marks: xcodeMarks),
+          whyItFailed(),
           "xcodebuild ended with exit status 0 and every test passed, but \(error)")
       }
       guard crashes.isEmpty else {
         throw refused(
-          why(output, marks: xcodeMarks),
+          whyItFailed(),
           "xcodebuild ended with exit status 0 and every test passed, but what this run built crashed since they began: mend it "
             + "by the stack in macOS's report of it: "
             + crashes.map { "\($0.report.process) (\($0.report.path))" }.joined(separator: ", ")
@@ -731,8 +744,9 @@ private final class DescribedRun {
               ? "; a process that held tests crashed as it exited, so mend what runs then (what atexit was given, a thread that "
                 + "still runs)" : "")
             + "; where a test means the crash, have it come in an exit test of Swift Testing "
-            + "(#expect(processExitsWith: .failure)), whose report macOS writes elsewhere, or have the program end with a "
-            + "status, where it is a tool of its own")
+            + "(#expect(processExitsWith: .failure)), whose report macOS writes elsewhere, and in a target that swift test "
+            + "runs where the gate runs in a sandbox too, as xcodebuild runs no exit test in one; or have the program end "
+            + "with a status, where it is a tool of its own")
       }
     }
   }

@@ -25,10 +25,13 @@ package struct QuestionsAfterXcodesTests: Sendable {
   let secondsForAnAnswer: Int
   /// The seconds a report being written is waited for.
   let secondsForAReport: Int
+  /// Whether OneGate itself runs in a sandbox, by which it is told why an exit test was not run: nil where that is not known.
+  let isInASandbox: Bool?
 
   static let ofThisMachine = QuestionsAfterXcodesTests(
     reports: "\(NSHomeDirectory())/Library/Logs/DiagnosticReports",
-    secondsForTheRecord: programBound, secondsForAnAnswer: 60, secondsForAReport: 60)
+    secondsForTheRecord: programBound, secondsForAnAnswer: 60, secondsForAReport: 60,
+    isInASandbox: OneGateSteps.isInASandbox())
 }
 
 /// The reports macOS wrote since `before` of a crash of a process that had something loaded of `build`. A process

@@ -506,8 +506,10 @@ private func descriptions(of issues: [Int], in lines: [Substring]) -> [Int] {
 /// The lines that hold a mark, the first 60 and the last 20 of them, each issue's description after it, and the last
 /// lines whatever they hold, as a cause no mark names is printed last: 10 beside marked ones, 30 when none is marked.
 /// What is left out is said first. A key in it is told by its kind, read before lines are left out, as a private key's
-/// body without its first line is known for none.
-package func why(_ output: String, marks: [String] = failureMarks) -> String {
+/// body without its first line is known for none. `theLines` is what they are, as that says it.
+package func why(
+  _ output: String, marks: [String] = failureMarks, of theLines: String = "lines printed"
+) -> String {
   let output = withoutKeys(output)
   let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
   let marked = lines.indices.filter { at in
@@ -520,7 +522,7 @@ package func why(_ output: String, marks: [String] = failureMarks) -> String {
   if said.count == lines.count { return output }
   let markedLeft = marked.filter { !shown.contains($0) }.count
   let left =
-    "(\(lines.count - said.count) of the \(lines.count) lines printed are left out, \(markedLeft) of them marked as a "
+    "(\(lines.count - said.count) of the \(lines.count) \(theLines) are left out, \(markedLeft) of them marked as a "
     + "failure's)"
   return ([left] + said).joined(separator: "\n")
 }
