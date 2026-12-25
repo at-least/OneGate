@@ -126,8 +126,8 @@ import Testing
 }
 
 /// A git hook gives its own repository's variables, and a shell of no login may lack swiftly's folder.
-@Test func aStepIsGivenSwiftlysSwiftAndNoVariableOfAGitHook() throws {
-  let variables = gitVariablesOfAHook
+@Test func aStepIsGivenSwiftlysSwiftAndNoVariableThatChangesGitsAnswers() throws {
+  let variables = gitVariablesThatChangeItsAnswers
   let script =
     "{ command -v swift; for v in \(variables.joined(separator: " ")); do eval \"echo $v=\\${$v-UNSET}\"; done; } "
     + ">../said"

@@ -279,7 +279,7 @@ private struct LookForPlaintext {
       let ids = try answer(git(["rev-parse", "--show-object-format"]), in: repository)
         .trimmingCharacters(in: .newlines)
       _ = try answer(
-        git(["init", "--quiet", "--bare", "--template=", "--object-format=\(ids)", bare]),
+        gitThatMakesARepository(.initialized, ["--bare", "--object-format=\(ids)", bare]),
         in: repository)
       try FileManager.default.createDirectory(
         atPath: "\(bare)/objects/info", withIntermediateDirectories: true)

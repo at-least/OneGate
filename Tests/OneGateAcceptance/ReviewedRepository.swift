@@ -5,8 +5,8 @@ import Testing
 
 /// Stands for systemd-run, whose sandbox is MachineTests' to run: it runs the text of the home's file `reviewer`, which
 /// finds the prompt in `$last`, its reviewer's name in `$who`, the repository's in `$of`, and each folder the review gives it
-/// by the path of the machine: `$copy`, `$found`, `$range` and `$part`; `$hosts` is the file of the hosts it closes, empty
-/// where it closes none. One whose last word is true is the look at whether a sandbox starts.
+/// by the path of the machine: `$copy`, `$found`, `$range` and `$part`, and of a plan's `$tree`; `$hosts` is the file of the
+/// hosts it closes, empty where it closes none. One whose last word is true is the look at whether a sandbox starts.
 private let systemdRun = """
   #!/bin/sh
   home=${0%/bin/*}
@@ -18,8 +18,7 @@ private let systemdRun = """
       BindReadOnlyPaths=*:/review/range) range=${last#BindReadOnlyPaths=}; range=${range%:*} ;;
       BindReadOnlyPaths=*:/review/part) part=${last#BindReadOnlyPaths=}; part=${part%:*} ;;
       BindReadOnlyPaths=*:/etc/hosts) hosts=${last#BindReadOnlyPaths=}; hosts=${hosts%:*} ;;
-      # a plan's tree
-      BindReadOnlyPaths=*:/review/*) of=${last##*/} ;;
+      BindReadOnlyPaths=*:/review/*) tree=${last#BindReadOnlyPaths=}; tree=${tree%:*}; of=${last##*/} ;;
     esac
   done
   [ "$last" != true ] || exit 0

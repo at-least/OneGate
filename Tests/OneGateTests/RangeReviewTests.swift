@@ -184,6 +184,23 @@ func aRefWithNoLineOfNotesHoldsNoLine(holdsABlankNote: Bool) throws {
   }
 }
 
+/// A reviewer with no line is one whose ranges begin at the tip, past every commit that waits: so its lines are read whatever
+/// a user has set for `git grep`, and whatever is binary by the attributes.
+@Test(arguments: [
+  "grep.lineNumber true", "grep.column true", "grep.patternType fixed", "core.attributesFile",
+])
+func aReviewersLinesAreReadWhateverTheUserHasSet(setting: String) throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    let line = "fake m start \(commits[0])"
+    try noted(line, on: commits[0], in: clone)
+    try write([".git/of-the-user": "* -diff\n"], in: clone)
+    let words = setting.split(separator: " ").map(String.init)
+    try git(
+      ["config", words[0], words.count > 1 ? words[1] : "\(clone)/.git/of-the-user"], in: clone)
+    #expect(try linesNoted(by: "fake", in: clone) == [line])
+  }
+}
+
 /// `git grep` ends with 1 too where a note's own object is not in the clone, and says so: whether a line stands there is not
 /// known then.
 @Test func aNoteWhoseObjectIsNotThereIsRefusedAndNotTakenForNoLine() throws {

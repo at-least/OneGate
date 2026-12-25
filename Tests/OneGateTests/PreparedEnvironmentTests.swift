@@ -5,7 +5,18 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
-@Test func preparedEnvironmentUnsetsGitHookVariablesAndAddsSwiftlyOnlyWhenNoSwiftIsFound() throws {
+/// The library words the refusal of a start, by a program's first twelve words.
+@Test func aGitThatCannotBeStartedIsNamedByItsOwnWords() throws {
+  let refused = #expect(throws: Refused.self) {
+    try answer(git(["rev-parse", "HEAD"]), environment: .only(["PATH": "/nowhere"]))
+  }
+  let said = try #require(refused).description
+  #expect(said.hasPrefix("cannot start git --no-replace-objects rev-parse HEAD: "), "\(said)")
+}
+
+@Test func preparedEnvironmentUnsetsWhatChangesGitsAnswersAndAddsSwiftlyOnlyWhenNoSwiftIsFound()
+  throws
+{
   try inFolder { folder in
     let existingBin = "\(folder)/existing"
     let swiftlyBin = "\(folder)/home/\(swiftlyBinInHome)"
@@ -19,12 +30,12 @@ import Testing
     }
 
     var hookEnvironment: [String: String] = ["PATH": existingBin, "KEEP": "yes"]
-    for variable in gitVariablesOfAHook {
+    for variable in gitVariablesThatChangeItsAnswers {
       hookEnvironment[variable] = "/other"
     }
     let withSwift = preparedEnvironment(
       hookEnvironment, home: "\(folder)/home", currentDirectory: folder)
-    for variable in gitVariablesOfAHook {
+    for variable in gitVariablesThatChangeItsAnswers {
       #expect(withSwift.environment[variable] == nil)
     }
     #expect(withSwift.environment["KEEP"] == "yes")

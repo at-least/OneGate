@@ -226,7 +226,12 @@ func linesNoted(by reviewer: String, in clone: String) throws -> [String] {
   guard !(try answer(git(["for-each-ref", "--format=%(refname)", ref]), in: clone)).isEmpty else {
     return []
   }
-  let words = git(["grep", "--no-color", "-h", "-I", "-e", ".", ref])
+  // whatever a user's settings and attributes say: a line with its number before it is read as no line of a reviewer's, and
+  // a note taken for binary has none, so that the ranges would begin anew at the tip, past the commits that wait
+  let words = git([
+    "grep", "--no-color", "--no-line-number", "--no-column", "--basic-regexp", "--text", "-h", "-e",
+    ".", ref,
+  ])
   let (end, lines, errors) = try attemptWithErrorsApart(words, in: clone)
   // git grep ends with 1 where no line matches, and so it does, with an error said, where a note's object is not there
   if end == .exited(1), lines.isEmpty, errors.isEmpty { return [] }
@@ -548,7 +553,7 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
   guard let why else {
     try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: true)
     _ = try answer(
-      git(["init", "--quiet", "--initial-branch=main", copy]),
+      gitThatMakesARepository(.initialized, ["--initial-branch=main", copy]),
       environment: .ofThisProcess(adding: plain))
     let pack = "git -c uploadpack.allowAnySHA1InWant=true upload-pack"
     _ = try answer(
@@ -586,7 +591,8 @@ func commitTheTree(of commit: String, in clone: String, into copy: String) throw
     "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "-c", "commit.gpgSign=false",
   ]
   let plain = ProgramEnvironment.ofThisProcess(adding: noConfigOfTheUser)
-  _ = try answer(git(["init", "--quiet", "--initial-branch=main", copy]), environment: plain)
+  _ = try answer(
+    gitThatMakesARepository(.initialized, ["--initial-branch=main", copy]), environment: plain)
   try writeTreeForReview(of: commit, in: clone, into: copy)
   _ = try answer(git(["-C", copy, "add", "--all", "--force"]), environment: plain)
   _ = try answer(

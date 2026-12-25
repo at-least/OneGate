@@ -57,6 +57,12 @@
           "fix": "write it by writeWhole(_:as:in:while:rest:over:), of Sources/OneGate/FilesWritten.swift; where the line is the second of a copyItem( or a moveItem(, which cut no file, give the place by a variable: let place = \"\\(repository)/…\" above the call, and to: place in it"
         },
         {
+          "check": "a-repository-is-made-with-no-template",
+          "why": "git copies the config, the attributes and the hooks of a template into the repository it makes, where they are its own: a filter there gives a reviewer a file decrypted. It does not see an init or a clone whose word stands alone on its line",
+          "refuse-lines": { "pattern": "\\bgit\\(.*\"(init|clone)\"", "among": ["Sources"] },
+          "fix": "write gitThatMakesARepository(.initialized, words) or (.cloned, words), of Sources/OneGateSteps/Repository.swift"
+        },
+        {
           "check": "the-folder-of-a-path-is-ours-to-find",
           "why": "NSString's deletingLastPathComponent ends the process, with no word, on a path of one letter on Linux; URL's, which is a call, does not",
           "refuse-lines": { "pattern": "\\.deletingLastPathComponent(?!\\()", "among": ["Sources"] },

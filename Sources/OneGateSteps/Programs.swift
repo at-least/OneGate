@@ -85,9 +85,10 @@ private func variablesOfTheRunsFolder(notFor words: [String], given: [String: St
 
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
-/// its simctl. `start` is given the variables without those of `variablesOfOneGate`; with `keepsItsFiles` those that
-/// `environment` gives are the program's own, and stay. Without `saysWhatToInstall` the refusal of a program that is not
-/// found is the library's in the container too, with its `notOnThePath`.
+/// its simctl. `start` is given the variables without `gitVariablesThatChangeItsAnswers`, but for one that `environment`
+/// gives, and without those of `variablesOfOneGate`; with `keepsItsFiles` those that `environment` gives are the program's
+/// own, and stay. Without `saysWhatToInstall` the refusal of a program that is not found is the library's in the container
+/// too, with its `notOnThePath`.
 private func started(
   _ words: [String], environment: ProgramEnvironment = .ofThisProcess(), isOwn: Bool = false,
   keepsItsFiles: Bool = false, saysWhatToInstall: Bool = true,
@@ -102,6 +103,7 @@ private func started(
     return try start(
       environment.without(
         variablesOfOneGate.filter { !keepsItsFiles || given[$0] == nil }
+          + gitVariablesThatChangeItsAnswers.filter { given[$0] == nil }
           + variablesOfTheRunsFolder(notFor: words, given: given)))
   } catch let refused as Refused where saysWhatToInstall {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
