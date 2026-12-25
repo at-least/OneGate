@@ -431,7 +431,12 @@ is `true` is left out where it is not so.
     test target that holds no test, a target or a suite no entry names, a name that names none, and a run that did not
     run each of them. One past its `"stops-after"` is refused with the tests that started and did not end, and with the
     functions of the repository that each thread of theirs stood in, by file and line. The tests skipped are named with
-    the reason each gave, or that it gave none, and a run that skipped every one is refused. It takes no
+    the reason each gave, or that it gave none, and a run that skipped every one is refused. The warnings its tests
+    recorded (`Issue.record("…", severity: .warning)`), which fail nothing, are counted and told, each with its test,
+    its place and its words, whether the run passed or failed, and where there was none that is said; past the bounds
+    that Sources/OneGateSteps/WarningsOfTests.swift names, it is said how many are left out and which file holds the
+    whole output. A `"run"` whose program prints such warnings, as one that starts `swift test`, tells them too, and
+    nothing where there is none; a step that a recorded pass skips tells none again. A `"swift-test"` takes no
     `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
     none before any test runs; then it runs them and holds the result bundle to the list. A line says how long the
@@ -466,9 +471,10 @@ is `true` is left out where it is not so.
     of that name as macOS keeps is said then too, and a crash of which it wrote no report, and for which it dated none
     anew, is not seen. A run whose result bundle cannot be read is refused, as nothing else says what each test came to,
     and the bundle is kept. A test ends by the worst of its runs: one that failed in a configuration of its plan and was
-    skipped in another failed. The tests skipped are named, with the reason where the bundle has it. A test the build
-    leaves out, as one under an `#if` it does not meet or in a file its project excludes, is in no such list. On a Mac a
-    crash of a process named `xctest`, of whatever repository's tests, fails the UI tests that run at that time, with
+    skipped in another failed. The tests skipped are named, with the reason where the bundle has it. A line says that the
+    warnings its tests recorded are not told, as OneGate reads none from the bundle. A test the build leaves out, as one
+    under an `#if` it does not meet or in a file its project excludes, is in no such list. On a Mac a crash of a
+    process named `xctest`, of whatever repository's tests, fails the UI tests that run at that time, with
     "Critical process xctest crashed in <function>" and none of their assertions failed. The step is refused as that,
     with nothing in the repository to be mended for it and the words to run it again, where nothing else failed, each
     such test has a report `xctest-<time>.ips` of its own in `~/Library/Logs/DiagnosticReports`, of a crash after the

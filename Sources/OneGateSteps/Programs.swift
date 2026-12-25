@@ -524,8 +524,11 @@ private func isOfNoFailure(_ line: Substring) -> Bool {
 /// come first, and the whole output stays in the file `kept` names.
 package let issueLinesKept = 100
 
-/// The lines Swift Testing starts with a mark of its own, which end the description of the issue before them.
-private let swiftTestingMarks: [Character] = ["✘", "◇", "↳", "✔", "⚠", "􀢄", "􀟈", "􀄵", "􀁡"]
+/// The lines Swift Testing starts with a mark of its own, which end the description of the issue before them. A
+/// warning's is written with a variation selector after it, and is another Character than the sign alone.
+private let swiftTestingMarks: [Character] = [
+  "✘", "◇", "↳", "✔", "⚠", "⚠\u{FE0E}", "􀢄", "􀟈", "􀄵", "􀁡",
+]
 
 /// The lines after each Swift Testing issue shown, up to its next line or `issueLinesKept` of them: a caught error's
 /// description runs on past a newline, as a program's own words do in it.

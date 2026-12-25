@@ -156,7 +156,7 @@ func testsStartedAndNotEnded(_ output: String) -> [String] {
     switch testLine(line) {
     case .started(let name): started.append(name)
     case .ended(let name, _), .skipped(let name, _): ended[name, default: 0] += 1
-    case nil: continue
+    case .warned, nil: continue
     }
   }
   return started.filter { name in
@@ -226,8 +226,73 @@ func swiftTestsSkipped(_ output: String) -> [SkippedTest] {
   return skipped
 }
 
-/// Said after the first line of a reason where the lines after it may be more of it.
+/// Said after the first line of a reason, or of a warning, where the lines after it may be more of it.
 private let mayGoOn = " … (its first line: it may go on in the lines printed after it)"
+
+/// How the line of an issue ends that a test recorded by words of its own, which stand on the lines after it.
+private let byWordsOfItsOwn = ": Issue recorded"
+
+/// Each warning a run's tests and suites recorded, its lines as they were printed but for their marks and indents: the test
+/// with its arguments, the place, and the words. Swift Testing writes a warning at once: its line, a line that begins with
+/// `↳` for each comment, and the further lines of a comment indented by two spaces, by which the last of them is told, but
+/// where the test printed a line so indented next.
+func swiftTestsWarnings(_ output: String) -> [String] {
+  let lines = output.split(separator: "\n")
+  var warnings: [String] = []
+  var at = 0
+  while at < lines.count {
+    guard case .warned(let name, let said)? = testLine(lines[at]) else {
+      at += 1
+      continue
+    }
+    at += 1
+    var head = "\(name)\(said)"
+    if !head.hasSuffix(byWordsOfItsOwn) {
+      // an argument, or the description of an error, may hold line ends, and what stands there is not indented
+      let bound = min(lines.count, at + issueLinesKept)
+      let next = lines[at..<bound].firstIndex(where: beginsWithAMark) ?? bound
+      let more = lines[at..<next]
+      if let last = more.firstIndex(where: { $0.hasSuffix(byWordsOfItsOwn) }) {
+        head += "\n" + lines[at...last].joined(separator: "\n")
+        at = last + 1
+      } else if next < lines.count, comment(of: lines[next]) != nil {
+        head += more.map { "\n\($0)" }.joined()
+        at = next
+      } else if !more.isEmpty {
+        head += mayGoOn
+      }
+    }
+    var words: [Substring] = []
+    while at < lines.count, let first = comment(of: lines[at]) {
+      words.append(first)
+      at += 1
+      while at < lines.count, lines[at].hasPrefix("  ") {
+        words.append(lines[at].drop { $0 == " " })
+        at += 1
+      }
+    }
+    // its line says no more than that it was recorded, where words follow
+    if words.contains(where: { !$0.isEmpty }), head.hasSuffix(byWordsOfItsOwn) {
+      head.removeLast(byWordsOfItsOwn.count - 1)
+    }
+    warnings.append(([head[...]] + words).joined(separator: "\n"))
+  }
+  return warnings
+}
+
+/// What follows the mark of a line that tells more of the issue before it, nil of any other line: `↳` of a comment, `±` of
+/// a difference, and what stands for each in Apple's SF Symbols.
+private func comment(of line: Substring) -> Substring? {
+  guard let mark = line.first, ["↳", "±", "\u{100135}", "\u{10017A}"].contains(mark) else {
+    return nil
+  }
+  return line.dropFirst().drop { $0 == " " }
+}
+
+/// Whether Swift Testing wrote the line, or its first, as each begins with a sign that is none of ASCII's.
+private func beginsWithAMark(_ line: Substring) -> Bool {
+  line.prefixMatch(of: /[^\w\s"]\ /) != nil && line.first?.isASCII == false
+}
 
 /// `quoted` is what follows the opening quote on the test's line, and `rest` the lines after it. Swift Testing writes the
 /// quotes and the line ends of a reason as they are, so it is taken to end at the first line that ends with a quote and
@@ -252,6 +317,8 @@ enum TestLine {
   case ended(String, seconds: Double)
   /// `quoted` is what follows the opening quote of the reason Swift Testing gives on this line, nil where it gives none.
   case skipped(String, quoted: Substring?)
+  /// A test, or a suite with that word before its name, that recorded a warning, `said` being the rest of the line.
+  case warned(String, said: Substring)
 }
 
 /// The test a line starts or ends, told by how the line ends after the name, as a display name may hold anything:
@@ -271,6 +338,7 @@ func testLine(_ line: Substring) -> TestLine? {
     else { return nil }
     return .ended(name, seconds: seconds)
   }
+  if line.contains(" recorded a warning"), let warned = lineOfAWarning(line) { return warned }
   // after the sign each of Swift Testing's lines begins with, though a program wrote before it with no newline; a
   // suite's name may hold the word
   guard line.contains(" Test "), let mark = line.firstMatch(of: /[^\w\s"]\ +Test\ /),
@@ -301,6 +369,20 @@ func testLine(_ line: Substring) -> TestLine? {
   return nil
 }
 
+/// `⚠︎ Test name(n:) recorded a warning with 1 argument n → 2 at File.swift:9:59: Issue recorded`. Nil of a line that
+/// quotes such a one: a further line of an issue's words, which is indented, or a line of another issue.
+private func lineOfAWarning(_ line: Substring) -> TestLine? {
+  guard let mark = line.firstMatch(of: /[^\w\s"]\ +(Test|Suite)\ /) else { return nil }
+  let before = line[..<mark.range.lowerBound]
+  guard before.isEmpty || !before.allSatisfy(\.isWhitespace) && !beginsWithAMark(before),
+    let said = line[mark.range.upperBound...].prefixMatch(
+      of: /(".*?"|[^"].*?)\ recorded\ a\ warning(?=\ at\ |\ with\ |:)/),
+    !said.1.contains(" recorded an issue"), !said.1.contains(" recorded a known issue")
+  else { return nil }
+  let rest = line[said.range.upperBound...]
+  return .warned(mark.1 == "Suite" ? "Suite \(said.1)" : String(said.1), said: rest)
+}
+
 /// Nil for what is no test's name, as of a line of the whole run or of an issue, whose text may quote another test's
 /// end: a name ends in its parameters or its display name's quote. One of arguments ends as `f(a:) with 3 test cases`.
 private func testName(_ written: Substring) -> String? {
@@ -312,12 +394,14 @@ private func testName(_ written: Substring) -> String? {
   return String(name)
 }
 
-private func swiftTestRuns(in output: String) -> [(tests: Int, passed: Bool)] {
+/// `warnings` are those the run counts in its last line, as `with 2 warnings` or `with 3 issues (including 2 warnings)`.
+func swiftTestRuns(in output: String) -> [(tests: Int, passed: Bool, warnings: Int)] {
   linesOfRunsMended(output.split(separator: "\n")).compactMap { line in
     guard let start = line.range(of: "Test run with "),
       let tests = Int(line[start.upperBound...].prefix { $0.isNumber })
     else { return nil }
-    return (tests, line.contains(" passed"))
+    let warnings = line[start.upperBound...].firstMatch(of: /\b([0-9]+) warnings?\b/)
+    return (tests, line.contains(" passed"), warnings.flatMap { Int($0.1) } ?? 0)
   }
 }
 
@@ -328,7 +412,7 @@ private func swiftTestRuns(in output: String) -> [(tests: Int, passed: Bool)] {
 /// before it where the two make a run's last line whole.
 func linesOfRunsMended(_ lines: [Substring]) -> [Substring] {
   let wholeRun =
-    /[^\w\s] Test run with [0-9]+ tests?(?: in [0-9]+ suites?)? (?:passed|failed) after [0-9]+\.[0-9]+ seconds(?: with [0-9]+ issues?)?\./
+    /[^\w\s] Test run with [0-9]+ tests?(?: in [0-9]+ suites?)? (?:passed|failed) after [0-9]+\.[0-9]+ seconds(?: with [0-9]+ (?:known )?(?:issue|warning)s?(?: and [0-9]+ known issues?| \(including [^()]*\))?)?\./
   let head = " Test run with "
   var mended = lines
   for (at, rest) in lines.enumerated() {

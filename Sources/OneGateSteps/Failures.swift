@@ -19,9 +19,9 @@ package func failuresKept(ofContainer name: String?) -> String {
 
 private let failuresKeptDays = 14.0
 
-/// Keeps all a failed program printed, as its refusal shows a part and a run that passes afterwards shows none, in a
-/// file of its own that only its owner reads, and answers the line that names it. One older than `failuresKeptDays` goes
-/// as another comes.
+/// Keeps all a program printed that failed, as its refusal shows a part and a run that passes afterwards shows none, or
+/// whose tests recorded more warnings than are told, in a file of its own that only its owner reads, and answers the line
+/// that names it. One older than `failuresKeptDays` goes as another comes.
 func kept(
   _ output: String, of checkout: String = folderOfTheGate, in folder: String = failuresFolder,
   now: Date = Date()
