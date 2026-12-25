@@ -65,19 +65,21 @@ func aListOfHostsWrittenWrongIsRefused(list: String, said: String) throws {
 }
 
 /// Each host is told in the reviewer's prompt, one word of a command, which the system bounds: a list that could pass that is
-/// refused where it is written, and not by a sandbox that does not start, which would be the commits' failure.
+/// refused where it is written, and not by a sandbox that does not start, which would be the commits' failure. The mistakes of
+/// its entries are not told beside that.
 @Test func aListOfMoreHostsThanAPromptHoldsIsRefused() throws {
   let most = (1...hostsClosedToReviewsAtMost).map { "h\($0).example" }
   func list(_ hosts: [String]) -> String {
     "[\(hosts.map { "\"\($0)\"" }.joined(separator: ", "))]"
   }
   #expect(try closing(list(most)) == most)
-  let refused = #expect(throws: Refused.self) { _ = try closing(list(most + ["one.example"])) }
+  let refused = #expect(throws: Refused.self) { _ = try closing(list(["*"] + most)) }
   let text = refused?.description ?? ""
   #expect(
     text.hasPrefix(
       "one-gate.json:3: \"hosts-closed-to-reviews\" of the file names \(most.count + 1) hosts, and takes \(most.count) at the "
         + "most, as a reviewer is told each in its prompt, one word of a command"), "\(text)")
+  #expect(!text.contains("\n"), "\(text)")
 }
 
 /// The gate's own reader refuses what the reviews do, so that no such list comes to a default branch by a gate that passed.

@@ -27,7 +27,8 @@ package func hostsClosedToReviews(ofTheDescription text: Data) throws(Refused) -
 }
 
 extension DescriptionReader {
-  /// The entries of `"hosts-closed-to-reviews"`, each the name of one host as the file /etc/hosts of a sandbox takes it.
+  /// The entries of `"hosts-closed-to-reviews"`, each the name of one host as the file /etc/hosts of a sandbox takes it. Of a
+  /// list that is too long that alone is told, as which of its entries stay is not known yet.
   mutating func hostsClosedToReviews(of file: Fields) -> [String] {
     let key = DescriptionKey.hostsClosedToReviews
     var hosts: [String] = []
@@ -38,8 +39,9 @@ extension DescriptionReader {
         "\"\(key.rawValue)\" of \(file.what) names \(values.count) hosts, and takes \(hostsClosedToReviewsAtMost) at the most, as "
           + "a reviewer is told each in its prompt, one word of a command, whose length the system bounds: leave those that a "
           + "review must not reach")
+      return []
     }
-    for value in values.prefix(hostsClosedToReviewsAtMost) {
+    for value in values {
       guard case .string(let host) = value.value, !host.isEmpty else {
         refuse(of: key, value, file, wanted: "a list of hosts' names, none empty", within: true)
         continue
