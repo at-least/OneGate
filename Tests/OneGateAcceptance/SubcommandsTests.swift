@@ -167,7 +167,7 @@ import Testing
 @Test func aCheckoutGitCannotReadIsRefusedInGitsWords() throws {
   try inRepository(["a": "a"]) { folder in
     try write(["moved/.git": "gitdir: /nowhere/x\n"], in: folder)
-    let refused = try oneGate("test", in: "\(folder)/moved")
+    let refused = try oneGateOnAMachineOfItsOwn("test", in: "\(folder)/moved")
     #expect(refused.end == .exited(1))
     #expect(
       refused.text.asOneLog.hasPrefix("one-gate: no git repository holds "),

@@ -74,6 +74,22 @@ package func oneGate(
   _ words: String..., in folder: String, environment: [String: String] = [:],
   first: String? = nil, stoppingAfter seconds: Int = programBound
 ) throws -> (end: End, text: OutputAndErrors) {
+  try oneGate(words, in: folder, environment, first, seconds)
+}
+
+/// As `oneGate`, on a machine whose temporary folder is this call's own, where no other run has left anything. Before all else
+/// `one-gate test` tells, in lines of its own, which runs that were killed left their folder in the machine's, and other tests
+/// kill theirs at any time: a test that compares all that it prints, or that goes by where a line stands in it, runs it so.
+package func oneGateOnAMachineOfItsOwn(
+  _ words: String..., in folder: String, first: String? = nil
+) throws -> (end: End, text: OutputAndErrors) {
+  try inFolder { try oneGate(words, in: folder, ["TMPDIR": $0], first, programBound) }
+}
+
+private func oneGate(
+  _ words: [String], in folder: String, _ environment: [String: String], _ first: String?,
+  _ seconds: Int
+) throws -> (end: End, text: OutputAndErrors) {
   let limited = first.map { ["sh", "-c", "\($0) && exec \"$@\"", "sh"] } ?? []
   return try attempt(
     limited + oneGateByItsName(givenBeside: environment) + words, in: folder,
