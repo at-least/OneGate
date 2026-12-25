@@ -1958,7 +1958,8 @@ is asked). What is not committed yet is not asked, as an unlocked checkout holds
 or not, and says of a key in one that origin holds that it is revoked with its maker, as no rewording of the commit
 takes it back. Both read a file that git encrypts by a filter as git publishes it, encrypted, and of a file that git
 takes for binary its path alone. Which files those are is the repository's own word alone: a file's bytes, and the
-`.gitattributes` that the commit holds, or that is about to be committed. No setting of the user's, the machine's or the
+`.gitattributes` that the commit holds, or that is about to be committed. A file is judged as it is published: one that
+was binary before, or is with a parent of a merge, and is text now is read whole, as no line of it was read before. No setting of the user's, the machine's or the
 clone's makes a file binary there, nor an attributes file of theirs or the clone's `.git/info/attributes`, and no
 `.git/info/grafts` gives a commit other parents; it needs git 2.41 or later. The line that says that nothing was found
 tells how many such files there were, or past `mostBinaryFilesKept` in Sources/OneGate/WhatAPushPublishes.swift that

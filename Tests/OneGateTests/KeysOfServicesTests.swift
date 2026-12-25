@@ -797,6 +797,77 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
   }
 }
 
+/// git gives no line of a file that was binary before, or is with a parent of a merge, so one that is text now is read whole,
+/// as nothing of it was read before; and one that is binary still is counted, with those that are new.
+@Test func aFileThatWasBinaryAndIsTextNowIsReadWhole() throws {
+  let key = "one\n\(anthropic.whole)\n"
+  // each path as git writes it: bare, with a blank, and quoted
+  let paths = ["a", "b/of it b/of it", "\"é\\\t.txt"]
+  let binary = Dictionary(uniqueKeysWithValues: paths.map { ($0, "\u{0}one\n") })
+  try inAClone(binary.merging(["still.bin": "\u{0}"]) { old, _ in old }) { folder in
+    try write(Dictionary(uniqueKeysWithValues: paths.map { ($0, key) }), in: folder)
+    try makeExecutable("\(folder)/a")
+    try write(["still.bin": "\u{0}\(key)"], in: folder)
+    let refused = try #require(try looked(in: folder).refused)
+    for path in paths {
+      #expect(refused.contains("\(path):2, not committed: an Anthropic key\n"), "\(refused)")
+    }
+    #expect(!refused.contains("still.bin"), "\(refused)")
+
+    try commit("Text", in: folder)
+    let ofText = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try write(["a": "\u{0}", "c": "\u{0}"], in: folder)
+    try commit("Binary again", in: folder)
+    let after = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    try look.read(commits: [after, ofText])
+    let short = try gitAnswer(["rev-parse", "--short", ofText], in: folder)
+    #expect(
+      look.found.flatMap(\.keysTold).sorted()
+        == paths.map { "commit \(short), \($0):2: an Anthropic key" }.sorted())
+    #expect(look.found.map(\.binary) == [["a", "c"], ["still.bin"], []])
+  }
+}
+
+/// A merge whose own file is text is read whole where a parent has it binary, as git tells nothing of it then.
+@Test func aMergesOwnTextIsReadThoughAParentHoldsABinaryFileThere() throws {
+  try inAClone(["a": "one\n", "b": "one\n"]) { folder in
+    try git(["checkout", "--quiet", "-b", "other"], in: folder)
+    try write(["a": "\u{0}other\n", "b": "\u{0}other\n"], in: folder)
+    try commit("Other", in: folder)
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try write(["a": "ours\n", "b": "ours\n"], in: folder)
+    try commit("Ours", in: folder)
+    let merged = try gitAttempt(["merge", "--quiet", "--no-commit", "other"], in: folder)
+    try #require(merged.end == .exited(1), "the conflict's: \(merged.text.asOneLog)")
+    try write(["a": "\(anthropic.whole)\n", "b": "\u{0}both\n"], in: folder)
+    let refused = try #require(try looked(in: folder).refused)
+    #expect(refused.contains("a:1, not committed: an Anthropic key\n"), "\(refused)")
+    try commit("Merge", in: folder)
+    try #require(try gitAnswer(["rev-parse", "HEAD^2"], in: folder).count == 40)
+    let read = ended(["--commit", "HEAD"], in: folder)
+    #expect(read.said.contains(", a:1: an Anthropic key"), "\(read)")
+    #expect(!read.said.contains(", b:"), "\(read)")
+  }
+}
+
+/// A file that git-crypt held encrypted, whose line a commit takes out of .gitattributes and which it puts in plaintext, is
+/// given to git-crypt by no attribute of that commit's, and is read as any other.
+@Test func aFileTakenFromGitCryptAndPutInPlaintextIsRead() throws {
+  let attributes = [
+    "secret.env": "\u{0}GITCRYPT\u{0}1234",
+    ".gitattributes": "*.env filter=git-crypt diff=git-crypt\n",
+  ]
+  try inAClone(attributes) { folder in
+    try write([".gitattributes": "", "secret.env": "\(anthropic.whole)\n"], in: folder)
+    let refused = try #require(try looked(in: folder).refused)
+    #expect(refused.contains("secret.env:1, not committed: an Anthropic key\n"), "\(refused)")
+    try commit("In plaintext", in: folder)
+    let read = ended(["--commit", "HEAD"], in: folder)
+    #expect(read.said.contains(", secret.env:1: an Anthropic key"), "\(read)")
+  }
+}
+
 /// How a clone holds its commits: with ids of SHA-256, from a folder whose objects it borrows, as a worktree of another, and
 /// with none of the commits before the last or of the files that are not checked out, which it asks origin for.
 enum KindOfAClone: String, CaseIterable {

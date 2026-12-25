@@ -305,7 +305,7 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
       "commit \(root), kite.md, its path: kite", "commit \(root), kite.md:1: a GitHub token",
       "commit \(merge), reed.md, its path: reed", "commit \(merge), both:3: kite",
       "commit \(side), \nreed, its path: reed", "commit \(other)'s message:1: kite",
-      "commit \(other)'s message:3: reed", "diff --git a/a.bin b/a.bin",
+      "commit \(other)'s message:3: reed", "a.bin",
     ] { #expect(alone.contains(place), "\(place) in \(alone)") }
     #expect(alone.allSatisfy { !$0.contains("\(merge), side") }, "the parent's own")
   }

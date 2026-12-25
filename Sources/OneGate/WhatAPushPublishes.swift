@@ -7,7 +7,7 @@ struct FoundToBePublished {
   /// Each key, by the words of `KindOfKey`.
   fileprivate(set) var keys = PlacesOfFinds()
   fileprivate(set) var names = PlacesOfFinds()
-  /// The files that git takes for binary, whose lines are not read: each by the line git begins its patch with.
+  /// The files that git takes for binary as they are published, whose lines are not read, by their paths.
   fileprivate(set) var binary: Set<String> = []
   /// Whether it has more of them, which stood behind `mostBinaryFilesKept`.
   fileprivate(set) var hasMoreBinary = false
@@ -125,7 +125,7 @@ struct LookAtWhatIsPublished {
   }
 
   /// What the commits publish, each given by its whole id and once: by as many programs of git's however many they are, but
-  /// for one more for each other set of .gitattributes that they hold (`eachSetOfAttributes`).
+  /// for up to three more for each other set of .gitattributes that they hold (`eachSetOfAttributes`, `read(patchesOf:)`).
   mutating func read(commits: [String]) throws {
     if commits.isEmpty { return }
     commitsRead += commits
@@ -159,11 +159,9 @@ struct LookAtWhatIsPublished {
             of: trees[places[0]], in: repository, writingInto: "\(borrowed)/.git/objects")
           let these = places.map { commits[$0] }
           try list(these, in: some)
-          try toldOfAnOlderGit {
-            try reading([takingAttributes(from: source)] + patches, of: some) {
-              try read(patch: &$0, of: these)
-            }
-          }
+          try read(
+            patchesOf: these, printedBy: patches, reading: some, attributes: source, in: borrowed,
+            environment: .ofThisProcess(adding: environment))
         }
       }
     }
@@ -178,22 +176,48 @@ struct LookAtWhatIsPublished {
       let before = try answer(git(["rev-parse", "\(head)^{tree}"]), in: repository)
       let now = try treeOfWhatIsNotCommitted(writingInto: objects)
       if now == before { return }
-      func reading(_ words: [String], _ read: (inout BytesRead) throws -> Void) throws {
-        try OneGate.reading(
-          whatIsPrintedBy: git(words + [before, now]), in: borrowed,
-          environment: .ofThisProcess(adding: environment), read)
-      }
+      let environment = ProgramEnvironment.ofThisProcess(adding: environment)
       let held = try attributesHeld(by: [now], in: borrowed)
-      let patch = ["diff"] + patchWords
-      try bringWhatAPartialCloneLacks(
-        attributes: held, printedBy: patch + [before, now], knowing: objects)
-      try reading(["diff"] + addedPathsWords) {
+      let patch = ["diff"] + patchWords + [before, now]
+      try bringWhatAPartialCloneLacks(attributes: held, printedBy: patch, knowing: objects)
+      try reading(
+        whatIsPrintedBy: git(["diff"] + addedPathsWords + [before, now]), in: borrowed,
+        environment: environment
+      ) {
         while let path = try $0.part(endedBy: 0) { read(path: path, of: nil) }
       }
       let source = try (held[now] ?? AttributesHeld()).source(
         of: now, in: repository, writingInto: objects)
+      try read(
+        patchesOf: [], printedBy: patch, attributes: source, in: borrowed, environment: environment)
+    }
+  }
+
+  /// The patches of `commits`, or that of what is not committed where none is given, as `words` have git print them in the
+  /// repository `borrowed` by the attributes of the tree `attributes`; and then, by two programs of git's more, each file
+  /// that they tell as binary where it may be that for what it was before (`FilesToReadAsNew`): whole, as a line that was in a
+  /// binary file was read in no commit.
+  private mutating func read(
+    patchesOf commits: [String], printedBy words: [String], reading input: String = "/dev/null",
+    attributes: String, in borrowed: String, environment: ProgramEnvironment
+  ) throws {
+    try inFolder { scratch in
+      var asNew = try FilesToReadAsNew(listedIn: scratch)
       try toldOfAnOlderGit {
-        try reading([takingAttributes(from: source)] + patch) { try read(patch: &$0, of: []) }
+        try reading(
+          whatIsPrintedBy: git([takingAttributes(from: attributes)] + words), in: borrowed,
+          environment: environment, reading: input
+        ) { try read(patch: &$0, of: commits) { try asNew.add($0, of: $1) } }
+      }
+      guard let made = try asNew.made(in: borrowed, environment: environment) else { return }
+      let format = "--format=" + (commits.isEmpty ? "" : "\(beginningOfACommit)%s")
+      let words = [takingAttributes(from: attributes)] + eachCommitWords + [format] + patchWords
+      try reading(
+        whatIsPrintedBy: git(words), in: borrowed, environment: environment, reading: made
+      ) {
+        try read(patch: &$0, of: asNew.commits) { file, _ in
+          throw notRead("git log told \(file.name) as changed in a commit that has no parent")
+        }
       }
     }
   }
@@ -306,12 +330,6 @@ struct LookAtWhatIsPublished {
     throw notRead("git log ended before it told of \(commits[(last?.at ?? -1) + 1])")
   }
 
-  private func notRead(_ what: String) -> Refused {
-    Refused(
-      "the look for keys and private names did not read each commit, as \(what); this is a fault of OneGate's: "
-        + "report it to OneGate with this line")
-  }
-
   private mutating func note(of commit: Commit?, _ change: (inout FoundToBePublished) -> Void) {
     guard let commit else { return change(&notCommitted) }
     change(&ofCommits[commit.id, default: FoundToBePublished(commit: (commit.id, commit.short))])
@@ -389,8 +407,11 @@ struct LookAtWhatIsPublished {
   }
 
   /// The lines that the patches of `commits` add, or that of what is not committed where none is given, looked at as they
-  /// come, each with its file and line.
-  private mutating func read(patch: inout BytesRead, of commits: [String]) throws {
+  /// come, each with its file and line. `mayBeText` is given each file told as binary that was there before, with its commit.
+  private mutating func read(
+    patch: inout BytesRead, of commits: [String],
+    mayBeText: (BinaryInAPatch, (id: String, short: String)?) throws -> Void
+  ) throws {
     var keysOfTheFile = KeysInAText()
     var line = NamesInALine(among: names)
     var characters = WholeCharacters()
@@ -414,11 +435,12 @@ struct LookAtWhatIsPublished {
       endTheFile()
       commit = try self.commit(namedBy: named, among: commits, behind: commit)
     }
-    func noteBinary(_ header: String) {
+    func noteBinary(_ file: BinaryInAPatch) throws {
+      if !file.isNew { return try mayBeText(file, commit.map { ($0.id, $0.short) }) }
       let isKept = binaryKept < mostBinaryFilesKept
       if isKept { binaryKept += 1 }
       note(of: commit) {
-        if isKept { $0.binary.insert(header) } else { $0.hasMoreBinary = true }
+        if isKept { $0.binary.insert(file.name) } else { $0.hasMoreBinary = true }
       }
     }
     try eachPieceAdded(in: &patch, commitBegins: beginTheCommit, isBinary: noteBinary) { piece in
@@ -442,6 +464,12 @@ struct LookAtWhatIsPublished {
     endTheFile()
     try requireAll(commits, readUpTo: commit)
   }
+}
+
+private func notRead(_ what: String) -> Refused {
+  Refused(
+    "the look for keys and private names did not read each commit, as \(what); this is a fault of OneGate's: "
+      + "report it to OneGate with this line")
 }
 
 /// A commit's message, whose lines are counted as an editor counts them (`privateNamesByLine`), of LF, CRLF and CR.
@@ -598,11 +626,12 @@ private let eachCommitWords = [
 private let beginningOfACommit = "\u{1}"
 
 /// A patch as git prints it whatever the user's settings: a renamed file's lines as added, each path after a/ and b/,
-/// a file's lines as git commits them, and none of a binary file's, by `gitJudgesWhatIsText`.
+/// a file's lines as git commits them, and none of a binary file's, by `gitJudgesWhatIsText`; and each file's id whole, by
+/// which `FilesToReadAsNew` names it.
 private let patchWords =
   [
     "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
-    "--unified=0",
+    "--unified=0", "--full-index",
   ] + gitJudgesWhatIsText
 
 /// gitJudgesWhatIsText: a file is text or binary as git diff judges it, in each state alike (committed, staged,
@@ -611,7 +640,8 @@ private let patchWords =
 /// hold none or `.gitattributes` says `diff`. A text file's added lines are read; a binary file's are not, as a chance word
 /// in compressed bytes would be refused with no fix to give, but its path is read all the same. A file is judged by git
 /// itself, in its patch ("Binary files … differ" and no line), of which no setting and no attribute that the repository
-/// does not hold has a say (`LookAtWhatIsPublished`). The words keep a textconv driver from showing a binary file as text
+/// does not hold has a say (`LookAtWhatIsPublished`), and by what is published alone, not by what the file was before or is
+/// with a parent (`FilesToReadAsNew`). The words keep a textconv driver from showing a binary file as text
 /// where the repository's own git prints the patch, for a partial clone; and no `--text` is ever given.
 ///
 /// The words that origin's tree holds are searched by the repository's own git (`git grep -I`, `wordsStanding` in
@@ -640,8 +670,7 @@ struct PieceAdded {
 
 /// Gives `take` the lines a patch adds, in pieces of `bytesReadAtOnce` at the most, as one line may hold a whole file;
 /// `commitBegins` what names the commit behind `beginningOfACommit`, where the patches of several stand one behind the
-/// other; and `isBinary` each file git takes for binary, by the line its part of the patch begins with, but one that is
-/// deleted, which publishes nothing. The patch is read as bytes, split at each LF: a line of a CRLF file keeps its CR, which is
+/// other; and `isBinary` each file git takes for binary, but one that is deleted, which publishes nothing. The patch is read as bytes, split at each LF: a line of a CRLF file keeps its CR, which is
 /// of no word, and one that begins with a mark that joins the character before it still begins with `+`. A file's
 /// header (`--- a/…`, `+++ b/…`) comes only between its `diff` line and its first `@@` line, so an added line that
 /// begins with `++` (`+++…`) is read as a line. A path git quotes (a letter outside ASCII, a quote, a tab) is read back
@@ -653,7 +682,7 @@ struct PieceAdded {
 /// one of a parent's, read in that parent's own commit. A plain patch is the same with one column.
 func eachPieceAdded(
   in patch: inout BytesRead, commitBegins: (ArraySlice<UInt8>) throws -> Void = { _ in },
-  isBinary: (String) -> Void = { _ in }, _ take: (PieceAdded) throws -> Void
+  isBinary: (BinaryInAPatch) throws -> Void = { _ in }, _ take: (PieceAdded) throws -> Void
 ) throws {
   let (plus, space) = (UInt8(ascii: "+"), UInt8(ascii: " "))
   let lineFeed = UInt8(ascii: "\n")
@@ -662,7 +691,7 @@ func eachPieceAdded(
   // one a parent: a combined diff's hunk header has one @ more than its parents
   var columns = 1
   var line = 0
-  var (header, isDeleted) = ("", false)
+  var head = HeadOfAPart()
   while let (bytes, isWhole) = try patch.piece(endedBy: lineFeed) {
     var isRead = isWhole
     /// Takes the rest of a line, of which `take` is given each piece.
@@ -677,12 +706,10 @@ func eachPieceAdded(
       try commitBegins(bytes.dropFirst(beginningOfACommit.utf8.count))
     } else if bytes.starts(with: "diff ".utf8) {
       (file, inHunk) = ("", false)
-      (header, isDeleted) = (String(decoding: bytes, as: UTF8.self), false)
-    } else if !inHunk, bytes.starts(with: "deleted file mode ".utf8) {
-      isDeleted = true
-    } else if !inHunk, !isDeleted, bytes.starts(with: "Binary files ".utf8) {
+      head = HeadOfAPart(bytes, isWhole: isWhole)
+    } else if !inHunk, bytes.starts(with: "Binary files ".utf8) {
       // "Binary files a/x and b/x differ", and of a merge "Binary files differ"
-      isBinary(header)
+      if !head.isDeleted { try isBinary(head.binary) }
     } else if !inHunk, bytes.starts(with: "+++ ".utf8) {
       guard isWhole else {
         throw Refused(
@@ -726,13 +753,15 @@ func eachPieceAdded(
         }
         line += 1
       }
+    } else {
+      head.read(bytes)
     }
     try readTheRest { _, _ in }
   }
 }
 
 /// A path as git quotes it, in C's way with each byte outside ASCII as three octal digits, read back to its text.
-private func unquoted(_ path: String) -> String {
+func unquoted(_ path: String) -> String {
   guard path.count >= 2, path.hasPrefix("\""), path.hasSuffix("\"") else { return path }
   var bytes: [UInt8] = []
   var rest = Substring(path.dropFirst().dropLast()).utf8[...]
