@@ -347,6 +347,9 @@ private func whatAStepDid(_ why: StopAfterTheParts, saidIn output: String) -> St
   }
 }
 
+/// How many commits a message names, the newest.
+private let commitsNamed = 30
+
 /// The commits of `clone` from the one that passed last to `tip`, which are those a failure may come from; `none` is
 /// said where no such pass is known.
 package func commitsSaid(since passed: String?, to tip: String, in clone: String, none: String)
@@ -356,7 +359,15 @@ package func commitsSaid(since passed: String?, to tip: String, in clone: String
   let commits = "\(passed)..\(tip)"
   let list: String
   do {
-    list = try answer(git(["log", "--format=%h %s", "-n", "30", commits]), in: clone)
+    // one more than are named tells that there are older ones
+    var lines = try answer(
+      git(["log", "--format=%h %s", "-n", "\(commitsNamed + 1)", commits]), in: clone
+    ).split(separator: "\n")
+    if lines.count > commitsNamed {
+      lines[commitsNamed] =
+        "(older ones are left out, as \(commitsNamed) are named at the most: git log --oneline \(commits) in \(clone) lists them all)"
+    }
+    list = lines.joined(separator: "\n")
   } catch {
     // nothing is thrown, as the failure that is told would be lost with it. A commit main left behind may be gone from the
     // clone

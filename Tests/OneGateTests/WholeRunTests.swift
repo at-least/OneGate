@@ -95,6 +95,25 @@ private func ran(
   }
 }
 
+/// Of 31 commits the oldest may be the one that broke it, so a list that is cut says so.
+@Test func aListOfCommitsThatIsCutSaysHowTheOlderOnesAreSeen() throws {
+  try inRepository(["a": "0"]) { folder in
+    func tip() throws -> String { try gitAnswer(["rev-parse", "HEAD"], in: folder) }
+    let passed = try tip()
+    for number in 1...31 {
+      try git(["commit", "--quiet", "--allow-empty", "--message", "number \(number)"], in: folder)
+      if number < 30 { continue }
+      let said = commitsSaid(since: passed, to: try tip(), in: folder, none: "none")
+      let commits = "\(passed)..\(try tip())"
+      let older =
+        "\n(older ones are left out, as 30 are named at the most: git log --oneline \(commits) in \(folder) lists them all)"
+      #expect(said.hasSuffix(older) == (number > 30), "\(said)")
+      #expect("\(said)\n".contains(" number 1\n") == (number == 30), "\(said)")
+      #expect(said.count { $0 == "\n" } == (number > 30 ? 31 : 30), "\(said)")
+    }
+  }
+}
+
 /// A step's line in what a run printed may read like the gate's own: where the gate said itself where it stopped, that
 /// alone says which steps failed, and so what runs once more. The second try is told those steps by name, and to run every
 /// step where some may not have run in the first, or where what one did is judged by a run of all alone. It is told what

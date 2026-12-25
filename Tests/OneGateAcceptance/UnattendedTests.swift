@@ -497,7 +497,7 @@ private func refuseEachPush(to origin: String) throws {
       #expect(end.count < 2500, "\(end)")
       var last = end.startIndex
       for part in [
-        wanted, "noted on the commit, refs/notes/gate-", "No commit this clone holds before it has",
+        wanted, "noted on the commit, refs/notes/gate-", "None of the last 1000 commits that this",
         "\nAll it printed: ", "\ngate: ", "(exit status \(status))",
       ] {
         let found = try #require(
@@ -1502,6 +1502,33 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       #expect(ran.text.asOneLog.contains("\ngit config user.email \""), "\(ran.text.asOneLog)")
       #expect(!FileManager.default.fileExists(atPath: "\(sent.clone)/../ran"))
     }
+  }
+}
+
+/// The look for the last pass goes back so many commits and no further, so an older one is there all the same.
+@Test func aPassOlderThanTheCommitsLookedAtIsNotSaidToBeNone() throws {
+  try withAGate("grep -q 1 src/a") { sent in
+    #expect(try sent.unattended().end == .exited(0))
+    let commits = (1...1000).map { number in
+      "commit refs/heads/main\ncommitter gate <gate@example.com> 1700000000 +0000\ndata 1\nx\n"
+        + (number == 1 ? "from refs/heads/main^0\n" : "")
+    }
+    try write(["commits": commits.joined()], in: sent.home)
+    try run(
+      [
+        "sh", "-c", "git -C \"$1\" fast-import --quiet <\"$2\"", "sh", sent.clone,
+        "\(sent.home)/commits",
+      ], output: .ofThisProcess, errors: .ofThisProcess)
+    try write(["src/a": "2"], in: sent.clone)
+    try commit("the commit that breaks it", in: sent.clone)
+    let ran = try sent.unattended()
+    #expect(ran.end == .exited(1), "\(ran.text)")
+    #expect(
+      ran.text.contains(
+        "None of the last 1000 commits that this clone holds, the most that are looked at, has a full pass noted on "
+          + "\(system), so none can be named, and whether an older one has is not known: git log "
+          + "--notes=refs/notes/gate/\(system.lowercased()) shows the note of each."
+      ), "\(ran.text)")
   }
 }
 

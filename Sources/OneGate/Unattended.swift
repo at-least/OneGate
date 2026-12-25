@@ -232,8 +232,11 @@ private func commitsSinceAPass(to commit: String, in repository: Repository) thr
       + commitsSaid(
         since: try repository.newestCommit(with: ref, before: commit), to: commit,
         in: repository.root,
-        none: "No commit this clone holds before it has a full pass noted on "
-          + "\(GateSystem.current.rawValue), so none can be named.")
+        none:
+          "None of the last \(commitsLookedBack) commits that this clone holds, the most that are looked at, has a full pass "
+          + "noted on \(GateSystem.current.rawValue), so none can be named, and "
+          + "whether an older one has is not known: git log --notes=\(ref) shows the note of each."
+      )
   } catch {
     try refuseIfInterrupted()
     return "\(notFetched)The commits since the last full pass cannot be named: \(error)"
