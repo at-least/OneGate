@@ -181,6 +181,26 @@
     }
   }
 
+  /// Xcode resolves a target's own SWIFT_WARNINGS_AS_WARNINGS_GROUPS under that name, in every configuration it is given to.
+  @Test func anXcodeTargetThatKeepsAGroupOfWarningsFromBeingErrorsIsRefused() throws {
+    let kept =
+      sources
+      + "    settings:\n      base:\n        SWIFT_WARNINGS_AS_WARNINGS_GROUPS: DeprecatedDeclaration\n"
+    _ = try inRepository([
+      "app/project.yml": spec(target: kept), "app/Tool/main.swift": "print(1)\n",
+    ]) { folder in
+      #expect {
+        try refuseWhatIsNotTheStandard(repository: folder)
+      } throws: { error in
+        ["Debug", "Release"].allSatisfy {
+          "\(error)".contains(
+            "app/project.yml: target Tool (\($0)) keeps warnings from being errors by SWIFT_WARNINGS_AS_WARNINGS_GROUPS "
+              + "DeprecatedDeclaration: delete the setting, and mend what then warns\n")
+        }
+      }
+    }
+  }
+
   /// Xcode gives the compiler each setting the standard names, so a warning fails the build.
   @Test func xcodeBuildsWithEachSettingTheStandardNames() throws {
     try inFolder { folder in
