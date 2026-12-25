@@ -630,10 +630,28 @@ private func delete(
 }
 
 private func deleteAbandoned(heldIn holds: String, say: (Line) -> Void) {
-  let names = (try? FileManager.default.contentsOfDirectory(atPath: holds)) ?? []
+  // what cannot be looked at is said, and holds no run back, as its own simulator is none of those
+  func notLookedAt(_ path: String, _ why: String) {
+    say(
+      .failed(
+        "simulator: \(path), by which a run finds what a gate that was killed left, cannot be looked at, so a simulator of "
+          + "one may be left: \(why): mend that, or delete by its id each one-gate-… that xcrun simctl list devices shows "
+          + "while no gate runs"))
+  }
+  let names: [String]
+  do { names = try FileManager.default.contentsOfDirectory(atPath: holds) } catch {
+    return notLookedAt(holds, systemsWords(of: error))
+  }
   for name in names.sorted() where !isInterrupted {
-    // one held is a running gate's
-    guard let hold = try? SimulatorHold("\(holds)/\(name)") else { continue }
+    let hold: SimulatorHold
+    do {
+      // one held is a running gate's
+      guard let its = try SimulatorHold("\(holds)/\(name)") else { continue }
+      hold = its
+    } catch {
+      notLookedAt("\(holds)/\(name)", "\(error)")
+      continue
+    }
     _ = delete(name, .held(hold), why: ", which is of a gate that has ended", say: say)
     hold.release()
   }
@@ -654,9 +672,15 @@ private final class SimulatorHold: ~Sendable {
     }
     var held = stat()
     var named = stat()
+    let isHeld = flock(descriptor, LOCK_EX | LOCK_NB) == 0
+    if !isHeld, errno != EWOULDBLOCK {
+      let why = systemsWords()
+      close(descriptor)
+      throw Refused("cannot hold \(path): \(why)")
+    }
     // one deleted between the open and the lock holds nothing another process would find
-    guard flock(descriptor, LOCK_EX | LOCK_NB) == 0, unsafe fstat(descriptor, &held) == 0,
-      unsafe lstat(path, &named) == 0, held.st_ino == named.st_ino
+    guard isHeld, unsafe fstat(descriptor, &held) == 0, unsafe lstat(path, &named) == 0,
+      held.st_ino == named.st_ino
     else {
       close(descriptor)
       return nil
