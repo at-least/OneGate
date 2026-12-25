@@ -208,11 +208,11 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     ] {
       let ran = try attempt([try besideTheTests("one-gate")] + words, in: folder)
       #expect(ran.end == .exited(0), "\(words): \(ran.text.asOneLog)")
-      #expect(!ran.text.asOneLog.contains("onegate.json"), "\(words): \(ran.text.asOneLog)")
+      #expect(!ran.text.asOneLog.contains(" has onegate.json"), "\(words): \(ran.text.asOneLog)")
     }
     let review = try oneGate(
       "review", "findings", in: folder, environment: ["HOME": "\(folder)/none"])
-    #expect(!review.text.asOneLog.contains("onegate.json"), "\(review.text.asOneLog)")
+    #expect(!review.text.asOneLog.contains(" has onegate.json"), "\(review.text.asOneLog)")
   }
 }
 

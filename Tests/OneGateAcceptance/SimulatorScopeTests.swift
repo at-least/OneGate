@@ -220,7 +220,7 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   }
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")
-  #expect(ran.text.contains("worked") == (at == "delete"), "\(ran.text)")
+  #expect(ran.text.split(separator: "\n").contains("worked") == (at == "delete"), "\(ran.text)")
   #expect(ran.text.contains("gate: SIGTERM, sent by process "), "\(ran.text)")
   let last = try #require(ran.text.split(separator: "\n").last)
   #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(last)")
@@ -255,7 +255,7 @@ func aSignalLeavesNoSimulatorWhereverItComes(at: String) throws {
   }
   #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
   #expect(ran.left == ["onegate-settled-b being made\n"], "\(ran.text)")
-  #expect(!ran.text.contains("worked"), "\(ran.text)")
+  #expect(!ran.text.split(separator: "\n").contains("worked"), "\(ran.text)")
 }
 
 /// The signal comes as the settled one's half made before is looked for, to be deleted, which goes on: none is made after it.
@@ -894,7 +894,7 @@ func twoRunsAtOnceNeverHaveTwoSimulatorsOn(first: String, end: End) throws {
       ),
       "\(second)")
     #expect(second.contains(/one-gate: waited \d+s for this Mac's turn/), "\(second)")
-    #expect(second.contains("worked"), "\(second)")
+    #expect(second.split(separator: "\n").contains("worked"), "\(second)")
     #expect(said(in: "\(state)/calls").contains("simctl create \(settled) being made"))
   }
 }
@@ -987,7 +987,7 @@ private let inWorkThatHasOne = "this runs in work that has the simulator id-"
   #expect(ran.end == .exited(1), "\(ran.text)")
   #expect(ran.text.contains(inWorkThatHasOne), "\(ran.text)")
   #expect(ran.text.contains("use the one the work was given, whose id {udid} "), "\(ran.text)")
-  #expect(!ran.text.contains("worked"), "\(ran.text)")
+  #expect(!ran.text.split(separator: "\n").contains("worked"), "\(ran.text)")
   #expect(!ran.text.contains(waits), "\(ran.text)")
 }
 

@@ -196,14 +196,14 @@ private func run(
     let closed = try refusal()
     #expect(closed.contains(notKnown), "\(closed)")
     #expect(closed.contains("Permission denied"), "\(closed)")
-    #expect(!closed.contains("skipped"), "\(closed)")
+    #expect(!closed.contains("one skipped:"), "\(closed)")
 
     try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: record)
     try Data([0xFF, 0x0A]).write(to: URL(fileURLWithPath: record))
     let noText = try refusal()
     #expect(noText.contains(notKnown), "\(noText)")
     #expect(noText.contains("no text in UTF-8: delete it"), "\(noText)")
-    #expect(!noText.contains("skipped"), "\(noText)")
+    #expect(!noText.contains("one skipped:"), "\(noText)")
 
     // a file that is not there is of a step that never ran
     try FileManager.default.removeItem(atPath: record)

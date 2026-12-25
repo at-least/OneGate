@@ -181,6 +181,6 @@ func aRuleOnLinesThatCannotHoldIsRefused(lines: String, why: String) {
     let said = error?.description ?? ""
     #expect(
       said.hasPrefix("\(folder) was not read, as the system answered Is a directory"), "\(said)")
-    #expect(!said.contains("except"), "\(said)")
+    #expect(!said.contains("\"except\""), "\(said)")
   }
 }

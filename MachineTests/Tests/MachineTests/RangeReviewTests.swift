@@ -182,7 +182,7 @@
       let open = try #require(try findingsFile("\(id).md", beside: checkout), "\(failed.text)")
       #expect(open.contains("state: open"))
       #expect(open.contains("failures: 1"))
-      #expect(!open.contains("private"))
+      #expect(!open.contains("a private word"))
       try reviewer(
         """
         for left in secrets .claude; do [ ! -e $left ] || { echo $left is given; exit 1; }; done
@@ -387,7 +387,7 @@
     try withARepositoryToReview(secrets: false) { checkout, home in
       let folder = (checkout as NSString).deletingLastPathComponent
       try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
-      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-value-of-its-own"]
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
       let first = try oneGate(
         "review", "waiting", "--each", folder, in: folder,
@@ -410,12 +410,13 @@
       #expect(spent.text.contains("other's quota is spent, so the range "), "\(spent.text)")
       #expect(try !hasANoteOnOrigin(tip, of: "other", in: checkout))
       try withASecondReviewer(
-        "[ \"$OTHER_KEY\" = a-key ] || { echo no key; exit 1; }\necho 'Points raised: 0'", in: home)
+        "[ \"$OTHER_KEY\" = a-value-of-its-own ] || { echo no key; exit 1; }\necho 'Points raised: 0'",
+        in: home)
       let given = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(given.end == .exited(0), "\(given.text)")
       #expect(try noteOfOther().hasSuffix("other a-model range \(start)..\(tip) 0"))
-      #expect(!given.text.contains("a-key"))
+      #expect(!given.text.contains("a-value-of-its-own"))
     }
   }
 
@@ -423,7 +424,7 @@
   /// command was not started with is refused before any reviews.
   @Test func aReviewersFailureLeavesTheOtherItsTurn() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
-      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-value-of-its-own"]
       try withASecondReviewer("exit 3", in: home)
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
       let first = try oneGate(
@@ -451,7 +452,7 @@
   @Test func aQuotaSpentLeavesTheOtherReviewerThePlanAndTheRange() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let folder = (checkout as NSString).deletingLastPathComponent
-      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-value-of-its-own"]
       try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
       try requirePassed(
         oneGate(
@@ -480,7 +481,7 @@
   @Test func aFailureInTheTimersRunLeavesTheOtherItsTurn() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let folder = (checkout as NSString).deletingLastPathComponent
-      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-value-of-its-own"]
       try withASecondReviewer("exit 3", in: home)
       try requirePassed(
         oneGate(
@@ -506,7 +507,7 @@
   /// the value.
   @Test func anAnswerThatHoldsAGivenValueIsKeptNowhere() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
-      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-value-of-its-own"]
       try withASecondReviewer(
         "printf '# A point\\n\\n%s\\n' \"$OTHER_KEY\" > /review/found/1.md; echo 'Points raised: 1'",
         in: home)
@@ -528,8 +529,8 @@
       for held in [
         found.text, printed.text,
         try answer(["git", "--git-dir", findings, "log", "--patch", "main"]),
-      ] { #expect(!held.contains("a-key"), "\(held)") }
-      let kept = try attempt(["grep", "-r", "a-key", "\(home)/.cache"])
+      ] { #expect(!held.contains("a-value-of-its-own"), "\(held)") }
+      let kept = try attempt(["grep", "-r", "a-value-of-its-own", "\(home)/.cache"])
       #expect(kept.end == .exited(1), "\(kept.text)")
     }
   }
@@ -573,7 +574,7 @@
       let folder = (checkout as NSString).deletingLastPathComponent
       let begins = "echo x > /review/found/begun; "
       try withASecondReviewer("\(begins)trap '' TERM; while :; do sleep 1; done", in: home)
-      let environment = ["HOME": home, "KEY_OF_OTHER": "a-key"]
+      let environment = ["HOME": home, "KEY_OF_OTHER": "a-value-of-its-own"]
       try requirePassed(
         oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))

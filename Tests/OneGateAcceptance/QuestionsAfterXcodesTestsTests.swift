@@ -367,7 +367,7 @@ func aCrashOfAToolThisRunBuiltIsToldThoughEveryTestPassed(built: String) throws 
     ran.says("every test passed, but what this run built crashed since they began: "),
     "\(ran.text)")
   #expect(ran.says("kite-tool (\(ran.reports)/\(first))"), "\(ran.text)")
-  #expect(!ran.text.contains("atexit"), "\(ran.text)")
+  #expect(!ran.says("(what atexit was given, "), "\(ran.text)")
   #expect(
     ran.says(
       "; where a test means the crash, have it come in an exit test of Swift Testing (#expect(processExitsWith: .failure)), "

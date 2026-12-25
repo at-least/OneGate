@@ -296,7 +296,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     #expect(!isThere("\(machine.folder)/\(left[0])"), "\(next.text.asOneLog)")
     #expect(isThere("\(repository)/src/a"))
     let last = try oneGate("test", "kite", in: repository, environment: machine.environment)
-    #expect(!last.text.asOneLog.contains("remov"), "\(last.text.asOneLog)")
+    #expect(!last.text.asOneLog.contains("one-gate: remov"), "\(last.text.asOneLog)")
   }
 }
 
@@ -310,7 +310,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     let run = try oneGate("systems", in: repository, environment: machine.environment)
     #expect(run.end == .exited(0), "\(run.text.asOneLog)")
     #expect(isThere("\(machine.folder)/og-others/a"))
-    #expect(!run.text.asOneLog.contains("og-others"), "\(run.text.asOneLog)")
+    #expect(!run.text.asOneLog.contains("one-gate: left "), "\(run.text.asOneLog)")
     let command = try Regex(
       "one-gate: left /[^ ]*/og-others, which is another folder .*: look into it, and rm -rf '/[^ ]*/og-others' removes it"
     )
@@ -322,7 +322,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     }
     try FileManager.default.removeItem(atPath: "\(machine.folder)/og-others")
     let last = try oneGate("test", "kite", in: repository, environment: machine.environment)
-    #expect(!last.text.asOneLog.contains("og-others"), "\(last.text.asOneLog)")
+    #expect(!last.text.asOneLog.contains("one-gate: left "), "\(last.text.asOneLog)")
     #expect(
       !isThere("\(machine.ofTheFiles)/og-others"), "what has its name is gone, so its file goes")
     for name in ["og-images/a", "images/a", "abcdef/a"] {

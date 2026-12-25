@@ -483,7 +483,10 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     #expect(branch.end == .exited(0), "\(branch)")
     let deleted = try push(":other")
     #expect(deleted.end == .exited(0), "\(deleted)")
-    #expect(!"\(branch)\(deleted)".contains("one-gate"), "neither publishes a commit")
+    // not by the program's name alone, as git's line `To <origin>` has the path of the folder these tests are in
+    let itsLine = "one-gate private-names:"
+    #expect(
+      !"\(branch)\(deleted)".contains(itsLine), "neither publishes a commit: \(branch)\(deleted)")
 
     try write(["a.txt": "\(madeUpToken)\n"], in: folder)
     try commit("One", in: folder)
@@ -498,6 +501,6 @@ private func blocks(of language: String, in text: String) throws -> [String] {
         "PATH=\(bin):\(path)", ".git/hooks/pre-push", "origin", "../origin.git",
       ], in: folder)
     #expect(notListed.end == .exited(128), "\(notListed.text.asOneLog)")
-    #expect(!notListed.text.asOneLog.contains("one-gate"), "\(notListed.text.asOneLog)")
+    #expect(!notListed.text.asOneLog.contains(itsLine), "\(notListed.text.asOneLog)")
   }
 }

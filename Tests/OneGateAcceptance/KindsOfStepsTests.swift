@@ -183,7 +183,8 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
       test + "test('later', { todo: 'soon' }, () => { throw new Error('b') });\n",
       "later\nthe tests above failed, and node lets each pass")
     try refuses(test + "test('bad', () => { throw new Error('planted') });\n", "- bad")
-    #expect(try runs(in: folder).text.asOneLog.contains("planted"))
+    let thrown = try runs(in: folder).text.asOneLog
+    #expect(thrown.contains("error: 'planted'"), "\(thrown)")
   }
 }
 

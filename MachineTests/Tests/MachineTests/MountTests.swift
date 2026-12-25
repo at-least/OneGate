@@ -34,7 +34,7 @@
         TMPDIR="$3" "$4" test
         echo "left [$(cd "$2" && find . | LC_ALL=C sort | tr '\\n' ' ')]"
         echo "rights [$(stat -c %a "$1/in")] file [$(cat "$1/in/file")]"
-        echo "of another subcommand [$(TMPDIR="$3" "$4" systems 2>&1 | grep -c og-)]"
+        echo "of another subcommand [$(TMPDIR="$3" "$4" systems 2>&1 | grep -c og-killed)]"
         umount "$2/bound" "$2/deep/memory" "$2/deep/file" && TMPDIR="$3" "$4" test
         echo "then [$(ls -A "$3" "$3/one-gate-runs-0" | tr '\\n' ' ')]"
         """

@@ -571,7 +571,7 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
       #expect(
         said.contains("the last commit of refs/remotes/origin/main is not known in"), "\(said)")
       #expect(said.contains("\ngit fsck run there names what the clone lacks"), "\(said)")
-      #expect(!said.contains("set-head"), "\(said)")
+      #expect(!said.contains("git remote set-head"), "\(said)")
     }
   }
 }
@@ -719,7 +719,7 @@ func aCommitThatMayBeThereIsNotSaidToBeNone(state: String) throws {
     let text = refused?.description ?? ""
     #expect(text.contains("\nthis is a partial clone, "), "\(text)")
     #expect(text.contains("git fetch origin there says whether it answers"), "\(text)")
-    #expect(!text.contains("fsck"), "\(text)")
+    #expect(!text.contains("git fsck"), "\(text)")
   }
 }
 

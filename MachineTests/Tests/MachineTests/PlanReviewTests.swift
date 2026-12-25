@@ -246,7 +246,7 @@
       let note = try noteOnOrigin(of: commit, in: checkout)
       #expect(
         note.hasPrefix("fake a-model plan \(commit)^..\(commit) failed: the reviewer ended with"))
-      #expect(!note.contains("private"))
+      #expect(!note.contains("a private word"))
     }
   }
 #endif

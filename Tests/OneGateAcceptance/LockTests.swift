@@ -176,7 +176,7 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
     for line in lines.prefix(2) {
       #expect(line.contains(notSaid), "\(line)")
       #expect(line.contains(#/ never does: lsof [^ ]+\.lock names it/#), "\(line)")
-      #expect(!line.contains("\(process)"), "\(line)")
+      #expect(!line.contains("process \(process)"), "\(line)")
     }
   }
 }

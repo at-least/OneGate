@@ -316,7 +316,10 @@ private func ran(
       let run = try ran(
         [.exited(1), .exited(0)], stopped: [.afterItsLastPart(why), second]
       ).run
-      let told = message(of: run, named: "A run", inPlaceOfAMend: nil, also: "", commits: "")
+      // but for the paths of its logs, whose folder may have any name
+      let told = run.logs.reduce(
+        message(of: run, named: "A run", inPlaceOfAMend: nil, also: "", commits: "")
+      ) { $0.replacing($1, with: "") }
       #expect(
         told.contains("A run did not pass: \(why.said), \(how)\n\(mend)above, names, "), "\(told)")
       #expect(!told.contains("chance"), "\(told)")
