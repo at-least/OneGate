@@ -633,6 +633,71 @@ func quotesAreReadAsYAMLReadsThem(settings: String, refusals: Int) {
     ]) == ["target App (Debug) sets SWIFT_SUPPRESS_WARNINGS: delete it"])
 }
 
+/// SWIFT_WARNINGS_AS_WARNINGS_GROUPS keeps groups of warnings from being errors, so any group it names is refused in the
+/// configuration that names it, and none in it is Xcode's default.
+@Test func aGroupOfWarningsKeptFromBeingErrorsIsRefused() {
+  func off(_ groups: String) -> [String] {
+    xcodeTargetsOffTheStandard([
+      ResolvedXcodeTarget(target: "App", configuration: "Debug", settings: meeting),
+      ResolvedXcodeTarget(
+        target: "App", configuration: "Release",
+        settings: meeting.merging(["SWIFT_WARNINGS_AS_WARNINGS_GROUPS": groups]) { $1 }),
+    ])
+  }
+  #expect(off("") == [])
+  for groups in ["DeprecatedDeclaration", "DeprecatedDeclaration NoUsage", "NO"] {
+    #expect(
+      off(groups) == [
+        "target App (Release) keeps warnings from being errors by SWIFT_WARNINGS_AS_WARNINGS_GROUPS \(groups): "
+          + "delete the setting, and mend what then warns"
+      ])
+  }
+}
+
+/// SWIFT_WARNINGS_AS_ERRORS_GROUPS only adds errors, so it is left, in a target and in xcodebuild's words.
+@Test func aGroupOfWarningsMadeErrorsIsTaken() {
+  let settings = meeting.merging(["SWIFT_WARNINGS_AS_ERRORS_GROUPS": "NoUsage"]) { $1 }
+  #expect(
+    xcodeTargetsOffTheStandard([
+      ResolvedXcodeTarget(target: "App", configuration: "Debug", settings: settings)
+    ]) == [])
+  #expect(
+    xcodebuildRefusal(
+      ["xcodebuild", "build", "SWIFT_WARNINGS_AS_ERRORS_GROUPS=NoUsage"], environment: [:]) == nil)
+}
+
+/// -showBuildSettings resolves neither a condition nor another setting's value but for the default platform, so a spec
+/// that gives SWIFT_WARNINGS_AS_WARNINGS_GROUPS by either is refused by its text.
+@Test func aSpecThatKeepsWarningsFromBeingErrorsByAConditionOrAnotherSettingIsRefused() {
+  #expect(
+    xcodeSpecOffTheStandard(
+      """
+      settings:
+        base:
+          "SWIFT_WARNINGS_AS_WARNINGS_GROUPS[sdk=iphonesimulator*]": DeprecatedDeclaration
+      """) == [
+        "line 3 sets SWIFT_WARNINGS_AS_WARNINGS_GROUPS under a condition: set it once, unconditioned"
+      ])
+  #expect(
+    xcodeSpecOffTheStandard(
+      "settings:\n  base:\n    SWIFT_WARNINGS_AS_WARNINGS_GROUPS: $(LOOSE)\n") == [
+        "line 3 gives SWIFT_WARNINGS_AS_WARNINGS_GROUPS another setting's value ($(LOOSE)): write the value"
+      ])
+}
+
+/// xcodebuild's words set it apart from the spec, plain, under a condition and after env or xcrun.
+@Test(arguments: [
+  ["xcodebuild", "build", "SWIFT_WARNINGS_AS_WARNINGS_GROUPS=DeprecatedDeclaration"],
+  ["xcodebuild", "build", "SWIFT_WARNINGS_AS_WARNINGS_GROUPS[sdk=macosx*]=DeprecatedDeclaration"],
+  ["env", "A=b", "xcodebuild", "SWIFT_WARNINGS_AS_WARNINGS_GROUPS=DeprecatedDeclaration"],
+  ["xcrun", "xcodebuild", "SWIFT_WARNINGS_AS_WARNINGS_GROUPS=DeprecatedDeclaration"],
+])
+func xcodebuildToldToKeepWarningsFromBeingErrorsIsRefused(words: [String]) {
+  #expect(
+    xcodebuildRefusal(words, environment: [:])?.contains(
+      "builds with SWIFT_WARNINGS_AS_WARNINGS_GROUPS") == true)
+}
+
 /// A guarded setting that inherits (`$(inherited)`) takes no other setting's value, and a flow mapping of other keys
 /// passes.
 @Test func aSpecsInheritedFlagsAndFlowMappingsOfOtherKeysPass() {

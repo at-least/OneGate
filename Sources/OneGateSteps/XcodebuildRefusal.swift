@@ -14,7 +14,11 @@ package let standardXcodeSettings: KeyValuePairs = [
 /// The settings that decide how Swift is compiled, which no condition (`[sdk=…]`), xcodebuild word or environment
 /// sets apart from the spec.
 package let guardedXcodeSettings =
-  standardXcodeSettings.map(\.key) + ["SWIFT_SUPPRESS_WARNINGS", "OTHER_SWIFT_FLAGS", "SWIFT_EXEC"]
+  standardXcodeSettings.map(\.key)
+  + [
+    "SWIFT_SUPPRESS_WARNINGS", "SWIFT_WARNINGS_AS_WARNINGS_GROUPS", "OTHER_SWIFT_FLAGS",
+    "SWIFT_EXEC",
+  ]
   + lowestSystemSettings.map(\.setting)
 
 /// The setting that holds the lowest system a target runs on, and the platform whose targets it is of.

@@ -945,13 +945,16 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       SWIFT_STRICT_MEMORY_SAFETY: YES
   ```
 
-  `SWIFT_SUPPRESS_WARNINGS` in any value but `NO` or none, `SWIFT_EXEC`, an `OTHER_SWIFT_FLAGS` that holds anything but
-  compilation conditions (`-D NAME`) and Xcode's own flags of a test bundle, and a Swift file's own `compilerFlags` are
-  refused. A step's `xcodebuild` given one of these settings, or `MACOSX_DEPLOYMENT_TARGET` or
-  `IPHONEOS_DEPLOYMENT_TARGET` (conditioned too), `-xcconfig` or `XCODE_XCCONFIG_FILE` is refused as it starts, after
-  `env` or `xcrun` too, and so is one in a shell's line, whose words OneGate does not read. On Linux `one-gate test`
-  says the settings are left to a run on macOS. The settings are what is held, not every warning: warnings as errors has
-  been seen to leave actor-isolation warnings as warnings in an Xcode build.
+  `SWIFT_SUPPRESS_WARNINGS` in any value but `NO` or none, `SWIFT_WARNINGS_AS_WARNINGS_GROUPS` with any group,
+  `SWIFT_EXEC`, an `OTHER_SWIFT_FLAGS` that holds anything but compilation conditions (`-D NAME`) and Xcode's own flags
+  of a test bundle, and a Swift file's own `compilerFlags` are refused. A step's `xcodebuild` given one of these
+  settings, or `MACOSX_DEPLOYMENT_TARGET` or `IPHONEOS_DEPLOYMENT_TARGET` (conditioned too), `-xcconfig` or
+  `XCODE_XCCONFIG_FILE` is refused as it starts, after `env` or `xcrun` too, and so is one in a shell's line, whose
+  words OneGate does not read. On Linux `one-gate test` says the settings are left to a run on macOS. The settings are
+  what is held, not every warning: Swift 6.4.2 leaves a warning what the compiler itself holds down to one, as a main
+  actor's method or property used outside that actor where its type is of an SDK's Objective-C (`NSApplication`) or
+  marked `@preconcurrency`. No flag or setting makes that one an error, a package's `.treatAllWarnings(as: .error)` and
+  `-Werror <group>` neither, so a build passes with it.
 
 - A simulator of a project's own, in any file but a document, `AGENTS.md` excepted, as an agent follows it: `xcrun
   simctl` with `create`, `clone`, `boot`, `erase`, `delete` or `shutdown`, or a variable in the verb's place, its words

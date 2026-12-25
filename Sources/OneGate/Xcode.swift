@@ -56,6 +56,13 @@ func xcodeTargetsOffTheStandard(_ targets: [ResolvedXcodeTarget]) -> [String] {
     if let suppress = resolved.settings["SWIFT_SUPPRESS_WARNINGS"], !["", "NO"].contains(suppress) {
       reasons.append("\(named) sets SWIFT_SUPPRESS_WARNINGS: delete it")
     }
+    // Xcode gives each group as -Wwarning <group>, which takes it back where it stands after -warnings-as-errors; Xcode
+    // 27.2 writes it before, where it does nothing, and an order of Xcode's own is nothing to rest on
+    if let groups = resolved.settings["SWIFT_WARNINGS_AS_WARNINGS_GROUPS"], !groups.isEmpty {
+      reasons.append(
+        "\(named) keeps warnings from being errors by SWIFT_WARNINGS_AS_WARNINGS_GROUPS \(groups): delete the setting, "
+          + "and mend what then warns")
+    }
     let off = flagsOffTheStandard(resolved.settings["OTHER_SWIFT_FLAGS"] ?? "")
     if !off.isEmpty {
       reasons.append(
