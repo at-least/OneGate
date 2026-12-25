@@ -470,6 +470,37 @@ private func lines(_ name: String, among path: String) -> String {
   }
 }
 
+/// What it is refused for stands in one-gate.json and the files, so its writer is told before anything of the gate runs,
+/// by the words of the check itself.
+@Test func aRefuseLinesAmongFilesThatAreNoTextIsRefusedBeforeTheFirstCheck() throws {
+  try inRepository([
+    "src/a": "1\n", ".gitignore": "ran\n",
+    "one-gate.json": describedGate(
+      describedStep("unit", "echo unit >> ran"),
+      checks: [describedCheck("build", "echo build >> ran"), lines("rule", among: "src")]),
+  ]) { folder in
+    let met = try oneGate("standard", in: folder)
+    #expect(met.end == .exited(0), "\(met.text.asOneLog)")
+    try Data([0x89, 0x50, 0xFF, 0x00]).write(to: URL(fileURLWithPath: "\(folder)/src/logo.png"))
+    let words =
+      "/src/logo.png is no text in UTF-8\nwhether the files above hold what planted takes cannot be told: name the files it "
+      + "is of by their \"endings\", or these in \"except\""
+    for asked in [["standard"], ["test"]] {
+      let refused = try attempt([try besideTheTests("one-gate")] + asked, in: folder)
+      #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
+      #expect(refused.text.asOneLog.contains(words), "\(refused.text.asOneLog)")
+      #expect(
+        refused.text.asOneLog.contains(
+          "the \"refuse-lines\" of src/rule reads files that are no text:"),
+        "\(refused.text.asOneLog)")
+    }
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/ran"))
+    let itself = try oneGate("test", "--check", "src/rule", in: folder)
+    #expect(itself.end == .exited(1))
+    #expect(itself.text.asOneLog.contains(words), "\(itself.text.asOneLog)")
+  }
+}
+
 /// The first gate of a repository just made runs before its first commit, with an origin that has no branch yet.
 @Test func theGateRunsBeforeTheFirstCommit() throws {
   try inFolder { folder in

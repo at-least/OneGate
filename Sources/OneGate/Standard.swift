@@ -259,6 +259,9 @@ package func refuseWhatIsNotTheStandard(
     "the frozen files": { _ in try refuseFrozenFilesChanged(sums, repository: repository) },
     "\(descriptionFile)'s layout": { _ in try refuseADescriptionNotLaidOut(repository: repository)
     },
+    "the files a \"refuse-lines\" reads": { _ in
+      try refuseRulesOnLinesOfNoText(repository: repository)
+    },
     "what a killed run left": { _ in try refuseNewFilesLeft(repository: repository) },
     "\(containerFile)": { _ in try refuseADockerfileThatCopies(repository: repository) },
     "\(containerFile)'s Swift": { _ in try refuseASwiftImageThatMoves(repository: repository) },

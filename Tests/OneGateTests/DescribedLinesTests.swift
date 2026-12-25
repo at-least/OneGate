@@ -65,6 +65,41 @@ private func refusal(_ lines: DescribedLines) -> String? {
   }
 }
 
+/// Of every system's, as what refuses them is in the description and the files alone; an excepted file may be no text.
+@Test func everyRuleOnLinesIsHeldToFilesOfTextWithoutARun() throws {
+  try inFolder { folder in
+    try Data([0xFF, 0xFE]).write(to: URL(fileURLWithPath: "\(folder)/logo.png"))
+    try "a\n".write(toFile: "\(folder)/a.swift", atomically: true, encoding: .utf8)
+    func refusal(_ rules: String...) throws -> String {
+      let files = ["a.swift", "logo.png", "gone.swift"]
+      let entries = rules.enumerated().map { index, rule in
+        #"{"check": "c\#(index)", "only-on": "\#(index == 0 ? "linux" : "macOS")", "refuse-lines": \#(rule), "fix": "f"}"#
+      }
+      let made = try description(
+        reading: Data(
+          #"{"systems": ["linux", "macOS"], "parts": [{"part": "p", "checks": [\#(entries.joined(separator: ",\n"))]}]}"#
+            .utf8), files: files)
+      do { try made.refuseRulesOnLinesOfNoText(in: files, of: folder) } catch { return "\(error)" }
+      return ""
+    }
+    let whole = #"{"pattern": "b", "among": ["."]}"#
+    #expect(
+      try refusal(whole, whole)
+        == [1, 2].map {
+          """
+          one-gate.json:\($0): the "refuse-lines" of p/c\($0 - 1) reads files that are no text:
+          \(folder)/logo.png is no text in UTF-8
+          whether the files above hold what b takes cannot be told: name the files it is of by their "endings", or these in \
+          "except"
+          """
+        }.joined(separator: "\n"))
+    #expect(
+      try refusal(
+        #"{"pattern": "b", "among": ["."], "except": ["logo.png"]}"#,
+        #"{"pattern": "a", "among": ["."], "endings": [".swift"]}"#) == "")
+  }
+}
+
 @Test func theLinesShownAreCut() {
   let refused = #expect(throws: Refused.self) {
     try DescribedLines(pattern: "a", among: ["."]).refuse(in: ["f"], fix: "f") { _ in

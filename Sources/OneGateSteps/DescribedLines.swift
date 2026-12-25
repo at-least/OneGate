@@ -38,14 +38,12 @@ package struct DescribedLines: Equatable, Sendable {
       let exceptions = except.filter { isInside(file, folder: $0) }
       if !exceptions.isEmpty, exceptions.allSatisfy({ !unused.contains($0) }) { continue }
       let held: String
-      do {
-        guard let text = try text(file) else { continue }
-        held = text
-      } catch let error as NotRead {
-        throw error
-      } catch {
+      switch try Self.held(by: file, text: text) {
+      case .gone: continue
+      case .text(let text): held = text
+      case .noText(let why):
         // an exception may stand for a file that is no text
-        if exceptions.isEmpty { unread.append("\(error)") }
+        if exceptions.isEmpty { unread.append(why) }
         unused.subtract(exceptions)
         continue
       }
@@ -72,16 +70,71 @@ package struct DescribedLines: Equatable, Sendable {
         "\(found.prefix(shown).joined(separator: "\n"))\(more)\neach line above holds what \(pattern) takes: \(fix)"
       )
     }
-    if !unread.isEmpty {
-      refusals.append(
-        "\(unread.joined(separator: "\n"))\nwhether the files above hold what \(pattern) takes cannot be told: name the files it is "
-          + "of by their \"\(DescriptionKey.endings.rawValue)\", or these in \"\(DescriptionKey.except.rawValue)\""
-      )
-    }
+    if let refusal = refusal(ofThoseOfNoText: unread) { refusals.append(refusal) }
     if !unused.isEmpty {
       refusals.append(
         "\"\(DescriptionKey.except.rawValue)\" names \(unused.sorted().joined(separator: " ")), and no line there holds what "
           + "\(pattern) takes: delete it from \(descriptionFile)")
+    }
+    if !refusals.isEmpty { throw Refused(refusals.joined(separator: "\n")) }
+  }
+
+  private enum Held {
+    case gone
+    case text(String)
+    case noText(why: String)
+  }
+
+  /// A file the system does not give ends the look, as that says nothing of the file.
+  private static func held(by file: String, text: (String) throws -> String?) throws -> Held {
+    do { return try text(file).map { .text($0) } ?? .gone } catch let error as NotRead {
+      throw error
+    } catch { return .noText(why: "\(error)") }
+  }
+
+  /// Why the rule cannot be judged, `whys` saying of each file it reads that is no text why it is none; nil where none is.
+  private func refusal(ofThoseOfNoText whys: [String]) -> String? {
+    if whys.isEmpty { return nil }
+    return
+      "\(whys.joined(separator: "\n"))\nwhether the files above hold what \(pattern) takes cannot be told: name the files it is "
+      + "of by their \"\(DescriptionKey.endings.rawValue)\", or these in \"\(DescriptionKey.except.rawValue)\""
+  }
+
+  /// What `refuse` says of the files it cannot read as text, with no look at their lines.
+  func refusalOfThoseOfNoText(
+    in files: [String], text: (String) throws -> String?
+  ) throws -> String? {
+    var whys: [String] = []
+    for file in files.sorted()
+    where reads(file) && !except.contains(where: { isInside(file, folder: $0) }) {
+      if case .noText(let why) = try Self.held(by: file, text: text) { whys.append(why) }
+    }
+    return refusal(ofThoseOfNoText: whys)
+  }
+}
+
+extension Description {
+  /// Refuses each `refuse-lines`, of every system, that reads a file which is no text: the description and the files say it,
+  /// so its writer learns it with no step run. `files` is every file of the repository at `root`.
+  package func refuseRulesOnLinesOfNoText(in files: [String], of root: String) throws {
+    // each file is read once, however many rules are on it, and its text is not kept
+    var looked: [String: Result<String?, any Error>] = [:]
+    var refusals: [String] = []
+    for part in parts {
+      for entry in part.checks + part.steps {
+        guard case .refuseLines(let lines) = entry.kind else { continue }
+        let refusal = try lines.refusalOfThoseOfNoText(in: files) { file in
+          let known =
+            looked[file] ?? Result { try textOfATrackedFile("\(root)/\(file)").map { _ in "" } }
+          looked[file] = known
+          return try known.get()
+        }
+        if let refusal {
+          refusals.append(
+            "\(descriptionFile):\(entry.line): the \"\(DescriptionKey.refuseLines.rawValue)\" of \(part.name)/\(entry.name) reads files "
+              + "that are no text:\n\(refusal)")
+        }
+      }
     }
     if !refusals.isEmpty { throw Refused(refusals.joined(separator: "\n")) }
   }
