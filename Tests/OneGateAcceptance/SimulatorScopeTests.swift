@@ -643,6 +643,21 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     none.contains("macOS's log tells of no question that waits on this Mac's screen"), "\(none)")
 }
 
+/// Two tccd run at once, the system's and the user's, and each counts for itself what it asks: a result of the one answers
+/// no question of the other.
+@Test func anotherTccdsResultOfTheSameNumberAnswersNoQuestion() throws {
+  let ran = try onTheStandIn(["one-gate-a-b-1"], place: "deletes-simulator") {
+    try write(
+      [
+        "devices/stuck": "one-gate-a-b-1\n", "delete-does": hangsOnce("delete"),
+        "macos-log": questionThatWaits
+          + "2026-12-22 12:19:01.100 Df tccd[2:a] [com.apple.TCC:access] AUTHREQ_RESULT: msgID=9.1, authValue=2, \n",
+      ], in: $0)
+  }
+  #expect(
+    ran.text.contains("whether com.example.runner may have kTCCServiceCamera, "), "\(ran.text)")
+}
+
 /// The same of one that hangs once a signal came, in the deletion that is the cleanup.
 @Test func aSimctlThatHangsAfterASignalNamesTheQuestionToo() throws {
   let ran = try onTheStandIn(["one-gate-a-b-1"], place: "deletes-simulator") {

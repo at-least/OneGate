@@ -16,7 +16,8 @@ struct PermissionQuestion: Equatable {
   let asker: String
 }
 
-/// Those that `log show --style compact` has a prompt of and no result after it.
+/// Those that `log show --style compact` has a prompt of and no result after it, by the same tccd: one runs for the system
+/// and one for each user, each with numbers of its own for what it asks.
 func permissionQuestionsWaiting(inLog log: String) -> [PermissionQuestion] {
   var waiting: [(id: Substring, question: PermissionQuestion)] = []
   for line in log.split(separator: "\n") {
@@ -28,8 +29,10 @@ func permissionQuestionsWaiting(inLog log: String) -> [PermissionQuestion] {
         since: String(asked.1), program: String(asked.5), permission: String(asked.4),
         asker: String(asked.2))
       waiting.append((asked.3, question))
-    } else if let answered = line.firstMatch(of: /AUTHREQ_RESULT: msgID=([^,]+),/) {
-      waiting.removeAll { $0.id == answered.1 }
+    } else if let answered = line.firstMatch(
+      of: /tccd\[(\d+):.*AUTHREQ_RESULT: msgID=([^,]+),/)
+    {
+      waiting.removeAll { $0.question.asker == answered.1 && $0.id == answered.2 }
     }
   }
   return waiting.map(\.question)
