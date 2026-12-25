@@ -436,6 +436,11 @@ private final class DescribedRun {
         try endOfHungSwiftTests(program, printingTo: output, root: root)
       })
     let output = log.asOneLog
+    // before how they ended, as a run that failed recorded some too
+    let warnings = saidOfWarnings(in: output)
+    for said in warnings.isEmpty ? ["its output holds no warning of its tests"] : warnings {
+      steps.say("\(entry.name): \(said)")
+    }
     let counts = Dictionary(grouping: chosen, by: \.target).mapValues(\.count)
     try running.withFix {
       try refuseSwiftTestsOtherThan(counts, end: end, output: output, listed: chosen)
@@ -605,6 +610,7 @@ private final class DescribedRun {
       "\(running.entry.name): built in \(secondsOfTheBuild)s, its tests listed in \(secondsOfTheList)s and run in "
         + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)"
     )
+    steps.say("\(running.entry.name): \(warningsOfXcodesTestsAreNotRead)")
     let output = log.asOneLog
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
@@ -804,6 +810,8 @@ private final class DescribedRun {
       stoppingAfter: entry.stopsAfter ?? programBound, orSilentFor: entry.stopsWhenSilent,
       fix: entry.fix, asItHangs: nil, clock: clock)
     let output = log.asOneLog
+    // what it runs is its own to know, so of tests that recorded none nothing is said
+    for said in saidOfWarnings(in: output) { steps.say("\(entry.name): \(said)") }
     try refuse(words, endedWith: end, output: output, of: entry)
     let gone = entry.leavesUnchanged.filter {
       !FileManager.default.fileExists(atPath: "\(root)/\($0)")
@@ -881,6 +889,11 @@ private let startedAgain = "Restarting after unexpected exit"
 
 /// What this Mac's own xcodebuild prints as it waits for another project's tests, which is no silence of these.
 private let waitsForTheScreen = "waiting for another project's macOS UI tests"
+
+/// Said of each run of an `xcodebuild-test`, as which node of its result bundle holds a warning, if one does, is told by a
+/// Mac alone, and nobody has looked at one there yet.
+private let warningsOfXcodesTestsAreNotRead =
+  "whether its tests recorded warnings is not told, as OneGate reads none from the run's record"
 
 /// The stacks of each app the run started, as its build folder or its simulator holds its program, said to be read where
 /// they are kept: a test that hangs waits for one of them, and its own process is the app's, which no one started here.
@@ -990,7 +1003,7 @@ func attempt(
           said:
             "\(named(words)) printed nothing for \(silence) s after these lines, so it was ended as hung (where what its "
             + "last line began takes longer, raise \"\(DescriptionKey.stopsWhenSilent.rawValue)\"): \(fix)"
-            + saidOfTestsNotEnded(text)
+            + saidOfTestsNotEnded(text) + saidOfWarnings(in: text).map { "\n\($0)" }.joined()
         ))
     }
   }

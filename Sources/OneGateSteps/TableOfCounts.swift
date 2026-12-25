@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "66735a32d94e0797fc5d3846e01632d5f6e9e6e8e9981e5fca84ea27c5c70b58"
+package let hashOfWhatRunsAStep = "25cb3f8672aeaed0cf839e28361c19fb3d3c8f9a262e9d041dcb59df1288b627"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "66735a32: more of git's variables are left out of what each step is given and of what each git of OneGate's own is "
+  "25cb3f86: more of git's variables are left out of what each step is given and of what each git of OneGate's own is "
   + "started with, for which the count of every step is raised, and a repository of OneGate's own is made with no template; "
   + "no kind's words and nothing of how what it printed is judged changed, so no kind's own count is raised beside it; "
   + "a file that a \"refuse-lines\" reads is taken for one that is gone only where the system says that nothing stands at its path: one in a folder that may not be entered, which it took for gone too, ended the run before it as the files are listed, so no step that passed meets it; "
@@ -73,4 +73,7 @@ package let whyNoOtherCountIsRaised =
   + "a result in macOS's log ends a question on the screen where the same tccd asked it, by which only what is said of a simctl that hangs is told: no step is judged by it; "
   + "the hold of a run's own simulator goes at its end where simctl answered each time it was asked for one, or was never asked, and one that a killed run left stays as before: a hold that stayed made later runs look for a simulator that never was, and refused none; "
   + "each git of OneGate's own, and no program of a step, is started with GIT_GRAFT_FILE, by which it reads none of the clone's info/grafts; what a program prints is read as it comes, and a question asked of one, with variables of its own where a caller gives them, which nothing that runs a step does; "
-  + "the copy of git's index that the tree of the files is written by is made by a function of its own, runs no hook of the user's and leaves nothing in the repository's git folder, and that tree holds what stands on the disk outside a sparse checkout's cone too: each step is run as it was"
+  + "the copy of git's index that the tree of the files is written by is made by a function of its own, runs no hook of the user's and leaves nothing in the repository's git folder, and that tree holds what stands on the disk outside a sparse checkout's cone too: each step is run as it was; "
+  + "the warnings that a step's tests recorded are told beside its count of tests, read from what it printed as its skipped tests are, and an \"xcodebuild-test\" says that it reads none: "
+  + "none fails a step; the last line of a run that counts warnings is made whole where it was cut, as that of one with issues was, so a run is passed that was refused, and none is refused that passed; "
+  + "and the description of an issue ends at a warning's line, by which a refusal's words alone change"
