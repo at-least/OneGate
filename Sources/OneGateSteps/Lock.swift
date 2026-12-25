@@ -81,7 +81,7 @@ package func holdTheCheckout(
       + "may work there now"
     Thread.detachNewThread {
       while processesAbove().contains(holder) { sleep(1) }
-      endThisRun(saying: hasEnded)
+      endThisRun(saying: .passed(hasEnded))
     }
     _ = try holding(ofATry, asksOthersToGiveWay: false, sayingEach: period, say: say)
     // one that took the checkout before this held the file found it free, and is at work
@@ -427,15 +427,16 @@ private func heldWithOthers(_ path: String) throws -> Int32 {
   return descriptor
 }
 
-/// Set by the first of the threads that end this run by themselves: one watches the checkout, one the gate's lock.
-// one-owner: synchronous-caller: each of the two sets it in the block of a Thread, which the system calls and which can await nothing
+/// Set by the first of those that end this run by themselves: the thread that watches the checkout, the one that watches the
+/// gate's lock, and any that says a line which is lost.
+// one-owner: synchronous-caller: each sets it in the block of a Thread or in a line it says, and neither can await anything
 private let endsByItself = Atomic(false)
 
 /// Ends this run as a SIGTERM would, its programs and its cleanup with it, so it answers 143 and records no pass. It is
 /// done once, and not where a signal has come already, as a second SIGTERM ends the cleanup of the first.
-private func endThisRun(saying why: String) {
+func endThisRun(saying why: Line) {
   if endsByItself.exchange(true, ordering: .sequentiallyConsistent) || isInterrupted { return }
-  say(.passed(why))
+  say(why)
   kill(getpid(), SIGTERM)
 }
 
@@ -447,6 +448,7 @@ private func endOnceAnotherWaits(for what: String, at path: String) throws {
       flock(descriptor, LOCK_UN)
       sleep(1)
     }
-    endThisRun(saying: "gate: another run waits for \(what), so this one gives way and ends")
+    endThisRun(
+      saying: .passed("gate: another run waits for \(what), so this one gives way and ends"))
   }
 }

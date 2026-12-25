@@ -1289,6 +1289,9 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   asked to end, its cleanup over or not. A SIGINT or a SIGTERM after the first signal, whichever that was, kills every
   program and ends the gate at once, the cleanup undone; a SIGHUP or a SIGPIPE after it does nothing, as a terminal that
   is closed may send two SIGHUP.
+- A line of the gate's own that cannot be written, as where the disk is full that holds the file its output goes to, ends
+  the gate as a SIGTERM does, so that it records no pass whose lines nobody can read: why is told on the other of
+  standard output and standard error, with the line. A pipe whose reader is gone is the SIGPIPE above.
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that
   sent it and its command, where the system names one, and how long the gate had been in which step, check or other
   work. The last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which
