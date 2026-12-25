@@ -215,7 +215,9 @@ struct DescriptionReader {
     entry.says = text(.says, of: fields)
     entry.testedBy = texts(.testedBy, of: fields) ?? []
     entry.why = text(.why, of: fields)
-    let printsItsFix = holds(.printsItsFix, of: fields)
+    // of a kind that does not take the key, the look at the kind says so, and here it says nothing
+    let mayPrintItsFix = kindsWritten(in: fields).contains { $0.takes.contains(.printsItsFix) }
+    let printsItsFix = holds(.printsItsFix, of: fields) && mayPrintItsFix
     if printsItsFix, fields.members[.fix] != nil {
       refuse(
         fields.line(of: .printsItsFix),
@@ -232,7 +234,10 @@ struct DescriptionReader {
       refuse(
         value.line,
         "\(what) does not say what to do when it fails: add \(DescriptionKey.fix.example), in words of this "
-          + "\(kind.rawValue), or \(DescriptionKey.printsItsFix.example) where each failure of its run prints its own"
+          + kind.rawValue
+          + (mayPrintItsFix
+            ? ", or \(DescriptionKey.printsItsFix.example) where each failure of its run prints its own"
+            : "")
       )
     }
     entry.reads = texts(.reads, of: fields)

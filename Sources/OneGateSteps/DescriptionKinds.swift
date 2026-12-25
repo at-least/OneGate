@@ -66,9 +66,14 @@ private let kindsOfAnEntry: [(key: DescriptionKey, takes: Set<DescriptionKey>)] 
   ]
 }()
 
+/// Those that an entry names, one where it is right.
+func kindsWritten(in fields: Fields) -> [(key: DescriptionKey, takes: Set<DescriptionKey>)] {
+  kindsOfAnEntry.filter { fields.members[$0.key] != nil }
+}
+
 extension DescriptionReader {
   mutating func kind(of fields: Fields) -> DescribedKind {
-    let written = kindsOfAnEntry.filter { fields.members[$0.key] != nil }
+    let written = kindsWritten(in: fields)
     if written.isEmpty {
       refuse(
         fields.line,
