@@ -1015,7 +1015,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
   toolchain, SwiftPM resolves the package's dependencies to tell them, in a copy in the temporary folder, so nothing is
   written into the package, and fetches what the package's build folder does not hold already. What it resolved is kept
   in `~/.cache/one-gate/packages` for as long as `secondsKept` in Sources/OneGate/PackageDependencies.swift says, by what
-  the manifest gives and by the `Package.resolved`, so the next look resolves and fetches nothing; a full run on Linux,
+  the manifest gives, by the `Package.resolved` and by the program of OneGate that read it, so the
+  next look resolves and fetches nothing; a full run on Linux,
   whose container has a home of its own, resolves them anew. A package SwiftPM cannot resolve is refused with why it was to be, and the others are judged all the same.
   Where no file of a target imports what it needs (code a plugin writes does), one of its files imports it too.
   SwiftPM's snippets and the targets of an Xcode project are not held to this.

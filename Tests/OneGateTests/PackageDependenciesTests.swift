@@ -19,14 +19,16 @@ private func manifest(_ name: String, _ arguments: String) -> String {
   """
 }
 
-/// `kept` is where what SwiftPM resolved is kept, a folder that is gone after this look where none is given.
+/// `kept` is where what SwiftPM resolved is kept, a folder that is gone after this look where none is given, and `program`
+/// the start of the hash of the program that looks.
 private func off(
-  _ folder: String, package manifest: String = "Package.swift", keptIn kept: String? = nil
+  _ folder: String, package manifest: String = "Package.swift", keptIn kept: String? = nil,
+  by program: String = "0123456789ab"
 ) throws -> [String] {
   try inFolder { empty in
     try dependenciesOffTheImports(
       ofPackage: manifest, repository: folder, describedBy: PackagesDescribed(atMost: 2),
-      keptIn: kept ?? "\(empty)/packages")
+      keptIn: kept ?? "\(empty)/packages", by: .success(program))
   }
 }
 
@@ -821,6 +823,23 @@ func whatSwiftPMAddedNoPinForIsKeptForItsTimeAndNoLonger(_ pins: [String: String
     let left = try FileManager.default.contentsOfDirectory(atPath: kept)
     #expect(!left.contains("old.json"), "\(left)")
     #expect(left.contains("new.json"), "\(left)")
+  }
+}
+
+/// Another build of OneGate, of the same version too, may read a package otherwise or write what it kept another way.
+@Test func whatWasKeptIsOfTheProgramThatReadIt() throws {
+  try inRepository(filesOfThreePackages(importing: "import Letters\n")) { folder in
+    let kept = "\(folder)/.git/kept"
+    func filesKept(by program: String) throws -> Set<String> {
+      _ = try off(folder, package: "app/Package.swift", keptIn: kept, by: program)
+      return Set(try FileManager.default.contentsOfDirectory(atPath: kept))
+    }
+    let first = try filesKept(by: "aaaaaaaaaaaa")
+    #expect(first.count == 1)
+    #expect(try filesKept(by: "aaaaaaaaaaaa") == first)
+    let both = try filesKept(by: "bbbbbbbbbbbb")
+    #expect(both.count == 2, "\(both)")
+    #expect(both.isSuperset(of: first))
   }
 }
 

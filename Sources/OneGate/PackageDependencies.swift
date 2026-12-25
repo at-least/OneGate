@@ -132,10 +132,10 @@ func refuseDependenciesOffTheImports(
 
 /// Each import of the package of `manifest`, a path in `repository`, that its target does not depend on, and each
 /// dependency no file of its target imports, with the mend of each, by the targets' names. `kept` is the folder of
-/// `PackagesKept`.
+/// `PackagesKept`, and `program` the start of the hash of the program that reads and writes them.
 func dependenciesOffTheImports(
   ofPackage manifest: String, repository: String, describedBy packages: PackagesDescribed,
-  keptIn kept: String = packagesKeptFolder
+  keptIn kept: String = packagesKeptFolder, by program: Result<String, any Error> = hashOfTheProgram
 ) throws -> [String] {
   let within = folderHolding(manifest)
   let folder = within.isEmpty ? repository : "\(repository)/\(within)"
@@ -173,7 +173,8 @@ func dependenciesOffTheImports(
     try Manifest(parsing: manifestGiven).targets.map { ($0.name, $0.dependencies) },
     uniquingKeysWith: { first, _ in first })
   let taken = try PackagesKept.packages(
-    takenBy: manifestGiven, in: folder, resolvedAs: why, keptIn: kept, describedBy: packages)
+    takenBy: manifestGiven, in: folder, resolvedAs: why, keptIn: kept, by: try program.get(),
+    describedBy: packages)
   return told(
     by: taken.flatMap { package in package.products.map { ProductTaken($0, of: package) } },
     entries: entries)
@@ -505,7 +506,8 @@ let packagesKeptFolder = "\(NSHomeDirectory())/\(packagesFolderInHome)"
 /// packages a server takes is seconds, and to fetch them for a clone that was never built many more.
 ///
 /// It is of all the package's manifest gives here, of its Package.resolved, by both of which SwiftPM resolves it, and of
-/// the Swift and the OneGate that read them. It holds for `secondsKept`, as a package that has no pin, where git ignores the
+/// the Swift and the OneGate that read them, this one by its program's hash, as two builds of one version may read a
+/// package otherwise. It holds for `secondsKept`, as a package that has no pin, where git ignores the
 /// Package.resolved or a trait that is off takes it, is resolved at its newest version. A package in a folder is described
 /// at each look, as its files change with no version, and one whose manifest changed has all resolved again, as it may
 /// take others.
@@ -518,14 +520,15 @@ struct PackagesKept: Codable {
   /// resolved for.
   fileprivate static func packages(
     takenBy manifest: String, in folder: String, resolvedAs why: String, keptIn kept: String,
-    describedBy asked: PackagesDescribed
+    by program: String, describedBy asked: PackagesDescribed
   ) throws -> [PackageTaken] {
     let pins = "\(folder)/Package.resolved"
     let isPinned = FileManager.default.fileExists(atPath: pins)
     let name = try inFolder { scratch in
       // it names the package's own folder, and another clone's is of the same packages
       let given = manifest.replacingOccurrences(of: "\"\(folder)\"", with: "\".\"")
-      var of = Data("\(try toolchain())\n\(given)\n\(isPinned ? "" : "not ")pinned\n".utf8)
+      var of = Data(
+        "OneGate \(program)\n\(try toolchain())\n\(given)\n\(isPinned ? "" : "not ")pinned\n".utf8)
       if isPinned { of += try bytes(ofFile: pins) }
       try of.write(to: URL(fileURLWithPath: "\(scratch)/of"))
       return try sha256(of: "\(scratch)/of")
