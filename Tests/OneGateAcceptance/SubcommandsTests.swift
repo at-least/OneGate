@@ -87,13 +87,31 @@ import Testing
   }
 }
 
-/// A program that waits for the machine's gates may ask from a sandbox, where macOS starts no setuid program. The gate that
-/// runs here is the one whose step asks.
+#if os(macOS)
+  /// What makes a sandbox that refuses nothing but what macOS refuses in each.
+  private let sandboxOfItsOwn = ["sandbox-exec", "-p", "(version 1)(allow default)"]
+
+  /// Whether this process is in a sandbox already, in which macOS makes no other. Any other end of the look is an error, as
+  /// the test would else ask from no sandbox and pass.
+  private func isInASandbox() throws -> Bool {
+    let (end, text) = try attempt(sandboxOfItsOwn + ["true"])
+    if end == .exited(0) { return false }
+    guard text.asOneLog.contains("sandbox_apply: Operation not permitted") else {
+      throw Refused("sandbox-exec makes no sandbox, \(end): \(text.asOneLog)")
+    }
+    return true
+  }
+#endif
+
+/// A program that waits for the machine's gates may ask from a sandbox, where macOS starts no setuid program: from the one
+/// that these tests are in, or from one made here. The gate that runs here is the one whose step asks.
 @Test func oneGateRunningNamesTheGatesThatRunFromInsideASandboxToo() throws {
   let program = try besideTheTests("one-gate")
   var words = "'\(program)' running"
   #if os(macOS)
-    words = "sandbox-exec -p '(version 1)(allow default)' \(words)"
+    if try !isInASandbox() {
+      words = "\(sandboxOfItsOwn.map(quotedForTheShell).joined(separator: " ")) \(words)"
+    }
   #endif
   let gate = describedGate(describedStep("asks", "\(words) >../said"))
   try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
