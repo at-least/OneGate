@@ -238,8 +238,12 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
     let system = GateSystem.current.rawValue
     let shipped = "\(folder)/.git/gate-shipped"
     let killed = "\(shipped)/0000-\(system).making-\(ended.processIdentifier)"
+    // by a OneGate that wrote the number alone, and by one of this version
     let running = "\(shipped)/1111-\(system).making-\(ProcessInfo.processInfo.processIdentifier)"
-    for each in [killed, running] {
+    let runningToo = "\(shipped)/2222-\(system).making-\(try MakerOfAThing.thisProcess().text)"
+    // whose number this process has now
+    let killedBefore = "\(running)_1b00000000"
+    for each in [killed, running, runningToo, killedBefore] {
       try FileManager.default.createDirectory(atPath: each, withIntermediateDirectories: true)
     }
     var said: [Line] = []
@@ -247,7 +251,9 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
       runGate([shipping(folder)], repository: folder, run: .all) { said.append($0) } == 0, "\(said)"
     )
     #expect(!FileManager.default.fileExists(atPath: killed), "\(said)")
+    #expect(!FileManager.default.fileExists(atPath: killedBefore), "\(said)")
     #expect(FileManager.default.fileExists(atPath: running))
+    #expect(FileManager.default.fileExists(atPath: runningToo))
     // by git's path of the folder, which on macOS is the temporary folder's real one (/private/var)
     let name = (killed as NSString).lastPathComponent
     #expect(

@@ -97,7 +97,7 @@ private func store(
   }
   .map { (file: $0, from: "\(place)/\(filesName)/\($0.path)") }
   // a folder of its own, as another worktree of the clone may keep the same tree at once
-  let making = "\(place)\(makingInfix)\(ProcessInfo.processInfo.processIdentifier)"
+  let making = "\(place)\(makingInfix)\(try MakerOfAThing.thisProcess().text)"
   if FileManager.default.fileExists(atPath: making) {
     try FileManager.default.removeItem(atPath: making)
   }
@@ -215,8 +215,7 @@ private func forgetOlderShipped(
   // one whose gate was killed (SIGKILL, the memory's bound) while it copied, as its process runs no more
   for name in names.sorted() {
     guard let at = name.range(of: "\(suffix)\(makingInfix)"),
-      let pid = pid_t(name[at.upperBound...]),
-      kill(pid, 0) != 0, errno == ESRCH
+      isLeft("\(folder)/\(name)", by: name[at.upperBound...], say: say)
     else { continue }
     do {
       try FileManager.default.removeItem(atPath: "\(folder)/\(name)")

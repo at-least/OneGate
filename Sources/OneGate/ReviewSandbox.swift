@@ -81,7 +81,7 @@ struct ReviewSandbox {
   /// (`boundTheReviews`). Its name holds no -, as systemd takes what stands before one for a slice around it.
   static let slice = "one_gate_reviews.slice"
 
-  /// The unit's name, by which it is stopped: it holds the number of the program that made it (`unitOfAReview`).
+  /// The unit's name, by which it is stopped: it names the program that made it (`unitOfAReview`).
   let unit: String
   /// The home folder's path, which one of `mounts` gives.
   let home: String
@@ -169,10 +169,10 @@ private func variablesOfTheManager() throws -> [String] {
   }
 }
 
-/// The name of a unit of a review this program makes, with its number, so that the next review stops one whose program
+/// The name of a unit of a review this program makes, which names the program, so that the next review stops one whose program
 /// is gone: a systemd-run that was killed leaves its unit running.
-func unitOfAReview() -> String {
-  "\(unitsOfReviews)\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
+func unitOfAReview() throws -> String {
+  "\(unitsOfReviews)\(try MakerOfAThing.thisProcess().text)-\(UUID().uuidString.prefix(8).lowercased())"
 }
 
 private let unitsOfReviews = "one-gate-review-"
@@ -219,7 +219,7 @@ func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [Str
       #"for program; do command -v "$program" >/dev/null || printf '%s\n' "$program"; done"#
     let (end, missing, errors) = try inFolder { temporary in
       let sandbox = ReviewSandbox(
-        unit: unitOfAReview(), home: "/tmp",
+        unit: try unitOfAReview(), home: "/tmp",
         // pasta makes its own root there before it starts the program
         mounts: [Mount(on: temporary, at: "/tmp", readOnly: false)] + (try shownMounts(shown)),
         workdir: "/", path: environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet, variables: [],
@@ -248,12 +248,13 @@ func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [Str
 package let reviewsFolderInHome = ".cache/one-gate/reviews"
 
 /// `work` given a folder of its own for one review, deleted after it with all that it holds, a copy of a sign-in among
-/// it. Its name begins with this program's number, as no repository's folder beside it begins with a dot.
+/// it. Its name begins with what names this program, as no repository's folder beside it begins with a dot.
 func withAReviewsFolder<Made>(
   home: String, say: (Line) -> Void, _ work: (_ folder: String) throws -> Made
 ) throws -> Made {
   let folder =
-    "\(home)/\(reviewsFolderInHome)/\(runningReviews)/\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
+    "\(home)/\(reviewsFolderInHome)/\(runningReviews)/\(try MakerOfAThing.thisProcess().text)-"
+    + UUID().uuidString.prefix(8).lowercased()
   try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
   let made: Made
   do {
@@ -284,7 +285,9 @@ private func removeWhatEndedReviewsLeftWithTheLockHeld(home: String, say: (Line)
   ])
   for line in listed.split(separator: "\n") {
     guard let unit = line.split(separator: " ").first,
-      isGone(process: unit.dropFirst(unitsOfReviews.count).split(separator: "-").first)
+      isLeft(
+        "the unit \(unit)", by: unit.dropFirst(unitsOfReviews.count).split(separator: "-").first,
+        say: say)
     else { continue }
     let (end, said) = try attempt(["systemctl", "--user", "stop", String(unit)])
     let gone = end == .exited(0) ? "stopped \(unit)" : "found \(unit) ended before its stop"
@@ -301,7 +304,9 @@ func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
   let running = "\(home)/\(reviewsFolderInHome)/\(runningReviews)"
   guard isFolder(running) else { return }
   for name in try FileManager.default.contentsOfDirectory(atPath: running).sorted()
-  where !isInterrupted && isGone(process: name.split(separator: "-").first) {
+  where !isInterrupted
+    && isLeft("\(running)/\(name)", by: name.split(separator: "-").first, say: say)
+  {
     say(.passed("one-gate review: deleting \(running)/\(name), whose program is gone"))
     removeReviewsFolder("\(running)/\(name)", saying: say)
   }
@@ -389,7 +394,7 @@ func runReviewer(
   for mark in reviewer.marks { try Data().write(to: URL(fileURLWithPath: try placed(mark))) }
   let programs = "/review/bin"
   let sandbox = ReviewSandbox(
-    unit: unitOfAReview(), home: home,
+    unit: try unitOfAReview(), home: home,
     mounts: [
       Mount(on: temporary, at: "/tmp", readOnly: false),
       Mount(on: reviewersHome, at: home, readOnly: false),

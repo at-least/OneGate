@@ -104,8 +104,10 @@ private func names(in folder: String) throws -> [String] {
       let ran = try run("whole-run-in-a-container")
       #expect(ran.wrong == [], "\(ran.text)")
       let calls = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
-      let name = try #require(calls.firstMatch(of: #/run --name (gate-[0-9]+-[0-9a-f]{8}) /#))
-        .output.1
+      let name = try #require(
+        calls.firstMatch(of: #/run --name (gate-[0-9]+_[0-9a-z]+-[0-9a-f]{8}) /#)
+      )
+      .output.1
       #expect(calls.contains("\nrm --force --volumes \(name)\n"), "\(calls)")
       #expect(calls.contains("\ncontainer inspect \(name)\n") == !isContainerMade, "\(calls)")
       #expect(calls.contains("\nrmi sha256:made\n"), "\(calls)")
@@ -143,6 +145,73 @@ private func names(in folder: String) throws -> [String] {
       #expect(left == [], "\(ran.text)")
       #expect(try names(in: "\(home)/.cache/one-gate/containers") == [], "\(ran.text)")
       #expect(!ran.text.contains("gate: left "), "\(ran.text)")
+    }
+  }
+
+  /// Each names the run that made it by its process's number and that process's start: here the number is this process's,
+  /// which another had before it. What a running one made stays, by a number alone too, as an earlier OneGate wrote it.
+  @Test func whatAKilledRunLeftGoesThoughAnotherProcessHasItsNumberNow() throws {
+    let (gone, running) = ("\(getpid())_1b00000000", "\(getpid())")
+    let there = docker.replacing("kill -TERM $PPID", with: "exit 0")
+      .replacing(
+        "case \"$1 $2\" in",
+        with: """
+          case "$1 $2 $5" in
+            "ps --all "*) printf '%s\\n' "gate-gone \(gone)" "gate-running \(running)" ;;
+            "images --quiet "*) printf '%s\\n' sha256:gone sha256:running sha256:unread sha256:deleted ;;
+            "image inspect sha256:gone") echo \(gone) ;;
+            "image inspect sha256:running") echo \(running) ;;
+            "image inspect sha256:unread") echo "the daemon's words" >&2; exit 1 ;;
+            "image inspect sha256:deleted") echo "Error: No such image: $5" >&2; exit 1 ;;
+          esac
+          case "$1 $2" in
+          """)
+    try besideStandIns(["docker": there], files: ["one-gate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      let folders = "\(home)/.cache/one-gate/containers"
+      try write(
+        [
+          "cgroup-driver": "systemd", "\(folders)/gate-\(gone)-aaaaaaaa/file": "",
+          "\(folders)/gate-\(running)-aaaaaaaa/file": "",
+        ].reduce(into: [:]) { $0[$1.key.replacing("\(home)/", with: "")] = $1.value }, in: home)
+      let ran = try run("whole-run-in-a-container")
+      let calls = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
+        .split(separator: "\n")
+      #expect(calls.contains("rm --force --volumes gate-gone"), "\(ran.text)")
+      #expect(!calls.contains("rm --force --volumes gate-running"), "\(ran.text)")
+      #expect(
+        calls.filter { $0.hasPrefix("rmi ") } == ["rmi sha256:gone", "rmi sha256:made"],
+        "\(calls)")
+      #expect(
+        ran.text.contains(
+          "gate: the image sha256:unread stays, as docker did not say which run made it: the daemon's words"
+        ), "\(ran.text)")
+      #expect(!ran.text.contains("sha256:deleted"), "\(ran.text)")
+      #expect(try names(in: folders) == ["gate-\(running)-aaaaaaaa"], "\(ran.text)")
+      // what this run made names it so itself
+      for made in ["run --name ", "build "] {
+        let call = try #require(calls.first { $0.hasPrefix(made) }, "\(calls)")
+        #expect(call.contains(#/--label one-gate\.gate=[0-9]+_[0-9a-z]+ /#), "\(call)")
+      }
+    }
+  }
+
+  @Test func whatAKilledReviewLeftGoesThoughAnotherProcessHasItsNumberNow() throws {
+    let gone = "\(getpid())_1b00000000-aaaaaaaa"
+    let systemctl = """
+      echo "$*" >>"$home/calls"
+      [ $2 != list-units ] || printf 'one-gate-review-%s.service loaded active running a review\\n' \
+        \(gone) \(getpid())-aaaaaaaa
+      """
+    try besideStandIns(["systemctl": systemctl]) { _, home, run in
+      let running = "\(home)/.cache/one-gate/reviews/.running"
+      try write(["\(gone)/file": "", "\(getpid())-aaaaaaaa/file": ""], in: running)
+      let ran = try run("stops-what-ended-reviews-left")
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      let stopped = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
+        .split(separator: "\n").filter { $0.contains(" stop ") }
+      #expect(stopped == ["--user stop one-gate-review-\(gone).service"], "\(ran.text)")
+      #expect(try names(in: running) == ["\(getpid())-aaaaaaaa"], "\(ran.text)")
     }
   }
 

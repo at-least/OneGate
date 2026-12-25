@@ -44,7 +44,8 @@ func runInAContainer(
   // before the image is built, as one that cannot be read ends the run
   let memory = try memoryLimit()
   try removeWhatEndedRunsLeft(say: say)
-  let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
+  let name =
+    "gate-\(try MakerOfAThing.thisProcess().text)-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"
   defer { removeRunsFolder(folder, say: say) }
   let inside = try Inside(of: repository, tree: tree, program: program, in: folder)
@@ -601,7 +602,10 @@ private func started(
     volumes.append("\(read.from)/\(read.path):\(repository.root)/\(read.path):ro")
   }
   let run =
-    ["docker", "run", "--name", name, "--label", "\(ownerLabel)=\(getpid())"]
+    [
+      "docker", "run", "--name", name, "--label",
+      "\(ownerLabel)=\(try MakerOfAThing.thisProcess().text)",
+    ]
     + standing + limitsOfARun(memory: memory)
     + volumes.flatMap { ["--volume", $0] }
     + asked.devices.flatMap { ["--device", $0.path, "--group-add", "\($0.group)"] }
@@ -1112,7 +1116,8 @@ private func builtImage(of checkout: String, in folder: String, say: (Line) -> V
   try passing(
     [
       "docker", "build", "--progress=plain", "--pull", "--no-cache", "--label",
-      "\(ownerLabel)=\(getpid())", "--iidfile", imageFile(in: folder), "--file",
+      "\(ownerLabel)=\(try MakerOfAThing.thisProcess().text)", "--iidfile", imageFile(in: folder),
+      "--file",
       "\(checkout)/\(containerFile)", context,
     ],
     // docker's own mark of the line that failed and of the build's end, beside the marks of a program in a RUN
@@ -1154,7 +1159,9 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
   ])
   for line in listed.split(separator: "\n") {
     let words = line.split(separator: " ")
-    guard words.count == 2, isGone(process: words[1]) else { continue }
+    guard words.count == 2, isLeft("the container \(words[0])", by: words[1], say: say) else {
+      continue
+    }
     // another run may have deleted it meanwhile
     let (end, said) = try attempt(["docker", "rm", "--force", "--volumes", String(words[0])])
     say(
@@ -1167,20 +1174,30 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
     "docker", "images", "--quiet", "--no-trunc", "--filter", "label=\(ownerLabel)",
   ])
   for image in Set(images.split(separator: "\n").map(String.init)) {
-    let owner = try? answer([
+    let (asked, owner) = try attempt([
       "docker", "image", "inspect", "--format", "{{index .Config.Labels \"\(ownerLabel)\"}}", image,
     ])
-    // another run may have deleted it meanwhile
-    guard let owner, isGone(process: owner[...]) else { continue }
+    guard asked == .exited(0) else {
+      // another run may have deleted it meanwhile
+      if owner.asOneLog.localizedCaseInsensitiveContains("no such image") { continue }
+      say(
+        .failed(
+          "gate: the image \(image) stays, as docker did not say which run made it: \(owner.asOneLog): docker rmi "
+            + "\(image) deletes it once no gate runs"))
+      continue
+    }
+    guard isLeft("the image \(image)", by: owner.asOneLog[...], say: say) else { continue }
     let (end, said) = try attempt(["docker", "rmi", image])
     say(
       end == .exited(0)
         ? .passed("gate: deleted the image \(image), whose run is gone")
         : .failed("gate: the image \(image), whose run is gone, is not deleted: \(said.asOneLog)"))
   }
-  let folders = (try? FileManager.default.contentsOfDirectory(atPath: containersFolder)) ?? []
-  for name in folders
-  where !isInterrupted && isGone(process: name.split(separator: "-").dropFirst().first) {
+  for name in try namesIfThere(inFolder: containersFolder) ?? []
+  where !isInterrupted
+    && isLeft(
+      "\(containersFolder)/\(name)", by: name.split(separator: "-").dropFirst().first, say: say)
+  {
     if removeRunsFolder("\(containersFolder)/\(name)", say: say) {
       say(.passed("gate: deleted \(containersFolder)/\(name), whose run is gone"))
     }

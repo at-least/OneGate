@@ -59,13 +59,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "cf7e9f95398a0911fe63174440a97b36d75dc16cdcf52564aab751b12f64313b"
+package let hashOfWhatRunsAStep = "4e8f30bce3397d9282ddf9ff85fb524955120cb57ee5765d375d681d4146d5c7"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "cf7e9f95: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "4e8f30bc: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -120,4 +120,5 @@ package let whyNoOtherCountIsRaised =
   + "a run under one-gate reads carries the names of the steps whose time it could not note to its end, and no other run notes any; "
   + "a line of the gate's own that cannot be written, but where its reader is gone, ends the run as a SIGTERM does, which judges no step; "
   + "the memory limit of a container is refused where it is there and is not read, before the container of a whole run begins, which on a machine that reads it is the limit it was; "
-  + "what a killed gate left of simulators is said where it cannot be looked at, which gives no step another simulator"
+  + "what a killed gate left of simulators is said where it cannot be looked at, which gives no step another simulator; "
+  + "what a run makes names it by its process's start beside the number, by which a later run alone tells what is left"

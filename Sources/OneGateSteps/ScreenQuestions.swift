@@ -98,9 +98,9 @@ private func causeOfTheHang(atASignal: AtASignal) -> (why: String, isCutOff: Boo
   return (why, false)
 }
 
-/// Whether no process has the number `pid`, by which what a killed program left is told from what a running one uses;
-/// what is no number is nobody's.
-package func isGone(process pid: Substring?) -> Bool {
+/// Whether no process has the number `pid`, which is all that macOS's log tells of the one that asked. What a program made
+/// names it by more (`MakerOfAThing`).
+private func isGone(process pid: Substring?) -> Bool {
   guard let number = pid.flatMap({ pid_t($0) }) else { return false }
   return kill(number, 0) == -1 && errno == ESRCH
 }
