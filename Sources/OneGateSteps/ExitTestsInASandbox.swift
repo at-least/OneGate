@@ -23,10 +23,11 @@ package func isInASandbox() -> Bool? {
   #endif
 }
 
-/// The same for a test to ask, on one line, as a refusal gives it to paste. A test builds it by the standard's settings and
+/// The same for a test to ask, on one line, as a refusal gives it to paste: `nonisolated`, as a trait's condition is on no
+/// actor and a target may have all of its own on the main one. A test builds it by the standard's settings and
 /// runs it.
 let isInASandboxWritten =
-  "func isInASandbox() -> Bool { typealias Check = @convention(c) (pid_t, UnsafePointer<CChar>?, Int32) -> Int32; "
+  "nonisolated func isInASandbox() -> Bool { typealias Check = @convention(c) (pid_t, UnsafePointer<CChar>?, Int32) -> Int32; "
   + "guard let check = unsafe dlsym(UnsafeMutableRawPointer(bitPattern: -2), \"sandbox_check\") else { return false }; "
   + "return unsafe unsafeBitCast(check, to: Check.self)(getpid(), nil, 0) != 0 }"
 

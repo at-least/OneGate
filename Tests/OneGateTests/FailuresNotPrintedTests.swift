@@ -93,6 +93,18 @@ private let printedOfOneProcess = """
       == "✘ Test U/b() recorded an issue: Expectation failed: b == 1")
 }
 
+/// What this program says of a failure with no text is no word that xcodebuild could have printed, so it is not told as one
+/// the record holds.
+@Test func aFailureThatTheRecordHasNoTextOfIsNotToldAsItsWords() throws {
+  let noText = #"""
+    {"testNodes": [{"name": "T", "nodeType": "Unit test bundle", "children": [
+      {"name": "flies()", "nodeIdentifier": "flies()", "nodeType": "Test Case", "result": "Failed"}]}]}
+    """#
+  let ran = try xcodeTestsRan(Data(noText.utf8))
+  #expect(ran.failures.values.flatMap(\.self).count == 1)
+  #expect(ran.failuresNotPrinted(in: "") == "")
+}
+
 /// A thousand tests that fail by one text of many lines each are told in the bound that printed ones have.
 @Test func theRecordsWordsAreBoundAsPrintedOnesAre() {
   let long = (1...300).map { "line \($0)" }.joined(separator: "\n")
@@ -157,13 +169,17 @@ func anExitTestThatWasNotRunIsToldByWhoseSandboxItWas(isInASandbox: Bool?, whose
 
 #if os(macOS)
   /// macOS starts no sandbox within another, by which the answer is held where these tests run in one; and where they do
-  /// not, one is started here. A test asks by the text that the refusal gives.
+  /// not, one is started here. A test asks by the text that the refusal gives, as a trait does: from no actor, in a target whose own is
+  /// the main one.
   @Test func whetherAProcessRunsInASandboxIsAsMacOSHasIt() throws {
     try inFolder { folder in
       try write(
-        ["main.swift": "import Foundation\n\(isInASandboxWritten)\nprint(isInASandbox())\n"],
+        [
+          "main.swift":
+            "import Foundation\n\(isInASandboxWritten)\nnonisolated func asked() -> Bool { isInASandbox() }\nprint(asked())\n"
+        ],
         in: folder)
-      try buildByTheStandard(in: folder)
+      try buildByTheStandard(options: ["-default-isolation", "MainActor"], in: folder)
       let direct = try answer(["\(folder)/main"])
       let (end, said) = try attempt(
         ["sandbox-exec", "-p", "(version 1)(allow default)", "\(folder)/main"])

@@ -238,7 +238,7 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
     }
 
     var failedWithNoText: String {
-      "the \(nodeType) \(name) failed, and the run's record says nothing of why"
+      "the \(nodeType) \(name)\(failedWithNoTextOfWhy)"
     }
 
     /// How a test ended, by the worst of its tries: the record gives it the result of one of them.
