@@ -701,7 +701,7 @@ func trimmedText(of file: FileHandle) throws -> String {
   return trimmedText(of: try file.readToEnd() ?? Data())
 }
 
-private func trimmedText(of output: Data) -> String {
+func trimmedText(of output: Data) -> String {
   var text = Substring(decoding: output, as: UTF8.self)
   while text.last?.isNewline == true {
     text.removeLast()

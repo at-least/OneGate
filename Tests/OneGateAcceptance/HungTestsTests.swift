@@ -8,7 +8,8 @@
   /// with no file left to open from when that was asked for its stacks, or, "unnamed", from before its processes were
   /// named. It lets itself be ended.
   private func endedWithNoFileLeft(
-    _ more: String..., work: (_ end: End, _ text: String) throws -> Void
+    _ more: String..., before: String = ":", asked: String = ":",
+    work: (_ end: End, _ text: String) throws -> Void
   )
     throws
   {
@@ -20,7 +21,9 @@
       // found in the folder it is started in, as Linux reads no more of this line than some paths are long
       let hangs = """
         #!./kite-test-runner
-        trap ': >"$1.asked"' QUIT
+        asked() { \(asked); : >"$1.asked"; }
+        trap 'asked "$1"' QUIT
+        \(before)
         echo "the last line before it hung"
         : >"$1.ready"
         while :; do sleep 0.05 & wait $!; done
@@ -48,6 +51,23 @@
       #expect(text.contains("look for it with ps "), "\(text)")
       #expect(
         text.contains("\nwhether they were still being printed is not known, as "), "\(text)")
+    }
+  }
+
+  /// A test may print what Swift does as it is asked for its stacks, and the tests go on after theirs.
+  @Test func theOutputOfAHungRunIsWholeButForTheStacksItWasAskedFor() throws {
+    let header = "*** Signal 3: Backtracing from 0x7f954409b247... done ***"
+    try endedWithNoFileLeft(
+      before: "echo '\(header)'; echo planted",
+      asked:
+        "echo '\(header)'; echo 'Thread 0 crashed:'; echo 'Backtrace took 0.00s'; echo it went on"
+    ) { end, text in
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        text.contains("printed: \(header)\nplanted\nthe last line before it hung\nit went on\n"),
+        "\(text)")
+      #expect(text.contains("seen: as it hung, no thread stood in a file"), "\(text)")
+      #expect(!text.contains("the end of those stacks was not printed"), "\(text)")
     }
   }
 

@@ -46,6 +46,56 @@ private let readBySample = """
   #expect(framesByThread(readBySample: readBySample, root: "/home/a/kite") == [[], stood])
 }
 
+private let header = "*** Signal 3: Backtracing from 0x7f954409b247... done ***"
+
+/// What Swift prints of a process that was sent SIGQUIT, `named` in its thread's name.
+private func backtrace(of named: String) -> String {
+  "\(header)\n\n*** Program crashed: Terminated at 0x00007f954409b247 ***\n\nThread 0 \"\(named)\" crashed:\n\n"
+    + "Backtrace took 0.00s\n"
+}
+
+/// `before` was printed when the stacks were asked for, of `asked` processes, and `after` since.
+private func parted(_ before: String, _ after: String, asked: Int = 1) -> StacksAmongTheOutput {
+  StacksAmongTheOutput(
+    of: Data((before + after).utf8), askedAt: before.utf8.count, processes: asked)
+}
+
+/// The tests go on beside the stacks and after them, and swift test tells last how they ended.
+@Test func whatTheTestsPrintedAroundTheirStacksStaysTheirText() {
+  let made = parted(
+    "✔ Test one() passed\ntick 2", "0\n\n\(backtrace(of: "kite"))\n✘ Test two() failed\nended\n")
+  #expect(made.text == "✔ Test one() passed\ntick 20\n\n\n✘ Test two() failed\nended")
+  #expect(made.stacks == backtrace(of: "kite"))
+  #expect(made.areWhole)
+}
+
+/// Such a line of a test's own, as of one that tests a program which prints its stacks, ends nothing.
+@Test func aBacktraceThatATestPrintedIsItsText() {
+  let planted = "\(header)\n\(backtrace(of: "planted"))"
+  let first = parted("\(planted)one\n", "two\n\(backtrace(of: "kite"))three\n")
+  #expect(first.text == "\(planted)one\ntwo\nthree")
+  #expect(first.stacks == backtrace(of: "kite"))
+  let since = parted("one\n", "\(planted)two\n\(backtrace(of: "kite"))three\n")
+  #expect(since.text == "one\n\(planted)two\nthree")
+  #expect(since.stacks == backtrace(of: "kite"))
+  let none = parted("\(planted)one\n", "two\n")
+  #expect(none.text == "\(planted)one\ntwo")
+  #expect(none.stacks == nil)
+}
+
+@Test func theStacksOfEachProcessAskedAreTakenAndThoseCutOffAreSaidToBe() {
+  let (one, two) = (backtrace(of: "one"), backtrace(of: "two"))
+  let both = parted("", "\(one)between\n\(two)", asked: 2)
+  #expect(both.stacks == one + two)
+  #expect(both.text == "between")
+  #expect(both.areWhole)
+  let begun = "\(header)\n\nThread 0 \"two\" crashed:\n"
+  let cut = parted("a\n", "\(one)between\n\(begun)", asked: 2)
+  #expect(cut.stacks == one + begun)
+  #expect(cut.text == "a\nbetween")
+  #expect(!cut.areWhole)
+}
+
 /// Those a busy thread went by in turn called each other nowhere, and the sums that follow the threads are of none.
 @Test func ofSeveralWaysABusyThreadIsToldByTheOneMostLooksMet() {
   let sampled = """

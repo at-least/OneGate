@@ -16,10 +16,10 @@ typealias EndOfOneThatHangs = (_ program: consuming Running, _ output: FileHandl
 
 /// Ends `program`, a `swift test` that hangs, and tells the threads of its test processes by the frames that stand in
 /// files of `root`, with the file that keeps them whole. On Linux each process is sent SIGQUIT, by which Swift prints
-/// every thread's stack among the tests' own lines and goes on. On macOS, where Swift prints none unless its process was
-/// started to, `sample` reads them. A test that is suspended stands on no thread. Where the system's processes cannot be
-/// read, no stack is, and `seen` says why, and that what the run started may still run where it could not be looked for as
-/// the run was ended.
+/// every thread's stack among the tests' own lines and goes on: `text` is what the run printed before the stacks and after
+/// them. On macOS, where Swift prints none unless its process was started to, `sample` reads them. A test that is
+/// suspended stands on no thread. Where the system's processes cannot be read, no stack is, and `seen` says why, and that
+/// what the run started may still run where it could not be looked for as the run was ended.
 func endOfHungSwiftTests(
   _ program: consuming Running, printingTo output: FileHandle, root: String
 ) throws -> (text: String, seen: String) {
@@ -50,6 +50,7 @@ func endOfHungSwiftTests(
     )
   }
   #if os(Linux)
+    let askedAt = Int(try output.seekToEnd())
     let notLookedAt = tests.isEmpty ? "" : try askForTheStacks(of: tests, in: program)
   #else
     let seen = tests.isEmpty ? "" : stacksReadBySample(of: tests, root: root)
@@ -65,30 +66,87 @@ func endOfHungSwiftTests(
     // the run is ended, and what it printed is what tells why it hung: what may still run is said beside it
     mayStillRun += "\n\(refused)"
   }
-  let printed = try trimmedText(of: output)
   if let notNamed {
-    return (printed, "no stack was read \(asItHung), as \(notNamed)" + mayStillRun)
+    return (
+      try trimmedText(of: output), "no stack was read \(asItHung), as \(notNamed)" + mayStillRun
+    )
   }
   #if os(Linux)
-    guard let start = printed.range(of: "*** Signal \(SIGQUIT): Backtracing from") else {
+    try output.seek(toOffset: 0)
+    let printed = StacksAmongTheOutput(
+      of: try output.readToEnd() ?? Data(), askedAt: askedAt, processes: tests.count)
+    guard let stacks = printed.stacks else {
       return (
-        printed,
+        printed.text,
         "no stack was printed \(asItHung): Swift prints those of a process sent SIGQUIT unless SWIFT_BACKTRACE turns "
           + "it off" + notLookedAt + mayStillRun
       )
     }
-    let stacks = String(printed[start.lowerBound...])
-    let text = printed[..<start.lowerBound].trimmingCharacters(in: .newlines)
     let threads = framesByThread(printedBySwift: stacks, root: root)
-    let isWhole = stacks.contains("\nBacktrace took ")
     return (
-      text,
+      printed.text,
       said(of: stacks, threads: threads)
-        + (isWhole ? "" : "\nthe end of those stacks was not printed" + notLookedAt) + mayStillRun
+        + (printed.areWhole ? "" : "\nthe end of those stacks was not printed" + notLookedAt)
+        + mayStillRun
     )
   #else
-    return (printed, seen + mayStillRun)
+    return (try trimmedText(of: output), seen + mayStillRun)
   #endif
+}
+
+/// What Swift printed of the threads of processes that were sent SIGQUIT, apart from what the tests and `swift test`
+/// printed before it and after it, as how each test ended.
+struct StacksAmongTheOutput {
+  /// All that was printed but `stacks`.
+  let text: String
+  /// Nil where none was printed.
+  let stacks: String?
+  /// Whether each that was begun has its end.
+  let areWhole: Bool
+
+  /// `askedAt` is how many bytes `output` had when `processes` of them were asked. Swift names no process in what it
+  /// prints, and a test may print the same, as one that tests a program which does: so what stands before that place is a
+  /// test's, and of what follows the last ones are taken, as many as were asked. One begins at the last line of its
+  /// beginning before its end, as a test may print that line alone.
+  init(of output: Data, askedAt: Int, processes: Int) {
+    let beginning = Data("*** Signal \(SIGQUIT): Backtracing from".utf8)
+    let end = Data("\nBacktrace took ".utf8)
+    var whole: [Range<Int>] = []
+    var left = min(askedAt, output.count)..<output.count
+    while let found = output.range(of: end, in: left) {
+      let after = output[found.upperBound...].firstIndex(of: UInt8(ascii: "\n")).map { $0 + 1 }
+      let next = after ?? output.count
+      if let start = output.range(
+        of: beginning, options: .backwards, in: left.lowerBound..<found.lowerBound)
+      {
+        whole.append(start.lowerBound..<next)
+      }
+      left = next..<output.count
+    }
+    var places = whole
+    places.removeFirst(max(places.count - processes, 0))
+    var begun: Int?
+    for _ in places.count..<max(processes, places.count) {
+      guard
+        let start = output.range(
+          of: beginning, options: .backwards, in: left.lowerBound..<(begun ?? left.upperBound))
+      else { break }
+      begun = start.lowerBound
+    }
+    if let begun { places.append(begun..<output.count) }
+
+    var others = Data()
+    var at = 0
+    for place in places {
+      others += output[at..<place.lowerBound]
+      at = place.upperBound
+    }
+    text = trimmedText(of: others + output[at...])
+    stacks =
+      places.isEmpty
+      ? nil : places.map { String(decoding: output[$0], as: UTF8.self) }.joined()
+    areWhole = begun == nil
+  }
 }
 
 /// Whether it is what SwiftPM starts to run a package's tests: a program of each target, one of them all by the native
