@@ -47,8 +47,11 @@ func placesLeft(
         in: try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen),
         repository: repository, builtOnMacOS: systems.contains(.macOS), describedBy: packages
       ).findings
+    let inOtherLanguages =
+      rules.swift.contains(.skipSaysWhy)
+      ? try testsOfOtherLanguagesLeftOutWithNoWords(repository: repository, frozen: frozen) : []
     found =
-      try inSwift
+      try inSwift + inOtherLanguages
       + whatTheSchemeRulesFind(rules.schemes, repository: repository, frozen: frozen)
   } catch let unread as NotRead where unread.isGone {
     // what the standard refused is told all the same, as this look is a later one of the files

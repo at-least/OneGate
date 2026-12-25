@@ -59,8 +59,12 @@ let fixOfSharedState =
   "give the state one owner, by the first of these that fits, as it is the simplest: \(waysToOneOwner). What no task can "
   + "own stays in a lock, a private let with \(formOfAnException) on the line right above it, the kind one of: "
   + "\(KindOfException.list). A synchronous function's own let that makes a lock that holds a value (let answers = "
-  + "Mutex(…)), in which the threads of its DispatchQueue.concurrentPerform leave their answers, needs no such line, where "
-  + "no closure but that call's names it, and each use of it, there and in the function itself, calls one of its methods"
+  + "Mutex(…)), in which threads that it starts and waits for leave their answers, needs no such line, where no closure but "
+  + "theirs names it, and each use of it, there and in the function itself, calls one of its methods. Those threads are "
+  + "those of its DispatchQueue.concurrentPerform, and each Thread { … } that a group of its own holds: let running = "
+  + "DispatchGroup() in the function's body, running.enter() before each Thread in the same block, running.leave() as the "
+  + "last thing each does, and after them running.wait(), with no limit, in no branch and with no return, throw or try "
+  + "between them and it"
 
 /// What mends a lock that is handed on, over which no exception may stand: said of a parameter alone.
 private let wayToHandOnALock =
@@ -94,7 +98,7 @@ func locksWithNoOneOwner(
   if !isATest {
     // a lock that an init makes has its finding, or its exception, at the declaration
     found += places.filter { place in
-      !place.takesTheAnswersOfConcurrentPerform
+      !place.takesTheAnswersOfItsThreads
         && !place.givenTo.allSatisfy {
           $0.contains { to in reader.places.contains { $0.takes(to) } }
         }
@@ -334,11 +338,12 @@ private struct PlaceOfALock {
     if variable.bindingSpecifier.text != "let" {
       return fault("a \(variable.bindingSpecifier.text), which may be another lock at its next use")
     }
-    if takesTheAnswersOfConcurrentPerform {
+    if takesTheAnswersOfItsThreads {
       return Fault(
         what:
-          "the exception stands above a let that needs none, as the threads of the function's own "
-          + "DispatchQueue.concurrentPerform leave their answers in it", fix: "delete the exception"
+          "the exception stands above a let that needs none, as threads that the function starts and waits for, by "
+          + "DispatchQueue.concurrentPerform or by a DispatchGroup of its own, leave their answers in it",
+        fix: "delete the exception"
       )
     }
     guard isStored(variable) else {
@@ -401,20 +406,21 @@ private struct PlaceOfALock {
 
   // MARK: The shape that needs no exception
 
-  /// Whether it is a local `let` in which the threads of a `DispatchQueue.concurrentPerform` leave their answers, the call
-  /// in the same function's body: a synchronous function has no task that could return them. The let makes the lock
-  /// itself, as one that a call or a name gives it may be held elsewhere. Beside that call's own closure no closure names
-  /// the lock, but in a capture list that reads a value of it, and each use of it calls one of its methods, as nothing in the syntax tells whether another closure, or
-  /// what the lock or a method of it is handed to, outlives the call.
-  var takesTheAnswersOfConcurrentPerform: Bool {
+  /// Whether it is a local `let` in which threads that the same function starts and waits for leave their answers,
+  /// those of a `DispatchQueue.concurrentPerform` or those that a group of its own holds (`ThreadsWaitedFor`): a
+  /// synchronous function has no task that could return them. The let makes the lock itself, as one that a call or a
+  /// name gives it may be held elsewhere. Beside those threads' own closures no closure names the lock, but in a
+  /// capture list that reads a value of it, and each use of it calls one of its methods, as nothing in the syntax tells
+  /// whether another closure, or what the lock or a method of it is handed to, outlives the call.
+  var takesTheAnswersOfItsThreads: Bool {
     guard case .variable(let variable, let binding) = kind, variable.bindingSpecifier.text == "let",
       let name = name(of: binding), locks.allSatisfy(locksOfAValue.contains), makesItsLock(binding),
       let function = functionAround(variable),
       function.isSynchronous
     else { return false }
-    let uses = UsesOfALock(name: name, function: function.node.id)
+    let uses = UsesOfALock(name: name, function: function.node)
     uses.walk(function.node)
-    return uses.isInACallOfTheFunction && !uses.mayOutliveIt
+    return uses.isInAThreadOfTheFunction && !uses.mayOutliveIt
   }
 
   /// `= Mutex(0)`, `= Mutex<Int>.init(0)` and `: Mutex<Int> = .init(0)`, and not `= registered(Mutex(0))`.
@@ -452,17 +458,19 @@ private struct PlaceOfALock {
   }
 }
 
-/// Where a function names one of its lets: in the closure of its own `DispatchQueue.concurrentPerform`, and where it may
-/// outlive that call.
+/// Where a function names one of its lets: in the closure of a thread that it starts and waits for, and where it may
+/// outlive the function.
 private final class UsesOfALock: SyntaxVisitor {
-  private(set) var isInACallOfTheFunction = false
+  private(set) var isInAThreadOfTheFunction = false
   private(set) var mayOutliveIt = false
   private let name: String
   private let function: SyntaxIdentifier
+  private let threads: ThreadsWaitedFor
 
-  init(name: String, function: SyntaxIdentifier) {
+  init(name: String, function: Syntax) {
     self.name = name
-    self.function = function
+    self.function = function.id
+    threads = ThreadsWaitedFor(startedIn: function)
     super.init(viewMode: .sourceAccurate)
   }
 
@@ -490,7 +498,7 @@ private final class UsesOfALock: SyntaxVisitor {
   override func visit(_ node: ClosureCaptureSyntax) -> SyntaxVisitorContinueKind {
     let closure = node.parent?.parent?.parent?.parent?.as(ClosureExprSyntax.self)
     if node.initializer == nil, node.name.identifier?.name == name,
-      closure.map(isOfConcurrentPerform) != true
+      closure.map(isOfAThreadWaitedFor) != true
     {
       mayOutliveIt = true
     }
@@ -533,21 +541,18 @@ private final class UsesOfALock: SyntaxVisitor {
       && member?.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.id == member?.id
     if !isCalled { mayOutliveIt = true }
     if closures.isEmpty { return .visitChildren }
-    if closures.count == 1, isOfConcurrentPerform(closures[0]) {
-      isInACallOfTheFunction = true
+    if closures.count == 1, isOfAThreadWaitedFor(closures[0]) {
+      isInAThreadOfTheFunction = true
     } else {
       mayOutliveIt = true
     }
     return .visitChildren
   }
 
-  private func isOfConcurrentPerform(_ closure: ClosureExprSyntax) -> Bool {
-    // given behind the call, or among its arguments
-    let call =
-      closure.parent?.as(FunctionCallExprSyntax.self)
-      ?? closure.parent?.as(LabeledExprSyntax.self)?.parent?.parent?.as(FunctionCallExprSyntax.self)
-    let called = call?.calledExpression.trimmedDescription
-    return called == "DispatchQueue.concurrentPerform"
+  private func isOfAThreadWaitedFor(_ closure: ClosureExprSyntax) -> Bool {
+    let called = callGiven(closure)?.calledExpression.trimmedDescription
+    return threads.closures.contains(closure.id)
+      || called == "DispatchQueue.concurrentPerform"
       || called == "Dispatch.DispatchQueue.concurrentPerform"
   }
 }

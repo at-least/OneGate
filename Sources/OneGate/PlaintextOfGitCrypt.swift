@@ -32,28 +32,39 @@ func filesOfGitCrypt(committedBy commits: [String], repository: String) throws -
 }
 
 struct FilesOfGitCrypt {
-  /// Each that is in plaintext, by its commit and its path.
-  fileprivate(set) var inPlaintext: [String] = []
-  /// How many were asked for, one that several commits hold as often.
-  fileprivate(set) var asked = 0
+  /// Of each commit that holds one in plaintext, by its id and its short id, which those are.
+  fileprivate(set) var ofCommits: [(commit: String, short: String, files: PlacesOfFinds)] = []
+  /// How many were asked for of each commit by its id, one that several commits hold as often.
+  fileprivate(set) var askedOf: [String: Int] = [:]
 
-  /// Said behind what was read where none is in plaintext, and nothing where none was asked for.
-  var said: String {
-    asked == 0
+  /// Each that is in plaintext, as it is told with its commit.
+  var inPlaintext: [String] { ofCommits.flatMap { $0.files.told(of: $0.short) } }
+
+  var asked: Int { askedOf.values.reduce(0, +) }
+
+  var said: String { said(butOf: []) }
+
+  /// Said behind what was read where none is in plaintext, `others` left out, and nothing where none was asked for.
+  func said(butOf others: Set<String>) -> String {
+    let asked = askedOf.filter { !others.contains($0.key) }.values.reduce(0, +)
+    return asked == 0
       ? "" : " (its \(asked) file\(asked == 1 ? "" : "s") of git-crypt's encrypted or empty)"
   }
 }
 
 /// What is told of those in plaintext, each place on a line of its own.
 func refusal(ofPlaintextAt places: [String]) -> String {
-  places.joined(separator: "\n")
-    + "\neach file above is one that the commit gives to git-crypt and holds in plaintext, as it was committed where "
-    + "git-crypt was not unlocked or its filter was not set: take it out of each commit that is not pushed yet, by git "
-    + "commit --amend for HEAD and git rebase's edit for an older one, each after git-crypt unlock and git-crypt status "
-    + "-f, which stages the encrypted version of what was committed in plaintext; a later commit that encrypts it "
-    + "publishes the earlier still. Where one was pushed before, the secret in it is revoked with whoever gave it, as "
-    + "taking it out of the history does not undo that it was read"
+  places.joined(separator: "\n") + "\n" + mendOfPlaintext
 }
+
+/// Said below the places, or of a commit's line of its own.
+let mendOfPlaintext =
+  "each file above is one that the commit gives to git-crypt and holds in plaintext, as it was committed where "
+  + "git-crypt was not unlocked or its filter was not set: take it out of each commit that is not pushed yet, by git "
+  + "commit --amend for HEAD and git rebase's edit for an older one, each after git-crypt unlock and git-crypt status "
+  + "-f, which stages the encrypted version of what was committed in plaintext; a later commit that encrypts it "
+  + "publishes the earlier still. Where one was pushed before, the secret in it is revoked with whoever gave it, as "
+  + "taking it out of the history does not undo that it was read"
 
 private struct LookForPlaintext {
   let repository: String
@@ -98,13 +109,19 @@ private struct LookForPlaintext {
         let given = try givenToGitCrypt(among: files, of: commit, itsOwn).filter {
           parents.count < 2 || askedOfTheMerge.insert($0.path).inserted
         }
-        found.asked += given.count
+        if !given.isEmpty { found.askedOf[commit, default: 0] += given.count }
         let inPlaintext = try inPlaintext(among: given)
         if inPlaintext.isEmpty { return }
         let publishedByAParent = try publishedSo(inPlaintext, byAParentAmong: parents)
-        let short = try answer(git(["rev-parse", "--short", commit]), in: repository)
-        found.inPlaintext += inPlaintext.filter { !publishedByAParent.contains($0.path) }
-          .map { "commit \(short), \($0.name): in plaintext" }
+        let itsOwn = inPlaintext.filter { !publishedByAParent.contains($0.path) }
+        if itsOwn.isEmpty { return }
+        if found.ofCommits.last?.commit != commit {
+          let short = try answer(git(["rev-parse", "--short", commit]), in: repository)
+          found.ofCommits.append((commit, short, PlacesOfFinds()))
+        }
+        for file in itsOwn {
+          found.ofCommits[found.ofCommits.count - 1].files.add(.file(file.name), "in plaintext")
+        }
       }
     }
   }

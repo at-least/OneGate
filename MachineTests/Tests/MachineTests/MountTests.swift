@@ -11,7 +11,11 @@
   /// run removes all but them, says so, and neither touches what they hold nor its rights. Another subcommand than `test`
   /// says nothing of it, as its errors may be another program's to read. It is here, as a whole gate's container lets nobody
   /// mount.
-  @Test(.enabled(if: mayMount))
+  @Test(
+    .enabled(
+      if: mayMount,
+      "the system lets this user make no mount of its own, as Ubuntu does, and the test needs one: make test on a Debian machine runs it"
+    ))
   func aMountInWhatAKilledRunLeftIsLeftWithAllItHolds() throws {
     try inRepository(["a": "a"]) { repository in
       let beside = "\(repository)/.."

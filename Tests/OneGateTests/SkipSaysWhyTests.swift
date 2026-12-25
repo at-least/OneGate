@@ -1,0 +1,149 @@
+import OneGateFixtures
+import Testing
+
+@testable import OneGate
+
+/// What `skip-says-why` finds in a Swift file that imports `framework`: each line, what stands there, and what to
+/// write.
+private func leftOut(_ code: String, importing framework: String = "Testing") -> [String] {
+  swiftFindings(
+    in: "import \(framework)\n\(code)\n", of: "Tests/KiteTests/A.swift", builtOnMacOS: true,
+    by: [.skipSaysWhy])
+}
+
+private let words = "\"why it is left out here, and which run runs it\""
+
+private func finding(_ what: String, _ fix: String, at line: Int = 2) -> String {
+  "Tests/KiteTests/A.swift:\(line): \(what) leaves a test out and gives no reason, so a run that does not hold it cannot say why "
+    + "[skip-says-why]\n  fix: write \(fix)"
+}
+
+@Test(arguments: [
+  (
+    "@Test(.enabled(if: mayMount)) func fly() {}", ".enabled(if: mayMount)",
+    ".enabled(if: mayMount, \(words))"
+  ),
+  (
+    "@Suite(.disabled(if: a && b)) struct Kites {}", ".disabled(if: a && b)",
+    ".disabled(if: a && b, \(words))"
+  ),
+  (
+    "@Test(.enabled(if: a, \"\")) func fly() {}", ".enabled(if: a, \"\")",
+    ".enabled(if: a, \(words))"
+  ),
+  (
+    "@Test(.enabled(if: a, nil)) func fly() {}", ".enabled(if: a, nil)", ".enabled(if: a, \(words))"
+  ),
+  ("@Test(.disabled()) func fly() {}", ".disabled()", ".disabled(\(words))"),
+  (
+    "@Test(\"flies\", .disabled(\" \"), .tags(.a)) func fly() {}", ".disabled(\" \")",
+    ".disabled(\(words))"
+  ),
+  (
+    "@Test(.enabled { try has(a) }) func fly() {}", ".enabled { try has(a) }",
+    ".enabled(\(words)) { … } with the closure that stands there"
+  ),
+  ("let a: any Trait = .enabled(if: b)", ".enabled(if: b)", ".enabled(if: b, \(words))"),
+  (
+    "let a = ConditionTrait.disabled()", "ConditionTrait.disabled()",
+    "ConditionTrait.disabled(\(words))"
+  ),
+  ("@Test func fly() throws { try Test.cancel() }", "Test.cancel()", "Test.cancel(\(words))"),
+  ("func fly() throws { throw XCTSkip() }", "XCTSkip()", "XCTSkip(\(words))"),
+  ("func fly() throws { try XCTSkipIf(a) }", "XCTSkipIf(a)", "XCTSkipIf(a, \(words))"),
+  (
+    "func fly() throws { try XCTSkipUnless(a, \"\") }", "XCTSkipUnless(a, \"\")",
+    "XCTSkipUnless(a, \(words))"
+  ),
+])
+func aTestLeftOutWithNoWordsIsFoundWithWhatToWrite(code: String, what: String, fix: String) {
+  let framework = code.contains("XCTSkip") ? "XCTest" : "Testing"
+  #expect(leftOut(code, importing: framework) == [finding(what, fix)])
+  // in no test, `disabled` is anything's
+  #expect(leftOut(code, importing: "Kites") == [])
+}
+
+/// The mark is at the line of the trait, and not of what it stands behind.
+@Test func aConditionOfManyLinesIsFoundAtItsOwnLine() {
+  let code = "@Test(\n  .tags(.a),\n  .enabled(\n    if: a)\n) func fly() {}"
+  #expect(leftOut(code) == [finding(".enabled(…)", ".enabled(if: a, \(words))", at: 4)])
+}
+
+@Test(arguments: [
+  "@Test(.enabled(if: a, \"no kite here\")) func fly() {}",
+  "@Test(.disabled(\"later\")) func fly() {}",
+  "@Test(.disabled(if: a, why)) func fly() {}",
+  "@Test(.disabled(\"no \\(kite)\") { a }) func fly() {}",
+  "@Test(.enabled(\"\\(kite)\") { a }) func fly() {}",
+  "@Test func fly() throws { try Test.cancel(\"no kite\") }", "let a = button.disabled()",
+  "let a = show(.disabled())", "let a = \".enabled(if: a)\"", "// @Test(.disabled())",
+  "@Test func fly() throws { throw XCTSkip(\"no server\") }",
+  "@Test func fly() throws { try XCTSkipIf(a, \"no server\", file: b) }",
+])
+func aTestLeftOutWithItsReasonIsNoFinding(code: String) {
+  #expect(leftOut(code) == [])
+}
+
+@Test(
+  arguments: [
+    ("import org.junit.Ignore\n\n@Ignore\n@Test fun a() {}", ["3: @Ignore"]),
+    ("import org.junit.Ignore\n@Test @Ignore() fun a() {}", ["2: @Ignore"]),
+    ("import kotlin.test.*\n@Ignore(\"\") class A", ["2: @Ignore"]),
+    ("import org.junit.jupiter.api.*\n@Disabled(value = \" \") fun a() {}", ["2: @Disabled"]),
+    ("@org.junit.Ignore fun a() {}", ["1: @Ignore"]),
+    ("import org.junit.Ignore\n@Ignore(\"no server\") fun a() {}", []),
+    ("import org.junit.Ignore\n@Ignore(why) fun a() {}", []),
+    ("import org.junit.Ignore\n// @Ignore\nval a = \"@Ignore\"", []),
+    ("import androidx.room.Ignore\nimport org.junit.*\n@Ignore val a = 1", []),
+    ("@Ignore val a = 1", []), ("import org.junit.Ignore\n@IgnoreCase val a = 1", []),
+  ] as [(String, [String])])
+func aTestInKotlinLeftOutWithNoWordsIsFound(text: String, found: [String]) {
+  let all = testsInKotlinLeftOutWithNoWords(in: text)
+  #expect(all.map { "\($0.line): \($0.what.prefix { $0 != " " })" } == found)
+  for one in all { #expect(one.fix == "write \(one.what.prefix { $0 != " " })(\(words))") }
+}
+
+@Test(
+  arguments: [
+    ("test('a', { skip: true }, () => {})", ["skip: true": "skip: \(words)"]),
+    (
+      "test('a', { skip: !has.server, only: 1 }, f)",
+      ["skip: !has.server": "skip: !has.server && \(words)"]
+    ),
+    ("test('a', (t) => t.skip())", ["t.skip()": "t.skip(\(words))"]),
+    ("test('a', { skip: 'no server' }, f)", [:]), ("test('a', { skip: away }, f)", [:]),
+    ("test('a', { skip: !has && 'no server' }, f)", [:]), ("test('a', { skip: false }, f)", [:]),
+    ("test('a', (t) => t.skip('no server'))", [:]), ("test.skip('a', f)", [:]),
+    ("// { skip: true }\nconst a = '{ skip: true }'", [:]),
+  ] as [(String, [String: String])])
+func aTestOfNodesLeftOutWithNoWordsIsFound(code: String, found: [String: String]) {
+  let all = testsOfNodeLeftOutWithNoWords(in: "import test from 'node:test'\n\(code)\n")
+  #expect(all.map(\.line) == found.map { _ in 2 })
+  for (what, fix) in found {
+    #expect(all.first?.what.hasPrefix("\(what) leaves a test out ") == true)
+    #expect(all.first?.fix == "write \(fix)")
+  }
+  // another's `skip` is of something else
+  #expect(testsOfNodeLeftOutWithNoWords(in: code).isEmpty)
+}
+
+@Test func whatIsLeftOutInOtherLanguagesIsToldAmongWhatIsComing() throws {
+  let files = [
+    "src/a.kt": "import org.junit.Ignore\n\n@Ignore class A\n",
+    "test/a.test.mjs":
+      "import test from \"node:test\";\n\ntest(\"a\", { skip: true }, () => {});\n",
+  ]
+  try inRepository(files) { folder in
+    let refused = #expect(throws: Refused.self) {
+      try placesLeft(
+        by: OwnRules(swift: [.skipSaysWhy]), afterTheStandard: nil, repository: folder,
+        systems: [.linux],
+        frozen: [],
+        describedBy: PackagesDescribed())
+    }
+    let said = refused?.description ?? ""
+    #expect(said.contains("src/a.kt:3: @Ignore leaves a test out"), "\(said)")
+    #expect(said.contains("test/a.test.mjs:3: skip: true leaves a test out"), "\(said)")
+    #expect(said.contains("\n2 places are left that a later version refuses"), "\(said)")
+  }
+}

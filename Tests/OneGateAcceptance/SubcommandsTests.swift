@@ -541,7 +541,8 @@ import Testing
     #expect(refused.end != .exited(0))
     #expect(
       refused.text.asOneLog.hasPrefix(
-        "one-gate private-names: takes --commit <commit> or --text <file> [--replaced-by <words>]"),
+        "one-gate private-names: takes --commit <commit>…, --commit --stdin alone, or --text <file> [--replaced-by <words>]"
+      ),
       "\(refused.text.asOneLog)")
   }
 }

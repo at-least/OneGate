@@ -562,6 +562,17 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     not. So is a `do throws(KiteError)`, which the compiler holds to its type. Not seen: a value given a name that
     nothing then holds to anything (`let error = #expect(throws: (any Error).self) { … }`, `#expect(error != nil)`), a
     type given by another name, a flag set in the `catch`, and `XCTAssertThrowsError` with no closure.
+  - `skip-says-why`, which is coming, as `one-owner` is (below): a test that is left out, or may be, and no words that
+    say why, so that a run tells of it with "no reason was given" and nobody sees what no run held. Found are, in a file
+    that imports Testing or XCTest: `.enabled(if:)` and `.disabled(if:)` with no comment; `.disabled()`, and `.enabled {
+    … }` and `.disabled { … }` whose closure answers, with none, among the arguments of a `@Test` or a `@Suite`;
+    `Test.cancel()`; and `XCTSkip()`, `XCTSkipIf(…)` and `XCTSkipUnless(…)` with no message. An empty text is none. In
+    Kotlin, JUnit's and kotlin.test's `@Ignore` and Jupiter's `@Disabled`, each by its import, with no words; and in a
+    file that names `node:test`, `skip: true`, `skip: !hasPostgres` and `t.skip()`. The finding writes the call with a
+    place for the reason, which says why the test is left out and which run runs it, as `startsAStrace` in
+    Tests/Fixtures/Traced.swift does. Not seen: a comment given by a name that holds nothing, `.enabled(if:)` in a trait
+    of one's own whose file imports neither, a `skip:` given by a name (`skip: isAway`), as that may hold the reason,
+    node's `test.skip("…")`, whose text is the test's name, and JUnit's `assumeTrue(…)`.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
     release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
@@ -672,16 +683,41 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     and `eslint-disable` are refused, as exceptions that a file writes for itself: those silence what can be mended, and
     this names what cannot, of a closed list, by a reason that stands where the lock does.
 
-    One shape needs no comment: a `let` in the body of a synchronous function that itself calls
-    `DispatchQueue.concurrentPerform`, a lock that holds a value, in which the threads of that call leave their answers,
-    as such a function has no task that could return them. The `let` makes the lock itself (`= Mutex(0)`), and takes
-    none that a call or another name gives it. No closure but that call's names the lock, and no function or getter
-    within it or beside it; and each use of the name, there and in the function itself, calls one of the lock's methods
-    there and then. A capture list is read where its closure is made, so it may read a value (`[count = answers.withLock
-    { $0.count }]`) and may not take the lock (`[answers]`). No use gives the lock (`answers.self` too) or a method of
-    it (`answers.withLock` with no call) to a call or another name: nothing in the syntax tells whether any of these
-    outlives the call. One in a closure, in an `async` function, which has a task group for it, or in a function that
-    calls another that calls `concurrentPerform` is reported.
+    One shape needs no comment: a `let` in the body of a synchronous function, a lock that holds a value, in which
+    threads that the function itself starts and waits for leave their answers, as such a function has no task that could
+    return them. Those threads are one of these:
+    - those of a `DispatchQueue.concurrentPerform` that the function calls;
+    - each `Thread` that a group of the function's own holds, as where the threads need a larger stack:
+
+      ```swift
+      let answers = Mutex<[Int: Int]>([:])
+      let running = DispatchGroup()
+      for index in 0..<count {
+        running.enter()
+        let thread = Thread {
+          answers.withLock { $0[index] = work(index) }
+          running.leave()
+        }
+        thread.stackSize = 8 << 20
+        thread.start()
+      }
+      running.wait()
+      return answers.withLock { $0 }
+      ```
+
+      The group is a `let` of the function's body that makes it (`= DispatchGroup()`), and is named for nothing else than
+      these three calls. An `enter()` stands before each `Thread`, in the same block. `leave()` is the last thing the
+      thread does: the last statement of its closure, which has no `defer` then, or alone in a `defer` that is its first.
+      `wait()` has no limit, as after `wait(timeout:)` the function goes on while threads run, and is a statement of the
+      function's body itself, in no branch, with no `return`, `throw` or `try` between the first thread and it.
+
+    The `let` makes the lock itself (`= Mutex(0)`), and takes none that a call or another name gives it. No closure but
+    those threads' names the lock, and no function or getter within it or beside it; and each use of the name, there and
+    in the function itself, calls one of the lock's methods there and then. A capture list is read where its closure is
+    made, so it may read a value (`[count = answers.withLock { $0.count }]`) and may not take the lock (`[answers]`). No
+    use gives the lock (`answers.self` too) or a method of it (`answers.withLock` with no call) to a call or another
+    name: nothing in the syntax tells whether any of these outlives the function. One in a closure, in an `async`
+    function, which has a task group for it, or in a function that calls another that starts the threads is reported.
   - `warning-stays-an-error`, which is coming, as `one-owner` is: Swift's attribute `@diagnose(<group>, as: ignored)` or
     `as: warning` (Swift 6.4), in a test too, which gives no reason. It takes the warnings of the group, in the
     declaration it stands before, back from being the errors that `.treatAllWarnings(as: .error)` and
@@ -1707,13 +1743,51 @@ does a process that is traced already; on macOS it ends with 1, notes nothing an
 
 `one-gate private-names --commit <commit>` reads one commit as a push publishes it (its message, the paths it adds and
 the lines it adds) for keys that give access to a service and for files that git-crypt was to encrypt and did not, in
-every repository, and for the names of the owner's private repositories, in a public one, for a hook before each push; `one-gate
-private-names --text <file>` reads a file's text for both, for a text about to be published where the repository's
-readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each key and each name written as the words,
-saying on standard error, as a line of JSON, how many places of each name and how many keys of each kind were. Each runs inside the checkout of the
-repository the words go to, a mirror of it (`git clone --mirror`), or a bare repository with origin's branch fetched
-into origin/…: `privateNamesMain` in Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit
-status it ends with. It needs git alone for the keys, and gh too for the names, and no `one-gate.json`.
+every repository, and for the names of the owner's private repositories, in a public one. `one-gate private-names
+--commit <commit> <commit>…` reads several so in one pass, and `one-gate private-names --commit --stdin` those whose
+names stand on its standard input, one a line, of which there may be any number: the way for a hook before each push
+(below). `one-gate private-names --text <file>` reads a file's text for both, for a text about to be published where the
+repository's readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each key and each name
+written as the words, saying on standard error, as a line of JSON, how many places of each name and how many keys of
+each kind were. Each runs inside the checkout of the repository the words go to, a mirror of it (`git clone --mirror`),
+or a bare repository with origin's branch fetched into origin/…: `privateNamesMain` in
+Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with. It needs git alone for
+the keys, and gh too for the names, and no `one-gate.json`.
+
+A push of many commits is one call. GitHub is asked for the names once and origin's tree is read once, git prints all
+the commits in one pass, and each is read to the end, whatever another holds. Each commit that is refused has one line
+on standard output, `<short id> <kinds>: <place>: <what>; <place>: <what>…`, so that a hook prints the mend of its own
+for each. The kinds, with a comma between them, are those of `KindOfFind` in Sources/OneGate/CommitsOfAPush.swift:
+`key`; `pushed-key`, in a commit that origin holds already; `plaintext`, a file that git-crypt was to encrypt; and
+`name`. Of its keys, its names and its files in plaintext each the first places are told, as many as `mostPlacesKept` in
+Sources/OneGate/WhatAPushPublishes.swift says, and the line ends with how many more there are of each kind of key and
+each name (`480 places more: a GitHub token`), which `one-gate test` says of a commit too. Those that hold nothing share
+one line more, which begins with `one-gate private-names: ` and says once what was looked for and what was left out.
+Standard error has the mend of each kind that was found. The status is that of one commit, and of several that differ
+the first of these: a key or a file in plaintext, a name, not judged, nothing. So a hook refuses the push by the status
+alone, and a commit that was found is not hidden behind names that could not be looked for, which are told of on
+standard error all the same. A word that names no commit is refused before anything is read. A list that may have been
+cut short is refused so too: standard input with no commit, as a `git rev-list` that failed leaves it, or with no line
+feed at its end. So a hook does not run it where a push publishes no commit, and ends each line, the last too. This is
+one, `.git/hooks/pre-push`:
+
+```bash
+#!/bin/bash
+# git gives it the remote's name, and on standard input a line for each ref: <ref> <commit> <the remote's ref> <its commit>
+set -euo pipefail
+none=$(git hash-object --stdin </dev/null | tr '0-9a-f' 0)
+pushed=()
+while read -r _ commit _; do
+  # a ref that is deleted publishes nothing
+  if [ "$commit" != "$none" ]; then pushed+=("$commit"); fi
+done
+if [ ${#pushed[@]} -eq 0 ]; then exit 0; fi
+# a command of its own, so that its failure ends the hook
+commits=$(git rev-list "${pushed[@]}" --not --remotes="$1")
+# the remote has each commit already
+if [ -z "$commits" ]; then exit 0; fi
+printf '%s\n' "$commits" | one-gate private-names --commit --stdin
+```
 
 A key is known by its maker's beginning with a body of the maker's length after it, so a beginning alone, as a document
 or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind with its
@@ -1733,12 +1807,17 @@ name too, with how it is mended (`filesOfGitCrypt` in Sources/OneGate/PlaintextO
 is asked); it needs git 2.40 or later in a repository whose `.gitattributes` names git-crypt. What is not committed yet
 is not asked, as an unlocked checkout holds its secrets in plaintext.
 
-`one-gate test` reads what a push would publish: a line that origin holds already is not read. `--commit <commit>` reads
-all that its commit adds, whether origin holds the commit or not, and says of a key in one that origin holds that it is
-revoked with its maker, as no rewording of the commit takes it back. Both read a file that git encrypts by a filter as
-git publishes it, encrypted, and of a file that git takes for binary its path alone: the line that says that nothing was
-found tells how many such files there were. A known limit: a private key is known by its first line (`-----BEGIN …`)
-with the body after it, so a commit that adds a body alone, under a first line that origin holds already, passes.
+`one-gate test` reads what a push would publish: a line that origin holds already is not read. It reads the commits as
+`--commit` reads several, in one pass. `--commit <commit>` reads all that a commit adds, whether origin holds the commit
+or not, and says of a key in one that origin holds that it is revoked with its maker, as no rewording of the commit
+takes it back. Both read a file that git encrypts by a filter as git publishes it, encrypted, and of a file that git
+takes for binary its path alone: the line that says that nothing was found tells how many such files there were, or past
+`mostBinaryFilesKept` in Sources/OneGate/WhatAPushPublishes.swift that there were at least so many. A line, a file and a
+commit may be of any length, as what is read is not kept: of what begins as a key does, `mostHeldOfAKey` bytes are held
+(Sources/OneGateSteps/KeysOfServices.swift). A private key that has not ended by then is refused by its first line and
+body, and any other by its place and what it begins as, so none passes for its length. A known limit: a private key is
+known by its first line (`-----BEGIN …`) with the body after it, so a commit that adds a body alone, under a first line
+that origin holds already, passes.
 
 A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `one-gate
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to

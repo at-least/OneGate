@@ -91,7 +91,137 @@ private func tells(_ said: String, of key: MadeUpKey) -> Bool {
     || (0...(body.count - 3)).contains { said.contains(String(body[$0..<($0 + 3)])) }
 }
 
-private func kinds(in text: String) -> [String] { keysOfServices(in: text.utf8).map(\.kind) }
+/// Of a text held whole, and where one read byte by byte is told to hold other keys, or the same on other lines, that
+/// too.
+private func kinds(in text: String) -> [String] {
+  let whole = keysByLine(in: text.replacing("\r\n", with: " \n").replacing("\r", with: " "))
+  let read = keysRead(byteByByte: text.utf8)
+  let isTheSame = whole.elementsEqual(read) { $0.line == $1.line && $0.kind == $1.kind }
+  return keysOfServices(in: text.utf8).map(\.kind)
+    + (isTheSame ? [] : ["read byte by byte: \(read), and whole: \(whole)"])
+}
+
+/// The keys of a text that is looked at anew with each byte, each with the number of its line, which ends at a line
+/// feed.
+private func keysRead(byteByByte text: some Sequence<UInt8>) -> [(line: Int, kind: String)] {
+  var keys = KeysInAText(lookingEach: 1)
+  var line = 1
+  keys.lineBegins(line)
+  for byte in text {
+    keys.read([byte])
+    if byte == UInt8(ascii: "\n") {
+      line += 1
+      keys.lineBegins(line)
+    }
+  }
+  keys.textEnds()
+  return keys.found
+}
+
+/// The keys of a text of any length, given as a patch's pieces are.
+private func keysRead(ofLines lines: [String]) -> [String] {
+  var keys = KeysInAText()
+  for (at, line) in lines.enumerated() {
+    keys.lineBegins(at + 1)
+    var rest = Array(line.utf8)[...]
+    while !rest.isEmpty {
+      keys.read(rest.prefix(bytesReadAtOnce))
+      rest = rest.dropFirst(bytesReadAtOnce)
+    }
+    keys.read([UInt8(ascii: "\n")])
+  }
+  keys.textEnds()
+  return keys.found.map { "\($0.line): \($0.kind)" }
+}
+
+/// Wherever a piece ends, the keys are those of the whole text, on the same lines: each kind alone, beside what a key may
+/// stand beside, and what only begins as one.
+@Test func aKeyIsFoundWhereverAPieceOfItsTextEnds() {
+  let key = anthropic.whole
+  let pem = [line("BEGIN"), body(64), body(40), line("END")].joined(separator: "\n")
+  let texts =
+    madeUpKeys.map { "a \($0.whole) b" } + madeUpKeys.flatMap(\.passing) + [
+      key, "\(key)\n\(key)", "--\(key)--", "%20\(key)", "\\u003d\(key)",
+      "\u{1B}[1;32m\(key)\u{1B}[0m",
+      "金鑰\(key)。", "x\(key)", "\(key)é", pem, "a\n--\(pem)--\n\(key)",
+      "\(line("BEGIN"))\n\(body(40))",
+      "\(line("BEGIN"))\nof none\n\(key)", pem.replacing("\n", with: "\\n"),
+    ]
+  var otherwise: [String] = []
+  for text in texts {
+    let whole = keysByLine(in: text).map { "\($0.line): \($0.kind)" }
+    let bytes = Array(text.utf8)
+    // each place that a first piece can end at, and then pieces of one size
+    for (first, size) in bytes.indices.map({ ($0, bytes.count) }) + (1...9).map({ ($0, $0) }) {
+      var keys = KeysInAText(lookingEach: 1)
+      var (at, number, end) = (0, 1, first)
+      keys.lineBegins(number)
+      while at < bytes.count {
+        // the caller begins a line where the last has ended, as a patch's pieces do
+        let upTo = bytes[at..<min(end, bytes.count)].firstIndex(of: UInt8(ascii: "\n"))
+        let next = upTo.map { $0 + 1 } ?? min(end, bytes.count)
+        keys.read(bytes[at..<next])
+        if upTo != nil {
+          number += 1
+          keys.lineBegins(number)
+        }
+        at = next
+        if at >= end { end += size }
+      }
+      keys.textEnds()
+      let read = keys.found.map { "\($0.line): \($0.kind)" }
+      if read != whole { otherwise.append("by \(first), then \(size): \(read), not \(whole)") }
+    }
+  }
+  #expect(otherwise.isEmpty, "\(otherwise.count) are read otherwise, as \(otherwise.prefix(10))")
+}
+
+/// What may be a key is waited for no longer than `mostHeldOfAKey`, and none is let pass for that: a private key whose
+/// last line stands further is told as one, and what has not come to an end is told as what begins as a key.
+@Test func aKeyLongerThanIsHeldIsTold() {
+  let far = mostHeldOfAKey + 3 * bytesReadAtOnce
+  let begun =
+    "does and has not ended \(mostHeldOfAKey) bytes on, where the look for its end stops"
+  let bodies = Array(repeating: body(64), count: far / 64)
+  let comments = Array(repeating: "Comment: \(body(20))", count: far / 25)
+  let key = anthropic.whole
+  let after = [key, "", key]
+  func told(_ lines: [String]) -> [String] { keysRead(ofLines: lines) }
+  let afterBodies = [bodies.count + 2, bodies.count + 4].map { "\($0): \(anthropic.kind)" }
+  #expect(told([line("BEGIN")] + bodies + after) == ["1: \(inPEM)"] + afterBodies)
+  #expect(
+    told([line("BEGIN")] + bodies + [line("END")] + after).first == "1: \(inPEM)")
+  #expect(
+    told([line("BEGIN")] + comments + bodies.prefix(3)) == ["1: what begins as \(inPEM) \(begun)"])
+  #expect(
+    told([line("BEGIN"), String(repeating: " ", count: far), body(64)])
+      == ["1: what begins as \(inPEM) \(begun)"])
+  #expect(
+    told([key + body(far), key]) == [
+      "1: what begins as an Anthropic key \(begun)", "2: an Anthropic key",
+    ])
+  #expect(
+    told(["x", "glpat-" + body(far) + ".x"]) == ["2: what begins as a GitLab access token \(begun)"]
+  )
+}
+
+/// A line of any length, as minified text is, is looked through to its end, and what only names a key there begins
+/// none.
+@Test func aKeyAtTheEndOfALineOfAnyLengthIsFound() {
+  let far = mostHeldOfAKey + 3 * bytesReadAtOnce
+  let code = String(repeating: "if(a.b!==c){d(\"e f\")};", count: far / 24)
+  let key = anthropic.whole
+  let named = "a.indexOf(\"\(line("BEGIN"))\");"
+  for before in [
+    code, body(far) + " ", String(repeating: "a.b:", count: far / 4) + " ", named + code,
+  ] {
+    #expect(
+      keysRead(ofLines: ["", before + key, key]) == [
+        "2: \(anthropic.kind)", "3: \(anthropic.kind)",
+      ])
+  }
+  #expect(keysRead(ofLines: [named, "", code, code]) == [])
+}
 
 /// What `one-gate private-names` ended with, and all it said, as it was printed.
 private func ended(
@@ -141,20 +271,25 @@ private func shortOfHead(in folder: String) throws -> String {
 @Test func eachKindOfKeyIsRefusedInTheLinesACommitAdds() throws {
   #expect(Set(madeUpKeys.map(\.kind) + [inPEM]) == Set(kindsOfKeys.map(\.name)))
   try inAClone { folder in
-    let lines = madeUpKeys.map { "let key = \"\($0.whole)\"" } + [line("BEGIN"), body(40)]
-    try write(["src/a.swift": lines.joined(separator: "\n") + "\n"], in: folder)
-    try commit("Of nothing", in: folder)
-    let short = try shortOfHead(in: folder)
-    let read = ended(["--commit", "HEAD"], in: folder)
-    #expect(read.status == keyFound)
-    let places = read.said.split(separator: "\n").prefix { $0.contains("commit \(short), ") }
-    #expect(
-      places.map { $0.replacing("one-gate private-names: ", with: "") }
-        == (madeUpKeys.map(\.kind) + [inPEM]).enumerated().map {
-          "commit \(short), src/a.swift:\($0.offset + 1): \($0.element)"
-        })
-    let pem = MadeUpKey(kind: inPEM, beginning: line("BEGIN"), body: body(40))
-    #expect((madeUpKeys + [pem]).filter { tells(read.said, of: $0) }.map(\.beginning) == [])
+    let pem = MadeUpKey(kind: inPEM, beginning: line("BEGIN"), body: "\n\(body(40))")
+    let all = madeUpKeys + [pem]
+    // so many to a commit as it is told by their places
+    for start in stride(from: 0, to: all.count, by: mostPlacesKept) {
+      let some = all[start..<min(start + mostPlacesKept, all.count)]
+      let lines = some.map { "let key = \"\n\($0.whole)" }
+      try write(["src/a\(start).swift": lines.joined(separator: "\n") + "\n"], in: folder)
+      try commit("Of nothing", in: folder)
+      let short = try shortOfHead(in: folder)
+      let read = ended(["--commit", "HEAD"], in: folder)
+      #expect(read.status == keyFound)
+      let places = read.said.split(separator: "\n").prefix { $0.contains("commit \(short), ") }
+      #expect(
+        places.map { $0.replacing("one-gate private-names: ", with: "") }
+          == some.enumerated().map {
+            "commit \(short), src/a\(start).swift:\(2 * $0.offset + 2): \($0.element.kind)"
+          })
+      #expect(some.filter { tells(read.said, of: $0) }.map(\.beginning) == [])
+    }
   }
 }
 
@@ -585,6 +720,19 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
     #expect("\(try looked(in: folder).said)".contains("a push would publish\(two)"))
     try commit("Again", in: folder)
     #expect(ended(["--commit", "HEAD"], in: folder).said.contains(two))
+  }
+}
+
+/// Past so many files as are kept, which nothing bounds, there are at least so many.
+@Test func ofManyBinaryFilesItIsSaidThatThereAreAtLeastSoMany() throws {
+  try inAClone { folder in
+    let names = (0...mostBinaryFilesKept).map { "b/\($0).bin" }
+    try write(Dictionary(uniqueKeysWithValues: names.map { ($0, "\u{0}") }), in: folder)
+    let said =
+      " (but for the lines of at least \(mostBinaryFilesKept) files, not read as git takes them for binary) holds none"
+    #expect("\(try looked(in: folder).said)".contains(said))
+    try commit("Written", in: folder)
+    #expect(ended(["--commit", "HEAD"], in: folder).said.contains(said))
   }
 }
 

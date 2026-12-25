@@ -74,6 +74,49 @@ package func systemsWords(of error: any Error) -> String {
   systemsCode(of: error).map { unsafe String(cString: strerror($0.rawValue)) } ?? "\(error)"
 }
 
+/// Gives `look` the bytes of a file of any length piece by piece, `bytesReadAtOnce` in memory at once, until it answers
+/// false: the rest is then not read.
+package func eachPiece(
+  ofFile path: String, until look: (_ piece: ArraySlice<UInt8>) -> Bool
+) throws(NotRead) {
+  let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
+  var block = [UInt8](repeating: 0, count: bytesReadAtOnce)
+  defer { if descriptor >= 0 { close(descriptor) } }
+  while true {
+    let count = descriptor < 0 ? -1 : unsafe read(descriptor, &block, block.count)
+    if count < 0 {
+      let error = errno
+      if error == EINTR { continue }
+      throw NotRead(
+        path: path, why: unsafe String(cString: strerror(error)),
+        isGone: [ENOENT, ENOTDIR].contains(error))
+    }
+    if count == 0 || !look(block[..<count]) { return }
+  }
+}
+
+/// The bytes of a text that come piece by piece, cut between characters of UTF-8 alone: one that a piece ends in is
+/// given with the next, so that each piece is decoded as it is among all of them at once.
+package struct WholeCharacters {
+  /// The beginning of a character whose end is to come.
+  private var begun: [UInt8] = []
+
+  package init() {}
+
+  package mutating func with(_ piece: some Collection<UInt8>, isTheLast: Bool = false) -> [UInt8] {
+    var whole = begun + piece
+    begun = []
+    // one begins at a byte of 0xC0 or more, and has three more at the most
+    if !isTheLast, let start = whole.indices.suffix(3).last(where: { whole[$0] & 0xC0 != 0x80 }),
+      whole[start] >= 0xC0
+    {
+      begun = Array(whole[start...])
+      whole.removeLast(begun.count)
+    }
+    return whole
+  }
+}
+
 /// The text of a file, nil where its bytes are no UTF-8.
 package func textInUTF8(ofFile path: String) throws(NotRead) -> String? {
   String(data: try bytes(ofFile: path), encoding: .utf8)
@@ -152,11 +195,9 @@ package func eachOnAThread<Item: Sendable, Answer: Sendable>(
   for _ in 0..<min(most, items.count) {
     running.enter()
     let thread = Thread {
-      carried.given {
-        while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
-          let answer = work(items[index])
-          taken.withLock { $0.answers[index] = answer }
-        }
+      while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
+        let answer = carried.given { work(items[index]) }
+        taken.withLock { $0.answers[index] = answer }
       }
       running.leave()
     }

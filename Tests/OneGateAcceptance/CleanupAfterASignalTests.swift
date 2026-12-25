@@ -61,10 +61,6 @@ private func names(in folder: String) throws -> [String] {
 }
 
 #if os(Linux)
-  /// Whether this user may make a mount of its own, as one in a container or on Ubuntu may not.
-  private let mayMount =
-    (try? attempt(["unshare", "--user", "--map-root-user", "--mount", "true"]).end) == .exited(0)
-
   /// A docker whose one image is the file `image` of the home and whose containers are files `container-<name>`. The run
   /// of the gate makes its container, but where there is a file `makes-none`, and a folder of no rights in the run's own,
   /// and signals the gate. Its cgroup driver is what the file `cgroup-driver` says.
@@ -291,7 +287,7 @@ private func names(in folder: String) throws -> [String] {
   /// alone, the last line names it, and what is mounted there is as it was, its rights too. A signal keeps no deletion from
   /// its start. That a folder of no rights is deleted too, `aSignalLeavesNoUnitAndNoFolderOfAReview` holds: this one runs as
   /// root of a namespace, whom no rights stop.
-  @Test(.enabled(if: mayMount))
+  @Test(.makesAMount)
   func aReviewsFolderWithAMountIsLeftWithTheMountAloneAndSaid() throws {
     let systemdRun = """
       for word; do

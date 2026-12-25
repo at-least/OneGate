@@ -489,13 +489,15 @@ if place == "unattended" {
       ["--all", "--note", Run.unattended], in: FileManager.default.currentDirectoryPath,
       home: NSHomeDirectory(), program: CommandLine.arguments[0], say: say))
 }
-if place == "as-one-gate" {
+if place == "as-one-gate" || place == "memory-of-one-gate" {
   // the words after it as one-gate runs them, whose passes are of this program: so one in a container's place is of the
-  // program that "test" began it by
-  exit(
-    oneGate(
-      Array(CommandLine.arguments.dropFirst(2)), in: FileManager.default.currentDirectoryPath,
-      home: NSHomeDirectory()))
+  // program that "test" began it by; and, asked for its memory, the most this process has held, in bytes, as the last
+  // line
+  let ended = oneGate(
+    Array(CommandLine.arguments.dropFirst(2)), in: FileManager.default.currentDirectoryPath,
+    home: NSHomeDirectory())
+  if place == "memory-of-one-gate" { print("held at most \(mostMemoryHeld())") }
+  exit(ended)
 }
 if place == "whole-run-in-a-container" || place == "test" {
   // of the folder's checkout, by the docker the PATH holds: each try of "unattended" too, by the words it is given

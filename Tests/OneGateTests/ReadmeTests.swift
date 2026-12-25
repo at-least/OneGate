@@ -453,3 +453,51 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     contentsOf: root.appending(path: ".github/workflows/gate-on-github.yml"), encoding: .utf8)
   #expect(workflow.contains("if ((status != \(passedWithNoNote))); then break; fi"))
 }
+
+/// The hook that README.md shows, run by git at a push: it stops one that publishes a key and one whose commits cannot be
+/// listed, and lets one pass that publishes none, or no commit.
+@Test func theHookOfTheReadmeStopsAPushThatPublishesAKey() throws {
+  let begun = try #require(readme().components(separatedBy: "\n```bash\n#!/bin/bash\n").last)
+  let hook = try "#!/bin/bash\n" + #require(begun.components(separatedBy: "```\n").first)
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    let bin = "\(folder)/../bin"
+    try write(
+      [
+        ".git/hooks/pre-push": hook,
+        "../bin/one-gate": "#!/bin/sh\nexec '\(try folderOfOneGate())/one-gate' \"$@\"\n",
+      ], in: folder)
+    try makeExecutable("\(folder)/.git/hooks/pre-push")
+    try makeExecutable("\(bin)/one-gate")
+    try git(["init", "--quiet", "--bare", "../origin.git"], in: folder)
+    try git(["remote", "add", "origin", "\(folder)/../origin.git"], in: folder)
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    func push(_ words: String...) throws -> (end: End, text: String) {
+      let ran = try attempt(
+        ["env", "PATH=\(bin):\(path)", "git", "push", "origin"] + words, in: folder)
+      return (ran.end, ran.text.asOneLog)
+    }
+    let first = try push("main")
+    #expect(first.end == .exited(0), "\(first)")
+    #expect(first.text.contains("one-gate private-names: the one commit given holds"), "\(first)")
+    let branch = try push("main:other")
+    #expect(branch.end == .exited(0), "\(branch)")
+    let deleted = try push(":other")
+    #expect(deleted.end == .exited(0), "\(deleted)")
+    #expect(!"\(branch)\(deleted)".contains("one-gate"), "neither publishes a commit")
+
+    try write(["a.txt": "\(madeUpToken)\n"], in: folder)
+    try commit("One", in: folder)
+    let key = try push("main")
+    #expect(key.end == .exited(1), "\(key)")
+    #expect(key.text.contains(" key: a.txt:1: a GitHub token\n"), "\(key)")
+    // a commit that is not here, as git push itself gives none: git rev-list fails, and nothing is taken for its list
+    let absent = String(repeating: "1234567890", count: 4)
+    let notListed = try attempt(
+      [
+        "sh", "-c", "echo refs/heads/main \(absent) refs/heads/main 0 | exec \"$@\"", "sh", "env",
+        "PATH=\(bin):\(path)", ".git/hooks/pre-push", "origin", "../origin.git",
+      ], in: folder)
+    #expect(notListed.end == .exited(128), "\(notListed.text.asOneLog)")
+    #expect(!notListed.text.asOneLog.contains("one-gate"), "\(notListed.text.asOneLog)")
+  }
+}

@@ -776,6 +776,31 @@ func whatAGateMayGiveIsWhatTheWorkflowTakes(key: String, taken: [String]) throws
     ))
 }
 
+/// The files of any length are read piece by piece, and a word and its date may stand in two.
+@Test func aDecisionToldByWhoMadeItIsFoundWhereverAPieceOfItsFileEnds() throws {
+  let day = "2026-11-28"
+  let tag = "user \(day)"
+  try inRepository(["README.md": "a tool\n"]) { folder in
+    var places: [String] = []
+    for (at, before) in [0, 1, 4, 5, 6, 14, 15, 16, 4095, 4096, 4097, 4111].enumerated() {
+      let text = String(repeating: "é", count: 10) + "\n"
+      let filled = text + String(repeating: ".", count: 2 * 65536 - before - text.utf8.count)
+      try write(["\(10 + at).txt": "\(filled)\(tag)\n.\n\(tag)"], in: folder)
+      places += ["\(10 + at).txt:2: \(tag)", "\(10 + at).txt:4: \(tag)"]
+    }
+    // no text, as its end says
+    let noText = Data(tag.utf8) + Data(count: 65536) + Data([0xff])
+    try noText.write(to: URL(fileURLWithPath: "\(folder)/a.bin"))
+    let refused = #expect(throws: Refused.self) {
+      try refuseWhatIsNotTheStandard(repository: folder)
+    }
+    let told = "\(try #require(refused))".split(separator: "\n").filter {
+      $0.contains(".txt:") || $0.contains("a.bin")
+    }
+    #expect(told.map(String.init) == places)
+  }
+}
+
 /// What another package may take says of each public type whether threads may share it; what stays in its own need not.
 @Test func aLibrarysTargetsWriteSendableOut() throws {
   try inRepository([

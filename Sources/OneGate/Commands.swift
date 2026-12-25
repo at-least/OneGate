@@ -30,7 +30,8 @@ package let subcommands: [Subcommand] = [
   Subcommand("gradle", "<folder> <Gradle's words>"),
   Subcommand("passed", "[<commit>|\(RunByHand.here)]"),
   Subcommand(
-    "private-names", "--commit <commit>", "--text <file> [--replaced-by <words>]", at: .anywhere),
+    "private-names", "--commit <commit>…", "--commit --stdin",
+    "--text <file> [--replaced-by <words>]", at: .anywhere),
   // its name does not tell that it takes as long as the whole gate
   Subcommand(
     "reads", "[--give-way] [--note] (runs every check and step of the gate, under strace)"),
