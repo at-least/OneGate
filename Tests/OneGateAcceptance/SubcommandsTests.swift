@@ -621,8 +621,12 @@ import Testing
     }
   }
 
-  /// The first line tells that the whole gate runs, and how long it took where the clone holds the time of a run.
-  @Test(.startsAStrace) func readsSaysFirstThatTheWholeGateRunsAndHowLongItTook() throws {
+  /// The first line tells that the whole gate runs, and how long it took where the clone holds the time of a run, with whose
+  /// machine that ran on. The run is given the variable that tells GitHub's, empty for a machine of one's own, as the tests
+  /// themselves run on both.
+  @Test(.startsAStrace, arguments: [("true", "GitHub's"), ("", "own")])
+  func readsSaysFirstThatTheWholeGateRunsAndHowLongItTook(onGitHub: String, machine: String) throws
+  {
     try inRepository([
       "a": "1",
       "one-gate.json": describedGate(
@@ -642,14 +646,17 @@ import Testing
           + "how long that takes is not known, as this clone holds the time of no run of them all that passed (one-gate "
           + "times fetches origin's)")
       let all = try oneGate(
-        "test", "--all", in: folder, environment: ["ONE_GATE_CONTAINER": "a test"])
+        "test", "--all", in: folder,
+        environment: ["ONE_GATE_CONTAINER": "a test", "GITHUB_ACTIONS": onGitHub])
       #expect(all.end == .exited(0), "\(all.text.asOneLog)")
       let known = try firstLine()
       #expect(
         known.hasPrefix("\(runs)untraced, the last run of them all that passed took "), "\(known)")
       #expect(
-        known.wholeMatch(of: /.* took \d+ s, begun at [^ ]+Z \(Linux, .*; own, \d+ cores\)/) != nil,
+        known.wholeMatch(of: /.* took \d+ s, begun at [^ ]+Z \(Linux, .*; [^;]+, \d+ cores\)/)
+          != nil,
         "\(known)")
+      #expect(known.contains("; \(machine), "), "\(known)")
     }
   }
 
