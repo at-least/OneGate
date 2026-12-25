@@ -217,9 +217,9 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
           "gate: every part passed, and the pass is not recorded, as out/app cannot be kept for one-gate shipped: "
             + "\(root)/out/app is not the file that passed")
       }, "\(said)")
-    // the copy refused leaves no half-made folder behind
+    // the copy refused leaves no half-made folder behind, whatever such a one is named
     let left = try FileManager.default.contentsOfDirectory(atPath: "\(folder)/.git/gate-shipped")
-    #expect(!left.contains { $0.contains(".making-") }, "\(left)")
+    #expect(left == [], "\(left)")
     var again: [Line] = []
     _ = runGate([shipping(folder), later], repository: folder, run: .all) { again.append($0) }
     #expect(!text(again).contains { $0.contains("already passed") }, "\(again)")

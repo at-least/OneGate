@@ -62,6 +62,19 @@
     [ "$held" = "1073741824 30" ] || { echo "a unit given 1 GiB and 30 tasks has $held"; exit 1; }
     """
 
+  /// For a shell in a checkout whose file `said` has the lines of a whole run: the name of the run's container, and how many
+  /// folders, containers and mounts there are of that name. What wants none left counts one by the same words before.
+  private let countsOfTheRun = """
+    # of its own line, as the name of a dead run's container may be said before it
+    name() { grep -osE 'of its own, \(shapeOfARunsContainer)' said | grep -oE 'gate-.*'; }
+    folders() { ls -d "$HOME/.cache/one-gate/containers/$(name)" 2>/dev/null | wc -l; }
+    containers() { docker ps --all --quiet --filter "name=$(name)" | wc -l; }
+    # of any container with the label, whatever its own name; docker cuts the paths where it is not told not to
+    mounts() {
+      docker ps --all --no-trunc --filter label=one-gate.gate --format '{{.Mounts}}' | grep -cF "/containers/$(name)/"
+    }
+    """
+
   private func image(_ packages: String, _ more: String = "") throws -> String {
     let swift = try answer(["swift", "--version"]).split(separator: " ")
       .first { $0.first?.isNumber == true }
@@ -135,15 +148,26 @@
       #expect(!unpublished.text.contains("every step runs in a container"), "\(unpublished.text)")
       try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
       try git(["fetch", "--quiet", "origin"], in: folder)
-      let passed = try oneGate("test", "--all", "--note", in: folder)
-      #expect(passed.end == .exited(0), "\(passed.text)")
+      let passed = try attempt(
+        [
+          "bash", "-c",
+          """
+          \(countsOfTheRun)
+          "$0" test --all --note >said 2>&1 & pid=$!
+          until [ -n "$(name)" ] || ! kill -0 $pid; do sleep 0.05; done
+          echo "folders $(folders)"
+          wait $pid
+          echo "ended with $?, folders $(folders)"
+          """, try programUnderTest(),
+        ], in: folder)
+      let itsLines = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
       #expect(
-        passed.text.contains("made from one-gate.Dockerfile and gone once it ends"),
-        "\(passed.text)"
-      )
+        passed.text == "folders 1\nended with 0, folders 0", "\(passed.text) \(itsLines)")
       #expect(
-        passed.text.contains("gate: out/app, shipped by the run in the container, are kept in "),
-        "\(passed.text)")
+        itsLines.contains("made from one-gate.Dockerfile and gone once it ends"), "\(itsLines)")
+      #expect(
+        itsLines.contains("gate: out/app, shipped by the run in the container, are kept in "),
+        "\(itsLines)")
       let noted = try oneGate("passed", in: folder)
       #expect(noted.end == .exited(0), "\(noted.text)")
       // a message is of the commit and not of the tree, so a tree that passed has its commits' read all the same
@@ -159,13 +183,6 @@
       let given = try oneGate("shipped", target, in: folder)
       #expect(given.end == .exited(0), "\(given.text)")
       #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app\n")
-      let home = try #require(
-        passed.text.firstMatch(of: /of its own, (gate-[0-9a-z_]+-[0-9a-f]{8})/)
-      )
-      .output.1
-      #expect(
-        !FileManager.default.fileExists(
-          atPath: "\(NSHomeDirectory())/.cache/one-gate/containers/\(home)"))
       let again = try all()
       try requirePassed(again)
       #expect(again.text.contains("src already passed on Linux"), "\(again.text)")
@@ -197,33 +214,37 @@
           [
             "bash", "-c",
             """
+            \(countsOfTheRun)
             "$0" test --all >said 2>&1 & pid=$!
             under_way() {
               if [ -n "$1" ]; then grep -qs "$1" said; return; fi
               # a step's output is shown once it has ended, so its program is looked for in the container
-              # its name is of its own line, as that of a dead run's container may be said before it
-              name=$(grep -osE 'of its own, gate-[0-9a-z_]+-[0-9a-f]{8}' said | grep -oE 'gate-.*')
-              docker top "$name" 2>/dev/null | grep -q 'sleep 900$'
+              docker top "$(name)" 2>/dev/null | grep -q 'sleep 900$'
             }
             until under_way "$1" || ! kill -0 $pid; do sleep 0.05; done
+            if [ -n "$1" ]; then
+              # docker is not asked, as the signal is to come while the container starts
+              echo "folders $(folders)"
+            else
+              echo "folders $(folders) containers $(containers) mounts $(mounts)"
+              docker images --quiet --no-trunc >../images
+            fi
             kill -TERM $pid
             SECONDS=0; status=0; wait $pid || status=$?
             echo "ended with $status"
             # only the clock tells a gate that waited for the step's own end, 900 s after its start
             ((SECONDS < 600)) || echo "after $SECONDS s"
+            echo "folders $(folders) containers $(containers) mounts $(mounts)"
             """, try programUnderTest(), line,
           ], in: folder)
         let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
-        #expect(given.text == "ended with \(128 + SIGTERM)", "\(given.text) \(said)")
-        let name = try #require(said.firstMatch(of: /of its own, (gate-[0-9a-z_]+-[0-9a-f]{8})/))
-          .output
-          .1
+        let there = step.isEmpty ? "folders 1" : "folders 1 containers 1 mounts 1"
         #expect(
-          try answer(["docker", "ps", "--all", "--quiet", "--filter", "name=\(name)"]).isEmpty)
-        let left = try answer([
-          "docker", "ps", "--all", "--filter", "label=one-gate.gate", "--format", "{{.Mounts}}",
-        ])
-        #expect(!left.contains(folder))
+          given.text
+            == "\(there)\nended with \(128 + SIGTERM)\nfolders 0 containers 0 mounts 0",
+          "\(given.text) \(said)")
+        let name = try #require(
+          try firstName(of: shapeOfARunsContainer, behind: "of its own, ", in: said), "\(said)")
         let last = try #require(said.split(separator: "\n").last)
         #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(said)")
         #expect(last.contains(" s into the run in the container \(name)"), "\(said)")
@@ -232,11 +253,12 @@
         }
         #expect(last.contains(" Left: nothing it knows of."), "\(said)")
         let image = try #require(last.firstMatch(of: /the image (sha256:[0-9a-f]+)/)).output.1
+        if !step.isEmpty {
+          let before = try String(contentsOfFile: "\(folder)/../images", encoding: .utf8)
+          #expect(before.contains(image), "\(before) \(said)")
+        }
         #expect(
           try !answer(["docker", "images", "--quiet", "--no-trunc"]).contains(image), "\(said)")
-        #expect(
-          !FileManager.default.fileExists(
-            atPath: "\(NSHomeDirectory())/.cache/one-gate/containers/\(name)"), "\(said)")
         // the gate in the container says its own, and the one outside where that was
         if !step.isEmpty {
           let isSaidInside = said.contains(" s into the step \(step). Ended: sh -c grep ")
@@ -290,9 +312,8 @@
         [
           "bash", "-c",
           """
+          \(countsOfTheRun)
           "$0" test --all >said 2>&1 & pid=$!
-          # of its own line, as the name of a dead run's container may be said before it
-          name() { grep -osE 'of its own, gate-[0-9a-z_]+-[0-9a-f]{8}' said | grep -oE 'gate-.*'; }
           until docker top "$(name)" 2>/dev/null | grep -q 'sleep 0.7$'; do
             kill -0 $pid 2>/dev/null || { echo "no step of it was seen to run"; exit 1; }
             sleep 0.05
@@ -349,7 +370,7 @@
           #!/bin/sh
           if [ "$1" = exec ]; then
             for word in "$@"; do
-              case $word in gate-*-*) name=$word ;; esac
+              ! echo "$word" | grep -qxE '\(shapeOfARunsContainer)' || name=$word
             done
             pid=$(\(docker) inspect --format '{{.State.Pid}}' "$name")
             cgroup=$(sed -n 's/^0:://p' /proc/$pid/cgroup)

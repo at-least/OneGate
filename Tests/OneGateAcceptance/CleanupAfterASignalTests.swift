@@ -105,9 +105,7 @@ private func names(in folder: String) throws -> [String] {
       #expect(ran.wrong == [], "\(ran.text)")
       let calls = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
       let name = try #require(
-        calls.firstMatch(of: #/run --name (gate-[0-9]+_[0-9a-z]+-[0-9a-f]{8}) /#)
-      )
-      .output.1
+        try firstName(of: shapeOfARunsContainer, behind: "run --name ", in: calls), "\(calls)")
       #expect(calls.contains("\nrm --force --volumes \(name)\n"), "\(calls)")
       #expect(calls.contains("\ncontainer inspect \(name)\n") == !isContainerMade, "\(calls)")
       #expect(calls.contains("\nrmi sha256:made\n"), "\(calls)")
@@ -191,7 +189,9 @@ private func names(in folder: String) throws -> [String] {
       // what this run made names it so itself
       for made in ["run --name ", "build "] {
         let call = try #require(calls.first { $0.hasPrefix(made) }, "\(calls)")
-        #expect(call.contains(#/--label one-gate\.gate=[0-9]+_[0-9a-z]+ /#), "\(call)")
+        #expect(
+          try firstName(of: shapeOfAMaker(), behind: #"--label one-gate\.gate="#, in: call) != nil,
+          "\(call)")
       }
     }
   }
@@ -340,7 +340,7 @@ private func names(in folder: String) throws -> [String] {
             mkdir -p "${place%:/tmp}/locked/inside" && chmod 0 "${place%:/tmp}/locked" ;;
         esac
       done
-      : >"$home/began"
+      ls "$home" "$home/.cache/one-gate/reviews/.running" >"$home/began"
       kill -TERM $PPID
       sleep 900
       """
@@ -348,9 +348,12 @@ private func names(in folder: String) throws -> [String] {
     try besideStandIns(["systemd-run": systemdRun, "systemctl": systemctl]) { _, home, run in
       let ran = try run("review")
       #expect(ran.wrong == [], "\(ran.text)")
-      let there = try names(in: home)
-      #expect(there.contains("began"), "\(ran.text)")
-      #expect(there.filter { $0.hasPrefix("unit-") } == [], "\(ran.text)")
+      let began = try String(contentsOfFile: "\(home)/began", encoding: .utf8)
+      for shape in ["unit-\(shapeOfAReviewsUnit())", shapeOfAReviewsFolder()] {
+        #expect(
+          try firstName(of: shape, behind: "(?:^|\n)", in: began) != nil, "\(shape): \(began)")
+      }
+      #expect(try names(in: home).filter { $0.hasPrefix("unit-") } == [], "\(ran.text)")
       #expect(try names(in: "\(home)/.cache/one-gate/reviews/.running") == [], "\(ran.text)")
       #expect(!ran.text.contains("delete it by hand"), "\(ran.text)")
     }

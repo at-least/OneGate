@@ -535,6 +535,16 @@
     }
   }
 
+  /// For a shell: the units of the reviews of the program `$pid`, a line for each. What wants none left counts them by the same
+  /// words before. A systemctl that fails is a line too, as no answer is not none.
+  private let unitsOfTheRun = """
+    units() {
+      local listed
+      listed=$(systemctl --user list-units --full --plain --no-legend) || { echo "systemctl ended with $?"; return; }
+      echo "$listed" | grep -oE "^\(shapeOfAReviewsUnit(by: "${pid}"))"
+    }
+    """
+
   /// Every review's unit stands in one slice, which has the machine's file's bound of all of them and no swap, and one weight
   /// against the user's other services, and it keeps the bound of its own.
   @Test func aReviewStandsInTheSliceThatBoundsAllOfThem() throws {
@@ -550,9 +560,10 @@
         [
           "bash", "-c",
           """
+          \(unitsOfTheRun)
           "$ONE_GATE" review range & pid=$!
           until ls "\(running)"/*/found/begun >/dev/null 2>&1 || ! kill -0 $pid; do sleep 0.05; done
-          unit=$(systemctl --user list-units --plain --no-legend "one-gate-review-$pid-*" | cut -d' ' -f1)
+          unit=$(units)
           echo "seen $(systemctl --user show "$unit" -p Slice -p MemoryMax -p MemorySwapMax | sort | tr '\\n' ' ')"
           echo "seen $(systemctl --user show one_gate_reviews.slice -p MemoryMax -p MemorySwapMax -p CPUWeight | sort | tr '\\n' ' ')"
           kill -TERM $pid; wait $pid
@@ -585,13 +596,17 @@
         [
           "bash", "-c",
           """
+          \(unitsOfTheRun)
           "$ONE_GATE" review waiting --each "\(folder)" & pid=$!
           until [ "$(ls "\(running)"/*/found/begun 2>/dev/null | wc -l)" = 2 ] || ! kill -0 $pid; do sleep 0.05; done
+          echo "units $(units | wc -l) folders $(ls "\(running)" | wc -l)"
           SECONDS=0; kill -TERM $pid; wait $pid
-          echo "$? $((SECONDS < 60)) $(systemctl --user list-units --plain --no-legend "one-gate-review-$pid-*" | wc -l) $(ls "\(running)" | wc -l)"
+          echo "$? $((SECONDS < 60)) units $(units | wc -l) folders $(ls "\(running)" | wc -l)"
           """,
         ], in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(ended.text.split(separator: "\n").last == "143 1 0 0", "\(ended.text)")
+      let lines = ended.text.split(separator: "\n")
+      #expect(lines.contains("units 2 folders 2"), "\(ended.text)")
+      #expect(lines.last == "143 1 units 0 folders 0", "\(ended.text)")
       for reviewer in ["fake", "other"] {
         #expect(try !hasANoteOnOrigin(tip, of: reviewer, in: checkout), "\(ended.text)")
       }
@@ -697,25 +712,25 @@
         [
           "bash", "-c",
           """
+          \(unitsOfTheRun)
           "$ONE_GATE" review range & pid=$!
           until ls "\(running)"/*/found/begun >/dev/null 2>&1 || ! kill -0 $pid; do sleep 0.05; done
+          echo "before: units $(units | wc -l) folders $(ls "\(running)" | wc -l)"
           kill -\(signal) $pid; wait $pid
-          echo "$pid $(systemctl --user list-units --plain --no-legend "one-gate-review-$pid-*" | wc -l) $(ls "\(running)" | wc -l)"
+          echo "$pid units $(units | wc -l) folders $(ls "\(running)" | wc -l)"
           """,
         ], in: checkout, environment: .ofThisProcess(adding: environment))
-      let last = try #require(ended.text.split(separator: "\n").last).split(separator: " ")
-      try #require(last.count == 3, "\(ended.text)")
-      let left = signal == "KILL" ? "1" : "0"
-      #expect(last[1] == left, "\(ended.text)")
-      #expect(last[2] == left, "\(ended.text)")
+      let lines = ended.text.split(separator: "\n")
+      #expect(lines.contains("before: units 1 folders 1"), "\(ended.text)")
+      let last = try #require(lines.last)
+      let left = signal == "KILL" ? 1 : 0
+      #expect(last.hasSuffix(" units \(left) folders \(left)"), "\(ended.text)")
+      let process = try #require(Int32(last.prefix { $0 != " " }), "\(ended.text)")
       try reviewer("echo 'Points raised: 0'\n", in: home)
       let next = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(next.end == .exited(0), "\(next.text)")
-      let units = try answer([
-        "systemctl", "--user", "list-units", "--plain", "--no-legend",
-        "one-gate-review-\(last[0])-*",
-      ])
+      let units = try answer(["bash", "-c", "pid=\(process)\n\(unitsOfTheRun)\nunits | cat"])
       #expect(units == "", "\(units)")
       let folders = try FileManager.default.contentsOfDirectory(atPath: running)
       #expect(folders.isEmpty, "\(folders)")
