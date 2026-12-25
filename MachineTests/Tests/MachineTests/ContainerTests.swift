@@ -541,8 +541,8 @@
   }
 
   /// The packages one of which is read by ssh are fetched on the machine, before the container is begun: a machine with no
-  /// key for them stops there. Its docker answers as one that built the image does, and the package does not read, so no
-  /// address is asked.
+  /// key for them stops there. Its docker answers as one that built the image does, and the ssh that git is given is `false`,
+  /// so no address is asked.
   @Test func aRefusalForThePackagesReadWithAKeyIsToldAsThatLook() throws {
     // the SHA-256 of the manifest below, without which the pins are refused before the fetch
     let hash = "c7c4a4d4046d7a2e12e71d8d2e177fb971902d62522eba32f41e960dbfa0d52b"
@@ -580,7 +580,7 @@
       let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
       let ran = try oneGate(
         "test", "--all", "--note", "--unattended", in: folder,
-        environment: .ofThisProcess(adding: ["PATH": path]))
+        environment: .ofThisProcess(adding: ["PATH": path, "GIT_SSH_COMMAND": "false"]))
       #expect(ran.end == .exited(78), "\(ran.text)")
       #expect(
         ran.text.contains("this user's key needs to read it"), "\(ran.text)")
