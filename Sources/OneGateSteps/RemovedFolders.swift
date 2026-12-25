@@ -161,6 +161,12 @@ func eachName(inFolderOf descriptor: Int32, _ look: (_ name: [CChar]) -> Bool) t
   // a description of its own, which begins at the first name
   let own = unsafe openat(descriptor, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
   guard own >= 0 else { throw DeniedByTheSystem.orRefused("it cannot be opened: ") }
+  try eachName(closing: own, look)
+}
+
+/// As `eachName(inFolderOf:)`, by a descriptor of the folder that nothing was read of, which it closes. It asks for the right
+/// to read the folder alone, where the other asks for that to look into it too.
+func eachName(closing own: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
   guard let listing = unsafe fdopendir(own) else {
     let why = wordsOfTheSystem()
     close(own)

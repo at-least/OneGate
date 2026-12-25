@@ -80,21 +80,30 @@ package func textIfThere(ofFile path: String) throws(NotRead) -> String? {
 
 /// What the system says of a file, a folder or a link itself, nil where nothing stands at the path.
 package func attributesIfThere(at path: String) throws(NotRead) -> [FileAttributeKey: Any]? {
-  try ifThere(path) { try FileManager.default.attributesOfItem(atPath: $0) }
-}
-
-/// The names in a folder, nil where nothing stands at the path.
-package func namesIfThere(inFolder path: String) throws(NotRead) -> [String]? {
-  try ifThere(path) { try FileManager.default.contentsOfDirectory(atPath: $0) }
-}
-
-private func ifThere<Answer>(_ path: String, _ ask: (String) throws -> Answer) throws(NotRead)
-  -> Answer?
-{
-  do { return try ask(path) } catch {
+  do { return try FileManager.default.attributesOfItem(atPath: path) } catch {
     if [.ENOENT, .ENOTDIR].contains(systemsCode(of: error)) { return nil }
     throw NotRead(path: path, why: systemsWords(of: error), isGone: false)
   }
+}
+
+/// The names in a folder, in the system's order, nil where no folder stands at the path, a file there too. One that is not
+/// listed to its end is an error, as a short list would tell its reader that the rest is not there. The system is asked
+/// and not Foundation, which on macOS says of a folder that is not there an OSStatus (fnfErr) and no errno.
+package func namesIfThere(inFolder path: String) throws(NotRead) -> [String]? {
+  let folder = unsafe open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+  if folder < 0 {
+    let error = errno
+    if [ENOENT, ENOTDIR].contains(error) { return nil }
+    throw NotRead(path: path, why: unsafe String(cString: strerror(error)), isGone: false)
+  }
+  var names: [String] = []
+  do {
+    try eachName(closing: folder) { name in
+      names.append(text(ofName: name))
+      return true
+    }
+  } catch { throw NotRead(path: path, why: "\(error)", isGone: false) }
+  return names
 }
 
 private func systemsCode(of error: any Error) -> POSIXErrorCode? {
