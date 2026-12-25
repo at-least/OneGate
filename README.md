@@ -168,8 +168,9 @@ and which goes with the run ("The temporary folder of a run", below).
 - `one-gate trailers <commit>…` refuses each commit given whose message does not end with its trailers, for a hook
   before each push, in a bare repository too: `one-gate test` reads those alone that no branch of origin holds.
   What it refuses of a message is what `one-gate test` does (above).
-- `one-gate private-names` reads a commit or a text for keys that give access to a service and for the names of private
-  repositories, or prints the text with each written as other words ("A commit, or a text to publish", below).
+- `one-gate private-names` reads a commit, all the commits of a push or a text for keys that give access to a service and
+  for the names of private repositories, or prints the text with each written as other words ("A commit, or a text to
+  publish", below).
 - `one-gate review findings` lists every open finding of the models' reviews of the checkout's repository, filed by the
   last part of its origin's address: the points, the newest first, then the reviews that failed.
   `one-gate review findings --newest <n>`, for a session's start, lists the newest n of both by the time each was
