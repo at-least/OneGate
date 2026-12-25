@@ -646,16 +646,41 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     and `eslint-disable` are refused, as exceptions that a file writes for itself: those silence what can be mended, and
     this names what cannot, of a closed list, by a reason that stands where the lock does.
 
-    One shape needs no comment: a `let` in the body of a synchronous function that itself calls
-    `DispatchQueue.concurrentPerform`, a lock that holds a value, in which the threads of that call leave their answers,
-    as such a function has no task that could return them. The `let` makes the lock itself (`= Mutex(0)`), and takes
-    none that a call or another name gives it. No closure but that call's names the lock, and no function or getter
-    within it or beside it; and each use of the name, there and in the function itself, calls one of the lock's methods
-    there and then. A capture list is read where its closure is made, so it may read a value (`[count = answers.withLock
-    { $0.count }]`) and may not take the lock (`[answers]`). No use gives the lock (`answers.self` too) or a method of
-    it (`answers.withLock` with no call) to a call or another name: nothing in the syntax tells whether any of these
-    outlives the call. One in a closure, in an `async` function, which has a task group for it, or in a function that
-    calls another that calls `concurrentPerform` is reported.
+    One shape needs no comment: a `let` in the body of a synchronous function, a lock that holds a value, in which
+    threads that the function itself starts and waits for leave their answers, as such a function has no task that could
+    return them. Those threads are one of these:
+    - those of a `DispatchQueue.concurrentPerform` that the function calls;
+    - each `Thread` that a group of the function's own holds, as where the threads need a larger stack:
+
+      ```swift
+      let answers = Mutex<[Int: Int]>([:])
+      let running = DispatchGroup()
+      for index in 0..<count {
+        running.enter()
+        let thread = Thread {
+          answers.withLock { $0[index] = work(index) }
+          running.leave()
+        }
+        thread.stackSize = 8 << 20
+        thread.start()
+      }
+      running.wait()
+      return answers.withLock { $0 }
+      ```
+
+      The group is a `let` of the function's body that makes it (`= DispatchGroup()`), and is named for nothing else than
+      these three calls. An `enter()` stands before each `Thread`, in the same block. `leave()` is the last thing the
+      thread does: the last statement of its closure, which has no `defer` then, or alone in a `defer` that is its first.
+      `wait()` has no limit, as after `wait(timeout:)` the function goes on while threads run, and is a statement of the
+      function's body itself, in no branch, with no `return`, `throw` or `try` between the first thread and it.
+
+    The `let` makes the lock itself (`= Mutex(0)`), and takes none that a call or another name gives it. No closure but
+    those threads' names the lock, and no function or getter within it or beside it; and each use of the name, there and
+    in the function itself, calls one of the lock's methods there and then. A capture list is read where its closure is
+    made, so it may read a value (`[count = answers.withLock { $0.count }]`) and may not take the lock (`[answers]`). No
+    use gives the lock (`answers.self` too) or a method of it (`answers.withLock` with no call) to a call or another
+    name: nothing in the syntax tells whether any of these outlives the function. One in a closure, in an `async`
+    function, which has a task group for it, or in a function that calls another that starts the threads is reported.
   - `escape-by-scalars`, which is coming, as `one-owner` is: a `'`, a `"`, a `\` or a backtick that is looked for by
     Characters, to be escaped or taken out. A `'` with a combining mark after it (U+0301) is one Character with the
     mark, and no `'`, so it is not found and not escaped, while a shell or a database, which reads bytes, ends the

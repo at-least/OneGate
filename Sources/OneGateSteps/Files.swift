@@ -195,11 +195,9 @@ package func eachOnAThread<Item: Sendable, Answer: Sendable>(
   for _ in 0..<min(most, items.count) {
     running.enter()
     let thread = Thread {
-      carried.given {
-        while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
-          let answer = work(items[index])
-          taken.withLock { $0.answers[index] = answer }
-        }
+      while let index = taken.withLock({ $0.takeOne(of: items.count) }) {
+        let answer = carried.given { work(items[index]) }
+        taken.withLock { $0.answers[index] = answer }
       }
       running.leave()
     }

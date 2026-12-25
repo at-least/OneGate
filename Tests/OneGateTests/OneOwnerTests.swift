@@ -206,8 +206,10 @@ func aTestMayHoldALock(imported: String, file: String) throws {
     "before the first await", "in the README of https://github.com/at-least/one-gate",
     "// one-owner: <kind>: <why>", "outside-the-process",
     "signal-handler", "synchronous-caller", "a synchronous function of your own is none",
-    "no closure but that call's names it",
+    "threads that it starts and waits for", "no closure but theirs names it",
     "each use of it, there and in the function itself, calls one of its methods",
+    "DispatchQueue.concurrentPerform", "each Thread { … } that a group of its own holds",
+    "running.wait(), with no limit",
   ] {
     let place = try #require(rest.range(of: said), "\(said) is not in its order in: \(fix)")
     rest = rest[place.upperBound...]
@@ -540,6 +542,100 @@ private func shape(
 func whatOnlyLooksLikeTheShapeIsFound(text: String) throws {
   let line = text.hasPrefix("let work") ? 3 : 2
   #expect(try owners(text) == [named(line, "the declaration of answers")])
+}
+
+/// A function that starts threads which leave their answers in its lock and waits for them by a group of its own. The
+/// lock is on its second line.
+private func threads(
+  group: String = "let running = DispatchGroup()", enter: String = "running.enter()",
+  thread: String =
+    "Thread {\n      answers.withLock { $0[at] = at }\n      running.leave()\n    }",
+  between: String = "", wait: String = "running.wait()",
+  end: String = "return answers.withLock { $0 }"
+) -> String {
+  shape(
+    call: """
+      \(group)
+        for at in 0..<count {
+          \(enter)
+          let thread = \(thread)
+          thread.start()
+        }
+        \(between)
+        \(wait)
+      """, end: end)
+}
+
+@Test func theLetInWhichThreadsLeaveTheirAnswersThatTheFunctionWaitsForIsNoFinding() throws {
+  for text in [
+    threads(), threads(group: "let running = Dispatch.DispatchGroup()"),
+    threads(
+      thread:
+        "Foundation.Thread(block: {\n defer { running.leave() }\n answers.withLock { $0[at] = at } })"
+    ),
+    threads(thread: "Thread { [answers] in\n answers.withLock { $0[at] = at }\n running.leave() }"),
+    threads(between: "print(try? read(), names.map { name in return name })"),
+    threads().replacing("let thread = Thread {", with: "Thread.detachNewThread {")
+      .replacing("    thread.start()\n", with: ""),
+    // each of two holds is waited for
+    threads(
+      end:
+        "running.enter()\n  Thread { answers.withLock { $0[0] = 0 }\n running.leave()\n }.start()\n  running.wait()"
+    ),
+  ] {
+    #expect(try owners(text) == [], "\(text)")
+  }
+}
+
+@Test(arguments: [
+  // the lock leaves the function
+  threads(end: "return answers"), threads(end: "kept = answers"),
+  threads(end: "self.kept = Holder(answers)"),
+  threads(end: "later = { answers.withLock { $0.count } }"),
+  threads(between: "Task { answers.withLock { print($0) } }"),
+  threads(
+    thread: "Thread {\n each { answers.withLock { $0[at] = at } }\n running.leave() }"),
+  threads(thread: "worker {\n answers.withLock { $0[at] = at }\n running.leave() }"),
+  // a thread that the group does not hold
+  threads(enter: ""), threads(enter: "if at > 0 { running.enter() }"),
+  threads(enter: "", between: "running.enter()"),
+  threads(
+    thread: "Thread {\n running.enter()\n answers.withLock { $0[at] = at }\n running.leave() }"),
+  threads(thread: "Thread { answers.withLock { $0[at] = at } }"),
+  threads(
+    enter:
+      "running.enter()\n    Thread { answers.withLock { $0[at] = 1 }\n running.leave() }.start()"),
+  threads(end: "Thread { answers.withLock { $0[0] = 0 } }.start()"),
+  threads(
+    end: "running.enter()\n  Thread { answers.withLock { $0[0] = 0 }\n running.leave() }.start()"),
+  // one that uses the lock once it has left the group
+  threads(thread: "Thread {\n running.leave()\n answers.withLock { $0[at] = at } }"),
+  threads(
+    thread: "Thread {\n defer { answers.withLock { $0[at] = at } }\n running.leave() }"),
+  threads(
+    thread:
+      "Thread {\n defer { answers.withLock { $0[at] = at } }\n defer { running.leave() }\n work() }"
+  ),
+  threads(thread: "Thread {\n if at > 0 { running.leave() }\n answers.withLock { $0[at] = at } }"),
+  // the wait has a limit
+  threads(wait: "_ = running.wait(timeout: .now() + 1)"),
+  threads(wait: "running.wait(timeout: .distantFuture)"),
+  threads(wait: "_ = running.wait(wallTimeout: .now() + 1)"),
+  // it stands in a branch, or the function may end before it
+  threads(wait: ""), threads(wait: "if count > 1 { running.wait() }"),
+  threads(wait: "do { running.wait() }"), threads(wait: "later { running.wait() }"),
+  threads(between: "if count > 9 { return [:] }"),
+  threads(between: "guard count > 9 else { return [:] }"),
+  threads(between: "if count > 9 { throw Full() }"), threads(between: "try check(count)"),
+  threads(enter: "if at > 9 { return [:] }\n    running.enter()"),
+  // the group is not the function's own, or another may leave it
+  threads(group: "let running = shared"), threads(group: "let running = groupOfAll()"),
+  threads(group: "var running = DispatchGroup()"), threads(group: ""),
+  threads(between: "hold(running)"), threads(between: "running.leave()"),
+  threads(between: "running.notify(queue: .main) { print(count) }"),
+])
+func threadsThatMayUseTheLockOnceTheFunctionHasEndedAreFound(text: String) throws {
+  #expect(try owners(text) == [named(2, "the declaration of answers")], "\(text)")
 }
 
 @Test func aLockThatIsKeptBesideTheShapeIsFound() throws {
