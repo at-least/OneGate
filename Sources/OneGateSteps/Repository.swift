@@ -25,8 +25,8 @@ package struct Repository {
       // on the disk too, whose change git passes over without a word else
       let (end, said) = try attempt(
         git(
-          ["-c", "advice.addEmbeddedRepo=false", "add", "--all", "--ignore-errors"], index: index),
-        in: root)
+          ["-c", "advice.addEmbeddedRepo=false", "add", "--all", "--sparse", "--ignore-errors"],
+          index: index), in: root)
       let id = try read(["write-tree"], index: index)
       let staged = paths(try read(["ls-files", "--stage", "-z"], index: index))
       let tagged = paths(try read(["ls-files", "-v", "-z"], index: index))
@@ -206,9 +206,13 @@ package let gitVariablesThatChangeItsAnswers = [
 ]
 
 /// The one place where a git of OneGate's is written. An object is read as it is and not as refs/replace has it in this
-/// clone alone, as a push sends the object itself; for the same reason it is started with `variablesOfEachGit`.
+/// clone alone, as a push sends the object itself; for the same reason it is started with `variablesOfEachGit`. With an
+/// `index` of OneGate's own it writes to that alone: no hook of the user's is run for it (post-index-change), and nothing of
+/// it is put into the repository's git folder, as core.splitIndex would have the most of it there, for weeks.
 package func git(_ words: [String], index: String? = nil) -> [String] {
-  (index.map { ["env", "\(namesAnIndex)\($0)"] } ?? []) + wordsOfEachGit + words
+  guard let index else { return wordsOfEachGit + words }
+  return ["env", "\(namesAnIndex)\(index)"] + wordsOfEachGit
+    + ["-c", "core.hooksPath=/dev/null", "-c", "core.splitIndex=false"] + words
 }
 
 private let wordsOfEachGit = ["git", "--no-replace-objects"]

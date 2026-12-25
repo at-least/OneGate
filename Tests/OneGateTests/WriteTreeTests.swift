@@ -31,6 +31,33 @@ import Testing
   }
 }
 
+/// The index that the tree is written by, and that the look at what is not committed and the attributes of a tree are
+/// written by, is OneGate's own: no hook of the user's hears of it, and none of it stays in the repository's git folder.
+@Test func aScratchIndexLeavesNothingInTheRepositoryAndRunsNoHook() throws {
+  try inRepository(["a": "1"]) { folder in
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/.gitattributes", withDestinationPath: "* -diff")
+    try commit("A link", in: folder)
+    let heard = "\(folder)/../heard"
+    try write([".git/hooks/post-index-change": "#!/bin/sh\necho heard >>'\(heard)'\n"], in: folder)
+    try makeExecutable("\(folder)/.git/hooks/post-index-change")
+    try git(["config", "core.hooksPath", "\(folder)/.git/hooks"], in: folder)
+    try git(["config", "core.splitIndex", "true"], in: folder)
+    try write(["a": "2", "b": "3"], in: folder)
+    try? FileManager.default.removeItem(atPath: heard)
+    let held = { try FileManager.default.contentsOfDirectory(atPath: "\(folder)/.git").sorted() }
+    let before = try held()
+    _ = try Repository(holding: folder).writeTree()
+    #expect(!FileManager.default.fileExists(atPath: heard), "the tree of the files")
+    #expect(try held() == before, "the tree of the files")
+    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    try look.readWhatIsNotCommitted(since: "HEAD")
+    try look.read(commits: [gitAnswer(["rev-parse", "HEAD"], in: folder)])
+    #expect(!FileManager.default.fileExists(atPath: heard), "the look")
+    #expect(try held() == before, "the look")
+  }
+}
+
 /// One that git lists and the checkout lacks is none of the files. One in a folder that this user may not look into is there,
 /// so the list is refused and is not one without it, by which a step that reads it would be skipped.
 @Test func aFileThatIsThereAndIsNotReadIsNotLeftOutOfTheRepositorysFiles() throws {
