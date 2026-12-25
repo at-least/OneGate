@@ -40,10 +40,10 @@ private let systemctl = """
 
 /// `work` is given a repository and a home whose PATH holds the stand-ins of systemd-run and systemctl.
 func besideTheStandIns(
-  _ files: [String: String] = ["README.md": "kite\n"],
+  _ files: [String: String] = ["README.md": "kite\n"], ids: String = "sha1",
   _ work: (_ checkout: String, _ home: String, _ environment: [String: String]) throws -> Void
 ) throws {
-  try inRepository(files) { checkout in
+  try inRepository(files, ids: ids) { checkout in
     let home = "\((checkout as NSString).deletingLastPathComponent)/home"
     try write(["bin/systemd-run": systemdRun, "bin/systemctl": systemctl], in: home)
     for program in ["systemd-run", "systemctl"] { try makeExecutable("\(home)/bin/\(program)") }
@@ -186,21 +186,24 @@ struct ReviewedRepository {
   }
 }
 
-/// `findings` are the files of the repository of findings, by their paths.
+/// `findings` are the files of the repository of findings, by their paths, and `ids` is the kind of kite's ids.
 func withAReviewedRepository(
   _ files: [String: String] = ["README.md": "kite\n"], findings: [String: String] = [:],
-  _ work: (ReviewedRepository) throws -> Void
+  ids: String = "sha1", _ work: (ReviewedRepository) throws -> Void
 ) throws {
-  try besideTheStandIns(files) { checkout, home, environment in
+  try besideTheStandIns(files, ids: ids) { checkout, home, environment in
     let reviewed = ReviewedRepository(checkout: checkout, home: home, environment: environment)
     let folder = reviewed.folder
     let seed = "\(folder)/findings"
     try write(findings.merging(["README.md": "findings\n"]) { given, _ in given }, in: seed)
     try git(["init", "--quiet", "--initial-branch=main"], in: seed)
     try commit("first", in: seed)
-    for (name, seed) in [("kite.git", checkout), ("findings.git", seed)] {
+    for (name, seed, ids) in [("kite.git", checkout, ids), ("findings.git", seed, "sha1")] {
       try git(
-        ["init", "--quiet", "--bare", "--initial-branch=main", "\(folder)/\(name)"], in: folder)
+        [
+          "init", "--quiet", "--bare", "--initial-branch=main", "--object-format=\(ids)",
+          "\(folder)/\(name)",
+        ], in: folder)
       try git(["remote", "add", "origin", "\(folder)/\(name)"], in: seed)
       try git(["push", "--quiet", "origin", "main"], in: seed)
     }

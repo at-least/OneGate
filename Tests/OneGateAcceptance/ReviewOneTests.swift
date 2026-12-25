@@ -63,10 +63,11 @@ import Testing
 
   private let port = (path: "port/", why: "the port stands still")
 
-  /// Each review that is named is made, though no time has come for it, and its points go where those of the other commands do.
-  @Test(arguments: KindOfReview.allCases)
-  func aReviewThatIsNamedIsMadeAndItsEndIsOnOrigin(kind: KindOfReview) throws {
-    try withOne(kind) { one in
+  /// Each review that is named is made, though no time has come for it, and its points go where those of the other commands
+  /// do, whichever kind the ids of the repository are of.
+  @Test(arguments: KindOfReview.allCases, ["sha1", "sha256"])
+  func aReviewThatIsNamedIsMadeAndItsEndIsOnOrigin(kind: KindOfReview, ids: String) throws {
+    try withOne(kind, ids: ids) { one in
       let ran = try one.made(by: onePointFound)
       #expect(ran.ended(0), "\(ran.text)")
       #expect(try one.noted() == ["\(one.line)1"], "\(ran.text)")

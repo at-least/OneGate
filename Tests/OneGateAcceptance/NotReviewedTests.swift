@@ -113,12 +113,12 @@ func aMistakenEntryIsRefusedByTheStandard(
   /// `work` is given a repository of `files` with `entries` in its `one-gate.json`, and the commit its reviewer's ranges
   /// begin after.
   func withRangesBegun(
-    notReviewing entries: [(path: String, why: String)],
+    notReviewing entries: [(path: String, why: String)], ids: String = "sha1",
     _ work: (_ reviewed: ReviewedRepository, _ start: String) throws -> Void
   ) throws {
     let gate = describedGate(notReviewing: entries)
-    try withAReviewedRepository(files.merging(["one-gate.json": gate]) { given, _ in given }) {
-      reviewed in
+    let files = files.merging(["one-gate.json": gate]) { given, _ in given }
+    try withAReviewedRepository(files, ids: ids) { reviewed in
       let (end, text) = try reviewed.review("range")
       try #require(end == .exited(0), "\(text)")
       try work(reviewed, try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout))

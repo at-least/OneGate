@@ -362,16 +362,16 @@ private func everythingGiven(copy: String, folders: [String]) throws -> String {
 
 /// The range of a clone whose first commit holds a file deleted at A, after which `changes` are committed in turn, each
 /// a set of files to write (an empty text deletes the file): the clone, the range, and the copy's two folders. A holds
-/// `ofA`, and `before` is run in the clone before the copy is made.
+/// `ofA`, `ids` is the kind of its ids, and `before` is run in the clone before the copy is made.
 private func copied(
-  _ changes: [[String: String]], ofA: [String: String] = [:],
+  _ changes: [[String: String]], ofA: [String: String] = [:], ids: String = "sha1",
   before: (_ clone: String) throws -> Void = { _ in },
   _ check: (
     _ clone: String, _ range: ReviewRange, _ copy: String, _ beside: String, _ form: RangeCopyForm
   )
     throws -> Void
 ) throws {
-  try inRepository(["README.md": "a\n", "old.txt": "ONLY-BEFORE-A\n"]) { folder in
+  try inRepository(["README.md": "a\n", "old.txt": "ONLY-BEFORE-A\n"], ids: ids) { folder in
     try FileManager.default.removeItem(atPath: "\(folder)/old.txt")
     try write(["a.txt": "a\n"].merging(ofA) { $1 }, in: folder)
     try commit("A", in: folder)
@@ -511,6 +511,55 @@ private func copied(
       form
         == .lastTree(
           why: "the tree of \(range.tip.prefix(12)) holds secrets/é, a path left out of a review"))
+  }
+}
+
+/// A clone whose ids are SHA-256's is copied in each form: a repository of the other ids reads none of its objects.
+@Test(arguments: [false, true]) func aCloneOfSHA256IdsIsCopied(lastTree: Bool) throws {
+  let first = ["b.txt": "b\n"].merging(lastTree ? ["secrets/key": "SECRET\n"] : [:]) { $1 }
+  try copied([first], ids: "sha256") { _, range, copy, beside, form in
+    #expect(range.tip.count == 64)
+    #expect((form != .history) == lastTree)
+    #expect(try String(contentsOfFile: "\(copy)/b.txt", encoding: .utf8) == "b\n")
+    let given = try everythingGiven(copy: copy, folders: [copy, beside])
+    #expect(!given.contains("SECRET"))
+    #expect(given.contains("\n+b\n") == lastTree, "the difference and the patch")
+  }
+}
+
+/// A shallow clone lacks the parents of its first commit, and git shows that one as all it holds.
+@Test func aCommitWhoseParentsAShallowCloneLacksIsWrittenAsItsPatch() throws {
+  try inRepository(["a.txt": "one\n"]) { folder in
+    try write(["b.txt": "two\n"], in: folder)
+    try commit("Two", in: folder)
+    let clone = "\(folder)/../clone"
+    try git(["clone", "--quiet", "--depth=1", "file://\(folder)", clone], in: folder)
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    let patches = "\(folder)/../patches"
+    try writePatches(of: [tip], in: clone, into: patches, words: [])
+    let patch = try String(
+      contentsOfFile: "\(patches)/0001-\(tip.prefix(12)).patch", encoding: .utf8)
+    #expect(patch.contains("\n+one\n"), "\(patch)")
+    #expect(patch.contains("\n+two\n"), "\(patch)")
+  }
+}
+
+/// By a graft of the clone's a commit has another parent, which no look at the range has seen: the copy holds none of that
+/// parent's files, one of a path left out of a review least of all.
+@Test func noParentThatAGraftOfTheCloneGivesACommitIsGiven() throws {
+  try copied([["b.txt": "b\n"]]) { clone in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    let a = try gitAnswer(["rev-parse", "HEAD~1"], in: clone)
+    try git(["checkout", "--quiet", "-b", "side", a], in: clone)
+    try write(["secrets/key": "SECRET-OF-ANOTHER\n"], in: clone)
+    try commit("Of another", in: clone)
+    let side = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try write([".git/info/grafts": "\(tip) \(a) \(side)\n"], in: clone)
+  } _: { _, _, copy, _, form in
+    #expect(form == .history)
+    let given = try everythingGiven(copy: copy, folders: [copy])
+    #expect(given.contains("b.txt"))
+    #expect(!given.contains("SECRET-OF-ANOTHER"))
   }
 }
 

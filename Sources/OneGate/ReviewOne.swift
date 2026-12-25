@@ -57,10 +57,11 @@ struct NamedReview: Equatable {
       throw Refused(wanted)
     }
     func whole(_ commit: String) throws -> String {
-      guard commit.wholeMatch(of: /[0-9a-f]{40}/) != nil else {
+      guard isAWholeHash(commit) else {
         throw Refused(
-          "\(command) takes each commit by its whole hash, of 40 digits, and was given \(quoted(commit)): git rev-parse "
-            + "prints the whole one of a shorter one, in a clone that holds the commit")
+          "\(command) takes each commit by its whole hash, of 40 digits, or of 64 in a repository of SHA-256 ids, and "
+            + "was given \(quoted(commit)): git rev-parse prints the whole one of a shorter one, in a clone that holds the commit"
+        )
       }
       return commit
     }

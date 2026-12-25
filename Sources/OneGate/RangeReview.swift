@@ -74,10 +74,14 @@ enum RangeLineEnd: Equatable {
   case start
 }
 
-/// A commit's hash as a line gives it: 7 to 40 hexadecimal digits, of lower case, as git prints them.
+/// A commit's hash as a line gives it: 7 to 40 hexadecimal digits, or to 64 in a repository of SHA-256 ids, of lower case,
+/// as git prints them.
 func isAHash(_ word: String) -> Bool {
-  (7...40).contains(word.count) && word.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+  (7...64).contains(word.count) && word.allSatisfy { $0.isHexDigit && !$0.isUppercase }
 }
+
+/// Whether it is one that is given whole, of either kind of ids.
+func isAWholeHash(_ word: String) -> Bool { [40, 64].contains(word.count) && isAHash(word) }
 
 /// The commits after which `reviewer`'s ranges begin, in the order of `lines`: the B of each whole range it finished,
 /// of each range whose every part it finished, and of each start line. A failed range covers nothing, nor
@@ -556,9 +560,15 @@ func copyOfARange(_ range: ReviewRange, of clone: String, into copy: String, bes
   guard let why else {
     try FileManager.default.createDirectory(atPath: copy, withIntermediateDirectories: true)
     _ = try answer(
-      gitThatMakesARepository(.initialized, ["--initial-branch=main", copy]),
+      gitThatMakesARepository(
+        .initialized,
+        ["--initial-branch=main", "--object-format=\(try kindOfIds(in: clone))", copy]),
       environment: .ofThisProcess(adding: plain))
-    let pack = "git -c uploadpack.allowAnySHA1InWant=true upload-pack"
+    // the clone's own git, whose words these are and which git fetch gives none of its variables of a repository: by the
+    // clone's info/grafts it would give a commit's other parent too, with files that no look at the range has seen
+    let pack =
+      "env \(variablesOfEachGit.map { "\($0)=\($1)" }.joined(separator: " ")) git "
+      + "-c uploadpack.allowAnySHA1InWant=true upload-pack"
     _ = try answer(
       git([
         "-C", copy, "fetch", "--quiet", "--no-tags", "--depth=\(range.commits.count + 1)",
