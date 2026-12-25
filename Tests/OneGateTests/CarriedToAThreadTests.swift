@@ -46,25 +46,37 @@ func aThreadHasWhatTheWorkThatStartedItHas(isOfTheCall: Bool) throws {
 }
 
 /// Each waits for a lock of its own meanwhile, and has its own wait left out of its time; the one that ends first is told
-/// once the other has ended, by its own time.
+/// once the other has ended, by its own time. The clock goes on for the second once the first was seen to read it at its end,
+/// which it does once the second has begun.
 @Test func theTimesOfChecksSideBySideAreEachTheirOwn() throws {
   try inRepository(["a": "1"]) { repository in
     let start = ContinuousClock.now
     let seconds = Mutex(0)
+    let (secondHasBegun, firstHasEnded) = (
+      DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)
+    )
+    @Sendable func wait(for other: DispatchSemaphore) throws {
+      guard other.wait(timeout: .now() + .seconds(secondsUntilATestGivesUp)) == .success else {
+        throw Refused("the other did not come so far")
+      }
+    }
     let part = Part(
-      "app", kinds: [], tools: [], clock: { start + .seconds(seconds.withLock { $0 }) }
+      "app", kinds: [], tools: [],
+      clock: {
+        let now = seconds.withLock { $0 }
+        if now == 5 { firstHasEnded.signal() }
+        return start + .seconds(now)
+      }
     ) { (steps) throws(PartStopped) in
-      let hasEnded = DispatchSemaphore(value: 0)
       try steps.checks([
         CheckThatReads(name: "first", recorded: nil, reads: nil) {
+          try wait(for: secondHasBegun)
           TimeOfAStep.current?.waited(.seconds(2), for: "the kite")
           seconds.withLock { $0 = 5 }
-          hasEnded.signal()
         },
         CheckThatReads(name: "second", recorded: nil, reads: nil) {
-          hasEnded.wait()
-          // the first's thread has nothing left to do but to end its time
-          usleep(200_000)
+          secondHasBegun.signal()
+          try wait(for: firstHasEnded)
           seconds.withLock { $0 = 60 }
         },
       ])
@@ -76,7 +88,7 @@ func aThreadHasWhatTheWorkThatStartedItHas(isOfTheCall: Bool) throws {
     }
     #expect(
       said.contains(.passed("app: first passed (3s, after a wait of 2s for the kite)")), "\(said)")
-    #expect(said.contains { "\($0)".contains("app: second passed (") }, "\(said)")
+    #expect(said.contains(.passed("app: second passed (60s)")), "\(said)")
     let times = try #require(timer.times(commit: nil, on: "a kind", passed: true))
     #expect(times.steps.first?.seconds == 3)
     #expect(times.steps.first?.waits == [RunTimes.Wait(what: "the kite", seconds: 2)])

@@ -1081,7 +1081,8 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
 }
 
 /// Six packages, and a `swift` and a `git`, which most groups ask, that write a line as they begin and as they end: in a
-/// process of its own on whose PATH they are put.
+/// process of its own on whose PATH they are put. A `swift` ends no sooner than two programs were seen at work at once,
+/// however long the machine takes to start the second.
 @Test func theStandardHasNoMoreProgramsAtOnceThanThereAreProcessors() async {
   await #expect(processExitsWith: .success) {
     let packages = (0..<6).map { ("p\($0)/Package.swift", "// swift-tools-version: 6.2\n") }
@@ -1091,7 +1092,11 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
       func logged(_ work: String) -> String {
         "echo + >> '\(log)'; \(work); status=$?; echo - >> '\(log)'; exit $status"
       }
-      try putOnThePath("swift", logged("sleep 0.3; false"), in: "\(folder)/../bin")
+      let twoWereAtWork =
+        "awk '{ now += $0 == \"+\" ? 1 : -1; if (now > 1) two = 1 } END { exit !two }' '\(log)'"
+      try putOnThePath(
+        "swift", logged("until \(twoWereAtWork); do sleep 0.05; done; sleep 0.3; false"),
+        in: "\(folder)/../bin")
       try putOnThePath(
         "git", logged("sleep 0.1; PATH='\(path)' git \"$@\""), in: "\(folder)/../bin")
       do {
@@ -1124,8 +1129,8 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
 }
 
 /// The gate gives no time itself, and README names `checkToldOver`: a swift that takes a little longer makes the look at the
-/// packages' settings long, in a process of its own on whose PATH it is put, and a look at no frozen file takes no time.
-/// A shorter time than README names is not held, as a quick check on a busy machine may take it.
+/// packages' settings long, in a process of its own on whose PATH it is put. A check that took no longer than the limit is
+/// not told: that is asked with a limit that none reaches, as on a busy machine any check may take longer than README names.
 @Test func aCheckIsToldWithItsTimeOnceItTookLongerThanTheREADMENames() async {
   await #expect(processExitsWith: .success) {
     try inRepository(["Package.swift": "// swift-tools-version: 6.2\n"]) { folder in
@@ -1135,9 +1140,14 @@ func aSwiftFormatIgnoreInAnyCommentFormSwiftFormatObeysIsRefused(directive: Stri
       do {
         try refuseWhatIsNotTheStandard(repository: folder) { said.append($0) }
       } catch is Refused {}
-      let told = "\(said)"
-      try #require(told.contains(" settings took "), "\(told)")
-      try #require(!told.contains("the frozen files took "), "\(told)")
+      try #require("\(said)".contains(" settings took "), "\(said)")
+      said = []
+      do {
+        try refuseWhatIsNotTheStandard(repository: folder, tellingOver: .seconds(3600)) {
+          said.append($0)
+        }
+      } catch is Refused {}
+      try #require(!"\(said)".contains(" took "), "\(said)")
     }
   }
 }

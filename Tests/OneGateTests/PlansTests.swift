@@ -358,7 +358,7 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     let added = try adding("plans/20261218-a.md", in: folder)
     #expect(try reviewLines(of: added, repository: folder) == [])
     try noteOnOrigin("agy m plan \(added)^..\(added) 0", kind: "agy", on: added, in: folder)
-    try fetchReviewNotes(repository: folder, bound: 60, say: { _ in })
+    try fetchReviewNotes(repository: folder, bound: secondsUntilATestGivesUp, say: { _ in })
     // the commit before has none in a ref that is there
     #expect(try reviewLines(of: "HEAD^", repository: folder) == [])
     #expect(try reviewLines(of: added, repository: folder).count == 1)
