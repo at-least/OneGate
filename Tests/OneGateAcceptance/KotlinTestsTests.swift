@@ -1,3 +1,4 @@
+import Foundation
 import OneGate
 import OneGateFixtures
 import Testing
@@ -53,7 +54,7 @@ private func report(_ tests: Int, failures: Int = 0, skipped: Int = 0, errors: I
       == "> Task :test\nT2 > b FAILED\nBUILD FAILED\n<failure message=\"expected:&lt;1&gt; but was:&lt;2&gt;\">\n"
       + "<testsuite name=\"app.T2\" tests=\"2\" skipped=\"0\" failures=\"1\" errors=\"0\" time=\"1\">\n"
       + "Gradle ended with exit status 1; the test files declare 3 tests (a line that starts with @Test each), "
-      + "and the JUnit reports hold 2, 1 of them failed, errored or skipped: mend each failure above; a declared "
+      + "and the JUnit reports hold 2, 1 of them failed or errored and 0 skipped: mend each failure above; a declared "
       + "test in no class above is one Gradle did not compile or find"
   }
 }
@@ -84,7 +85,7 @@ private func report(_ tests: Int, failures: Int = 0, skipped: Int = 0, errors: I
   } throws: {
     "\($0)".hasSuffix(
       "Gradle ended with exit status 1; the test files declare 2 tests (a line that starts with @Test each), and the "
-        + "JUnit reports hold 2, 0 of them failed, errored or skipped: mend what the lines above say"
+        + "JUnit reports hold 2, 0 of them failed or errored and 0 skipped: mend what the lines above say"
     )
   }
 }
@@ -94,7 +95,7 @@ private func report(_ tests: Int, failures: Int = 0, skipped: Int = 0, errors: I
     try refuseKotlinTestsOtherThan(1, end: .exited(0), output: "", reports: [report(2)])
   } throws: {
     "\($0)".hasSuffix(
-      "the JUnit reports hold 2, 0 of them failed, errored or skipped: a test no line that starts with @Test "
+      "the JUnit reports hold 2, 0 of them failed or errored and 0 skipped: a test no line that starts with @Test "
         + "declares is counted by none: put its @Test at the start of a line")
   }
 }
@@ -108,4 +109,29 @@ private func report(_ tests: Int, failures: Int = 0, skipped: Int = 0, errors: I
         + "own XML reports may stand in build/test-results/<task>, so look at what else wrote one there"
     )
   }
+}
+
+/// No failure is above it, so it is told by its name and with what mends it.
+@Test func aSkippedKotlinTestIsRefusedByItsNameAndNotAsAFailure() {
+  let skips =
+    report(2, skipped: 1)
+    + "\n<testcase name=\"waits()\" classname=\"app.T2\">\n<skipped/>\n</testcase>\n</testsuite>"
+  #expect {
+    try refuseKotlinTestsOtherThan(2, end: .exited(0), output: "", reports: [skips])
+  } throws: {
+    "\($0)".hasSuffix(
+      "the JUnit reports hold 2, 0 of them failed or errored and 1 skipped: 1 were skipped: app.T2.waits() (no reason was "
+        + "given): mend what they were skipped for")
+  }
+}
+
+/// The next run deletes them before it begins.
+@Test func theReportsOfARefusedGradleRunAreKeptAfterWhatItPrinted() throws {
+  let failed = report(1, failures: 1) + "\n<failure message=\"no\">\nthe whole stack\n</failure>"
+  let refused = try #require(throws: Refused.self) {
+    try refuseKotlinTestsOtherThan(1, end: .exited(1), output: "BUILD FAILED", reports: [failed])
+  }
+  let first = try #require("\(refused)".split(separator: "\n").first)
+  let kept = try #require(first.wholeMatch(of: /all it printed: (.*)/)?.output.1, "\(refused)")
+  #expect(try String(contentsOfFile: String(kept), encoding: .utf8) == "BUILD FAILED\n\(failed)")
 }

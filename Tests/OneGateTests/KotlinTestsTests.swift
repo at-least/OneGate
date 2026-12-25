@@ -9,7 +9,8 @@ import Testing
     "<testsuite name=\"app.Last\" tests=\"1\" failures=\"1\">\n<failure message=\"wanted 1, got 2\">"
   let lines = kotlinWhy(reports: passed + [failed]).split(separator: "\n")
   #expect(lines.first == "<failure message=\"wanted 1, got 2\">")
-  #expect(lines.count == 21)
+  #expect(lines.count == 22)
+  #expect(lines.last == "and 11 more classes, which the reports in the file named above hold")
 }
 
 @Test func aRunThatNamesAFileAndALineOfItsOwnIsRefused() {
@@ -27,7 +28,8 @@ import Testing
     "<testsuite name=\"app.B\" tests=\"2\" failures=\"0\" errors=\"1\" skipped=\"1\">",
   ])
   #expect(counted?.tests == 5)
-  #expect(counted?.notPassed == 3)
+  #expect(counted?.failed == 2)
+  #expect(counted?.skipped == 1)
 }
 
 @Test func aReportWithNoTestsuiteTagOrWithoutEveryCountHoldsNoCount() {
@@ -43,9 +45,37 @@ import Testing
 @Test func theFirstTwentyFailuresAreSaidThenTheClassesCounts() {
   let reports = (1...25).map { "<failure message=\"wanted \($0), got \($0 + 1)\">" }
   let lines = kotlinWhy(reports: reports).split(separator: "\n")
-  #expect(lines.count == 20)
+  #expect(lines.count == 21)
   #expect(lines.first == "<failure message=\"wanted 1, got 2\">")
-  #expect(lines.last == "<failure message=\"wanted 20, got 21\">")
+  #expect(lines[19] == "<failure message=\"wanted 20, got 21\">")
+  #expect(lines.last == "and 5 more failures, which the reports in the file named above hold")
+}
+
+@Test func aKotlinFailuresLineThatIsCutEndsInAnEllipsis() {
+  let long = kotlinWhy(reports: ["<failure message=\"\(String(repeating: "x", count: 300))\">"])
+  #expect(long == "<failure message=\"\(String(repeating: "x", count: 240 - 18)) …")
+  #expect(kotlinWhy(reports: ["<failure message=\"x\">"]) == "<failure message=\"x\">")
+}
+
+@Test func aSkippedKotlinTestIsNamedWithTheReasonJUnitWrote() {
+  let report = """
+    <testsuite name="app.A" tests="4" failures="0" errors="0" skipped="2">
+      <testcase name="passes()" classname="app.A" time="0.1"/>
+      <testcase name="waits()" classname="app.A" time="0.0">
+        <skipped/>
+      </testcase>
+      <testcase name="needs a disk" classname="app.A" time="0.0">
+        <skipped message="no disk"/>
+      </testcase>
+      <testcase name="last()" classname="app.A" time="0.0"/>
+      <system-out><![CDATA[<skipped]]></system-out>
+    </testsuite>
+    """
+  #expect(
+    kotlinTestsSkipped(reports: [report]) == [
+      SkippedTest(name: "app.A.waits()", reason: nil),
+      SkippedTest(name: "app.A.needs a disk", reason: "no disk"),
+    ])
 }
 
 @Test func ktfmtsEndOfOneIsAChangeOnlyWhenEachLineNamesAFileGiven() throws {

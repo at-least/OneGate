@@ -19,7 +19,7 @@ package func refuseKotlinTestsOtherThan(
     )
   }
   let ran = kotlinTestsRan(reports: reports)
-  if end == .exited(0), let ran, ran.tests == declared, ran.notPassed == 0 { return }
+  if end == .exited(0), let ran, ran.tests == declared, ran.failed == 0, ran.skipped == 0 { return }
   let said: String
   if reports.isEmpty {
     said =
@@ -28,9 +28,14 @@ package func refuseKotlinTestsOtherThan(
   } else if let ran {
     let counted =
       "the test files declare \(declared) tests (a line that starts with @Test each), and the JUnit reports hold "
-      + "\(ran.tests), \(ran.notPassed) of them failed, errored or skipped"
+      + "\(ran.tests), \(ran.failed) of them failed or errored and \(ran.skipped) skipped"
     var fixes: [String] = []
-    if ran.notPassed > 0 { fixes.append("mend each failure above") }
+    if ran.failed > 0 { fixes.append("mend each failure above") }
+    if ran.skipped > 0 {
+      fixes.append(
+        "\(ran.skipped) were skipped: \(namedWithReasons(kotlinTestsSkipped(reports: reports), noReason: noReasonGiven)): "
+          + "mend what they were skipped for")
+    }
     if ran.tests < declared {
       fixes.append("a declared test in no class above is one Gradle did not compile or find")
     }
@@ -51,11 +56,16 @@ package func refuseKotlinTestsOtherThan(
     why(output, marks: ["FAILED", "AssertionError", "e: ", "What went wrong"]),
     kotlinWhy(reports: reports),
   ].filter { !$0.isEmpty }
-  throw Refused(failure(output, why: lines.joined(separator: "\n"), said: said))
+  // the reports after it, as the next run deletes them before it begins
+  throw Refused(
+    failure(
+      ([output] + reports).filter { !$0.isEmpty }.joined(separator: "\n"),
+      why: lines.joined(separator: "\n"), said: said))
 }
 
-func kotlinTestsRan(reports: [String]) -> (tests: Int, notPassed: Int)? {
-  var ran = (tests: 0, notPassed: 0)
+/// `failed` are those that errored too.
+func kotlinTestsRan(reports: [String]) -> (tests: Int, failed: Int, skipped: Int)? {
+  var ran = (tests: 0, failed: 0, skipped: 0)
   for report in reports {
     guard let suite = report.range(of: "<testsuite ") else { return nil }
     let tag = report[suite.lowerBound...].prefix { $0 != ">" }
@@ -70,23 +80,54 @@ func kotlinTestsRan(reports: [String]) -> (tests: Int, notPassed: Int)? {
       return nil
     }
     ran.tests += tests
-    ran.notPassed += skipped + failures + errors
+    ran.failed += failures + errors
+    ran.skipped += skipped
   }
   return ran
 }
 
-/// The failures first, so many classes do not crowd them out.
+/// The tests that the reports hold as skipped, each by its class and its own name, with the reason where JUnit wrote one.
+func kotlinTestsSkipped(reports: [String]) -> [SkippedTest] {
+  func value(_ name: String, in tag: Substring) -> String? {
+    guard let start = tag.range(of: " \(name)=\"") else { return nil }
+    return String(tag[start.upperBound...].prefix { $0 != "\"" })
+  }
+  return reports.flatMap { report in
+    report.components(separatedBy: "<testcase ").dropFirst().compactMap { test -> SkippedTest? in
+      let tag = " " + test.prefix { $0 != ">" }
+      // what the tests printed stands after the last of them, and may hold the same words
+      guard !tag.hasSuffix("/"), let end = test.range(of: "</testcase>"),
+        let mark = test[..<end.lowerBound].range(of: "<skipped")
+      else { return nil }
+      let name = [value("classname", in: tag[...]), value("name", in: tag[...])].compactMap { $0 }
+      return SkippedTest(
+        name: name.joined(separator: "."),
+        reason: value("message", in: test[mark.upperBound...].prefix { $0 != ">" }))
+    }
+  }
+}
+
+private let kotlinFailuresTold = 20
+
+/// The failures first, so many classes do not crowd them out. What is cut or left out of either is said.
 func kotlinWhy(reports: [String]) -> String {
-  func lines(marked mark: String) -> String {
+  func lines(marked mark: String, _ what: String) -> String {
     let marked = reports.flatMap { report in
       report.split(separator: "\n").compactMap { line in
         line.range(of: mark).map {
-          cutWithoutKeys(String(line[$0.lowerBound...]), to: .firstCharacters(240)).text
+          let (text, leavesOut) = cutWithoutKeys(
+            String(line[$0.lowerBound...]), to: .firstCharacters(240))
+          return leavesOut ? "\(text) …" : text
         }
       }
     }
-    return cutWithoutKeys(marked.joined(separator: "\n"), to: .firstLines(20)).text
+    let told = marked.prefix(kotlinFailuresTold).joined(separator: "\n")
+    let leftOut = marked.count - kotlinFailuresTold
+    if leftOut <= 0 { return told }
+    return "\(told)\nand \(leftOut) more \(what), which the reports in the file named above hold"
   }
-  return ["<failure message=\"", "<testsuite name=\""].map(lines).filter { !$0.isEmpty }
-    .joined(separator: "\n")
+  return [
+    lines(marked: "<failure message=\"", "failures"),
+    lines(marked: "<testsuite name=\"", "classes"),
+  ].filter { !$0.isEmpty }.joined(separator: "\n")
 }
