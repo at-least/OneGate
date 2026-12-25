@@ -1,0 +1,45 @@
+https://github.com/at-least/one-gate/actions/runs/51797896997
+-- Linux
+one-gate: acceptance failed after 238s: all it printed: /home/runner/.cache/one-gate/failures/gate-3352-460b0d25/one-gate-2026-12-25-142652-869C.txt
+one-gate test --all --note ended with exit status 1
+the whole output of each program that failed, whose path a line of this note names under /home/runner/.cache/one-gate/failures, is in this run's artifact failures-Linux
+-- its last lines
+ed (148s)
+one-gate: acceptance-sees-what-a-user-sees passed (0s)
+one-gate: test-programs-are-startable passed (0s)
+one-gate: machine-tests-throw-no-run-away passed (0s)
+one-gate: a-text-told-is-cut-in-one-place passed (3s)
+one-gate: a-programs-output-is-read-apart-from-its-errors-in-one-place passed (0s)
+one-gate: no-file-is-cut-to-be-written passed (0s)
+one-gate: the-folder-of-a-path-is-ours-to-find passed (0s)
+one-gate: machine-tests-are-apart: MachineTests did not run here: make test runs them, then this gate by the program it built
+one-gate: machine-tests-are-apart passed (0s)
+one-gate: released-is-at-the-newest-tag: released: nothing to refuse, as the version here, 0.50.0, is not above the newest tag, v0.50.0
+one-gate: released-is-at-the-newest-tag passed (0s)
+one-gate: test-list passed (0s)
+one-gate: unit: 1297 tests ran, as swift test list lists them, 1 of them skipped: aFileWhoseMountRefusesTheRenameIsLeftAndToldInTheSystemsWords() (the reason given: the system lets this user make no mount of its own, as Docker's containers and Ubuntu do, and the test needs one: no whole gate on Linux runs it, as that is in a container, and one-gate test does on a Debian machine itself, by the step
+one-gate: unit passed (241s)
+one-gate: acceptance failed after 238s: all it printed: /home/runner/.cache/one-gate/failures/gate-3352-460b0d25/one-gate-2026-12-25-142652-869C.txt
+(1484 of the 1500 lines printed are left out, 0 of them marked as a failure's)
+✘ Test readsSaysFirstThatTheWholeGateRunsAndHowLongItTook() recorded an issue at SubcommandsTests.swift:650:7: Expectation failed: known.wholeMatch(of: /.* took \d+ s, begun at [^ ]+Z \(Linux, .*; own, \d+ cores\)/) != nil
+↳ gate: every check and step of the gate that Linux runs is run now, under strace, whatever passed; untraced, the last run of them all that passed took 0 s, begun at 2026-12-25T14:24:57Z (Linux, Swift 6.4.3, OneGate 0.50.0 (dccd3e8f0cb8); GitHub's, 4 cores)
+↳ known.wholeMatch(of: /.* took \d+ s, begun at [^ ]+Z \(Linux, .*; own, \d+ cores\)/) != nil → false
+↳   known.wholeMatch(of: /.* took \d+ s, begun at [^ ]+Z \(Linux, .*; own, \d+ cores\)/) → nil
+✘ Test readsSaysFirstThatTheWholeGateRunsAndHowLongItTook() failed after 210.604 seconds with 1 issue.
+↳ /// The first line tells that the whole gate runs, and how long it took where the clone holds the time of a run.
+✔ Test aSwiftFormatThatIsKilledLeavesEachFileWithAStopAsItWas() passed after 204.221 seconds.
+✔ Test pointsThatMayHaveBeenToldAreNotAskedToBeSent(tell:status:said:mayHaveThem:) with 5 test cases passed after 204.221 seconds.
+✔ Test pointsWhosePushEndedWithOriginGoneAreNotedByTheNextReview() passed after 204.221 seconds.
+✔ Test aMoveThatMakesPinsStaleNamesThemAsWhatIsLeft() passed after 204.221 seconds.
+✔ Test aDockerThatAnswersNothingAndEndsWithNoughtIsRefusedWithItsError() passed after 204.542 seconds.
+✔ Test theMemoryOfReadingStracesLogDoesNotFollowItsLength() passed after 207.234 seconds.
+✔ Test theMemoryOfALookDoesNotFollowHowMuchIsFound() passed after 209.448 seconds.
+✘ Test run with 522 tests in 0 suites failed after 237.024 seconds with 1 issue.
+Note: Some test targets reported failures:
+  - OneGateAcceptance (Swift Testing)
+swift test ended with exit status 1: mend what failed, as each test target's tests were to run and pass, OneGateAcceptance 522
+the tests listed that the output does not show started, 1: OneGateAcceptance.aReviewsFolderWithAMountIsLeftWithTheMountAloneAndSaid(). A test writes its lines to a file in blocks, so the last of them are lost when the run is ended: the one that ended it may be among these
+one-gate.json says why acceptance is there: its tests run the program one-gate and the gate a test interrupts, which are no target's sources. Its git is as unit's
+one-gate: on-a-simulator not run here, as it is left to macOS
+gate: failed at one-gate/acceptance
+gate: its times are noted on 254a67c6297c, refs/notes/gate-times/linux: one-gate times compares them
