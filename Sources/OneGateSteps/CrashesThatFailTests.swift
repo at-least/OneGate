@@ -46,13 +46,13 @@ extension XcodeTestsRan {
     }
   }
 
-  /// Whose crash failed tests of a run of xcodebuild that failed, by the reports macOS wrote since `before`; nil where the
-  /// record names no such crash. `alsoFailed` says each thing that is wrong with the run but what its tests came to: it
-  /// and each failure of a test for another reason are named beside the crash, as each is to be mended. `began` tells when
-  /// the tests did: xcodebuild may wait for its turn after `before`, and a crash of that time failed none of them.
+  /// Whose crash failed tests of a run of xcodebuild that failed, by the reports macOS wrote since it began; nil
+  /// where the record names no such crash. Its log tells of a crash that has none, and never that it was another's, as
+  /// nobody has seen what the record of a run of UI tests names. `alsoFailed` says each thing that is wrong with
+  /// the run but what its tests came to: it and each failure of a test for another reason are named beside the crash, as
+  /// each is to be mended. `began` tells when the tests did: xcodebuild may wait for its turn after `run.before`, and a crash of that time failed none of them.
   func crashThatFailedTests(
-    of build: BuildForTests, since before: Result<CrashReportsHeld, any Error>,
-    alsoFailed: [String], began: () throws -> Date,
+    of run: EndedRunOfTests, alsoFailed: [String], began: () throws -> Date,
     asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
   ) throws -> CrashThatFailedTests? {
     let crashes = crashes
@@ -74,9 +74,10 @@ extension XcodeTestsRan {
     let own: [CrashOfTheBuild]
     let reports: [CrashNotOfTheBuild]
     let noRoom: String?
+    let theLogWasRead: Bool
     do {
-      (own, reports, noRoom) = try reportsOfTheCrashes(
-        of: processes, since: before, in: build, asking: questions, say: say)
+      (own, reports, noRoom, theLogWasRead) = try reportsOfTheCrashes(
+        of: processes, in: run, asking: questions, say: say)
     } catch let refused as Refused {
       try refuseIfInterrupted()
       return beside("\(whatFailed): \(refused)")
@@ -111,8 +112,9 @@ extension XcodeTestsRan {
       }
       others.append(left.remove(at: its))
     }
-    // each failure has its report, so none of them is one there was no room for
-    if let noRoom {
+    // each failure has its report, so none of them is one there was no room for, and the log, where it was read, tells of
+    // none beside them
+    if let noRoom, !theLogWasRead {
       say(
         "whether another process crashed as these tests ran may not have been reported: \(noRoom)")
     }
@@ -131,53 +133,62 @@ private func named(_ paths: [String], of processes: [String]) -> String {
     : "; those written since the run began: \(paths.joined(separator: ", "))"
 }
 
-/// Of the reports macOS wrote since `before`, those of what this run built, and where there is none, those of
+/// Of the reports macOS wrote since the tests of `run` began, those of what it built, and where there is none, those of
 /// `processes`, with what is said where the folder has no room for one more of theirs. It throws a refusal that begins
-/// with `CrashReport.whoseIsNotKnown` where they do not tell of each crash, or not whether it was of this run.
+/// with `CrashReport.whoseIsNotKnown` where they do not tell of each crash, or not whether it was of this run: so where
+/// the log tells of one that has none.
 private func reportsOfTheCrashes(
-  of processes: [String], since before: Result<CrashReportsHeld, any Error>,
-  in build: BuildForTests, asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
-) throws -> (own: [CrashOfTheBuild], reports: [CrashNotOfTheBuild], noRoom: String?) {
-  let notWhole = try whatKeepsTheReportsFromBeingWhole(questions)
-  let folder = questions.reports
+  of processes: [String], in run: EndedRunOfTests, asking questions: QuestionsAfterXcodesTests,
+  say: (String) -> Void
+) throws -> (
+  own: [CrashOfTheBuild], reports: [CrashNotOfTheBuild], noRoom: String?, theLogWasRead: Bool
+) {
   var paths: [String] = []
   func notKnown(as why: String, noRoom: String = "") -> Refused {
     Refused(
       "\(CrashReport.whoseIsNotKnown), as \(why)\(named(paths, of: processes))"
         + (noRoom.isEmpty ? "" : "; \(noRoom)"))
   }
-  let now: CrashReportsHeld
-  let then: CrashReportsHeld
-  do {
-    then = try before.get()
-    now = try CrashReportsHeld(in: folder)
-  } catch {
-    throw notKnown(as: "macOS's reports of crashes in \(folder) cannot be read: \(error)")
+  let since: CrashesSinceTheTests
+  do { since = try CrashesSinceTheTests(of: run, asking: questions, say: say) } catch {
+    try refuseIfInterrupted()
+    throw notKnown(as: "\(error)")
   }
-  let written = now.written(since: then)
-  paths = written.filter { path in processes.contains { isReport(path, ofA: $0) } }
+  paths = since.written.filter { path in processes.contains { isReport(path, ofA: $0) } }
   // a process of these tests may have crashed beside those that failed them
   let mayHaveCrashed = Set(processes).union(
-    OneGateSteps.processes(ofTheTestsBuiltIn: build.derivedData)
-  ).sorted()
-  let renewed = mayHaveCrashed.flatMap { now.renewed(ofA: $0, since: then) }
+    OneGateSteps.processes(ofTheTestsBuiltIn: run.build.derivedData))
+  let noRoom = mayHaveCrashed.sorted().compactMap(since.now.saidOfNoRoom).joined(separator: "; ")
   var own: [CrashOfTheBuild] = []
   var others: [CrashNotOfTheBuild] = []
-  var mayBeOwn: String?
+  var names = mayHaveCrashed
+  var old: (path: String, what: String)?
   do {
-    if !(written + renewed).isEmpty {
-      let built = try ProgramsBuilt(of: build)
-      (own, others) = try crashes(toldBy: written, of: built, runBy: mayHaveCrashed, say: say)
-      mayBeOwn = whyOneMayBeOfTheTests(among: renewed, of: built)
+    if since.asksWhatWasBuilt {
+      let built = try ProgramsBuilt(of: run.build)
+      (own, others) = try crashes(
+        toldBy: since.written, since: since.then.taken, of: built,
+        runBy: mayHaveCrashed.sorted(), say: say)
+      names.formUnion(built.names)
+      old = whatMayBeOfTheTests(
+        among: since.datedAnew(of: names).filter { $0.crash == nil }.map(\.path), of: built)
     }
   } catch {
     try refuseIfInterrupted()
     throw notKnown(as: "\(error)")
   }
-  let noRoom = mayHaveCrashed.compactMap { now.saidOfNoRoom(for: $0, since: then) }
-    .joined(separator: "; ")
-  if !own.isEmpty { return (own, [], nil) }
-  if let mayBeOwn { throw notKnown(as: "macOS \(mayBeOwn)", noRoom: noRoom) }
-  if let notWhole { throw notKnown(as: notWhole, noRoom: noRoom) }
-  return ([], others.filter { paths.contains($0.report.path) }, noRoom.isEmpty ? nil : noRoom)
+  if !own.isEmpty { return (own, [], nil, false) }
+  since.sayWhichArePassedOver(otherThan: names, say: say)
+  let withNoReport = since.withNoReport(of: names)
+  if !withNoReport.isEmpty {
+    throw notKnown(
+      as: "macOS's log tells of \(withNoReport.map(\.said).joined(separator: " and of "))",
+      noRoom: noRoom)
+  }
+  if let old { throw notKnown(as: "macOS \(mayHaveWrittenNone(old))", noRoom: noRoom) }
+  if let notWhole = since.notWhole { throw notKnown(as: notWhole, noRoom: noRoom) }
+  return (
+    [], others.filter { paths.contains($0.report.path) }, noRoom.isEmpty ? nil : noRoom,
+    since.log != nil
+  )
 }

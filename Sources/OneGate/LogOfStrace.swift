@@ -162,7 +162,7 @@ private func eachLine(inLog file: String, _ see: (LineOfStrace) throws -> Void) 
     )
   }
   while let line = try log.part(
-    endedBy: UInt8(ascii: "\n"), noLongerThan: mostBytesOfALogsLine, orElse: isTooLong)
+    endedBy: UInt8(ascii: "\n"), atMost: mostBytesOfALogsLine, orElse: isTooLong)
   {
     if let line = LineOfStrace(line) { try see(line) }
   }
