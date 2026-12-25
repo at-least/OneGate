@@ -27,7 +27,7 @@ package func testMain(_ words: [String], home: String, say: (Line) -> Void = say
     do {
       // one started by hand beside the timer's would reset the worktree it runs in
       try holdTheGateLock(
-        named: "gate-test-main", in: "\(home)/\(locksFolderInHome)", say: say)
+        named: "gate-test-main", in: "\(home)/\(locksFolderInHome)", givingWay: false, say: say)
       try background.run()
       return 0
     } catch {

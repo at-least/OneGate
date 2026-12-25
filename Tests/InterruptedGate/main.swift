@@ -76,7 +76,7 @@ if place == "holds-lock" {
   // holds the lock named, says so in the file given by its own process's number, and ends; where a second file is given,
   // once that is there, or fifteen minutes later, so that none is left of a test that failed
   let words = CommandLine.arguments.dropFirst(2)
-  exitOnError { try holdTheGateLock(named: words.first ?? "") }
+  exitOnError { try holdTheGateLock(named: words.first ?? "", givingWay: false) }
   exitOnError {
     try Data("\(getpid())".utf8).write(
       to: URL(fileURLWithPath: words.dropFirst().first ?? ""), options: .atomic)
@@ -93,7 +93,7 @@ if place == "takes-its-turn" {
   // waits for the lock named, and adds the word after it as a line to the file after that while it holds the lock
   let words = Array(CommandLine.arguments.dropFirst(2))
   exitOnError {
-    try holdTheGateLock(named: words[0])
+    try holdTheGateLock(named: words[0], givingWay: false)
     try append(words[1], to: words[2])
   }
   exit(0)
@@ -123,7 +123,7 @@ if place == "waits-for-lock" {
       unsafe sigemptyset(&held)
       unsafe sigaddset(&held, SIGTERM)
       unsafe pthread_sigmask(SIG_BLOCK, &held, nil)
-      exitOnError { try holdTheGateLock(named: name) }
+      exitOnError { try holdTheGateLock(named: name, givingWay: false) }
       return 0
     })
 }
@@ -158,14 +158,13 @@ if place == "places-side-by-side" {
 if place == "gives-way" {
   // holds the lock named as the background's run does, says so in the file given, and ends when another run waits
   let words = CommandLine.arguments.dropFirst(2)
-  giveWayToOtherRuns()
   let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) in
     try steps.step("waits", of: [.run], with: []) {
       try Data().write(to: URL(fileURLWithPath: words.dropFirst().first ?? ""))
       try run(["sleep", "900"], output: .ofThisProcess, errors: .ofThisProcess)
     }
   }
-  exitOnError { try holdTheGateLock(named: words.first ?? "") }
+  exitOnError { try holdTheGateLock(named: words.first ?? "", givingWay: true) }
   exit(runGate([part], repository: FileManager.default.currentDirectoryPath, run: .all))
 }
 if place == "due" {
@@ -281,8 +280,7 @@ if place == "steps-on-simulators" {
   let repository = FileManager.default.currentDirectoryPath
   let parts = exitOnError {
     if let lock = words.dropFirst().first {
-      giveWayToOtherRuns()
-      try holdTheGateLock(named: lock)
+      try holdTheGateLock(named: lock, givingWay: true)
     }
     return try descriptionOfTheGate(in: repository, asked: ["test"])
       .gateParts(simulators: simulators(heldIn: words[0]))

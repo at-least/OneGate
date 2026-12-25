@@ -50,6 +50,7 @@ private func permissionQuestionsWaiting(atASignal: AtASignal) throws -> [Permiss
 private let logBound = 60
 
 /// What this process last found of the cause, and when: simctl hangs at each try of one deletion, for one cause.
+// one-owner: outside-the-process: macOS's log, whose reading takes some 20 seconds: one thread reads it, and another that asks meanwhile waits for what that one found
 private let causeFound = Mutex<(why: String, at: ContinuousClock.Instant)?>(nil)
 
 /// Why simctl does not answer, as far as this Mac tells, and what to do: said of one that was stopped at its bound. The

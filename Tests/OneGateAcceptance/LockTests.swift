@@ -41,7 +41,7 @@ private let notSaid = "what holds it has not said who it is, "
     let holder = try aHolder(of: name, in: folder)
     let (letGo, process) = (holder.letGo, holder.process)
     var lines: [String] = []
-    try holdTheGateLock(named: name, sayingEach: .milliseconds(1)) {
+    try holdTheGateLock(named: name, givingWay: false, sayingEach: .milliseconds(1)) {
       lines.append(text($0))
       if lines.count == 2 {
         _ = FileManager.default.createFile(atPath: letGo, contents: nil)
@@ -77,7 +77,7 @@ private let notSaid = "what holds it has not said who it is, "
     let holder = try aHolder(of: name, in: folder, words: ["KEY=\(madeUpToken)"])
     let process = holder.process
     var lines: [String] = []
-    try holdTheGateLock(named: name) {
+    try holdTheGateLock(named: name, givingWay: false) {
       if lines.isEmpty { kill(process, SIGKILL) }
       lines.append(text($0))
     }
@@ -98,7 +98,7 @@ private let notSaid = "what holds it has not said who it is, "
     let holder = try aHolder(of: name, in: folder)
     let process = holder.process
     var lines: [String] = []
-    try holdTheGateLock(named: name) {
+    try holdTheGateLock(named: name, givingWay: false) {
       if lines.isEmpty { kill(process, SIGKILL) }
       lines.append(text($0))
     }
@@ -124,7 +124,7 @@ private let notSaid = "what holds it has not said who it is, "
     defer { close(other) }
     #expect(flock(other, LOCK_EX | LOCK_NB) == 0)
     var lines: [String] = []
-    try holdTheGateLock(named: name, sayingEach: .milliseconds(1)) {
+    try holdTheGateLock(named: name, givingWay: false, sayingEach: .milliseconds(1)) {
       lines.append(text($0))
       if lines.count == 2 { flock(other, LOCK_UN) }
     }
@@ -222,7 +222,7 @@ private let notSaid = "what holds it has not said who it is, "
     let (letGo, process) = (holder.letGo, holder.process)
     try FileManager.default.removeItem(atPath: lockPath(of: name))
     var lines: [String] = []
-    try holdTheGateLock(named: name, sayingEach: .milliseconds(1)) {
+    try holdTheGateLock(named: name, givingWay: false, sayingEach: .milliseconds(1)) {
       lines.append(text($0))
       if lines.count == 2 {
         _ = FileManager.default.createFile(atPath: letGo, contents: nil)
@@ -253,7 +253,7 @@ private let notSaid = "what holds it has not said who it is, "
   var second: Int32?
   defer { if let second { close(second) } }
   var lines: [String] = []
-  try holdTheGateLock(named: name, sayingEach: .milliseconds(1)) {
+  try holdTheGateLock(named: name, givingWay: false, sayingEach: .milliseconds(1)) {
     lines.append(text($0))
     if lines.count == 1 {
       try? FileManager.default.removeItem(atPath: path)
@@ -298,7 +298,7 @@ private let notSaid = "what holds it has not said who it is, "
     // a run that waited for its program, which sleeps for 900 s, in place of ending it would say the same and end with
     // 143 too, so only the clock tells that the program was ended with it
     let began = ContinuousClock.now
-    try holdTheGateLock(named: name) { _ in }
+    try holdTheGateLock(named: name, givingWay: false) { _ in }
     #expect(try background.wait() == .exited(143))
     #expect(ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp))
     let said = try String(contentsOfFile: output, encoding: .utf8)
@@ -335,5 +335,5 @@ private let notSaid = "what holds it has not said who it is, "
 }
 
 @Test func aLockNameThatHoldsASlashIsRefused() {
-  #expect(throws: Refused.self) { try holdTheGateLock(named: "a/b") { _ in } }
+  #expect(throws: Refused.self) { try holdTheGateLock(named: "a/b", givingWay: false) { _ in } }
 }

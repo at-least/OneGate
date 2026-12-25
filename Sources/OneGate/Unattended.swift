@@ -44,7 +44,7 @@ func runUnattended(
       _ = try Run.asked(by: words)
       // for both runs of the gate, as another between them would write over what the first one built; each is told so, and
       // waits for nothing
-      try holdTheCheckout(try Repository(holding: folder).root, say: say)
+      try holdTheCheckout(try Repository(holding: folder).root, givingWay: false, say: say)
       let ready = try ready(words, in: folder, home: home, program: program, say: say)
       let name = ready.name
       let run = try wholeRun(by: program, recordBefore: RecordBefore(in: ready.repository.root)) {

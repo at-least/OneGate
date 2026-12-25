@@ -82,6 +82,7 @@ private let toldByTheGate: Void = {
 }
 
 /// The address of the newest.
+// one-owner: signal-handler: the handler of the first signal reads it for the line that says where the gate is
 private let place = Atomic<UInt>(
   kept(Place(text: "its start", since: milliseconds(), isOver: true, inside: nil)))
 
@@ -412,6 +413,7 @@ private struct Told {
   var recordedOfTheGateItself: [String] = []
 }
 
+// one-owner: synchronous-caller: what the work of checks and of reviews side by side ended, deleted or left is noted in the blocks of Threads, which the system calls and which can await nothing
 private let told = Mutex(Told())
 
 /// Noted by what ends, deletes or leaves something, and said only when a signal ended the gate.

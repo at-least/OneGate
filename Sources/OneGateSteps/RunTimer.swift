@@ -87,6 +87,7 @@ package final class RunTimer: Sendable {
 
   private let began = Date()
   private let clock = ContinuousClock.now
+  // one-owner: synchronous-caller: checks side by side add to it in the blocks of Threads, which the system calls and which can await nothing
   private let taken = Mutex(Taken())
 
   package init() {}

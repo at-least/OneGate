@@ -1,11 +1,6 @@
 import Foundation
 import Synchronization
 
-/// Set by `one-gate test --all --give-way`, before it takes its first lock.
-private let givesWay = Atomic(false)
-
-package func giveWayToOtherRuns() { givesWay.store(true, ordering: .sequentiallyConsistent) }
-
 // MARK: What is held
 
 /// A lock of OneGate's that one process at a time holds: a file held by `flock`, which the kernel lets go of once the
@@ -24,17 +19,20 @@ private struct Lock {
 /// Holds the machine's one run of the gate `name` until this process ends, after waiting for another to end: two runs
 /// at once share the machine's cores, containers and daemons. The file is in the home folder, as a cleaner of the
 /// temporary folder deletes a file it takes for old though a run holds it; it is closed on exec, so no program the
-/// gate starts holds it after the gate. A run that gives way (`one-gate test --all --give-way`) ends once another waits.
+/// gate starts holds it after the gate. One that is `givingWay` (`one-gate test --all --give-way`) ends once another waits.
 /// It is taken after the checkout's (`holdTheCheckout`) by every run that takes both, so no two wait for each other.
 package func holdTheGateLock(
-  named name: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void = say
+  named name: String, givingWay gives: Bool, sayingEach period: Duration = .seconds(60),
+  say: (Line) -> Void = say
 ) throws {
   try holdTheGateLock(
-    named: name, in: "\(NSHomeDirectory())/\(locksFolderInHome)", sayingEach: period, say: say)
+    named: name, in: "\(NSHomeDirectory())/\(locksFolderInHome)", givingWay: gives,
+    sayingEach: period, say: say)
 }
 
 package func holdTheGateLock(
-  named name: String, in folder: String, sayingEach period: Duration = .seconds(60),
+  named name: String, in folder: String, givingWay gives: Bool,
+  sayingEach period: Duration = .seconds(60),
   say: (Line) -> Void = say
 ) throws {
   if let why = nameRefusal(name, of: "gate lock") { throw Refused(why) }
@@ -44,7 +42,7 @@ package func holdTheGateLock(
       path: "\(folder)/\(name).lock", what: "the lock of the gate \(name)",
       fixOfNoFile:
         ": every run on the machine looks for it there: where this one runs in a sandbox, let it write in that folder"
-    ), sayingEach: period, say: say)
+    ), givingWay: gives, sayingEach: period, say: say)
 }
 
 /// Has the gates that this process starts in the checkout it holds go on in it: the number of this process, by which such
@@ -60,7 +58,8 @@ package let holdsTheCheckoutVariable = "ONE_GATE_HOLDS_THE_CHECKOUT"
 /// and ends once the holder has, killed with no word to it. It goes on for a while then, until it has seen that and has
 /// cleaned up, so whoever takes the first file waits for the second too before it begins.
 package func holdTheCheckout(
-  _ root: String, sayingEach period: Duration = .seconds(60), say: (Line) -> Void = say
+  _ root: String, givingWay gives: Bool, sayingEach period: Duration = .seconds(60),
+  say: (Line) -> Void = say
 ) throws {
   let folder = try answer(git(["rev-parse", "--absolute-git-dir"]), in: root)
   func lock(_ file: String, _ what: String) -> Lock {
@@ -90,13 +89,14 @@ package func holdTheCheckout(
     return
   }
   try holdToTheEnd(
-    lock("gate-run", "the checkout \(root)"), sayingEach: period, say: say)
+    lock("gate-run", "the checkout \(root)"), givingWay: gives, sayingEach: period, say: say)
   LocksHeld.ofThisProcess.letGo(
     of: try holding(ofATry, asksOthersToGiveWay: false, sayingEach: period, say: say))
 }
 
-private func holdToTheEnd(_ lock: Lock, sayingEach period: Duration, say: (Line) -> Void) throws {
-  let gives = givesWay.load(ordering: .sequentiallyConsistent)
+private func holdToTheEnd(
+  _ lock: Lock, givingWay gives: Bool, sayingEach period: Duration, say: (Line) -> Void
+) throws {
   // one that gives way asks nobody to
   let held = try holding(lock, asksOthersToGiveWay: !gives, sayingEach: period, say: say)
   if gives { try endOnceAnotherWaits(for: lock.what, at: held.files.waiting) }
