@@ -150,11 +150,6 @@ func dependenciesOffTheImports(
   let hasConditions =
     try textInUTF8(ofFile: "\(repository)/\(manifest)")?.contains(/(?m)^\s*#if\s/) ?? false
 
-  // a module of the toolchain is a package's only where a target says so by depending on the product of its name
-  let named = Set(targets.flatMap { $0.productDependencies ?? [] }.map(moduleName(ofProduct:)))
-  let ofTheToolchain = modulesOfTheToolchain.subtracting(named)
-  let known = ofTheToolchain.union(own.flatMap(\.modules))
-
   func told(by products: [ProductTaken], entries: [String: [Manifest.Entry]]) -> [String] {
     let taken = swiftTargets.map { target in
       productsTaken(
@@ -162,6 +157,8 @@ func dependenciesOffTheImports(
         beside: own.filter { target.targetDependencies?.contains($0.target.name) == true }
           .flatMap(\.modules))
     }
+    // a module of the toolchain is a package's only where a target says so by depending on a product that holds it
+    let ofTheToolchain = modulesOfTheToolchain.subtracting(taken.joined().flatMap(\.modules))
     return zip(zip(swiftTargets, taken), imports).flatMap { of, imports in
       offTheImports(
         of.0, imports: imports, own: own, ofTheToolchain: ofTheToolchain, products: products,
@@ -169,7 +166,8 @@ func dependenciesOffTheImports(
     }
   }
   guard !package.dependencies.isEmpty,
-    let why = whyItsPackagesAreResolved(swiftTargets, imports: imports, known: known)
+    let why = whyItsPackagesAreResolved(
+      swiftTargets, imports: imports, own: Set(own.flatMap(\.modules)))
   else { return told(by: [], entries: [:]) }
 
   let manifestGiven = try Manifest.text(in: folder)
@@ -200,13 +198,24 @@ private let modulesOfTheToolchain: Set = [
 ]
 
 /// Why the modules of the products a package takes are to be known, nil where each product is imported by its own name,
-/// as most are, and nothing else is imported but what is `known`: SwiftPM tells a product's modules only of a package it
-/// has resolved.
+/// as most are, which is no other module's too, and nothing else is imported but modules of the package's `own` targets and
+/// of the toolchain: SwiftPM tells a product's modules only of a package it has resolved.
 private func whyItsPackagesAreResolved(
-  _ targets: [SwiftPackage.Target], imports: [ImportsOfTarget], known: Set<String>
+  _ targets: [SwiftPackage.Target], imports: [ImportsOfTarget], own: Set<String>
 ) -> String? {
+  let known = modulesOfTheToolchain.union(own)
   for (target, imports) in zip(targets, imports) {
     let products = target.productDependencies ?? []
+    if let product = products.first(where: { own.contains(moduleName(ofProduct: $0)) }) {
+      return
+        "target \(target.name) depends on the product \(product), whose name is that of a module of the package's own"
+    }
+    if let product = products.first(where: {
+      modulesOfTheToolchain.contains(moduleName(ofProduct: $0))
+    }) {
+      return
+        "target \(target.name) depends on the product \(product), whose name is that of a module of the toolchain"
+    }
     if let product = products.first(where: { name in products.count { $0 == name } > 1 }) {
       return
         "target \(target.name) names the product \(product) more than once, as of two packages that each have one"

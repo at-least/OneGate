@@ -643,6 +643,74 @@ private func package(_ name: String, product: String, module: String) -> [String
   }
 }
 
+/// A product has the name of the package's own target or of a module of the toolchain, and holds neither: the import of
+/// that name is none of the product.
+@Test func aProductNamedAsAnotherModuleIsNotImportedByThatName() throws {
+  let files = [
+    "Package.swift": manifest(
+      "P",
+      """
+      dependencies: [.package(path: "words"), .package(path: "tests")],
+      targets: [
+        .target(name: "Letters"), .target(name: "ByOwn", dependencies: [.product(name: "Letters", package: "words")]),
+        .target(name: "ByToolchain", dependencies: [.product(name: "Testing", package: "tests")]),
+      ]
+      """),
+    "Sources/Letters/a.swift": one,
+    "Sources/ByOwn/a.swift": "import Letters\n",
+    "Sources/ByToolchain/a.swift": "import Testing\n",
+  ].merging(package("words", product: "Letters", module: "Nouns")) { $1 }
+    .merging(package("tests", product: "Testing", module: "Moods")) { $1 }
+  let told = [
+    "target ByOwn imports Letters (Sources/ByOwn/a.swift:1) and does not depend on it: add \"Letters\" to its "
+      + "dependencies",
+    "target ByOwn depends on the product Letters of the package words, and none of its files imports Nouns: delete "
+      + ".product(name: \"Letters\", package: \"words\") from its dependencies",
+    "target ByToolchain depends on the product Testing of the package tests, and none of its files imports Moods: "
+      + "delete .product(name: \"Testing\", package: \"tests\") from its dependencies",
+  ]
+  try inRepository(files) { folder in
+    let found = try off(folder)
+    #expect(found == told)
+  }
+  // nor is it for that name that another package's module of it is the one to import
+  let another = files.merging(package("more", product: "More", module: "Testing")) { $1 }.mapValues
+  {
+    $0.replacingOccurrences(
+      of: ".package(path: \"tests\")]", with: ".package(path: \"tests\"), .package(path: \"more\")]"
+    )
+  }
+  try inRepository(another) { folder in
+    let found = try off(folder)
+    #expect(found == told)
+  }
+}
+
+/// It is then the one to add to each other target that imports the module.
+@Test func aProductThatHoldsTheModuleOfTheToolchainsNameIsImportedByIt() throws {
+  let files = [
+    "Package.swift": manifest(
+      "P",
+      """
+      dependencies: [.package(path: "tests")],
+      targets: [
+        .target(name: "Declared", dependencies: [.product(name: "Testing", package: "tests")]),
+        .target(name: "Undeclared"),
+      ]
+      """),
+    "Sources/Declared/a.swift": "import Testing\n",
+    "Sources/Undeclared/a.swift": "import Testing\n",
+  ].merging(package("tests", product: "Testing", module: "Testing")) { $1 }
+  try inRepository(files) { folder in
+    let found = try off(folder)
+    #expect(
+      found == [
+        "target Undeclared imports Testing (Sources/Undeclared/a.swift:1) and does not depend on it: add "
+          + ".product(name: \"Testing\", package: \"tests\") to its dependencies"
+      ])
+  }
+}
+
 /// A module its package holds in no product is brought by the product whose targets need it, and by no other of the
 /// package. What one target is told to delete may be what brought another its module.
 @Test func whatADeletionTakesFromAnotherTargetIsToldToo() throws {
