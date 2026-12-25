@@ -128,6 +128,7 @@ enum SwiftRule: String, CaseIterable {
   case argumentsAtEntry = "arguments-at-entry"
   case sharingIsChecked = "sharing-is-checked"
   case oneOwner = "one-owner"
+  case warningStaysAnError = "warning-stays-an-error"
   case escapeByScalars = "escape-by-scalars"
   case folderListIsSorted = "folder-list-is-sorted"
   case hostNameIsTheKernels = "host-name-is-the-kernels"
@@ -145,7 +146,7 @@ enum SwiftRule: String, CaseIterable {
   var stage: Stage {
     switch self {
     case .noCrashInTestSupport, .errorIsNamed, .noAssert, .entryCatches, .argumentsAtEntry,
-      .oneOwner, .escapeByScalars,
+      .oneOwner, .warningStaysAnError, .escapeByScalars,
       .folderListIsSorted, .hostNameIsTheKernels:
       .coming
     default: .refused
@@ -328,7 +329,7 @@ private final class SwiftRules: SyntaxVisitor {
           "delete the attribute, and use what the compiler then names on one actor alone, or \(fixOfSharedState)"
       )
     }
-    return .skipChildren
+    return .visitChildren
   }
 
   // MARK: What the program was started with
@@ -400,11 +401,41 @@ private final class SwiftRules: SyntaxVisitor {
           + "system's class itself makes a subclass say it (JSONDecoder, Operation), write no subclass but a type that "
           + "holds the system's object. For any other state, \(fixOfSharedState)")
     }
+    refuseWarningTakenBack(by: node)
     return .visitChildren
   }
 
   private static func name(of attribute: AttributeSyntax) -> String {
     String(attribute.attributeName.trimmedDescription.unicodeScalars.filter { $0 != "`" })
+  }
+
+  /// Swift's `@diagnose(<group>, as: <behavior>, reason: "…")`: the compiler takes these arguments in this order alone, the
+  /// group and the behavior each a bare word. One that keeps an error an error stands, and so does one whose reason says
+  /// something, as whether what warns can be mended is not in the syntax.
+  private func refuseWarningTakenBack(by node: AttributeSyntax) {
+    guard Self.name(of: node) == "diagnose",
+      case .argumentList(let given)? = node.arguments,
+      let first = given.first, first.label == nil, let group = Self.bareWord(first.expression),
+      let second = given.dropFirst().first, second.label?.text == "as",
+      let behavior = Self.bareWord(second.expression), behavior != "error"
+    else { return }
+    let reason = given.dropFirst(2).first { $0.label?.text == "reason" }?
+      .expression.as(StringLiteralExprSyntax.self)?.representedLiteralValue
+    if reason?.contains(where: \.isLetter) == true { return }
+    let written = "@diagnose(\(group), as: \(behavior)"
+    refuse(
+      node,
+      "\(written)) takes the warnings of \(group) back from being errors in what it stands before, and gives no reason",
+      rule: .warningStaysAnError,
+      fix:
+        "delete it and mend what the compiler then reports: for DeprecatedDeclaration call what the message names in "
+        + "place of the old, for StrictMemorySafety write unsafe before the expression. Only where no code does the job "
+        + "without the warning, write \(written), reason: \"…\") with why that is so in place of …, before the smallest "
+        + "declaration that holds the place")
+  }
+
+  private static func bareWord(_ expression: ExprSyntax) -> String? {
+    expression.as(DeclReferenceExprSyntax.self)?.baseName.identifier?.name
   }
 
   override func visit(_ node: VariableDeclSyntax) -> SyntaxVisitorContinueKind {

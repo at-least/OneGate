@@ -612,6 +612,10 @@ private func text(of line: Line) -> String {
     .hostNameIsTheKernels, "let a = ProcessInfo.processInfo.hostName\n",
     "ProcessInfo.processInfo.hostName asks the network"
   ),
+  (
+    .warningStaysAnError, "@diagnose(NoUsage, as: ignored) func a() {}\n",
+    "@diagnose(NoUsage, as: ignored) takes the warnings of NoUsage back from being errors"
+  ),
   (.noAssert, "assert(1 == 2, \"a\")\n", "a release build leaves assert out"),
   (
     .entryCatches, "@main struct Kite { static func main() throws {} }\n",

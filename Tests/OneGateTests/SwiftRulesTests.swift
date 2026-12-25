@@ -240,6 +240,82 @@ func whatThreadsShareIsCheckedByTheCompiler(line: String, refused: Bool) {
   #expect(rules("import Foundation\n\(line)\n") == (refused ? ["2 sharing-is-checked"] : []))
 }
 
+/// Before each kind of declaration that the compiler takes the attribute for, and however the arguments are laid out.
+@Test(arguments: [
+  "@diagnose(NoUsage, as: ignored) func a() {}", "@diagnose(NoUsage, as: warning) func a() {}",
+  "@diagnose(NoUsage, as: ignored) import Foundation",
+  "@diagnose(NoUsage, as: ignored) struct A {}", "@diagnose(NoUsage, as: ignored) actor A {}",
+  "@diagnose(NoUsage, as: ignored) extension A {}",
+  "@diagnose(NoUsage, as: ignored) protocol A {}",
+  "@diagnose(NoUsage, as: ignored) typealias A = B", "@diagnose(NoUsage, as: ignored) var a = 0",
+  "enum A { @diagnose(NoUsage, as: ignored) case a }",
+  "final class A { @diagnose(NoUsage, as: ignored) init() {} }",
+  "final class A { @diagnose(NoUsage, as: ignored) deinit {} }",
+  "struct A { @diagnose(NoUsage, as: ignored) subscript(a: Int) -> Int { a } }",
+  "var a: Int { @diagnose(NoUsage, as: ignored) get { 1 } }",
+  "func a() { @diagnose(NoUsage, as: ignored) let b = 0 }",
+  "@available(macOS 26, *) @diagnose(NoUsage, as: ignored) public func a() {}",
+  "@diagnose(NoUsage /* a */, as : /* b */ ignored) func a() {}",
+  "@diagnose(NoUsage, as: error) @diagnose(DeprecatedDeclaration, as: ignored) func a() {}",
+  "@diagnose(NoUsage, as: ignored, reason: \"\") func a() {}",
+  "@diagnose(NoUsage, as: warning, reason: \" … \") func a() {}",
+  "using @diagnose(NoUsage, as: ignored)",
+])
+func aWarningTakenBackFromBeingAnErrorWithNoReasonIsRefused(line: String) {
+  for file in ["Sources/A/A.swift", "Tests/ATests/A.swift", "Package.swift"] {
+    #expect(rules("\n\(line)\n", of: file) == ["2 warning-stays-an-error"], "\(file)")
+  }
+}
+
+/// The attribute under an `#if` alone, as the compilers before Swift 6.4 do not know it, and one of several lines.
+@Test func aWarningTakenBackIsRefusedAtTheLineOfItsAttribute() {
+  let text = """
+    #if hasAttribute(diagnose)
+      @diagnose(NoUsage, as: ignored)
+    #endif
+    @diagnose(
+      DeprecatedDeclaration,
+      as: warning
+    )
+    func a() {}
+    """
+  #expect(
+    rules(text, of: "Sources/A/A.swift")
+      == ["2 warning-stays-an-error", "4 warning-stays-an-error"])
+}
+
+@Test func theFixOfAWarningTakenBackIsTheMendAndTheFormWithItsReason() {
+  let found = swiftFindings(
+    in: "@diagnose(NoUsage, as: warning) func a() {}\n", of: "Sources/A/A.swift",
+    builtOnMacOS: true)
+  let told =
+    "Sources/A/A.swift:1: @diagnose(NoUsage, as: warning) takes the warnings of NoUsage back from being errors in what it "
+    + "stands before, and gives no reason [warning-stays-an-error]\n  fix: delete it and mend what the compiler then "
+    + "reports: for DeprecatedDeclaration call what the message names in place of the old, for StrictMemorySafety write "
+    + "unsafe before the expression. Only where no code does the job without the warning, write "
+    + "@diagnose(NoUsage, as: warning, reason: \"…\") with why that is so in place of …, before the smallest declaration "
+    + "that holds the place"
+  #expect(found == [told])
+}
+
+/// One that keeps the error or says why it cannot be mended, and what is no attribute of Swift's of that name.
+@Test(arguments: [
+  "@diagnose(NoUsage, as: error) func a() {}",
+  "@diagnose(NoUsage, as: error, reason: \"it hides a fault\") func a() {}",
+  "@diagnose(NoUsage, as: ignored, reason: \"the old call alone answers\") func a() {}",
+  "@diagnose(NoUsage, as: warning, reason: \"\"\"\n  the old call alone answers\n  \"\"\") func a() {}",
+  "@diagnose struct A {}", "@diagnose() func a() {}", "@diagnose(1, as: 2) var a = 3",
+  "@diagnose(kite) var a = 3", "@diagnose(kite, at: ignored) var a = 3",
+  "@diagnose(kite, as: .ignored) var a = 3", "@Kites.diagnose(NoUsage, as: ignored) var a = 3",
+  "@Diagnose(NoUsage, as: ignored) var a = 3", "let a = diagnose(NoUsage, as: ignored)",
+  "let a = kite.diagnose(NoUsage, as: ignored)", "#diagnose(NoUsage, as: ignored)",
+  "// @diagnose(NoUsage, as: ignored)", "let a = \"@diagnose(NoUsage, as: ignored)\"",
+  "func diagnose(_ a: Int, as b: Int) {}",
+])
+func whatTakesNoWarningBackUnsaidIsPassedOver(text: String) {
+  #expect(rules("\(text)\n", of: "Sources/A/A.swift") == [])
+}
+
 @Test func aTestImportingItsFrameworkUnderIfStillRefusesCrashes() {
   let text = """
     #if os(Linux)
