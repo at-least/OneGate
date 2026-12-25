@@ -42,7 +42,7 @@ func attributesHeld(by trees: [String], in repository: String) throws -> [String
   ]
   return try inFolder { scratch in
     let (given, list) = ("\(scratch)/given", "\(scratch)/list")
-    try Data(pairs.map { "\($0) \($1)\n" }.joined().utf8).write(to: URL(fileURLWithPath: given))
+    try write(eachLineOf: pairs, to: given) { "\($0.0) \($0.1)" }
     try write(whatIsPrintedBy: git(words), to: list, in: repository, reading: given)
     var changes: [String: [DifferenceTold]] = [:]
     let told = try eachDifference(in: list, printedBy: words) {

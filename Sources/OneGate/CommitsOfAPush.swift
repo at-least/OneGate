@@ -200,8 +200,7 @@ private func commitsNamed(by words: [String], in repository: String) throws -> [
   }
   try inFolder { scratch in
     let given = "\(scratch)/words"
-    try Data(words.map { "\($0)^{commit}\n" }.joined().utf8).write(
-      to: URL(fileURLWithPath: given))
+    try write(eachLineOf: words, to: given) { "\($0)^{commit}" }
     let asked = git(["cat-file", "--batch-check=%(objectname) %(objecttype)"])
     try reading(whatIsPrintedBy: asked, in: repository, reading: given) { answers in
       for word in words {

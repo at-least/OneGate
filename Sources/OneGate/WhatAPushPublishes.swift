@@ -133,7 +133,7 @@ struct LookAtWhatIsPublished {
       try inFolder { scratch in
         let (all, some) = ("\(scratch)/commits", "\(scratch)/some")
         func list(_ commits: [String], in file: String) throws {
-          try Data(commits.map { "\($0)\n" }.joined().utf8).write(to: URL(fileURLWithPath: file))
+          try write(eachLineOf: commits, to: file) { $0 }
         }
         func reading(
           _ words: [String], of given: String, _ read: (inout BytesRead) throws -> Void
