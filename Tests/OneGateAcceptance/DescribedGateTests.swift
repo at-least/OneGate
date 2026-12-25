@@ -340,6 +340,16 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     #expect(one.end == .exited(0), "\(one.text.asOneLog)")
     #expect(one.text.asOneLog.contains("src/more alone, on this machine and in no container"))
     #expect(one.text.asOneLog.contains("src/more passed, by hand, in "), "\(one.text.asOneLog)")
+    let lines = one.text.asOneLog.split(separator: "\n")
+    // after the line of the program and its version
+    #expect(
+      lines.dropFirst().first?.hasSuffix(
+        "no pass is recorded, and the standard is not looked at: one-gate standard looks at it")
+        == true, "\(one.text.asOneLog)")
+    #expect(
+      lines.last?.hasSuffix(
+        "s: no pass is recorded, and the standard was not looked at: one-gate standard looks at it")
+        == true, "\(one.text.asOneLog)")
     #expect(ran() == "unit\nmore\nmore\n")
     #expect(try oneGate("test", "src", in: folder).end == .exited(0))
     #expect(ran() == "unit\nmore\nmore\nunit\nmore\n")
@@ -398,8 +408,9 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   }
 }
 
-/// What a run by hand leaves out is said: each other part that runs on this system, its checks with it, as a step here
-/// may take what one of them builds, which an earlier run then left.
+/// What a run by hand leaves out is said before its steps and again with its pass, as the end alone may be read: each other
+/// part that runs on this system, its checks with it, as a step here may take what one of them builds, which an earlier
+/// run then left.
 @Test func aRunByHandSaysThePartsItLeavesOut() throws {
   let other = GateSystem.current == .linux ? "macOS" : "linux"
   try inRepository([
@@ -446,15 +457,19 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     let leftOut = ", so what a step here takes from one of them is what an earlier run left"
     let two = "gate: not run: the parts server, docs, with their checks" + leftOut
     #expect(one.text.asOneLog.contains(two), "\(one.text.asOneLog)")
+    let again =
+      "the standard was not looked at: one-gate standard looks at it; not run: the parts server, docs, with their checks"
+    #expect(one.text.asOneLog.hasSuffix(again), "\(one.text.asOneLog)")
     #expect(!one.text.asOneLog.contains("docs, app"), "\(one.text.asOneLog)")
     let parts = try oneGate("test", "src", in: folder)
     #expect(parts.text.asOneLog.contains(two), "\(parts.text.asOneLog)")
+    #expect(parts.text.asOneLog.hasSuffix(again), "\(parts.text.asOneLog)")
     let both = try oneGate("test", "src", "server", in: folder)
     #expect(
       both.text.asOneLog.contains("gate: not run: the part docs, with its checks" + leftOut),
       "\(both.text.asOneLog)")
     let all = try oneGate("test", "src", "server", "docs", in: folder)
-    #expect(!all.text.asOneLog.contains("gate: not run: the part"), "\(all.text.asOneLog)")
+    #expect(!all.text.asOneLog.contains("not run: the part"), "\(all.text.asOneLog)")
   }
 }
 

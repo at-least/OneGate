@@ -21,6 +21,12 @@ struct RunByHand {
       (part.onlyOn ?? .current) == .current && !described.parts.contains { $0.name == part.name }
     }.map(\.name)
   }
+  /// Nil where the run has every part of this system.
+  private var saidOfThePartsLeftOut: String? {
+    if partsLeftOut.isEmpty { return nil }
+    let (parts, its) = partsLeftOut.count == 1 ? ("the part", "its") : ("the parts", "their")
+    return "not run: \(parts) \(partsLeftOut.joined(separator: ", ")), with \(its) checks"
+  }
 
   /// Nil where the words ask for the gate's own run.
   init?(asked words: [String], of description: Description) throws(Refused) {
@@ -110,7 +116,7 @@ struct RunByHand {
     say(
       .passed(
         "gate: \(what) alone, on this machine and in no container: each step runs whatever passed, no pass is recorded, and "
-          + "the standard is not looked at"))
+          + "the standard is not looked at: \(whatLooksAtTheStandard)"))
     let began = ContinuousClock.now
     do {
       try first()
@@ -122,12 +128,11 @@ struct RunByHand {
             + words.joined(separator: " "))
       }
       try linkReadsTheWorktreeLacks(repository: root, say: say)
-      if !partsLeftOut.isEmpty {
-        let (parts, its) = partsLeftOut.count == 1 ? ("the part", "its") : ("the parts", "their")
+      if let saidOfThePartsLeftOut {
         say(
           .passed(
-            "gate: not run: \(parts) \(partsLeftOut.joined(separator: ", ")), with \(its) checks, so what a step "
-              + "here takes from one of them is what an earlier run left"))
+            "gate: \(saidOfThePartsLeftOut), so what a step here takes from one of them is what an earlier run left"
+          ))
       }
       if !testers.isEmpty {
         say(
@@ -139,9 +144,12 @@ struct RunByHand {
       let ran = try runParts(
         described.gateParts(of: whole), running: .byHand, files: files, root: root, say: say)
       if ran.ends.isEmpty {
+        // the standard and the parts left out once more, as the last line alone may be read
         say(
           .passed(
-            "gate: \(what) passed, by hand, in \(seconds(since: began))s: no pass is recorded"))
+            "gate: \(what) passed, by hand, in \(seconds(since: began))s: no pass is recorded, and the standard was not "
+              + "looked at: \(whatLooksAtTheStandard)"
+              + (saidOfThePartsLeftOut.map { "; \($0)" } ?? "")))
         return 0
       }
       say(.failed("gate: \(ran.ends.joined(separator: "; "))"))
@@ -153,6 +161,8 @@ struct RunByHand {
     }
   }
 }
+
+private let whatLooksAtTheStandard = "one-gate standard looks at it"
 
 /// `one-gate passed --here`: 0 where this machine recorded a pass of every part for the files as they are.
 func refuseUnlessPassedHere(

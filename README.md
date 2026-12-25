@@ -68,8 +68,9 @@ and which goes with the run ("The temporary folder of a run", below).
   the messages of the commits are looked at by the gate that starts a container before it does, and the one inside says
   so.
 - `one-gate test <part>...` and `one-gate test --step <part>/<step> [--filter <text>]` run some of it by hand, for work
-  under way: each step runs whatever passed, on this machine and in no container, and no pass is recorded; the other
-  parts that run on this system are named as left out, with their checks.
+  under way: each step runs whatever passed, on this machine and in no container, and no pass is recorded; the
+  standard is not looked at, which `one-gate standard` does, and the other parts that run on this system are left out with
+  their checks. The first lines say both, and the last line of a pass again.
 - `one-gate test --all --note --unattended` is a run of the whole gate that another program sent to this machine and nobody
   watches, and `one-gate due --each <folder of clones>` says which runs are due ("A whole gate sent to a machine", below).
 - `one-gate passed [<commit>]` (HEAD unless given) asks whether the whole gate has passed for a commit, on every system
