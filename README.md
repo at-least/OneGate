@@ -536,6 +536,17 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     not. So is a `do throws(KiteError)`, which the compiler holds to its type. Not seen: a value given a name that
     nothing then holds to anything (`let error = #expect(throws: (any Error).self) { … }`, `#expect(error != nil)`), a
     type given by another name, a flag set in the `catch`, and `XCTAssertThrowsError` with no closure.
+  - `skip-says-why`, which is coming, as `one-owner` is (below): a test that is left out, or may be, and no words that
+    say why, so that a run tells of it with "no reason was given" and nobody sees what no run held. Found are, in a file
+    that imports Testing or XCTest: `.enabled(if:)` and `.disabled(if:)` with no comment; `.disabled()`, and `.enabled {
+    … }` and `.disabled { … }` whose closure answers, with none, among the arguments of a `@Test` or a `@Suite`;
+    `Test.cancel()`; and `XCTSkip()`, `XCTSkipIf(…)` and `XCTSkipUnless(…)` with no message. An empty text is none. In
+    Kotlin, JUnit's and kotlin.test's `@Ignore` and Jupiter's `@Disabled`, each by its import, with no words; and in a
+    file that names `node:test`, `skip: true`, `skip: !hasPostgres` and `t.skip()`. The finding writes the call with a
+    place for the reason, which says why the test is left out and which run runs it, as `startsAStrace` in
+    Tests/Fixtures/Traced.swift does. Not seen: a comment given by a name that holds nothing, `.enabled(if:)` in a trait
+    of one's own whose file imports neither, a `skip:` given by a name (`skip: isAway`), as that may hold the reason,
+    node's `test.skip("…")`, whose text is the test's name, and JUnit's `assumeTrue(…)`.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
     release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0

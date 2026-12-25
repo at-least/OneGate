@@ -121,6 +121,7 @@ enum SwiftRule: String, CaseIterable {
   case noCrashInTests = "no-crash-in-tests"
   case noCrashInTestSupport = "no-crash-in-test-support"
   case errorIsNamed = "error-is-named"
+  case skipSaysWhy = "skip-says-why"
   case stopSaysWhy = "stop-says-why"
   case noAssert = "no-assert"
   case entryCatches = "entry-catches"
@@ -144,9 +145,8 @@ enum SwiftRule: String, CaseIterable {
   /// A rule is refused but where it is said here to be coming.
   var stage: Stage {
     switch self {
-    case .noCrashInTestSupport, .errorIsNamed, .noAssert, .entryCatches, .argumentsAtEntry,
-      .oneOwner, .escapeByScalars,
-      .folderListIsSorted, .hostNameIsTheKernels:
+    case .noCrashInTestSupport, .errorIsNamed, .skipSaysWhy, .noAssert, .entryCatches,
+      .argumentsAtEntry, .oneOwner, .escapeByScalars, .folderListIsSorted, .hostNameIsTheKernels:
       .coming
     default: .refused
     }
@@ -275,6 +275,7 @@ private final class SwiftRules: SyntaxVisitor {
   func findWhatWalksByItself(in tree: SourceFileSyntax) {
     let isATest = tests || isInATestsFolder
     find(.errorIsNamed) { expectationsOfAnyError(in: tree, converter: converter) }
+    find(.skipSaysWhy) { tests ? testsLeftOutWithNoWords(in: tree, converter: converter) : [] }
     find(.noAssert) {
       isATest
         ? []

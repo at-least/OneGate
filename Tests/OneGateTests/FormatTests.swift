@@ -769,13 +769,9 @@ func aDescriptionWhoseWriteIsCutShortIsLeftWhole(bound: String) throws {
 }
 
 #if os(Linux)
-  /// Whether this user may make a mount of its own, as one in a container or on Ubuntu may not.
-  private let mayMount =
-    (try? attempt(["unshare", "--user", "--map-root-user", "--mount", "true"]).end) == .exited(0)
-
   /// No new file takes the place of a file that is a mount, as a container has them, and written in place it could be cut
   /// short.
-  @Test(.enabled(if: mayMount))
+  @Test(.makesAMount)
   func aFileWhoseMountRefusesTheRenameIsLeftAndToldInTheSystemsWords() throws {
     let description = describedGate(describedStep("unit", "true")) + "\n"
     try inRepository(["src/a": "", "one-gate.json": description]) { folder in

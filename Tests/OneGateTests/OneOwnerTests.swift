@@ -697,6 +697,10 @@ private func text(of line: Line) -> String {
     "#expect(throws: Error.self) is met by any error"
   ),
   (
+    .skipSaysWhy, "import Testing\n\n@Test(.disabled()) func fly() {}\n",
+    ".disabled() leaves a test out and gives no reason"
+  ),
+  (
     .folderListIsSorted, "let a = try files.contentsOfDirectory(atPath: \"b\").first\n",
     "contentsOfDirectory lists a folder in the system's order"
   ),
@@ -730,7 +734,8 @@ func whatARuleThatIsComingFindsIsRefusedByStandardComingAlone(
       let (status, said) = gate(["standard", "--coming"], in: folder)
       #expect(status == 1, "\(said)")
       let last = try #require(said.last)
-      #expect(last.contains("Kite.swift:1: \(what)"), "\(last)")
+      let line = source.hasPrefix("import Testing") ? 3 : 1
+      #expect(last.contains("Kite.swift:\(line): \(what)"), "\(last)")
       let names = SwiftRule.of(.coming).map(\.rawValue).joined(separator: " and ")
       #expect(last.contains("by a rule that is coming (\(names))") == isComing, "\(last)")
     }
@@ -738,7 +743,7 @@ func whatARuleThatIsComingFindsIsRefusedByStandardComingAlone(
     let both = gate(["standard", "--coming"], in: folder)
     #expect(both.status == 1)
     #expect(both.said.last?.contains("old.sh") == true, "\(both.said)")
-    #expect(both.said.last?.contains("Kite.swift:1: ") == true, "\(both.said)")
+    #expect(both.said.last?.contains("Kite.swift:") == true, "\(both.said)")
     let word = gate(["standard", "--coming", "old.sh"], in: folder)
     #expect(word.status == 1)
     #expect(
