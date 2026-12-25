@@ -60,13 +60,7 @@ func sayTimes(on systems: [GateSystem], in repository: Repository, say: (Line) -
     say(
       .failed("gate: origin's times are as last fetched, as they cannot be fetched now: \(error)"))
   }
-  var runs: [RunTimes] = []
-  for system in systems {
-    for text in try repository.notes(in: timesRef(of: system)) { runs += RunTimes.read(text) }
-  }
-  let own = try RunTimes.file(in: repository)
-  for run in RunTimes.read((try? String(contentsOfFile: own, encoding: .utf8)) ?? "")
-  where !runs.contains(run) { runs.append(run) }
+  let runs = try runsThisCloneHolds(on: systems, in: repository)
   if runs.isEmpty {
     say(.passed("gate: no run of every step has its times noted: one-gate test --all keeps them"))
     return
@@ -77,6 +71,37 @@ func sayTimes(on systems: [GateSystem], in repository: Repository, say: (Line) -
   for (kind, runs) in kinds.sorted(by: { $0.key < $1.key }) {
     for line in timesSaid(of: runs, on: kind) { say(.passed(line)) }
   }
+}
+
+/// Origin's notes as last fetched, and this clone's own runs.
+private func runsThisCloneHolds(
+  on systems: [GateSystem], in repository: Repository
+) throws -> [RunTimes] {
+  var runs: [RunTimes] = []
+  for system in systems {
+    for text in try repository.notes(in: timesRef(of: system)) { runs += RunTimes.read(text) }
+  }
+  let own = try RunTimes.file(in: repository)
+  for run in RunTimes.read((try? String(contentsOfFile: own, encoding: .utf8)) ?? "")
+  where !runs.contains(run) { runs.append(run) }
+  return runs
+}
+
+/// How long a run of every step takes on this system, untraced as each run is that keeps its times, for who is about to
+/// wait for one. It fetches nothing.
+func saidOfTheLastRunThatPassed(in repository: Repository) throws -> String {
+  saidOfTheLastRunThatPassed(of: try runsThisCloneHolds(on: [.current], in: repository))
+}
+
+/// One that failed may have stopped before most of its steps, so its time tells nothing of the next.
+func saidOfTheLastRunThatPassed(of runs: [RunTimes]) -> String {
+  guard let last = runs.filter(\.passed).max(by: { $0.began < $1.began }) else {
+    return
+      "how long that takes is not known, as this clone holds the time of no run of them all that passed (one-gate times "
+      + "fetches origin's)"
+  }
+  return "untraced, the last run of them all that passed took \(last.seconds) s, begun at "
+    + "\(last.began.formatted(.iso8601)) (\(last.on); \(last.machine))"
 }
 
 /// How many runs of a kind of machine `one-gate times` lists, and how many before the newest its steps are compared with.

@@ -101,8 +101,8 @@ and which goes with the run ("The temporary folder of a run", below).
   what it waited for the others; and one GitHub machine may be twice as fast as the next, so a trend of several runs is
   worth a look where a single one is not. No run fails for its times.
 - `one-gate reads`, on Linux, tells a step, and a check with `"reads"`, whose `reads` list too few ("The two runs",
-  below). `--note` notes the look on HEAD's commit, on origin's `refs/notes/gate-reads`, by which `one-gate due` knows
-  when the next is due.
+  below), by a run of the whole gate under `strace`. `--note` notes the look on HEAD's commit, on origin's
+  `refs/notes/gate-reads`, by which `one-gate due` knows when the next is due.
 - `one-gate gradle <folder> <Gradle's words>` runs a Gradle task as a gate runs it: the folder's `gradlew` with
   OneGate's init script first, so a run by hand holds what `one-gate test` holds; `./gradlew` alone builds without it.
   Its output is the command's, and it ends with Gradle's status.

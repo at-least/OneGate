@@ -51,7 +51,7 @@ private func gate(
     (["format", "x"], "one-gate format takes no x: one-gate format"),
     (["times", "x"], "one-gate times takes no x: one-gate times"),
     (["systems", "x"], "one-gate systems takes no x: one-gate systems"),
-    (["reads", "x"], "one-gate reads takes no x: one-gate reads [--give-way] [--note]"),
+    (["reads", "x"], "one-gate reads takes no x: \(usage(of: "reads"))"),
     (["shipped", ""], "one-gate shipped takes no empty word: \(shipped)"),
     (["shipped"], "one-gate shipped takes the folder to copy the shipped files into: \(shipped)"),
     (

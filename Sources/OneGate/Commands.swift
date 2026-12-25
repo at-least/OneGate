@@ -31,7 +31,9 @@ package let subcommands: [Subcommand] = [
   Subcommand("passed", "[<commit>|\(RunByHand.here)]"),
   Subcommand(
     "private-names", "--commit <commit>", "--text <file> [--replaced-by <words>]", at: .anywhere),
-  Subcommand("reads", "[--give-way] [--note]"),
+  // its name does not tell that it takes as long as the whole gate
+  Subcommand(
+    "reads", "[--give-way] [--note] (runs every check and step of the gate, under strace)"),
   Subcommand("running", at: .anywhere),
   Subcommand(
     "review", "findings [\(listsNotReviewed)|\(listsNotTakenUp)] [--newest <n>]",

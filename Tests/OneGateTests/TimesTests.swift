@@ -152,6 +152,18 @@ func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) thr
   }
 }
 
+/// What one-gate reads says before it runs them all: of the newest run that passed, not of one that failed, which may have
+/// stopped at its first step.
+@Test func theLastRunThatPassedSaysHowLongTheNextTakes() {
+  #expect(
+    saidOfTheLastRunThatPassed(of: [run(20, at: 3), run(10, at: 1), run(1, at: 4, passed: false)])
+      == "untraced, the last run of them all that passed took 20 s, begun at 1970-01-01T00:00:03Z (Linux, Swift 1; own, "
+      + "4 cores)")
+  #expect(
+    saidOfTheLastRunThatPassed(of: [run(1, at: 4, passed: false)]).hasPrefix(
+      "how long that takes is not known"))
+}
+
 /// The slowest twenty of a step are kept with how many more there were, whatever a project has.
 @Test func aStepsWaitsAndItsSlowestSuitesAreToldWithItsTime() {
   let suites = Dictionary(uniqueKeysWithValues: (1...1000).map { ("Kite/Suite\($0)", Double($0)) })

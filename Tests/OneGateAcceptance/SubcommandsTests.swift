@@ -10,6 +10,12 @@ import Testing
     #expect(
       alone.text.asOneLog.hasPrefix("one-gate: its subcommands are one-gate test [--all "),
       "\(alone.text.asOneLog)")
+    // the one whose name does not tell that it takes as long as the whole gate
+    #expect(
+      alone.text.asOneLog.contains(
+        ", one-gate reads [--give-way] [--note] (runs every check and step of the gate, under strace), "
+      ),
+      "\(alone.text.asOneLog)")
     let version = try oneGate("version", in: empty)
     #expect(version.end == .exited(0), "\(version.text.asOneLog)")
     #expect(
@@ -593,6 +599,38 @@ import Testing
       let records = try gitAnswer(
         ["rev-parse", "--path-format=absolute", "--git-path", "gate-records"], in: folder)
       #expect(!FileManager.default.fileExists(atPath: records))
+    }
+  }
+
+  /// The first line tells that the whole gate runs, and how long it took where the clone holds the time of a run.
+  @Test(.startsAStrace) func readsSaysFirstThatTheWholeGateRunsAndHowLongItTook() throws {
+    try inRepository([
+      "a": "1",
+      "one-gate.json": describedGate(
+        describedStep("s", "cat a", reads: "a"), part: "p", systems: ["linux"]),
+    ]) { folder in
+      func firstLine() throws -> String {
+        let (end, text) = try oneGate("reads", in: folder)
+        #expect(end == .exited(0), "\(text.asOneLog)")
+        return String(text.asOneLog.split(separator: "\n").first ?? "")
+      }
+      let runs =
+        "gate: every check and step of the gate that Linux runs is run now, under strace, whatever passed; "
+      let none = try firstLine()
+      #expect(
+        none
+          == runs
+          + "how long that takes is not known, as this clone holds the time of no run of them all that passed (one-gate "
+          + "times fetches origin's)")
+      let all = try oneGate(
+        "test", "--all", in: folder, environment: ["ONE_GATE_CONTAINER": "a test"])
+      #expect(all.end == .exited(0), "\(all.text.asOneLog)")
+      let known = try firstLine()
+      #expect(
+        known.hasPrefix("\(runs)untraced, the last run of them all that passed took "), "\(known)")
+      #expect(
+        known.wholeMatch(of: /.* took \d+ s, begun at [^ ]+Z \(Linux, .*; own, \d+ cores\)/) != nil,
+        "\(known)")
     }
   }
 

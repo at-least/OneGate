@@ -311,6 +311,10 @@ func refuseReadsThatMissAFile(
     let root = try rootStraceCanTrace(in: repository)
     // before the run, as what a step writes is no file its reads could name
     let files = try repository.files()
+    say(
+      .passed(
+        "gate: every check and step of the gate that Linux runs is run now, under strace, whatever "
+          + "passed; \(try saidOfTheLastRunThatPassed(in: repository))"))
     // listed before the traced gate links the paths of LABEL one-gate.reads a worktree lacks
     // (linkReadsTheWorktreeLacks), as a link is a file to git where a folder's pattern (data/) ignores the folder alone
     return try inFolder { scratch in
