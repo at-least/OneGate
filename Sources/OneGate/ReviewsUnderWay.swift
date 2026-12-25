@@ -68,6 +68,20 @@ enum EndOfATurn: Equatable, Sendable {
   case answered(AnswerOnAPlan)
   /// Its end is on origin, and something failed after that, as the telling of a plan's points.
   case failedOnceNoted
+  /// The command that the review was given to started nothing, or its end did not come here, where the review may go on: it
+  /// is no failure of the run and no answer, and says nothing of a quota.
+  case noEndCame
+
+  /// What it is of a plan's review, nil where it answers nothing.
+  var answerOnAPlan: AnswerOnAPlan? {
+    switch self {
+    case .answered(let answer): answer
+    case .done, .failed, .failedOnceNoted: .finished
+    case .quotaSpent: .quotaSpent
+    case .notBegun, .notNoted: .notNoted
+    case .noEndCame: nil
+    }
+  }
 }
 
 /// How far a turn came, told by what makes it as it comes there, by which an error that ends it is known for one that cost no
@@ -115,6 +129,9 @@ struct RestsAfterAnError: Equatable, Sendable {
   /// Where the review was made and its end is not on origin: it is made anew, which costs a whole review, so it waits as
   /// long as one that failed.
   var ofALostEnd = rangeWait
+  /// Where the command that a review was given to started nothing, or its end did not come (`EndOfATurn.noEndCame`): of all
+  /// that the reviewer has to review of the repository, so that the command is not asked without a pause.
+  var ofNoEnd = TimeInterval(lookAgainAfter)
 }
 
 /// What an error ended a turn of, which the reviewer begins again once its time has come.
@@ -133,6 +150,9 @@ struct PlanOfARun: Equatable, Sendable {
   let asked: [String]
   /// The last of each, `notNoted` where an error left it on origin in no note.
   var answers: [String: AnswerOnAPlan] = [:]
+  /// The reviewers whose command gave no end of its review, which may go on: what they did is known to nobody, so that
+  /// each is waited for, whatever else ends.
+  var ofNoEnd: Set<String> = []
   /// The reviewers whose answer was noted with all that there were.
   var noted: Set<String> = []
 
@@ -153,6 +173,8 @@ struct ReviewsUnderWay: Equatable {
   private let rests: RestsAfterAnError
   /// When each is begun again that an error ended, whose end is on origin nowhere: it would be begun at each look else.
   private var again: [LeftAfterAnError: Date] = [:]
+  /// When the reviewer has something of the repository again for which a command gave no end.
+  private var noEndUntil: [ReviewerOfARepository: Date] = [:]
   private(set) var plans: [PlanOfARun] = []
 
   init(rests: RestsAfterAnError = RestsAfterAnError()) { self.rests = rests }
@@ -163,8 +185,8 @@ struct ReviewsUnderWay: Equatable {
 
   /// What begins now, for each reviewer in its free places: the plans first, as a plan holds work back, then the ranges
   /// that are due, the one due longest first, and where no range is left that could have the place the parts of paths,
-  /// alike. A repository that the reviewer has a review under way of is passed over, and so is what an error ended until its
-  /// time has come. A range that asks nothing of a reviewer
+  /// alike. A repository that the reviewer has a review under way of is passed over, one of which a command gave no end until
+  /// its time has come, and so is what an error ended. A range that asks nothing of a reviewer
   /// begins whether a place is free or not. A reviewer whose quota is spent begins nothing until it is tried again, and then
   /// one review alone, until that has ended.
   func whatBegins(of waiting: [WhatWaits], places: [PlacesOfAReviewer], at now: Date)
@@ -175,6 +197,7 @@ struct ReviewsUnderWay: Equatable {
     where mayBegin(reviewer, at: now) {
       let own = waiting.filter { $0.pair.reviewer == reviewer }
       var busy = Set(turns.filter { $0.pair.reviewer == reviewer }.map(\.pair.repository))
+      busy.formUnion(own.map(\.pair).filter { waitsForACommand($0, at: now) }.map(\.repository))
       let isTried = resting[reviewer] != nil
       var free = min(atOnce - placesTaken(by: reviewer), isTried ? 1 : atOnce)
       func begin(_ kind: ReviewTurn.Kind, of one: WhatWaits) {
@@ -235,6 +258,13 @@ struct ReviewsUnderWay: Equatable {
         "; \(repositories) repositories wait after an error, which was said as it came, until "
         + "\(reviewTimeFormat().string(from: last)) at the latest, or for the next run where that begins before"
     }
+    let givenNoEnd = noEndUntil.filter { $0.key.reviewer == name && $0.value > now }
+    if let last = givenNoEnd.values.max() {
+      said +=
+        "; \(givenNoEnd.count) repositories wait as the command that a review was given to gave no end of it, which was "
+        + "said as it came, until \(reviewTimeFormat().string(from: last)) at the latest, or for the next run where that "
+        + "begins before"
+    }
     if let until = resting[name] {
       said +=
         "; its quota is spent, and it is tried again at \(reviewTimeFormat().string(from: until)), or by the next run "
@@ -249,11 +279,15 @@ struct ReviewsUnderWay: Equatable {
   private func isDueAndNotUnderWay(_ one: WhatWaits, at now: Date) -> Bool {
     guard let range = one.range, range.due <= now, !range.startsNoReviewer else { return false }
     return !waits(LeftAfterAnError(pair: one.pair, plan: nil), at: now)
-      && !turns.contains { $0.pair == one.pair }
+      && !waitsForACommand(one.pair, at: now) && !turns.contains { $0.pair == one.pair }
   }
 
   private func waits(_ left: LeftAfterAnError, at now: Date) -> Bool {
     again[left].map { $0 > now } ?? false
+  }
+
+  private func waitsForACommand(_ pair: ReviewerOfARepository, at now: Date) -> Bool {
+    noEndUntil[pair].map { $0 > now } ?? false
   }
 
   private func mayBegin(_ reviewer: String, at now: Date) -> Bool {
@@ -290,9 +324,11 @@ struct ReviewsUnderWay: Equatable {
   mutating func begin(_ turn: ReviewTurn) {
     turns.append(turn)
     again[turn.leftAfterAnError] = nil
+    noEndUntil[turn.pair] = nil
     if let at = place(ofThePlanOf: turn) {
       // it reads the plan anew, and is waited for as if it had not answered
       plans[at].answers[turn.pair.reviewer] = nil
+      plans[at].ofNoEnd.remove(turn.pair.reviewer)
       plans[at].noted.remove(turn.pair.reviewer)
     }
     if turn.takesAPlace, resting[turn.pair.reviewer] != nil { trials[turn.pair.reviewer] = turn }
@@ -308,12 +344,8 @@ struct ReviewsUnderWay: Equatable {
     let reviewer = turn.pair.reviewer
     if let at = turns.firstIndex(of: turn) { turns.remove(at: at) }
     if let at = place(ofThePlanOf: turn) {
-      switch end {
-      case .answered(let answer): plans[at].answers[reviewer] = answer
-      case .failedOnceNoted: plans[at].answers[reviewer] = .finished
-      case .notBegun, .notNoted: plans[at].answers[reviewer] = .notNoted
-      case .done, .failed, .quotaSpent: break
-      }
+      plans[at].answers[reviewer] = end.answerOnAPlan
+      if end == .noEndCame { plans[at].ofNoEnd.insert(reviewer) }
     }
     switch end {
     case .quotaSpent, .answered(.quotaSpent):
@@ -322,17 +354,18 @@ struct ReviewsUnderWay: Equatable {
       return
     case .notBegun: again[turn.leftAfterAnError] = now.addingTimeInterval(rests.ofNoReview)
     case .notNoted: again[turn.leftAfterAnError] = now.addingTimeInterval(rests.ofALostEnd)
+    case .noEndCame: noEndUntil[turn.pair] = now.addingTimeInterval(rests.ofNoEnd)
     case .done, .failed, .failedOnceNoted, .answered: break
     }
     guard trials[reviewer] == turn else { return }
     trials[reviewer] = nil
     // else nobody has asked the reviewer yet whether its quota is back
-    if end != .notBegun { resting[reviewer] = nil }
+    if end != .notBegun, end != .noEndCame { resting[reviewer] = nil }
   }
 
   /// The plans that every one of `reviewers` has answered that was asked and still can: what did not finish is to be noted now.
   /// One whose quota was spent on another review is not waited for, and what it answers once it is tried again is noted then;
-  /// nor is one that the machine's file gives no more.
+  /// nor is one that the machine's file gives no more. But one whose review of the plan was given out and came to no end is.
   func plansAnswered(by reviewers: [String]) -> [PlanOfARun] {
     plans.filter { plan in
       !plan.leftToNote.isEmpty
@@ -342,7 +375,8 @@ struct ReviewsUnderWay: Equatable {
               && $0.kind == .plan(commit: plan.commit)
           }
           return plan.answers[reviewer] != nil
-            || ((resting[reviewer] != nil || !reviewers.contains(reviewer)) && !isUnderWay)
+            || ((resting[reviewer] != nil || !reviewers.contains(reviewer)) && !isUnderWay
+              && !plan.ofNoEnd.contains(reviewer))
         }
     }
   }

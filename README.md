@@ -194,7 +194,9 @@ and which goes with the run ("The temporary folder of a run", below).
   push that origin refuses for another reason closes nothing, and is refused with git's words.
 - `one-gate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
   in `plans/`, by each reviewer in turn that the machine's file gives in its list `reviewers` (`Reviewer` in
-  Sources/OneGate/PlanReview.swift says the keys of one), one review of a repository by a reviewer at a time. An entry's `at-once` is how
+  Sources/OneGate/Reviewer.swift says the keys of one, and `Agent` there those of one that reviews on this machine; one
+  with `given-to` has a command make its reviews elsewhere: "Reviews given to a command", below), one review of a
+  repository by a reviewer at a time. An entry's `at-once` is how
   many reviews of plans, of ranges and of parts of a path that reviewer has under way at the most in a run of `one-gate
   review waiting` (below); a command by hand is not counted in it. Each runs in a sandbox of its own, a unit of the
   user's systemd that holds of the machine the system's programs, the tools the file's `shown`
@@ -1793,6 +1795,55 @@ an answer, so it is for the program that asked each reviewer to note it, once th
 
 What the shared code would print of the variables that an entry's `environment` names, a missing one's name too, stands in
 no line of this command, as its lines go to another machine: they name the reviewer and that key.
+
+### Reviews given to a command
+
+A machine may look for what is due and leave the reviews themselves to others. An entry of `reviewers` with the key
+`given-to`, a list of words, has that command make each of its reviews, by `one-gate review waiting`, `plan` and `range`
+alike. The words are a program and what it takes, in which `{repository}` is the repository's name; after them stand those of
+the one review:
+
+```
+{ "name": "fake", "model": "a-model", "at-once": 2, "given-to": ["send-review", "{repository}"] }
+
+send-review kite one-gate review one --reviewer fake plan <commit>
+```
+
+It is started in the clone. Where it has the review made is its own matter: it runs the words from `one-gate` on in a clone of
+that repository on a machine of its choice, passes on what they print, and ends as they do, with the exit status of the table
+above. Of its own it has two more, which any such command is to use so, as by neither anything is known of the review:
+
+| exit status | what the command says by it |
+| --- | --- |
+| 3 | the command had no review started, as no machine could take it now |
+| 5 | the review was started, or may have been, and its end did not come back: it may go on where it is made |
+
+What a run makes of each status is said by `EndOfAGivenReview` in Sources/OneGate/TurnOfAReviewer.swift. By 3 and 5 the run
+does not fail, and the command is given nothing of that repository by that reviewer for `lookAgainAfter`
+(Sources/OneGate/ReviewWaiting.swift); a command by hand is refused by them, as nothing comes back to it. Any other status
+than those of the two tables, and a command that does not start, is a failure, after which the review is given to it again as
+after an error that came before a reviewer was started. A review that was ended by a signal where it is made is given again after as
+long. A status by which the review's end is on origin is taken for one that did not come there, where origin has none. The
+command has the review's own bound and `timeAroundAGivenReview` beside it, past which it is ended, as if by 5. A signal to
+the run ends the command, and waits for it; the review may go on where it is made, which the signal's last line says.
+
+What is due and in which order, how many are given out at once, one at a time of a repository, the start that is noted for a
+new reviewer and the wait after a spent quota are as with reviews that are made here. A range that asks nobody anything is
+noted here, by no command, and so is a spent quota of a plan, once each reviewer has answered. Each line that the command
+prints is said with the review's repository and reviewer before it, one longer than `bytesReadAtOnce`
+(Sources/OneGateSteps/BytesRead.swift) in pieces.
+
+- The machine that gives reviews out needs its clones with git's sign-in to origin and to the repository of findings, the
+  command, and its file with `findings` and such entries. Of an entry with `given-to` the other keys but `name`, `model` and
+  `at-once` are refused, as they are of the machine that reviews. Where no entry reviews here the file needs no `shown` and
+  no `memory`, and nothing is asked of systemd.
+- The machine that makes them needs all that `one-gate review one` does ("One review sent to a machine", above): a file with
+  an entry of the same `name` and `model` that reviews there, its program, its sign-in and its prompts, `shown` and
+  `memory`, and the program that `tell` names, as the points of a plan are told from there. One whose entry has `given-to`
+  itself makes none, and says so as one on which something is missing.
+
+A file may hold entries of both kinds. A plan's review that has a line on its commit already, as a failed one, is made by no
+command a second time, though `one-gate review plan` asks for it: that runs on the machine that makes the reviews.
 
 ### A commit, or a text to publish
 

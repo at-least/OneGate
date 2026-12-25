@@ -1,157 +1,5 @@
 import Foundation
 
-/// One of the reviewers that the machine's file gives in `reviewers`: an agent, run in a sandbox of its own for each
-/// review. What is one user's (its program, its words, its sign-in, the prompt, the program that tells a session) is the
-/// machine's to give, and this repository names none of it.
-struct Reviewer: Equatable {
-  /// Its name, which its notes' ref and their lines carry: `refs/notes/commit-review/<name>`.
-  let name: String
-  /// The model, which each note's line names, of no blank.
-  let model: String
-  /// The program on the machine, which its sandbox shows read-only by the reviewer's name.
-  let program: String
-  /// Its words, in which `{prompt}` is the prompt.
-  let words: [String]
-  /// Files under the home folder, copied into the reviewer's home before the review, a link's file in its place, and
-  /// deleted with it: its sign-in, which an agent writes anew by a rename that a mounted file refuses, and its
-  /// instructions, which the machine's own home holds as a link to another agent's.
-  let copied: [String]
-  /// The variables the reviewer is given, each by the name of the variable of one-gate's own environment its value is
-  /// read from, so that a sign-in given as a key stands in no file of the machine's and in no word of a command. For an
-  /// agent whose sign-in is renewed in use, a copy of which would end the machine's own.
-  let environment: [String: String]
-  /// Empty files made in the reviewer's home, which the agent looks for beside its sign-in.
-  let marks: [String]
-  /// The file of the own words of a plan's prompt; OneGate adds what is reviewed and how to answer.
-  let planPrompt: String
-  /// The file of the own words of a range's prompt.
-  let rangePrompt: String
-  /// Words of the reviewer's output that say its quota is spent.
-  let quotaSpent: String
-  /// The program that tells a repository's session: `{repository}` and `{message}` in its words.
-  let tell: [String]
-  /// How many of its reviews of ranges and plans a run of `one-gate review waiting` has under way at the most.
-  let atOnce: Int
-
-  static let wanted =
-    "{\"name\": \"<name>\", \"model\": \"<model>\", \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
-    + "\"{prompt}\"], \"copied\": [\"<path under the home>\", …], \"marks\": [\"<path under the home>\", …], "
-    + "\"environment\": {\"<variable>\": \"<the variable of one-gate's environment that holds it>\", …}, "
-    + "\"plan-prompt\": \"<absolute path>\", \"range-prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
-    + "\"{repository}\", \"{message}\"], \"at-once\": <how many reviews of ranges and plans it has under way at the most, "
-    + "from 1 on>}"
-
-  init(
-    name: String, model: String, program: String, words: [String], copied: [String],
-    marks: [String], environment: [String: String], planPrompt: String, rangePrompt: String,
-    quotaSpent: String, tell: [String], atOnce: Int
-  ) {
-    self.name = name
-    self.model = model
-    self.program = program
-    self.words = words
-    self.copied = copied
-    self.marks = marks
-    self.environment = environment
-    self.planPrompt = planPrompt
-    self.rangePrompt = rangePrompt
-    self.quotaSpent = quotaSpent
-    self.tell = tell
-    self.atOnce = atOnce
-  }
-
-  /// The `number`th of the list that `path` gives.
-  init(_ value: Any, number: Int, in path: String) throws {
-    let wanted = "write each of \"reviewers\" as \(Self.wanted) in \(path)"
-    guard let object = value as? [String: Any] else {
-      throw Refused("number \(number) of \(path)'s reviewers is no object: \(wanted)")
-    }
-    let which =
-      "\(path)'s reviewer " + (object["name"].flatMap { $0 as? String } ?? "number \(number)")
-    let keys = [
-      "name", "model", "program", "words", "copied", "marks", "environment", "plan-prompt",
-      "range-prompt", "quota-spent", "tell", "at-once",
-    ]
-    if let other = object.keys.sorted().first(where: { !keys.contains($0) }) {
-      throw Refused(
-        "\(which) has the key \(other), which one-gate review does not read: \(wanted)")
-    }
-    func text(_ key: String) throws -> String {
-      guard let given = object[key] as? String, !given.isEmpty else {
-        throw Refused("\(which) gives no \(key): \(wanted)")
-      }
-      return given
-    }
-    func texts(_ key: String) throws -> [String] {
-      guard let given = object[key] as? [String] else {
-        throw Refused("\(which) gives no \(key) as a list of words: \(wanted)")
-      }
-      return given
-    }
-    let name = try text("name")
-    let model = try text("model")
-    guard name.wholeMatch(of: /[a-z0-9-]+/) != nil, model.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil
-    else {
-      throw Refused(
-        "\(which) has the name \(name) and the model \(model): a name is of a-z, 0-9 and -, and a model of "
-          + "letters, digits, ., _ and -, as each stands as one word in a note's line")
-    }
-    let words = try texts("words")
-    let tell = try texts("tell")
-    guard words.contains("{prompt}") else {
-      throw Refused("\(which) has no {prompt} among its words: \(wanted)")
-    }
-    guard tell.contains("{repository}"), tell.contains("{message}") else {
-      throw Refused(
-        "\(which) has no {repository} and {message} among the words of tell: \(wanted)")
-    }
-    let inHome = try texts("copied") + texts("marks")
-    if let outside = inHome.first(where: {
-      $0.hasPrefix("/") || $0.split(separator: "/").contains("..")
-    }) {
-      throw Refused(
-        "\(which) names \(outside), which is no path under the home folder: \(wanted)")
-    }
-    guard let environment = object["environment"] as? [String: String] else {
-      throw Refused("\(which) gives no environment as an object of variables: \(wanted)")
-    }
-    func isAVariable(_ name: String) -> Bool { name.wholeMatch(of: /[A-Z_][A-Z0-9_]*/) != nil }
-    let givenTwice = ReviewSandbox.itsOwnVariables.filter { environment[$0] != nil }
-    guard givenTwice.isEmpty else {
-      throw Refused(
-        "\(which) has \(givenTwice.joined(separator: ", ")) in its environment, which each sandbox gives by itself: "
-          + "take it out there: \(wanted)")
-    }
-    guard environment.allSatisfy({ isAVariable($0.key) && isAVariable($0.value) }) else {
-      // not repeated, as a key written there in place of a name would be printed by every command that reads the file
-      throw Refused(
-        "\(which) has in its environment a word that is no variable's name, of A-Z, 0-9 and _: each value is read from "
-          + "the environment one-gate is started with, and stands in no file: \(wanted)")
-    }
-    guard let given = object["at-once"] else {
-      throw Refused("\(which) gives no at-once: \(wanted)")
-    }
-    // by the text JSON writes it as, since its true passes for the number 1
-    let written = String(
-      decoding: try JSONSerialization.data(withJSONObject: given, options: .fragmentsAllowed),
-      as: UTF8.self)
-    guard written.wholeMatch(of: /[1-9][0-9]*/) != nil, let atOnce = Int(written) else {
-      throw Refused(
-        "\(which) has the at-once \(written), which is no whole number from 1 on: \(wanted)")
-    }
-    self.init(
-      name: name, model: model, program: try text("program"), words: words,
-      copied: try texts("copied"), marks: try texts("marks"), environment: environment,
-      planPrompt: try text("plan-prompt"), rangePrompt: try text("range-prompt"),
-      quotaSpent: try text("quota-spent"), tell: tell, atOnce: atOnce)
-  }
-
-  /// The variables it is given with their values, from the environment one-gate was started with (`refuseWhatIsMissing`).
-  func values() -> [String: String] {
-    environment.mapValues { environmentOfTheGate[$0] ?? "" }
-  }
-}
-
 /// The paths that may hold secrets, which no reviewer is given, and the folders an agent takes a workspace's own rules
 /// from: left out of the tree a review reads. A folder ends in /.
 package let leftOutOfAReview = [
@@ -322,17 +170,22 @@ func reviewPlan(
   var unfinished = ReviewersThatDidNotFinish()
   unfinished.failed = try failing(of: reviewers, say: say) { reviewer in
     var stage = StageOfATurn.beforeTheReviewer
+    let had: TurnHad?
     do {
-      let answer = try answerOnAPlan(
-        plan, by: reviewer, shown: shown, home: home, .now, reaches: { stage = $0 }, say: say)
-      if let answer { answers.append((reviewer, answer)) }
+      had = try turnHad(
+        .plan(plan, .now), of: root, by: reviewer, shown: shown, home: home,
+        reaches: { stage = $0 }, say: say)
     } catch {
       answers.append((reviewer, stage == .noted ? .finished : .notNoted))
       throw error
     }
+    guard let had else { return }
+    // one whose end did not come here may have answered or not
+    answers.append((reviewer, had.end.answerOnAPlan ?? .notNoted))
+    if let why = had.failure { throw Refused(why) }
   }
   let ends = try noteWhatDidNotFinish(of: plan, answers, home: home, say: say)
-  try sayWhatTheGateDoes(with: plan, say: say)
+  try sayWhatTheGateDoes(with: plan, by: reviewers, say: say)
   unfinished.failed += ends.failed
   unfinished.quotaSpent = ends.quotaSpent
   return unfinished
@@ -374,32 +227,18 @@ enum PlanAsked {
 /// else one of the note; how far it came is told to `reaches`. nil, and said, where by the way it is `asked` for the
 /// reviewer's line on the commit leaves nothing to do.
 func answerOnAPlan(
-  _ plan: PlanToReview, by reviewer: Reviewer, shown: [String], home: String, _ asked: PlanAsked,
-  bound: Int = reviewBound, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
+  _ plan: PlanToReview, by reviewer: Reviewer, as agent: Agent, shown: [String], home: String,
+  _ asked: PlanAsked, bound: Int, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> AnswerOnAPlan? {
   try inTurn(of: reviewer, plan.repository, home: home, say: say) {
-    func isOfTheReviewer(_ line: String) -> Bool {
-      isOfAPlan(line) && line.hasPrefix("\(reviewer.name) ")
-    }
-    if asked != .now {
-      try fetchReviewNotes(repository: plan.root, bound: networkBound, say: say)
-      if let line = try reviewLines(of: plan.commit, repository: plan.root).first(
-        where: isOfTheReviewer)
-      {
-        say(
-          .passed(
-            "one-gate review: a line of \(reviewer.name) for the plan of \(plan.commit) stands already, so it is not "
-              + "reviewed again: \(line)"))
-        return nil
-      }
-    }
+    if asked != .now, try hasALine(plan, by: reviewer.name, say: say) { return nil }
     let answer = plan.answer(of: reviewer, home: home)
     /// Whether it was noted, which one that is `alone` is not where another machine's line stands by then.
     func note(_ end: ReviewEnd) throws -> Bool {
       reaches(.writing(isOfAReviewer: true))
       let isNoted = try OneGate.note(
         end, on: plan, by: reviewer, home: home, again: asked.command(of: plan, by: reviewer),
-        unless: asked == .alone ? isOfTheReviewer : { _ in false }, say: say)
+        unless: asked == .alone ? { isOfAPlan($0, by: reviewer.name) } : { _ in false }, say: say)
       if isNoted { reaches(.noted) }
       return isNoted
     }
@@ -419,7 +258,7 @@ func answerOnAPlan(
     reaches(.reviewing)
     do {
       end = try reviewed(
-        plan, by: reviewer, shown: shown, home: home, bound: bound, say: say)
+        plan, by: reviewer, as: agent, shown: shown, home: home, bound: bound, say: say)
     } catch {
       try refuseIfInterrupted()
       // the note is on origin, which may be public, and an error's words may name the machine's folders
@@ -435,13 +274,29 @@ func answerOnAPlan(
             "whether the review is noted is not known, as a signal ended that, and its points were not told: send "
             + "\(answer) to the session of \(plan.repository)")
       }
-      try tell(points, of: plan, by: reviewer, home: home, say: say)
+      try tell(points, of: plan, by: reviewer, as: agent, home: home, say: say)
       return .finished
     case .quotaSpent: return .quotaSpent
     case .failed(let why):
       return try failed(as: why, told: "\(why): read \(answer) and mend what it shows")
     }
   }
+}
+
+private func isOfAPlan(_ line: String, by reviewer: String) -> Bool {
+  isOfAPlan(line) && line.hasPrefix("\(reviewer) ")
+}
+
+/// Whether origin's notes, fetched for it, have a line of `reviewer` for the plan, which is said.
+func hasALine(_ plan: PlanToReview, by reviewer: String, say: (Line) -> Void) throws -> Bool {
+  try fetchReviewNotes(repository: plan.root, bound: networkBound, say: say)
+  let lines = try reviewLines(of: plan.commit, repository: plan.root)
+  guard let line = lines.first(where: { isOfAPlan($0, by: reviewer) }) else { return false }
+  say(
+    .passed(
+      "one-gate review: a line of \(reviewer) for the plan of \(plan.commit) stands already, so it is not "
+        + "reviewed again: \(line)"))
+  return true
 }
 
 /// The refusal of a run whose review of a plan failed, once that is noted.
@@ -490,8 +345,16 @@ func noteWhatDidNotFinish(
 }
 
 /// What the gate does with the work on each plan of the commit, which goes by the notes of the commit that added the
-/// plan, another one where this commit changes it.
-func sayWhatTheGateDoes(with plan: PlanToReview, say: (Line) -> Void) throws {
+/// plan, another one where this commit changes it. Of `reviewers`, those that the machine's file gives.
+func sayWhatTheGateDoes(
+  with plan: PlanToReview, by reviewers: [Reviewer], say: (Line) -> Void
+) throws {
+  let givenOut = reviewers.filter { $0.agent == nil }.map(\.name).joined(separator: ", ")
+  let exceptThose =
+    givenOut.isEmpty
+    ? ""
+    : ", but one by \(givenOut) that has a line on that commit already: this machine gives those to a command, by which none "
+      + "is made twice, so run it on the machine that makes them"
   try fetchReviewNotes(repository: plan.root, bound: networkBound, say: say)
   for path in plan.plans {
     let added = try commitThatAdded(path, inHistoryOf: plan.commit, repository: plan.root)
@@ -511,7 +374,7 @@ func sayWhatTheGateDoes(with plan: PlanToReview, say: (Line) -> Void) throws {
       say(
         .failed(
           "one-gate review: the gate holds the work on \(path) back, as no finished review is noted on \(short), which "
-            + "added it: once what is said above is mended, one-gate review plan \(added) has each reviewer review it"
+            + "added it: once what is said above is mended, one-gate review plan \(added) has each reviewer review it\(exceptThose)"
         ))
     }
   }
@@ -632,22 +495,29 @@ func refuseWhatIsMissing(for reviewers: [Reviewer], shown: [String], home: Strin
   try refuseProgramsThatNoSandboxHolds(for: reviewers, shown: shown)
 }
 
-/// Refuses what the machine's file names and is not on the machine as it is to be, by a look at each path alone.
+/// Refuses what the machine's file names and is not on the machine as it is to be, by a look at each path alone. Of one whose
+/// reviews are given to a command nothing is asked here, and of `shown` nothing where that is each of them.
 func refuseFilesThatAreMissing(for reviewers: [Reviewer], shown: [String], home: String) throws {
-  for reviewer in reviewers { try refuseWhatIsMissing(for: reviewer, home: home) }
-  try refuseShownThatAreMissing(shown)
+  for reviewer in reviewers {
+    guard let agent = reviewer.agent else { continue }
+    try refuseWhatIsMissing(for: agent, of: reviewer.name, home: home)
+  }
+  if reviewers.contains(where: { $0.agent != nil }) { try refuseShownThatAreMissing(shown) }
 }
 
 /// Refuses a machine on which no sandbox starts, or whose sandbox lacks a program that a reviewer's first line names, by one
-/// sandbox that is started for it.
+/// sandbox that is started for it, and none where none of them reviews here.
 func refuseProgramsThatNoSandboxHolds(for reviewers: [Reviewer], shown: [String]) throws {
-  let named = reviewers.map { ($0, programsNamedToRun(theScript: $0.program)) }
-  let missing = try programsNotInASandbox(Set(named.flatMap(\.1)).sorted(), shown: shown)
+  let named = reviewers.compactMap { reviewer in
+    reviewer.agent.map { (reviewer.name, $0.program, programsNamedToRun(theScript: $0.program)) }
+  }
+  guard !named.isEmpty else { return }
+  let missing = try programsNotInASandbox(Set(named.flatMap(\.2)).sorted(), shown: shown)
   // else each review by it would be noted as one that failed
-  for (reviewer, programs) in named {
+  for (reviewer, itsProgram, programs) in named {
     guard let program = programs.first(where: missing.contains) else { continue }
     throw Refused(
-      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the program \(reviewer.program), whose "
+      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer) the program \(itsProgram), whose "
         + "first line names \(program) to run it, which is not in a review's sandbox: install it, or where it stands "
         + "outside the system's own folders give its folder among \"shown\" in that file")
   }
@@ -670,45 +540,45 @@ func programsNamedToRun(theScript file: String) -> [String] {
 /// Refuses a reviewer whose program, prompts or copied files are no files on this machine, whose program may not be
 /// run, or whose variables one-gate was not started with, as systemd-run leaves out in silence a variable it is to pass
 /// on and does not find.
-private func refuseWhatIsMissing(for reviewer: Reviewer, home: String) throws {
-  let missing = reviewer.environment.values.sorted().filter {
+private func refuseWhatIsMissing(for agent: Agent, of reviewer: String, home: String) throws {
+  let missing = agent.environment.values.sorted().filter {
     (environmentOfTheGate[$0] ?? "").isEmpty
   }
   guard missing.isEmpty else {
     throw Refused(
-      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the variables "
+      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer) the variables "
         + "\(missing.joined(separator: " ")), which this command was not started with: start it with each in its "
         + "environment, by the program that keeps this machine's keys")
   }
-  for file in reviewer.copied where !FileManager.default.fileExists(atPath: "\(home)/\(file)") {
+  for file in agent.copied where !FileManager.default.fileExists(atPath: "\(home)/\(file)") {
     throw Refused(
-      "there is no \(home)/\(file), which the machine's file names for \(reviewer.name) to be copied: sign it in on "
+      "there is no \(home)/\(file), which the machine's file names for \(reviewer) to be copied: sign it in on "
         + "this machine first where it is its sign-in, else write the file")
   }
   for (key, path) in [
-    ("program", reviewer.program), ("plan-prompt", reviewer.planPrompt),
-    ("range-prompt", reviewer.rangePrompt),
+    ("program", agent.program), ("plan-prompt", agent.planPrompt),
+    ("range-prompt", agent.rangePrompt),
   ] {
     guard path.hasPrefix("/"), FileManager.default.isReadableFile(atPath: path), !isFolder(path)
     else {
       throw Refused(
-        "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the \(key) \(path), which is no file by its whole path "
+        "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer) the \(key) \(path), which is no file by its whole path "
           + "on this machine: write the path of the file")
     }
   }
   // else each review by it would be noted as one that failed
-  guard FileManager.default.isExecutableFile(atPath: reviewer.program) else {
+  guard FileManager.default.isExecutableFile(atPath: agent.program) else {
     throw Refused(
-      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer.name) the program \(reviewer.program), which "
-        + "this user may not run: \(typedInAShell(["chmod", "+x", reviewer.program])), or write the path of its program"
+      "the machine's file \(reviewFileInHome) gives the reviewer \(reviewer) the program \(agent.program), which "
+        + "this user may not run: \(typedInAShell(["chmod", "+x", agent.program])), or write the path of its program"
     )
   }
 }
 
 /// The plan reviewed by one reviewer, its answer kept.
 private func reviewed(
-  _ plan: PlanToReview, by reviewer: Reviewer, shown: [String], home: String, bound: Int,
-  say: (Line) -> Void
+  _ plan: PlanToReview, by reviewer: Reviewer, as agent: Agent, shown: [String], home: String,
+  bound: Int, say: (Line) -> Void
 ) throws -> ReviewEnd {
   let began = ContinuousClock.now
   say(
@@ -721,11 +591,11 @@ private func reviewed(
     try FileManager.default.createDirectory(atPath: tree, withIntermediateDirectories: true)
     try writeTreeForReview(of: plan.commit, in: plan.root, into: tree)
     let prompt = planPrompt(
-      own: try String(contentsOfFile: reviewer.planPrompt, encoding: .utf8),
+      own: try String(contentsOfFile: agent.planPrompt, encoding: .utf8),
       repository: plan.repository, commit: plan.commit, plans: plan.plans)
     let workdir = "/review/\(plan.repository)"
     let answer = try runReviewer(
-      reviewer, prompt: prompt, shown: shown,
+      reviewer.name, as: agent, prompt: prompt, shown: shown,
       mounts: [Mount(on: tree, at: workdir, readOnly: true)],
       workdir: workdir, pointsAre: .headings, bound: bound, home: home, folder: folder,
       say: say)
@@ -748,7 +618,9 @@ private func note(
   let line = planNoteLine(reviewer, commit: plan.commit, isFirst: plan.isFirst, end: end)
   let isNoted = try appendNote(
     [line], on: plan.commit, of: reviewer, in: plan.root, again: again,
-    answer: plan.answer(of: reviewer, home: home), unless: isAnothers, say: say)
+    // of one that a command had made the answer is on the machine that made it
+    answer: reviewer.agent.map { _ in plan.answer(of: reviewer, home: home) }, unless: isAnothers,
+    say: say)
   if isNoted {
     say(
       .passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(reviewer.name): \(line)"))
@@ -767,14 +639,14 @@ struct PointsNotTold: Error, CustomStringConvertible {
   let description: String
 }
 
-/// `message` told to the session of `repository` by the program that `reviewer` gives for it, whose name is answered. Where
+/// `message` told to the session of `repository` by the program that the file gives `agent` for it, whose name is answered. Where
 /// it did not take it, or may not have, that is thrown: `noted` is what the note says already, `what` the message is about,
 /// and `toSend` what is to be sent by hand.
 func tellTheSession(
-  of repository: String, _ message: String, by reviewer: Reviewer, noted: String, what: String,
+  of repository: String, _ message: String, by agent: Agent, noted: String, what: String,
   toSend: String
 ) throws -> String {
-  let words = reviewer.tell.map {
+  let words = agent.tell.map {
     $0 == "{repository}" ? repository : $0 == "{message}" ? message : $0
   }
   switch ToldASession(by: words, stoppingAfter: networkBound) {
@@ -797,7 +669,8 @@ func tellTheSession(
 /// The points of a finished review told to the repository's session: the answer, or of one past `toldOfAnAnswer` its
 /// beginning and the file that holds it whole.
 private func tell(
-  _ points: Int, of plan: PlanToReview, by reviewer: Reviewer, home: String, say: (Line) -> Void
+  _ points: Int, of plan: PlanToReview, by reviewer: Reviewer, as agent: Agent, home: String,
+  say: (Line) -> Void
 ) throws {
   guard points > 0 else {
     return say(.passed("one-gate review: \(reviewer.name) raised no point, so nobody is told"))
@@ -816,7 +689,7 @@ private func tell(
       : "Its answer:\n\n")
     + beginning.trimmingCharacters(in: .whitespacesAndNewlines)
   let program = try tellTheSession(
-    of: plan.repository, message, by: reviewer, noted: "the review", what: "its points",
+    of: plan.repository, message, by: agent, noted: "the review", what: "its points",
     toSend: answer)
   say(
     .passed(

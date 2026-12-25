@@ -370,7 +370,8 @@ struct ReviewersAnswer {
 /// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names. Where
 /// either is past `reviewersStreamBound` the review failed, and nothing of the two is read or kept.
 func runReviewer(
-  _ reviewer: Reviewer, prompt: String, shown: [String], mounts: [Mount], workdir: String,
+  _ reviewer: String, as agent: Agent, prompt: String, shown: [String], mounts: [Mount],
+  workdir: String,
   pointsAre place: PointsOfAReview, bound: Int, home: String, folder: String, say: (Line) -> Void
 ) throws -> ReviewersAnswer {
   let reviewersHome = "\(folder)/home"
@@ -388,27 +389,27 @@ func runReviewer(
   func resolved(_ path: String) -> String {
     URL(fileURLWithPath: path).resolvingSymlinksInPath().path
   }
-  for file in reviewer.copied {
+  for file in agent.copied {
     try FileManager.default.copyItem(atPath: resolved("\(home)/\(file)"), toPath: try placed(file))
   }
-  for mark in reviewer.marks { try Data().write(to: URL(fileURLWithPath: try placed(mark))) }
+  for mark in agent.marks { try Data().write(to: URL(fileURLWithPath: try placed(mark))) }
   let programs = "/review/bin"
   let sandbox = ReviewSandbox(
     unit: try unitOfAReview(), home: home,
     mounts: [
       Mount(on: temporary, at: "/tmp", readOnly: false),
       Mount(on: reviewersHome, at: home, readOnly: false),
-      Mount(on: resolved(reviewer.program), at: "\(programs)/\(reviewer.name)", readOnly: true),
+      Mount(on: resolved(agent.program), at: "\(programs)/\(reviewer)", readOnly: true),
     ] + mounts + (try shownMounts(shown)),
     workdir: workdir, path: "\(programs):\(environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet)",
-    variables: reviewer.environment.keys.sorted(), ofTheManager: try variablesOfTheManager(),
+    variables: agent.environment.keys.sorted(), ofTheManager: try variablesOfTheManager(),
     bound: bound + 60)
   let words = try sandbox.words(
-    [reviewer.name] + reviewer.words.map { $0 == "{prompt}" ? prompt : $0 })
-  let values = reviewer.values()
+    [reviewer] + agent.words.map { $0 == "{prompt}" ? prompt : $0 })
+  let values = agent.values()
   say(
     .passed(
-      "one-gate review: \(reviewer.name) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
+      "one-gate review: \(reviewer) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
     ))
   let (ended, output, errors): (End, String, String)
   do {
@@ -438,7 +439,7 @@ func runReviewer(
     return ReviewersAnswer(keepingNothingAs: why)
   }
   return ReviewersAnswer(
-    ended, output: output, errors: errors, quotaSpent: reviewer.quotaSpent, pointsAre: place)
+    ended, output: output, errors: errors, quotaSpent: agent.quotaSpent, pointsAre: place)
 }
 
 /// The most bytes of each of a reviewer's two streams that are read, as each is held whole in memory and nothing else bounds

@@ -16,6 +16,8 @@ struct TimesOfARun: Sendable {
   var ofAPlan = reviewBound
   /// Of a range, and of a part of a path.
   var ofARange = rangeReviewBound
+  /// What the command that a review is given to has beside the review's own bound.
+  var aroundAGivenReview = timeAroundAGivenReview
   var untilTheNextLook = lookAgainAfter
   var afterAnError = RestsAfterAnError()
 }
@@ -31,6 +33,9 @@ struct TimesOfARun: Sendable {
 /// and the run ends refused with it once what is under way has ended. Nor does anything begin where the program's own file is
 /// another version by then, or where the file gives another `memory`: the run says so and ends well, and the timer starts the
 /// next one, which has the new version, or sets that bound.
+///
+/// The reviews of a reviewer whose entry has `given-to` are made by no thread of the run: each has that command make it, and
+/// waits for its end (`turnHad`). All else is as with one that reviews here.
 ///
 /// A clone `whyNothingIsReviewed` names a reason for is passed over before anything of it is fetched, and said. A clone that
 /// cannot be looked at, or a review that fails, is said and the rest go on; it ends refused where any did. After a signal
@@ -199,12 +204,14 @@ private struct RunOfReviews {
       }
       let file = try ReviewMachineFile(home: home)
       _ = try file.givenReviewers()
-      if let now = file.memory, let before = given.machine.memory, now.bytes != before.bytes {
+      let before = given.machine.memoryOfTheReviewsHere
+      if let now = file.memoryOfTheReviewsHere, now.bytes != before?.bytes {
         stops = .leftToTheNextRun
         return say(
           .passed(
             "one-gate review: the \"memory\" of the machine's file \(reviewFileInHome) is \(now.written) now, and this run "
-              + "began with \(before.written), so \(ending): the next run sets it"))
+              + "began with \(before?.written ?? "none, as no reviewer reviewed here"), so \(ending): the next run sets it"
+          ))
       }
       given = try readAnew(file, given)
       for reviewer in given.reviewers {
@@ -338,7 +345,7 @@ private struct RunOfReviews {
     switch end {
     case .failed, .notBegun, .notNoted, .failedOnceNoted:
       fails("\(turn.clone) by \(turn.pair.reviewer)")
-    case .done, .quotaSpent, .answered: break
+    case .done, .quotaSpent, .answered, .noEndCame: break
     }
   }
 
@@ -360,7 +367,7 @@ private struct RunOfReviews {
         let unfinished = try noteWhatDidNotFinish(of: toReview, answers, home: home, say: say)
         for name in unfinished.failed { fails("\(plan.clone) by \(name)") }
         notNoted = unfinished.notNoted
-        try sayWhatTheGateDoes(with: toReview, say: say)
+        try sayWhatTheGateDoes(with: toReview, by: given.reviewers, say: say)
       } catch {
         // a signal's own line says what it ended
         if isInterrupted { return }
@@ -390,53 +397,52 @@ extension ReviewTurn {
     by reviewer: Reviewer, shown: [String], findings: String, home: String, times: TimesOfARun,
     dueAt now: Date, say: (Line) -> Void
   ) -> EndOfATurn {
-    func failed(_ why: String) -> EndOfATurn {
-      say(.failed("one-gate review: \(why)"))
-      return .failed
-    }
     var stage = StageOfATurn.beforeTheReviewer
     do {
-      switch kind {
-      case .plan(let commit):
-        let plan = try PlanToReview(commit, in: clone, of: pair.repository)
-        let answer = try answerOnAPlan(
-          plan, by: reviewer, shown: shown, home: home, .unlessNoted,
-          bound: times.ofAPlan, reaches: { stage = $0 }, say: say)
-        return .answered(answer ?? .finished)
-      case .range, .rangeOfNoReviewer:
-        let turn = try reviewRange(
-          of: clone, by: reviewer, shown: shown, findings: findings, home: home, .next(dueAt: now),
-          startsAReviewer: kind == .range, bound: times.ofARange, reaches: { stage = $0 }, say: say)
-        if let why = refusal(ofAFailureOf: turn) { return failed(why) }
-        return turn?.end ?? .done
-      case .part:
-        let turn = try readNextPart(
-          of: clone, by: reviewer, shown: shown, findings: findings, home: home, .due(at: now),
-          bound: times.ofARange, reaches: { stage = $0 }, say: say)
-        if let why = refusal(ofAFailureOf: turn) { return failed(why) }
-        return turn?.endOfTheTurn ?? .done
+      let asked: TurnAsked =
+        switch kind {
+        case .plan(let commit):
+          .plan(try PlanToReview(commit, in: clone, of: pair.repository), .unlessNoted)
+        case .range, .rangeOfNoReviewer:
+          .range(.next(dueAt: now), findings: findings, startsAReviewer: kind == .range)
+        case .part: .part(.due(at: now), findings: findings)
+        }
+      let had = try turnHad(
+        asked, of: clone, by: reviewer, shown: shown, home: home, times: times,
+        reaches: { stage = $0 }, say: say)
+      guard let had else { return .done }
+      if let why = had.failure {
+        say(
+          .failed("one-gate review: \(why)\(said(ofWhatFollows: had.end, by: times.afterAnError))"))
       }
+      return had.end
     } catch {
+      let end = stage.endByAnError
+      let known = end == .notBegun ? "; no reviewer was started" : ""
       // after a signal the points that were not told are said too, as nothing else tells anyone to send them
       if !isInterrupted || error is PointsNotTold {
         say(
-          .failed("one-gate review: \(error)\(said(ofWhatFollows: stage, by: times.afterAnError))"))
+          .failed(
+            "one-gate review: \(error)\(known)\(said(ofWhatFollows: end, by: times.afterAnError))"))
       }
-      return stage.endByAnError
+      return end
     }
   }
 
-  private func said(ofWhatFollows stage: StageOfATurn, by rests: RestsAfterAnError) -> String {
-    let what: String
-    let rest: TimeInterval
-    switch stage {
-    case .beforeTheReviewer, .writing(isOfAReviewer: false):
-      (what, rest) = ("no reviewer was started", rests.ofNoReview)
-    case .reviewing, .writing(isOfAReviewer: true):
-      (what, rest) = ("the review's end is not on origin", rests.ofALostEnd)
-    case .noted: return "; its end is on origin, so it is not made again"
+  private func said(ofWhatFollows end: EndOfATurn, by rests: RestsAfterAnError) -> String {
+    func again(in rest: TimeInterval) -> String {
+      "it is tried again in \(Int(rest / 60)) minutes, or by the next run where that begins before"
     }
     return
-      "; \(what), so it is tried again in \(Int(rest / 60)) minutes, or by the next run where that begins before"
+      switch end
+    {
+    case .notBegun: ", so \(again(in: rests.ofNoReview))"
+    case .notNoted: "; the review's end is not on origin, so \(again(in: rests.ofALostEnd))"
+    case .noEndCame:
+      "; the command is given nothing of \(pair.repository) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, or "
+        + "until the next run where that begins before"
+    case .failedOnceNoted: "; its end is on origin, so it is not made again"
+    case .done, .failed, .quotaSpent, .answered: ""
+    }
   }
 }

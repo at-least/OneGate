@@ -477,10 +477,11 @@ if place == "asks-why-simctl-hangs" {
   }
 #endif
 /// One that runs no program of its own, as the stand-ins of a test take its place.
-let reviewer = Reviewer(
-  name: "fake", model: "a-model", program: "/bin/sh", words: ["{prompt}"], copied: [], marks: [],
-  environment: [:], planPrompt: "/p", rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"],
-  atOnce: 1)
+let agent = Agent(
+  program: "/bin/sh", words: ["{prompt}"], copied: [], environment: [:], marks: [],
+  planPrompt: "/p",
+  rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"])
+let reviewer = Reviewer(name: "fake", model: "a-model", atOnce: 1, madeBy: .agent(agent))
 if place == "asks-docker" {
   // for its cgroup driver, as a run does before it makes its container, but gives it the seconds of the word after
   let word = CommandLine.arguments.dropFirst(2).first ?? ""
@@ -527,7 +528,7 @@ if place == "review" {
       let answered = exitOnError {
         try withAReviewsFolder(home: NSHomeDirectory(), say: say) { folder in
           let answer = try runReviewer(
-            reviewer, prompt: "", shown: [], mounts: [], workdir: "/",
+            reviewer.name, as: agent, prompt: "", shown: [], mounts: [], workdir: "/",
             pointsAre: .files, bound: 900,
             home: NSHomeDirectory(), folder: folder, say: say)
           say(.passed("the reviewer answered"))
@@ -541,26 +542,55 @@ if place == "review" {
     })
 }
 if place == "reviews-waiting" {
-  // one-gate review waiting for the clones of the folder given, each review ended after so many seconds, and the clones looked
-  // at again after so many; what an error ended before a reviewer was started waits for so many too, where a third is given
+  // one-gate review waiting for the clones of the folder given, each review ended after so many seconds, one that a command is
+  // given too, and the clones looked at again after so many; what an error ended before a reviewer was started waits for so
+  // many too, where a third is given, what a command gave no end of, where a fourth is, and the seconds that a command has
+  // beside the review's own, 0 where no fifth is
   let words = Array(CommandLine.arguments.dropFirst(2))
   exit(
     saidWhenSignalled {
       exitOnError {
-        guard [3, 4].contains(words.count), let bound = Int(words[1]), let next = Int(words[2])
+        guard (3...6).contains(words.count), let bound = Int(words[1]), let next = Int(words[2])
         else {
-          throw Refused("reviews-waiting takes <folder of clones> <seconds> <seconds> [<seconds>]")
+          throw Refused(
+            "reviews-waiting takes <folder of clones> <seconds> <seconds> [<seconds> [<seconds> [<seconds>]]]"
+          )
         }
-        var times = TimesOfARun(ofAPlan: bound, ofARange: bound, untilTheNextLook: next)
-        if words.count == 4 {
-          guard let rest = TimeInterval(words[3]) else {
-            throw Refused("\(words[3]) is no seconds")
-          }
-          times.afterAnError.ofNoReview = rest
+        var times = TimesOfARun(
+          ofAPlan: bound, ofARange: bound, aroundAGivenReview: 0, untilTheNextLook: next)
+        let rests = try words.dropFirst(3).map {
+          guard let rest = TimeInterval($0) else { throw Refused("\($0) is no seconds") }
+          return rest
         }
+        if let rest = rests.first { times.afterAnError.ofNoReview = rest }
+        if rests.count > 1 { times.afterAnError.ofNoEnd = rests[1] }
+        if rests.count > 2 { times.aroundAGivenReview = Int(rests[2]) }
         try reviewWaiting(
           [words[0]], from: words[0], home: NSHomeDirectory(), times: times, say: say)
       }
+      return 0
+    })
+}
+if place == "passed-on" {
+  // what a program prints, asked to end after so many seconds and killed so many later: how many lines and bytes came, how it
+  // ended, and the most memory this process has held by then
+  exit(
+    saidWhenSignalled {
+      let words = Array(CommandLine.arguments.dropFirst(2))
+      var (lines, bytes) = (0, 0)
+      let end = exitOnError {
+        guard words.count > 2, let bound = Int(words[0]), let grace = Int(words[1]) else {
+          throw Refused("passed-on takes <seconds> <seconds> <program> [<word>]…")
+        }
+        return try passingOn(
+          whatIsPrintedBy: Array(words.dropFirst(2)), in: "/", stoppingAfter: bound,
+          endingWithin: grace, begun: {},
+          take: {
+            lines += 1
+            bytes += $0.utf8.count
+          })
+      }
+      print("\(end): \(lines) lines of \(bytes) bytes, held at most \(mostMemoryHeld())")
       return 0
     })
 }

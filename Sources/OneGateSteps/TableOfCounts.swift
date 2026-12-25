@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "e93881cbfcf184e8fed56deb72bd5e924c172c9c501748db02e269360d5a1357"
+package let hashOfWhatRunsAStep = "5efcf5df39a34a5663ac9f3dcbfa1276df23f1336caff483614066e0c4e88cd1"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "e93881cb: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "5efcf5df: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -122,4 +122,5 @@ package let whyNoOtherCountIsRaised =
   + "a file that is there and is not read is an error, or is said, where it was taken for none: a crash report's date and the folder of them, for which the count of \"xcodebuild-test\" is raised, and else what judges no step (the kills for memory, a hung test's program and its stacks, a simulator's hold, the file that tells a gate's place) or a file that git lists, which a step that reads it fails at itself; "
   + "a Gradle run whose tests did not all pass is refused as before, and is told with its skipped tests apart, how many failures are left out and its reports; "
   + "refusals of a lock, of the limit of open files and of a folder that stays name what to look at; "
-  + "the names in a folder are asked of the system and not of Foundation, which on macOS says by no errno that a folder is not there: a Mac with no folder of crash reports holds none, as before, and no run is refused for it"
+  + "the names in a folder are asked of the system and not of Foundation, which on macOS says by no errno that a folder is not there: a Mac with no folder of crash reports holds none, as before, and no run is refused for it; "
+  + "the lines that a program prints may be passed on as they come, and its end asked for without a wait, which only the reviews do; the pipe of a list is made by a function that both use, and the list is read as before"

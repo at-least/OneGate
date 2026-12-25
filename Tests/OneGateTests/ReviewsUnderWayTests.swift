@@ -214,6 +214,100 @@ extension ReviewsUnderWay {
       == [turn("y", .range)])
 }
 
+/// A command that gave no end of a review is given nothing of that repository by that reviewer until its pause is over, whatever
+/// waits there; the rest goes on, and the other reviewer has the same repository. It fails nothing, and answers no plan.
+@Test func aCommandThatGaveNoEndIsLeftAloneWithTheRepositoryForItsPause() {
+  let plan = ReviewTurn.Kind.plan(commit: "a")
+  let all = [
+    waits("x", plans: ["a", "b"], range: 10), waits("y", range: 20),
+    waits("x", for: "other", plans: ["a"]),
+  ]
+  let both = places(3) + places(1, of: "other")
+  let pause = TimeInterval(lookAgainAfter)
+  for kind in [ReviewTurn.Kind.range, .part, plan] {
+    let own = turn("x", kind)
+    var run = ReviewsUnderWay()
+    run.see(all)
+    run.begin(own)
+    run.end(own, as: .noEndCame, at: time(25))
+    let ofTheOther = turn("x", plan, by: "other")
+    #expect(
+      run.whatBegins(of: all, places: both, at: time(24 + pause))
+        == [turn("y", .range), ofTheOther], "\(kind)")
+    #expect(
+      run.whatBegins(of: [all[0]], places: places(1), at: time(25 + pause)) == [turn("x", plan)],
+      "\(kind)")
+    #expect(run.plansLeftUnnoted() == [], "\(kind)")
+    let until = reviewTimeFormat().string(from: time(25 + pause))
+    #expect(
+      run.howFarBehind(places(1)[0], waiting: [], at: time(25))
+        == "fake is behind by nothing; 1 repositories wait as the command that a review was given to gave no end of it, which "
+        + "was said as it came, until \(until) at the latest, or for the next run where that begins before",
+      "\(kind)")
+    // the plan is still to be answered by it: what the other did not finish waits
+    run.begin(ofTheOther)
+    run.end(ofTheOther, as: .answered(.quotaSpent), at: time(26))
+    #expect(run.plansAnswered(by: ["fake", "other"]) == [], "\(kind)")
+  }
+}
+
+/// A reviewer whose review of a plan was given out and gave no end is waited for, though its quota is found spent by another
+/// review or the file gives it no more: its review may go on. Once it is begun again it is as any other's.
+@Test func whatMayGoOnHoldsTheNoteOfAPlanBackThoughItsReviewerRests() {
+  let plan = ReviewTurn.Kind.plan(commit: "a")
+  let (own, others, another) = (
+    turn("x", plan), turn("x", plan, by: "other"), turn("y", .range, by: "other")
+  )
+  for (end, isWaitedFor) in [(EndOfATurn.noEndCame, true), (.notBegun, false)] {
+    var run = ReviewsUnderWay()
+    run.see([waits("x", plans: ["a"]), waits("x", for: "other", plans: ["a"])])
+    for one in [own, others, another] { run.begin(one) }
+    run.end(own, as: .quotaSpent, at: time(25))
+    run.end(another, as: .quotaSpent, at: time(26))
+    run.end(others, as: end, at: time(27))
+    for reviewers in [["fake", "other"], ["fake"]] {
+      #expect(run.plansAnswered(by: reviewers).isEmpty == isWaitedFor, "\(end) \(reviewers)")
+    }
+    run.begin(others)
+    run.end(others, as: .done, at: time(28))
+    #expect(run.plansAnswered(by: ["fake", "other"]).count == 1, "\(end)")
+  }
+}
+
+/// The review that asks whether the quota is back gave no end: the next one asks, and alone. One that did says that it is.
+@Test func aReviewOfNoKnownEndSaysNothingOfTheQuotaThatItTries() {
+  let waiting = [waits("x", range: 10), waits("y", range: 20), waits("z", range: 30)]
+  let (own, tried) = (turn("w", .range), turn("x", .range))
+  for (end, begun) in [
+    (EndOfATurn.noEndCame, [turn("y", .range)]), (.failed, [tried, turn("y", .range)]),
+  ] {
+    var run = ReviewsUnderWay([own])
+    run.end(own, as: .quotaSpent, at: time(25))
+    run.begin(tried)
+    run.end(tried, as: end, at: time(26 + quotaRest))
+    #expect(
+      run.whatBegins(of: waiting, places: places(2), at: time(27 + quotaRest)) == begun, "\(end)")
+  }
+}
+
+/// What a command said of a plan's review is an answer where the review has an end on origin, or a spent quota, which alone is
+/// noted here: a failure that is noted there is not noted a second time.
+@Test(
+  arguments: [
+    (EndOfATurn.done, AnswerOnAPlan.finished), (.failed, .finished), (.failedOnceNoted, .finished),
+    (.quotaSpent, .quotaSpent), (.notNoted, .notNoted), (.notBegun, .notNoted), (.noEndCame, nil),
+  ] as [(EndOfATurn, AnswerOnAPlan?)])
+func anEndThatACommandGaveIsAnAnswerOnAPlan(end: EndOfATurn, answer: AnswerOnAPlan?) throws {
+  let own = turn("x", .plan(commit: "a"))
+  var run = ReviewsUnderWay()
+  run.see([waits("x", plans: ["a"])])
+  run.begin(own)
+  run.end(own, as: end, at: time(25))
+  #expect(run.plans.map { $0.answers["fake"] } == [answer])
+  #expect(
+    run.plansLeftUnnoted().map(\.leftToNote) == (end == .quotaSpent ? [["fake": .quotaSpent]] : []))
+}
+
 /// An answer on a plan that was to be noted with the others' and could not be is asked for again: after a day where the
 /// review failed, and after an hour where a spent quota was all of it. The other reviewer waits for that one's new answer.
 @Test func anAnswerThatCouldNotBeNotedIsAskedForAgain() throws {

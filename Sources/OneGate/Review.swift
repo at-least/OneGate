@@ -555,16 +555,16 @@ struct ReviewMachineFile {
   /// The files and folders of the machine's own tools, by their whole paths, that a review's sandbox shows read-only
   /// where they stand, beside the system's own (`ReviewSandbox`). None of them may hold a key, as each reviewer reads it.
   let shown: [String]
-  /// The most that all reviews of the machine may take together, given wherever there are reviewers.
+  /// The most that all reviews of the machine may take together, given wherever one of the reviewers reviews here.
   let memory: MemoryOfReviews?
 
   static let findingsWanted =
     "\"findings\": \"<the git address of the private repository of findings>\""
 
   private static func wanted(at path: String) -> String {
-    "write \(path) as a JSON object of \(findingsWanted), and on a machine that reviews "
-      + "\"reviewers\": [\(Reviewer.wanted), …], \(MemoryOfReviews.wanted) and \"shown\": [\"<whole path of the machine's tools that a review may "
-      + "run>\", …]"
+    "write \(path) as a JSON object of \(findingsWanted), on a machine that reviews or gives reviews to a command "
+      + "\"reviewers\": [\(Reviewer.wanted), …], and where one of them reviews on this machine \(MemoryOfReviews.wanted) "
+      + "and \"shown\": [\"<whole path of the machine's tools that a review may run>\", …]"
   }
 
   /// The file as it is written under `home`, which is refused where it is not there or cannot be read.
@@ -635,12 +635,13 @@ struct ReviewMachineFile {
       throw Refused("\(path)'s shown is no list of whole paths: \(wanted)")
     }
     self.shown = shown
-    guard reviewers.isEmpty || object["shown"] != nil else {
+    let noneReviewsHere = reviewers.allSatisfy { $0.agent == nil }
+    guard noneReviewsHere || object["shown"] != nil else {
       throw Refused(
         "\(path) gives reviewers and no shown, the machine's tools a review may run, [] for none: \(wanted)"
       )
     }
-    guard reviewers.isEmpty || object["memory"] != nil else {
+    guard noneReviewsHere || object["memory"] != nil else {
       throw Refused(
         "\(path) gives reviewers and no memory, the most that all reviews of the machine may take together: write "
           + "\(MemoryOfReviews.wanted) beside \"reviewers\"")
@@ -666,10 +667,19 @@ struct ReviewMachineFile {
     return findings
   }
 
-  /// The reviewers, once the memory of all their reviews has its bound, as each command that starts one asks for them here.
+  /// The bound of the reviews of this machine, nil where none is made here.
+  var memoryOfTheReviewsHere: MemoryOfReviews? {
+    reviewers.contains { $0.agent != nil } ? memory : nil
+  }
+
+  /// Sets that bound, as each command that starts a reviewer does first.
+  func boundTheReviewsHere() throws {
+    if let memory = memoryOfTheReviewsHere { try boundTheReviews(to: memory) }
+  }
+
   func reviewersWithinTheMemory() throws -> [Reviewer] {
     let reviewers = try givenReviewers()
-    if let memory { try boundTheReviews(to: memory) }
+    try boundTheReviewsHere()
     return reviewers
   }
 
@@ -677,7 +687,7 @@ struct ReviewMachineFile {
     guard !reviewers.isEmpty else {
       throw Refused(
         "\(path) gives no reviewers, so this machine reviews nothing: write \"reviewers\": [\(Reviewer.wanted), …] in "
-          + "it, on a Linux machine where each is signed in")
+          + "it, each that reviews here on a Linux machine where it is signed in")
     }
     return reviewers
   }

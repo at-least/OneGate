@@ -23,7 +23,7 @@ struct NamedReview: Equatable {
   let kind: Kind
 
   /// `range <A>[,<A>…]..<B>`, `plan <commit>` or `part <path> <commit> <i>-of-<k>`, a word each.
-  private var words: [String] {
+  private var itsWords: [String] {
     switch kind {
     case .plan(let commit): ["plan", commit]
     case .range(let range): ["range", range.words]
@@ -33,12 +33,13 @@ struct NamedReview: Equatable {
   }
 
   /// `the plan 0123…cdef by fake`, as the lines of a run name what it is of.
-  var said: String { "the \(words.joined(separator: " ")) by \(reviewer)" }
+  var said: String { "the \(itsWords.joined(separator: " ")) by \(reviewer)" }
 
-  /// The command that makes it, as it is typed in a shell.
-  var command: String {
-    typedInAShell(["one-gate", "review", oneReview, byAReviewer, reviewer] + words)
-  }
+  /// The words of the command that makes it.
+  var words: [String] { ["one-gate", "review", oneReview, byAReviewer, reviewer] + itsWords }
+
+  /// The same as they are typed in a shell.
+  var command: String { typedInAShell(words) }
 
   init(reviewer: String, kind: Kind) {
     self.reviewer = reviewer
@@ -150,6 +151,8 @@ enum EndOfOneReview: CaseIterable {
       case .notBegun: .noReviewerStarted
       case .notNoted, .answered(.notNoted): .notOnOrigin
       case .failedOnceNoted: .notToldAll
+      // of a review that is given to a command, which this one gives none to
+      case .noEndCame: .noReviewerStarted
       }
   }
 
@@ -171,9 +174,10 @@ private struct VariablesWithheld {
   init() {}
 
   init(of reviewers: [Reviewer]) {
-    names = Set(reviewers.flatMap { $0.environment.flatMap { [$0.key, $0.value] } })
+    let agents = reviewers.compactMap(\.agent)
+    names = Set(agents.flatMap { $0.environment.flatMap { [$0.key, $0.value] } })
     // the longest first, as one may hold another
-    values = Set(reviewers.flatMap { $0.values().values }).filter { !$0.isEmpty }
+    values = Set(agents.flatMap { $0.values().values }).filter { !$0.isEmpty }
       .sorted { $0.count > $1.count }
   }
 
@@ -246,12 +250,18 @@ func reviewOne(_ words: [String], in folder: String, home: String, say: (Line) -
       return ended(.refused, as: error)
     }
     withheld = VariablesWithheld(of: machine.reviewers)
-    let given = try machine.reviewersWithinTheMemory()
+    let given = try machine.givenReviewers()
     guard let reviewer = given.first(where: { $0.name == review.reviewer }) else {
       throw Refused(
         "\(file.path) gives no reviewer \(review.reviewer), but \(given.map(\.name).joined(separator: ", ")): name one of "
           + "those, or give it there, on a machine where it is signed in")
     }
+    guard reviewer.agent != nil else {
+      throw Refused(
+        "\(file.path) gives the reviews of \(reviewer.name) to a command, by its \"\(Reviewer.givenTo)\", and would give this "
+          + "one on for ever: send it to a machine whose file has \(reviewer.name) review there")
+    }
+    try machine.boundTheReviewsHere()
     return ended(
       try during(review.said) {
         try review.made(
@@ -271,38 +281,25 @@ extension NamedReview {
     let clone = try Repository(holding: folder).root
     let shown = machine.shown
     try refuseWhatIsMissing(for: [reviewer], shown: shown, home: home)
-    func failed(_ why: String) -> EndOfOneReview {
-      say(.failed("one-gate review: \(why)"))
-      return .failed
-    }
+    let turn: TurnAsked
     switch kind {
     case .plan(let commit):
       let repository = try reviewedName(of: clone)
       try fetchForReviews(clone, say: say)
-      let plan: PlanToReview
-      do { plan = try PlanToReview(commit, in: clone, of: repository) } catch let none
-        as NoPlanToReview
+      do { turn = .plan(try PlanToReview(commit, in: clone, of: repository), .alone) } catch let
+        none as NoPlanToReview
       {
         say(.failed("one-gate review: \(none)"))
         return if case .notOnOrigin = none { .noLongerToBeMade } else { .refused }
       }
-      let answer = try answerOnAPlan(
-        plan, by: reviewer, shown: shown, home: home, .alone, reaches: reaches, say: say)
-      if case .failed(_, let told)? = answer { return failed(refusal(ofAFailedPlan: told)) }
-      return EndOfOneReview(answer.map(EndOfATurn.answered))
     case .range(let range):
-      let turn = try reviewRange(
-        of: clone, by: reviewer, shown: shown, findings: machine.findingsOrigin(), home: home,
-        .named(range), reaches: reaches, say: say)
-      if let why = refusal(ofAFailureOf: turn) { return failed(why) }
-      return EndOfOneReview(turn?.end)
-    case .part(let part):
-      let turn = try readNextPart(
-        of: clone, by: reviewer, shown: shown, findings: machine.findingsOrigin(), home: home,
-        .named(part), reaches: reaches, say: say)
-      if let why = refusal(ofAFailureOf: turn) { return failed(why) }
-      return EndOfOneReview(turn?.endOfTheTurn)
+      turn = .range(.named(range), findings: try machine.findingsOrigin(), startsAReviewer: true)
+    case .part(let part): turn = .part(.named(part), findings: try machine.findingsOrigin())
     }
+    let had = try turnHad(
+      turn, of: clone, by: reviewer, shown: shown, home: home, reaches: reaches, say: say)
+    if let why = had?.failure { say(.failed("one-gate review: \(why)")) }
+    return EndOfOneReview(had?.end)
   }
 }
 

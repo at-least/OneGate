@@ -1,0 +1,186 @@
+import Foundation
+
+/// One of the reviewers that the machine's file gives in `reviewers`: what its notes name it by, how much it has under way
+/// at once, and what makes its reviews.
+struct Reviewer: Equatable {
+  /// What makes a reviewer's reviews.
+  enum MadeBy: Equatable {
+    /// An agent, on this machine.
+    case agent(Agent)
+    /// The start of a command, a program and its words, in which `{repository}` is the repository's name: it is given the
+    /// words of `one-gate review one` for each review (`NamedReview`), and where it has that made is its own matter.
+    case command([String])
+  }
+
+  /// Its name, which its notes' ref and their lines carry: `refs/notes/commit-review/<name>`.
+  let name: String
+  /// The model, which each note's line names, of no blank.
+  let model: String
+  /// How many of its reviews of ranges and plans a run of `one-gate review waiting` has under way at the most.
+  let atOnce: Int
+  let madeBy: MadeBy
+
+  /// The agent of one that reviews on this machine, nil for one whose reviews are given to a command.
+  var agent: Agent? {
+    guard case .agent(let agent) = madeBy else { return nil }
+    return agent
+  }
+}
+
+/// What reviews on this machine, run in a sandbox of its own for each review. What is one user's (its program, its words, its
+/// sign-in, the prompt, the program that tells a session) is the machine's to give, and this repository names none of it.
+struct Agent: Equatable {
+  /// The program on the machine, which its sandbox shows read-only by the reviewer's name.
+  let program: String
+  /// Its words, in which `{prompt}` is the prompt.
+  let words: [String]
+  /// Files under the home folder, copied into the reviewer's home before the review, a link's file in its place, and
+  /// deleted with it: its sign-in, which an agent writes anew by a rename that a mounted file refuses, and its
+  /// instructions, which the machine's own home holds as a link to another agent's.
+  let copied: [String]
+  /// The variables the reviewer is given, each by the name of the variable of one-gate's own environment its value is
+  /// read from, so that a sign-in given as a key stands in no file of the machine's and in no word of a command. For an
+  /// agent whose sign-in is renewed in use, a copy of which would end the machine's own.
+  let environment: [String: String]
+  /// Empty files made in the reviewer's home, which the agent looks for beside its sign-in.
+  let marks: [String]
+  /// The file of the own words of a plan's prompt; OneGate adds what is reviewed and how to answer.
+  let planPrompt: String
+  /// The file of the own words of a range's prompt.
+  let rangePrompt: String
+  /// Words of the reviewer's output that say its quota is spent.
+  let quotaSpent: String
+  /// The program that tells a repository's session: `{repository}` and `{message}` in its words.
+  let tell: [String]
+
+  /// The variables it is given with their values, from the environment one-gate was started with (`refuseWhatIsMissing`).
+  func values() -> [String: String] {
+    environment.mapValues { environmentOfTheGate[$0] ?? "" }
+  }
+}
+
+extension Reviewer {
+  /// The key of an entry whose reviews are given to a command.
+  static let givenTo = "given-to"
+  /// The keys that every entry has.
+  private static let keysOfEach = ["name", "model", "at-once"]
+  /// Those of one that reviews on this machine.
+  private static let keysOfAnAgent = [
+    "program", "words", "copied", "marks", "environment", "plan-prompt", "range-prompt",
+    "quota-spent", "tell",
+  ]
+
+  private static let wantedOfEach =
+    "\"name\": \"<name>\", \"model\": \"<model>\", \"at-once\": <how many reviews of ranges and plans it has under way at "
+    + "the most, from 1 on>"
+
+  static let wanted =
+    "{\(wantedOfEach), \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
+    + "\"{prompt}\"], \"copied\": [\"<path under the home>\", …], \"marks\": [\"<path under the home>\", …], "
+    + "\"environment\": {\"<variable>\": \"<the variable of one-gate's environment that holds it>\", …}, "
+    + "\"plan-prompt\": \"<absolute path>\", \"range-prompt\": \"<absolute path>\", \"quota-spent\": \"<words of its output>\", \"tell\": [\"<program>\", …, "
+    + "\"{repository}\", \"{message}\"]} where it reviews on this machine, or {\(wantedOfEach), "
+    + "\"\(givenTo)\": [\"<program>\", \"<word>\", …]} where that command is given each review, by the words of `one-gate review "
+    + "one` after its own, among which {repository} is the repository's name"
+
+  /// The `number`th of the list that `path` gives.
+  init(_ value: Any, number: Int, in path: String) throws {
+    let wanted = "write each of \"reviewers\" as \(Self.wanted) in \(path)"
+    guard let object = value as? [String: Any] else {
+      throw Refused("number \(number) of \(path)'s reviewers is no object: \(wanted)")
+    }
+    let which =
+      "\(path)'s reviewer " + (object["name"].flatMap { $0 as? String } ?? "number \(number)")
+    let isGivenOut = object[Self.givenTo] != nil
+    for key in object.keys.sorted() where key != Self.givenTo && !Self.keysOfEach.contains(key) {
+      guard Self.keysOfAnAgent.contains(key) else {
+        throw Refused(
+          "\(which) has the key \(key), which one-gate review does not read: \(wanted)")
+      }
+      guard !isGivenOut else {
+        throw Refused(
+          "\(which) has \(key) beside \(Self.givenTo), which would do nothing here: its reviews are made where that command "
+            + "has them made, and the program, the prompts, the sign-in and the rest are in the file of that machine: take "
+            + "\(key) out of this entry, or \(Self.givenTo), where this machine is to review: \(wanted)"
+        )
+      }
+    }
+    func text(_ key: String) throws -> String {
+      guard let given = object[key] as? String, !given.isEmpty else {
+        throw Refused("\(which) gives no \(key): \(wanted)")
+      }
+      return given
+    }
+    func texts(_ key: String) throws -> [String] {
+      guard let given = object[key] as? [String] else {
+        throw Refused("\(which) gives no \(key) as a list of words: \(wanted)")
+      }
+      return given
+    }
+    name = try text("name")
+    model = try text("model")
+    guard name.wholeMatch(of: /[a-z0-9-]+/) != nil, model.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil
+    else {
+      throw Refused(
+        "\(which) has the name \(name) and the model \(model): a name is of a-z, 0-9 and -, and a model of "
+          + "letters, digits, ., _ and -, as each stands as one word in a note's line")
+    }
+    if isGivenOut {
+      let command = try texts(Self.givenTo)
+      guard command.first?.isEmpty == false else {
+        throw Refused("\(which) names no program in \(Self.givenTo): \(wanted)")
+      }
+      madeBy = .command(command)
+    } else {
+      let words = try texts("words")
+      let tell = try texts("tell")
+      guard words.contains("{prompt}") else {
+        throw Refused("\(which) has no {prompt} among its words: \(wanted)")
+      }
+      guard tell.contains("{repository}"), tell.contains("{message}") else {
+        throw Refused(
+          "\(which) has no {repository} and {message} among the words of tell: \(wanted)")
+      }
+      let inHome = try texts("copied") + texts("marks")
+      if let outside = inHome.first(where: {
+        $0.hasPrefix("/") || $0.split(separator: "/").contains("..")
+      }) {
+        throw Refused(
+          "\(which) names \(outside), which is no path under the home folder: \(wanted)")
+      }
+      guard let environment = object["environment"] as? [String: String] else {
+        throw Refused("\(which) gives no environment as an object of variables: \(wanted)")
+      }
+      func isAVariable(_ name: String) -> Bool { name.wholeMatch(of: /[A-Z_][A-Z0-9_]*/) != nil }
+      let givenTwice = ReviewSandbox.itsOwnVariables.filter { environment[$0] != nil }
+      guard givenTwice.isEmpty else {
+        throw Refused(
+          "\(which) has \(givenTwice.joined(separator: ", ")) in its environment, which each sandbox gives by itself: "
+            + "take it out there: \(wanted)")
+      }
+      guard environment.allSatisfy({ isAVariable($0.key) && isAVariable($0.value) }) else {
+        // not repeated, as a key written there in place of a name would be printed by every command that reads the file
+        throw Refused(
+          "\(which) has in its environment a word that is no variable's name, of A-Z, 0-9 and _: each value is read from "
+            + "the environment one-gate is started with, and stands in no file: \(wanted)")
+      }
+      madeBy = .agent(
+        Agent(
+          program: try text("program"), words: words, copied: try texts("copied"),
+          environment: environment, marks: try texts("marks"), planPrompt: try text("plan-prompt"),
+          rangePrompt: try text("range-prompt"), quotaSpent: try text("quota-spent"), tell: tell))
+    }
+    guard let given = object["at-once"] else {
+      throw Refused("\(which) gives no at-once: \(wanted)")
+    }
+    // by the text JSON writes it as, since its true passes for the number 1
+    let written = String(
+      decoding: try JSONSerialization.data(withJSONObject: given, options: .fragmentsAllowed),
+      as: UTF8.self)
+    guard written.wholeMatch(of: /[1-9][0-9]*/) != nil, let atOnce = Int(written) else {
+      throw Refused(
+        "\(which) has the at-once \(written), which is no whole number from 1 on: \(wanted)")
+    }
+    self.atOnce = atOnce
+  }
+}

@@ -118,19 +118,14 @@ private func rangeThatWaits(in clone: String, for reviewer: Reviewer, at now: Da
     said.append(
       "\(begins)\(range.commits.count) commits up to \(range.tip.prefix(12)) wait, due at "
         + reviewTimeFormat().string(from: range.due))
-    var startsNoReviewer = false
-    if range.due <= now {
-      do { startsNoReviewer = try RangeNotReviewed(range, of: clone).isNoneToReview } catch {
-        // the review notes it as the range's failure, as it cannot look at it either
-        try refuseIfInterrupted()
-      }
-    }
+    let startsNoReviewer = try range.due <= now && asksNobody(range, of: clone)
     let waits = RangeThatWaits(due: range.due, startsNoReviewer: startsNoReviewer)
     return (waits, range.behind, said)
   }
 }
 
-private let reviewLineBegins = "one-gate review: "
+/// What each line of `one-gate review` begins with.
+let reviewLineBegins = "one-gate review: "
 
 extension Line {
   /// The line's text without what the command's lines begin with, which who says it puts there.

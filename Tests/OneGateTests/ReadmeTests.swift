@@ -353,6 +353,15 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     "a status says one end")
 }
 
+/// A command that is given reviews ends with the statuses of the review and with those that the README gives it beside them.
+@Test func theREADMESaysWhichStatusesACommandThatIsGivenReviewsHasOfItsOwn() throws {
+  let rows = EndOfTheCommand.allCases.map { "| \($0.status) | \($0.said) |" }
+  let table = (["| exit status | what the command says by it |", "| --- | --- |"] + rows)
+    .joined(separator: "\n")
+  #expect(try readme().contains("\n\n\(table)\n\n"), "README.md's table is to be:\n\(table)")
+  #expect(try readme().contains("\"\(Reviewer.givenTo)\": ["))
+}
+
 @Test func theREADMENamesTheDescriptionOfARepositoryThatHasNotMoved() throws {
   #expect(
     try readme().contains("A repository with an `\(formerDescriptionFile)` has not moved to"))

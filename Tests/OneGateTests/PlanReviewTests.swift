@@ -168,6 +168,47 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
   }
 }
 
+/// An entry whose reviews are given to a command has no key of a review made here, as it would do nothing: each is refused with
+/// that reason, and a misspelt one as ever.
+@Test func aReviewerGivenToACommandHasNoKeyOfTheMachineThatReviews() throws {
+  let all: [String: Any] = [
+    "name": "fake", "model": "a-model", "at-once": 2, "given-to": ["send", "{repository}"],
+  ]
+  let one = try Reviewer(all, number: 1, in: "review.json")
+  #expect(one.madeBy == .command(["send", "{repository}"]))
+  #expect(one.agent == nil)
+  #expect(one.atOnce == 2)
+  func refusal(of key: String, _ value: Any?) throws -> String {
+    var object = all
+    object[key] = value
+    let refused = #expect(throws: Refused.self) {
+      try Reviewer(object, number: 1, in: "review.json")
+    }
+    return refused?.description ?? ""
+  }
+  for key in [
+    "program", "words", "copied", "marks", "environment", "plan-prompt", "range-prompt",
+    "quota-spent", "tell",
+  ] {
+    let refused = try refusal(of: key, "a")
+    #expect(
+      refused.contains("reviewer fake has \(key) beside given-to, which would do nothing here: "),
+      "\(refused)")
+    #expect(refused.contains(": take \(key) out of this entry, or given-to, "), "\(refused)")
+  }
+  for (key, value, said) in [
+    ("givento", "a", "has the key givento, which one-gate review does not read"),
+    ("given-to", [], "names no program in given-to"),
+    ("given-to", [""], "names no program in given-to"),
+    ("given-to", "send", "gives no given-to as a list of words"),
+    ("model", nil, "gives no model"), ("at-once", nil, "gives no at-once"),
+  ] as [(String, Any?, String)] {
+    let refused = try refusal(of: key, value)
+    #expect(refused.contains(said), "\(refused)")
+    #expect(refused.contains("\"given-to\": [\"<program>\", "), "\(refused)")
+  }
+}
+
 /// A reviewer is told what makes its answer a failed review.
 @Test func thePromptOfAPlanSaysHowItsPointsAreCounted() {
   let prompt = planPrompt(own: "Review.", repository: "kite", commit: "a", plans: ["plans/a.md"])
@@ -833,6 +874,15 @@ private func reviewerNamed(_ name: String) -> String {
   let two =
     "{\"reviewers\": [\(reviewerNamed("one")), \(reviewerNamed("two"))], \"shown\": [\"/x\"], \"memory\": \"24G\"}"
   #expect(try reviewersOf(two).get() == ["one", "two"])
+  // what a review made here needs is asked for where one is
+  let given =
+    "{\"name\": \"sent\", \"model\": \"m\", \"at-once\": 1, \"given-to\": [\"send\"]}"
+  #expect(try reviewersOf("{\"reviewers\": [\(given)]}").get() == ["sent"])
+  let ofBothKinds = "\"reviewers\": [\(given), \(reviewerNamed("one"))]"
+  #expect(
+    try reviewersOf("{\(ofBothKinds), \"shown\": [], \"memory\": \"24G\"}").get() == [
+      "sent", "one",
+    ])
   for (file, said) in [
     (
       "{\"reviewer\": \(reviewerNamed("one"))}",
@@ -841,6 +891,8 @@ private func reviewerNamed(_ name: String) -> String {
     ("{\"reviewers\": []}", "reviewers is no list of one or more"),
     ("{\"reviewers\": \(reviewerNamed("one"))}", "reviewers is no list of one or more"),
     ("{\"reviewers\": [\(reviewerNamed("one"))]}", "gives reviewers and no shown"),
+    ("{\(ofBothKinds)}", "gives reviewers and no shown"),
+    ("{\(ofBothKinds), \"shown\": []}", "gives reviewers and no memory"),
     (
       "{\"reviewers\": [\(reviewerNamed("one"))], \"shown\": [\"x\"]}",
       "shown is no list of whole paths"

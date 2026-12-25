@@ -169,6 +169,22 @@ package struct BytesRead: ~Copyable {
   }
 }
 
+/// A pipe with a name in the folder `scratch`, for the output of the program `words`, open for reading before the program opens
+/// it, as each waits for the other else, and so without a wait itself: no read of it waits. The caller closes it.
+func pipeToRead(in scratch: String, whatIsPrintedBy words: [String]) throws -> (
+  path: String, descriptor: Int32
+) {
+  let pipe = "\(scratch)/pipe"
+  guard unsafe mkfifo(pipe, 0o600) == 0,
+    case let descriptor = unsafe open(pipe, O_RDONLY | O_NONBLOCK | O_CLOEXEC), descriptor >= 0
+  else {
+    throw Refused(
+      unsafe "cannot make the pipe \(pipe) for what \(named(words)) prints: \(String(cString: strerror(errno)))"
+    )
+  }
+  return (pipe, descriptor)
+}
+
 /// Gives `read` what the program `words` prints as it prints it, so that its length is held neither in memory nor on the
 /// disk, and answers what `read` made of it once the program ended with 0. It comes by a pipe that has a name, as a program
 /// is given its output by a path. What `read` leaves of it is read past, so that the program
@@ -184,15 +200,8 @@ package func reading<Made>(
   _ read: (inout BytesRead) throws -> Made
 ) throws -> Made {
   try inFolder { scratch in
-    let (pipe, errors) = ("\(scratch)/pipe", "\(scratch)/errors")
-    // open for reading before the program opens it, as each waits for the other else, and so without a wait itself
-    guard unsafe mkfifo(pipe, 0o600) == 0,
-      case let descriptor = unsafe open(pipe, O_RDONLY | O_NONBLOCK | O_CLOEXEC), descriptor >= 0
-    else {
-      throw Refused(
-        unsafe "cannot make the pipe \(pipe) for what \(named(words)) prints: \(String(cString: strerror(errno)))"
-      )
-    }
+    let errors = "\(scratch)/errors"
+    let (pipe, descriptor) = try pipeToRead(in: scratch, whatIsPrintedBy: words)
     let limit = clock() + .seconds(seconds)
     let program: Running
     do {

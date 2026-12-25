@@ -4,51 +4,6 @@ import OneGateFixtures
 import Testing
 
 #if os(Linux)
-  /// The kinds of review that `one-gate review one` names, each by the first of its words.
-  private enum Kind: String, CaseIterable, CustomTestStringConvertible {
-    case range
-    case plan
-    case part
-
-    var testDescription: String { rawValue }
-  }
-
-  /// One review that is still to be made by `fake`.
-  private struct OneToBeMade {
-    let reviewed: ReviewedRepository
-    let kind: Kind
-    /// Its words after the reviewer's name.
-    let words: [String]
-    /// The commit that its end is noted on.
-    let commit: String
-    /// What the reviewer's line of it begins with, up to how it ended.
-    let line: String
-
-    /// `one-gate review one` for it, with `script` as what its reviewer does.
-    func made(by script: String = "exit 9") throws -> Ran {
-      try reviewed.one(["--reviewer", "fake"] + words, by: script)
-    }
-
-    /// The reviewer's lines of this very review, as origin has them.
-    func noted() throws -> [String] {
-      try reviewed.noted(on: commit).filter { $0.hasPrefix(line) }
-    }
-
-    /// A script by which another machine has its line of this review on origin, ended as `end`, while this one's runs.
-    func anothers(_ end: String) -> String {
-      "git --git-dir \"\(reviewed.folder)/kite.git\" -c user.name=other -c user.email=other@example.com notes "
-        + "--ref refs/notes/commit-review/fake append --message \"\(line)\(end)\" \(commit)"
-    }
-
-    /// One in the same repository as its clone `clone` sees it.
-    func `in`(_ clone: String) -> OneToBeMade {
-      OneToBeMade(
-        reviewed: ReviewedRepository(
-          checkout: clone, home: reviewed.home, environment: reviewed.environment),
-        kind: kind, words: words, commit: commit, line: line)
-    }
-  }
-
   /// A run of `one-gate review one`, with what it said.
   private struct Ran {
     let end: End
@@ -60,6 +15,13 @@ import Testing
     func ended(_ status: Int32) -> Bool {
       end == .exited(status) && last.hasPrefix("one-gate review: ")
         && last.hasSuffix(" (exit status \(status))")
+    }
+  }
+
+  extension OneToBeMade {
+    /// `one-gate review one` for it, with `script` as what its reviewer does.
+    fileprivate func made(by script: String = "exit 9") throws -> Ran {
+      try reviewed.one(["--reviewer", "fake"] + words, by: script)
     }
   }
 
@@ -101,55 +63,9 @@ import Testing
 
   private let port = (path: "port/", why: "the port stands still")
 
-  /// `work` is given a review of `kind` that is still to be made.
-  private func withOne(_ kind: Kind, _ work: (OneToBeMade) throws -> Void) throws {
-    switch kind {
-    case .plan:
-      try withAReviewedRepository { reviewed in
-        let commit = try reviewed.pushed(["plans/a.md": "# A plan\n"], "A plan")
-        try work(
-          OneToBeMade(
-            reviewed: reviewed, kind: kind, words: ["plan", commit], commit: commit,
-            line: "fake a-model plan \(commit)^..\(commit) "))
-      }
-    case .range:
-      try withRangesBegun(notReviewing: []) { reviewed, start in
-        let tip = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite")
-        try work(
-          OneToBeMade(
-            reviewed: reviewed, kind: kind, words: ["range", "\(start)..\(tip)"], commit: tip,
-            line: "fake a-model range \(start)..\(tip) "))
-      }
-    case .part:
-      try withRangesBegun(notReviewing: [port]) { reviewed, _ in
-        let opened = try reviewed.pushed(
-          ["one-gate.json": describedGate(notReviewing: [])], "The port is opened")
-        let range = try reviewed.review("range", by: findsNothing)
-        try #require(range.end == .exited(0), "\(range.text)")
-        try work(
-          OneToBeMade(
-            reviewed: reviewed, kind: kind, words: ["part", "port/", opened, "1-of-1"],
-            commit: opened, line: "fake a-model read-part-1-of-1 port/ \(opened) "))
-      }
-    }
-  }
-
-  /// What a reviewer of any kind does that finds nothing, once it has counted itself in the home's file `read`.
-  private let nothingFound = """
-    echo read >>"$home/read"; printf %s "$last" >"$home/prompt"
-    echo 'Not read: none'; echo 'Points raised: 0'
-    """
-
-  /// The same with one point, which a plan's answer holds and another's folder.
-  private let onePointFound = """
-    echo read >>"$home/read"
-    if [ -n "$found" ]; then printf '# It breaks\\n\\nWhere: kite.txt\\n' >"$found/1.md"; else echo '### 1. It breaks'; fi
-    echo 'Not read: none'; echo 'Points raised: 1'
-    """
-
   /// Each review that is named is made, though no time has come for it, and its points go where those of the other commands do.
-  @Test(arguments: Kind.allCases)
-  private func aReviewThatIsNamedIsMadeAndItsEndIsOnOrigin(kind: Kind) throws {
+  @Test(arguments: KindOfReview.allCases)
+  func aReviewThatIsNamedIsMadeAndItsEndIsOnOrigin(kind: KindOfReview) throws {
     try withOne(kind) { one in
       let ran = try one.made(by: onePointFound)
       #expect(ran.ended(0), "\(ran.text)")
@@ -160,8 +76,8 @@ import Testing
   }
 
   /// A review that its reviewer has made, by any command, is not asked for a second time: a plan's too.
-  @Test(arguments: Kind.allCases)
-  private func aReviewThatWasMadeIsNotMadeASecondTime(kind: Kind) throws {
+  @Test(arguments: KindOfReview.allCases)
+  func aReviewThatWasMadeIsNotMadeASecondTime(kind: KindOfReview) throws {
     try withOne(kind) { one in
       if kind == .plan {
         let byHand = try one.reviewed.review("plan", one.commit, by: nothingFound)
@@ -178,8 +94,8 @@ import Testing
 
   /// A spent quota is noted nowhere, a plan's neither, as the gate would let the work on it through by that note while another
   /// reviewer has not answered: the review is still to be made.
-  @Test(arguments: Kind.allCases)
-  private func aSpentQuotaIsSaidByTheStatusAndNotedNowhere(kind: Kind) throws {
+  @Test(arguments: KindOfReview.allCases)
+  func aSpentQuotaIsSaidByTheStatusAndNotedNowhere(kind: KindOfReview) throws {
     try withOne(kind) { one in
       let ran = try one.made(by: "echo 'QUOTA SPENT'; exit 1")
       #expect(ran.ended(80), "\(ran.text)")
@@ -190,8 +106,8 @@ import Testing
     }
   }
 
-  @Test(arguments: Kind.allCases)
-  private func aFailedReviewIsNotedAtOnce(kind: Kind) throws {
+  @Test(arguments: KindOfReview.allCases)
+  func aFailedReviewIsNotedAtOnce(kind: KindOfReview) throws {
     try withOne(kind) { one in
       let ran = try one.made(by: "exit 3")
       #expect(ran.ended(81), "\(ran.text)")
@@ -206,10 +122,10 @@ import Testing
   /// Another machine notes the same review while this one's is under way, which finished or failed: whatever this one came to,
   /// a failure too, nothing of it is written, noted or told.
   @Test(
-    arguments: Kind.allCases,
+    arguments: KindOfReview.allCases,
     [(others: "0", isFailedHere: false), ("failed", false), ("0", true)])
-  private func whatAnotherMachineNotedMeanwhileIsLeftAsItIs(
-    kind: Kind, _ ends: (others: String, isFailedHere: Bool)
+  func whatAnotherMachineNotedMeanwhileIsLeftAsItIs(
+    kind: KindOfReview, _ ends: (others: String, isFailedHere: Bool)
   ) throws {
     try withOne(kind) { one in
       let others =
@@ -227,8 +143,8 @@ import Testing
 
   /// The other machine's findings and note come between this one's look and its push, which origin refuses for it: the look is
   /// had again before the next push, and nothing of this one stands beside the other's.
-  @Test(arguments: Kind.allCases)
-  private func whatAnotherMachineNotedBeforeThePushIsLeftAsItIs(kind: Kind) throws {
+  @Test(arguments: KindOfReview.allCases)
+  func whatAnotherMachineNotedBeforeThePushIsLeftAsItIs(kind: KindOfReview) throws {
     try withOne(kind) { one in
       let findings = "\(one.reviewed.folder)/findings"
       let others = """
@@ -254,8 +170,8 @@ import Testing
   }
 
   /// The machine that a program sends reviews to has a clone for its git alone, with no file checked out.
-  @Test(arguments: Kind.allCases)
-  private func aCloneWithNoFilesCheckedOutIsEnough(kind: Kind) throws {
+  @Test(arguments: KindOfReview.allCases)
+  func aCloneWithNoFilesCheckedOutIsEnough(kind: KindOfReview) throws {
     try withOne(kind) { one in
       let clone = "\(one.reviewed.folder)/elsewhere"
       try git(
@@ -269,8 +185,8 @@ import Testing
   }
 
   /// The review is made, and origin takes no note of it, or is gone once its reviewer has ended.
-  @Test(arguments: Kind.allCases, [true, false])
-  private func aReviewWhoseEndIsNotOnOriginIsSaidSo(kind: Kind, isGone: Bool) throws {
+  @Test(arguments: KindOfReview.allCases, [true, false])
+  func aReviewWhoseEndIsNotOnOriginIsSaidSo(kind: KindOfReview, isGone: Bool) throws {
     try withOne(kind) { one in
       let origin = "\(one.reviewed.folder)/kite.git"
       if !isGone {
@@ -405,8 +321,8 @@ import Testing
   }
 
   /// A variable that a reviewer is given stands in no line, by its name or its value, where the reviewer printed it either.
-  @Test(arguments: Kind.allCases)
-  private func aVariableOfAReviewersIsNotPrinted(kind: Kind) throws {
+  @Test(arguments: KindOfReview.allCases)
+  func aVariableOfAReviewersIsNotPrinted(kind: KindOfReview) throws {
     try withOne(kind) { one in
       try one.reviewed.change(
         theMachinesFile: "\"environment\": {}", to: "\"environment\": {\"FAKE_KEY\": \"KEPT_KEY\"}")
@@ -543,8 +459,8 @@ import Testing
   }
 
   /// A run that ended between its two pushes left the findings with no note: they are noted, and nobody reads it again.
-  @Test(arguments: [Kind.range, .part])
-  private func findingsThatStandWithNoNoteAreNoted(kind: Kind) throws {
+  @Test(arguments: [KindOfReview.range, .part])
+  func findingsThatStandWithNoNoteAreNoted(kind: KindOfReview) throws {
     try withOne(kind) { one in
       let notes = ["--git-dir", "\(one.reviewed.folder)/kite.git"]
       let ref = "refs/notes/commit-review/fake"
@@ -597,8 +513,8 @@ import Testing
   }
 
   /// The review is made under the lock that the other commands take, by which a reviewer has one of a repository at a time.
-  @Test(arguments: Kind.allCases)
-  private func oneReviewHoldsTheLockOfTheOthers(kind: Kind) throws {
+  @Test(arguments: KindOfReview.allCases)
+  func oneReviewHoldsTheLockOfTheOthers(kind: KindOfReview) throws {
     try withOne(kind) { one in
       let lock = "\(one.reviewed.home)/.cache/onegate/locks/review-fake@kite.lock"
       let ran = try one.made(

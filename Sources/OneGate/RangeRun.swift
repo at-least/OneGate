@@ -76,12 +76,11 @@ func rangePrompt(
 /// run ended between its two pushes), the note is written from them and nothing is reviewed. What is wrong with the
 /// machine, for any range, is refused before the range is begun; any error past that is the range's failure, noted as
 /// one, as a range with no note would be the one due longest at each run, and hold back every other. One whose every commit
-/// changes only paths that are not reviewed starts no reviewer, and is noted as finished with 0 points: where that alone is
-/// asked, as such a range takes no place of a run's, any other is left, and nil. How far it came is told to `reaches`.
+/// changes only paths that are not reviewed starts no reviewer, and is noted as finished with 0 points: with no `agent` that
+/// alone is asked, as such a range takes no place of a run's and is given to no command, and any other is left, and nil. How far it came is told to `reaches`.
 func reviewRange(
-  of clone: String, by reviewer: Reviewer, shown: [String], findings: String, home: String,
-  _ asked: RangeAsked = .next(dueAt: nil), startsAReviewer: Bool = true,
-  bound: Int = rangeReviewBound,
+  of clone: String, by reviewer: Reviewer, as agent: Agent?, shown: [String], findings: String,
+  home: String, _ asked: RangeAsked, bound: Int = rangeReviewBound,
   reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> RangeTurn? {
   let began = ContinuousClock.now
@@ -93,10 +92,6 @@ func reviewRange(
   }
   return try inTurn(of: reviewer, repository, home: home, say: say) {
     try fetchForReviews(clone, say: say)
-    func none(as why: String) -> RangeTurn? {
-      say(.passed("one-gate review: \(clone) has no range to review now, as \(why)"))
-      return nil
-    }
     let range: ReviewRange
     let again: String
     switch asked {
@@ -110,17 +105,10 @@ func reviewRange(
       }
     case .next(let dueAt):
       again = "one-gate review range"
-      switch try rangeToReview(in: clone, by: reviewer.name).found {
-      case .range(let found): range = found
-      case .reviewed: return none(as: "another run reviewed it meanwhile")
-      case .start(let tip):
-        return none(
-          as: "no line of \(reviewer.name) is noted that \(tip.prefix(12)) reaches any more")
+      guard let found = try nextRange(of: clone, by: reviewer.name, dueAt: dueAt, say: say) else {
+        return nil
       }
-      if let dueAt, range.due > dueAt {
-        let due = reviewTimeFormat().string(from: range.due)
-        return none(as: "the one up to \(range.tip.prefix(12)) is not due before \(due)")
-      }
+      range = found
     }
     let before = Set(try linesNoted(by: reviewer.name, in: clone))
     /// Whether what came of the range may be written: always, but of one that was named, where another machine noted it since
@@ -147,7 +135,6 @@ func reviewRange(
       .passed(
         "one-gate review: the range \(reviewed) of \(repository), \(range.commits.count) commits, by "
           + "\(reviewer.name) (\(reviewer.model))"))
-    try removeWhatEndedReviewsLeft(home: home, say: say)
     // a range that cannot be looked at fails, and is noted so, as any other does
     var notReviewed = RangeNotReviewed.notLookedAt
     var notLookedAt: (any Error)?
@@ -155,9 +142,12 @@ func reviewRange(
       try refuseIfInterrupted()
       notLookedAt = error
     }
-    guard startsAReviewer || notReviewed.isNoneToReview else {
-      return none(as: "the one up to \(range.tip.prefix(12)) asks for a reviewer now")
+    func asksForAReviewer() -> RangeTurn? {
+      sayNoRange(
+        of: clone, as: "the one up to \(range.tip.prefix(12)) asks for a reviewer now", say: say)
+      return nil
     }
+    guard agent != nil || notReviewed.isNoneToReview else { return asksForAReviewer() }
     for line in notReviewed.said { say(.passed("one-gate review: \(line)")) }
     let answer =
       "\(home)/\(reviewsFolderInHome)/\(repository)/\(range.tip)-range-\(reviewer.name).txt"
@@ -202,9 +192,6 @@ func reviewRange(
       try sayWhatWent()
       return .ended(.points(standing.count))
     }
-    let underReview = RangeUnderReview(
-      range: range, clone: clone, repository: repository, reviewer: reviewer,
-      notReviewed: notReviewed.counting, answer: answer)
     if notReviewed.isNoneToReview, let line = try note(.points(0)) {
       say(
         .passed(
@@ -213,11 +200,17 @@ func reviewRange(
             + "(\(seconds(since: began))s)"))
       return .passedOver
     }
+    guard let agent else { return asksForAReviewer() }
+    // for a review that is made here alone, as a machine that gives each to a command may have no systemd to ask
+    try removeWhatEndedReviewsLeft(home: home, say: say)
+    let underReview = RangeUnderReview(
+      range: range, clone: clone, repository: repository, reviewer: reviewer, agent: agent,
+      notReviewed: notReviewed.counting, answer: answer)
     let ended: RangeReviewEnd? = try withAReviewsFolder(home: home, say: say) { folder in
       var answered =
         if let notLookedAt {
           RangeAnswered(end: .points(0))
-            .failed(as: notLookedAt, withoutValuesOf: reviewer.values())
+            .failed(as: notLookedAt, withoutValuesOf: agent.values())
         } else {
           try underReview.answered(
             shown: shown, home: home, folder: folder, bound: bound,
@@ -235,7 +228,7 @@ func reviewRange(
         try refuseIfInterrupted()
         guard case .points = answered.end, !(error is PushOfNoKnownEnd) else { throw error }
         // as a range with no note is reviewed again at each run, before every other
-        answered = answered.failed(as: error, withoutValuesOf: reviewer.values())
+        answered = answered.failed(as: error, withoutValuesOf: agent.values())
         guard
           try underReview.writeFindings(
             of: answered, findings: findings, home: home, folder: folder, where: mayBeWritten,
@@ -259,6 +252,39 @@ func reviewRange(
           + "\(underReview.answer) (\(seconds(since: began))s)"))
     if case .points = end { try sayWhatWent() }
     return .ended(end)
+  }
+}
+
+/// The range of `clone` that `reviewer` has next, by origin as it was fetched: nil, and said, where none is left, or where it
+/// is not due by `dueAt`, where that is given.
+func nextRange(of clone: String, by reviewer: String, dueAt: Date?, say: (Line) -> Void) throws
+  -> ReviewRange?
+{
+  func none(as why: String) -> ReviewRange? {
+    sayNoRange(of: clone, as: why, say: say)
+    return nil
+  }
+  switch try rangeToReview(in: clone, by: reviewer).found {
+  case .reviewed: return none(as: "another run reviewed it meanwhile")
+  case .start(let tip):
+    return none(as: "no line of \(reviewer) is noted that \(tip.prefix(12)) reaches any more")
+  case .range(let range):
+    guard let dueAt, range.due > dueAt else { return range }
+    let due = reviewTimeFormat().string(from: range.due)
+    return none(as: "the one up to \(range.tip.prefix(12)) is not due before \(due)")
+  }
+}
+
+private func sayNoRange(of clone: String, as why: String, say: (Line) -> Void) {
+  say(.passed("one-gate review: \(clone) has no range to review now, as \(why)"))
+}
+
+/// Whether each commit of the range changes only paths that are not reviewed, so that nobody is asked. One that cannot be
+/// looked at asks for a reviewer: its review cannot look at it either, and notes that as the range's failure.
+func asksNobody(_ range: ReviewRange, of clone: String) throws -> Bool {
+  do { return try RangeNotReviewed(range, of: clone).isNoneToReview } catch {
+    try refuseIfInterrupted()
+    return false
   }
 }
 
@@ -349,6 +375,7 @@ private struct RangeUnderReview {
   let clone: String
   let repository: String
   let reviewer: Reviewer
+  let agent: Agent
   /// The entries that count for the range.
   let notReviewed: [PathNotReviewed]
   /// The file its answer is kept in.
@@ -377,12 +404,13 @@ private struct RangeUnderReview {
         mounts.append(Mount(on: beside, at: "/review/range", readOnly: true))
       }
       let prompt = try rangePrompt(
-        own: try String(contentsOfFile: reviewer.rangePrompt, encoding: .utf8),
+        own: try String(contentsOfFile: agent.rangePrompt, encoding: .utf8),
         repository: repository, in: clone, range: range, form: answered.form,
         notReviewed: notReviewed)
       reaches(.reviewing)
       let given = try runReviewer(
-        reviewer, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir, pointsAre: .files,
+        reviewer.name, as: agent, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir,
+        pointsAre: .files,
         bound: bound, home: home, folder: folder, say: say)
       try FileManager.default.createDirectory(
         atPath: folderHolding(answer), withIntermediateDirectories: true)
@@ -391,7 +419,7 @@ private struct RangeUnderReview {
       case .points(let count):
         do {
           answered.given = try foundAnswer(
-            in: found, raised: count, withoutValuesOf: reviewer.values())
+            in: found, raised: count, withoutValuesOf: agent.values())
         } catch {
           // the review failed after all, by the points it wrote
           try Data(given.keptOfAFailure.utf8).write(to: URL(fileURLWithPath: answer))
@@ -405,7 +433,7 @@ private struct RangeUnderReview {
       }
     } catch {
       try refuseIfInterrupted()
-      answered = answered.failed(as: error, withoutValuesOf: reviewer.values())
+      answered = answered.failed(as: error, withoutValuesOf: agent.values())
     }
     return answered
   }
@@ -490,6 +518,10 @@ func reviewRangeOfACheckout(
   try fetchForReviews(root, say: say)
   try sayWhatIsToBeRead(in: root, by: reviewers, findings: findings, home: home, say: say)
   return try failing(of: reviewers, say: say) { reviewer in
+    func has(_ turn: TurnAsked) throws {
+      let had = try turnHad(turn, of: root, by: reviewer, shown: shown, home: home, say: say)
+      if let why = had?.failure { throw Refused(why) }
+    }
     let (found, said) = try rangeToReview(in: root, by: reviewer.name)
     for line in said { say(.passed("one-gate review: \(line)")) }
     switch found {
@@ -501,13 +533,8 @@ func reviewRangeOfACheckout(
       guard
         try pathsBeingRead(in: root, by: reviewer.name).reads.contains(where: { !$0.open.isEmpty })
       else { return }
-      let turn = try readNextPart(
-        of: root, by: reviewer, shown: shown, findings: findings, home: home, .anyNow, say: say)
-      if let why = refusal(ofAFailureOf: turn) { throw Refused(why) }
-    case .range:
-      let turn = try reviewRange(
-        of: root, by: reviewer, shown: shown, findings: findings, home: home, say: say)
-      if let why = refusal(ofAFailureOf: turn) { throw Refused(why) }
+      try has(.part(.anyNow, findings: findings))
+    case .range: try has(.range(.next(dueAt: nil), findings: findings, startsAReviewer: true))
     }
   }
 }

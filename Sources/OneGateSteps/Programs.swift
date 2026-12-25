@@ -208,6 +208,18 @@ package struct Running: ~Copyable, Sendable {
 
   borrowing func processes() throws -> [Int32] { try program.processes() }
 
+  /// Whether it has ended, which leaves its end to the wait. It is told after a signal to this process too, for a caller that
+  /// reads what the program prints until then: `howItEnded()` of the library throws from the signal on.
+  borrowing func hasEnded() -> Bool {
+    var its = unsafe siginfo_t()
+    let isAsked =
+      unsafe waitid(P_PID, id_t(program.pid), &its, WEXITED | WNOHANG | WNOWAIT) == 0
+    // where its end was taken by another way, the wait says so
+    return unsafe isAsked ? its.si_signo != 0 : errno == ECHILD
+  }
+
+  borrowing func askToEnd() { program.askToEnd() }
+
   consuming func endAfterWhatItStarted(where isEndedFirst: (Int32) -> Bool) throws {
     try program.endAfterWhatItStarted(where: isEndedFirst)
   }

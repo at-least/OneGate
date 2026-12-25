@@ -7,6 +7,7 @@ private struct PartUnderReview {
   let clone: String
   let repository: String
   let reviewer: Reviewer
+  let agent: Agent
   /// The titles of the points that earlier turns of the part raised.
   let raised: [String]
   /// The file its answer is kept in, and after it what a turn that was cut short left unread.
@@ -121,7 +122,7 @@ extension PartUnderReview {
     shown: [String], home: String, folder: String, bound: Int, say: (Line) -> Void
   ) throws -> PartAnswered {
     let found = "\(folder)/found"
-    let values = reviewer.values()
+    let values = agent.values()
     var hasRun = false
     do {
       let (copy, beside) = ("\(folder)/copy", "\(folder)/part")
@@ -147,10 +148,10 @@ extension PartUnderReview {
           words: ["--"] + part.files)
       }
       let prompt = try partPrompt(
-        own: try String(contentsOfFile: reviewer.rangePrompt, encoding: .utf8), self, passedOver)
+        own: try String(contentsOfFile: agent.rangePrompt, encoding: .utf8), self, passedOver)
       let workdir = "/review/repository/\(repository)"
       let ran = try runReviewer(
-        reviewer, prompt: prompt, shown: shown,
+        reviewer.name, as: agent, prompt: prompt, shown: shown,
         mounts: [
           Mount(on: copy, at: workdir, readOnly: false),
           Mount(on: found, at: "/review/found", readOnly: false),
@@ -219,7 +220,7 @@ extension PartUnderReview {
         at: timestamp(),
         why: "OneGate could not run it, read its answer or write its points, as its run says",
         unread: hasRun ? part.files : nil),
-      failure: said(of: error, withoutValuesOf: reviewer.values()))
+      failure: said(of: error, withoutValuesOf: agent.values()))
   }
 
   /// The points of a turn written as findings with their proofs, in one commit pushed, each with `line`, the turn's own,
@@ -363,9 +364,9 @@ struct PartTurn: Equatable {
 /// origin's notes are fetched again just before anything is written, as `reviewRange` does with a range: nil where another
 /// machine noted a turn of it by then.
 func readNextPart(
-  of clone: String, by reviewer: Reviewer, shown: [String], findings: String, home: String,
-  _ asked: PartsAsked,
-  bound: Int = rangeReviewBound, reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
+  of clone: String, by reviewer: Reviewer, as agent: Agent, shown: [String], findings: String,
+  home: String, _ asked: PartsAsked, bound: Int = rangeReviewBound,
+  reaches: (StageOfATurn) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> PartTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
@@ -373,7 +374,7 @@ func readNextPart(
     try fetchForReviews(clone, say: say)
     // where no part is named, how far the note of such a turn came says nothing of the turn that is had after it
     let stood = try noteTheTurnsThatStand(
-      of: clone, repository, by: reviewer, findings: findings, home: home, asked,
+      of: clone, repository, by: reviewer, as: agent, findings: findings, home: home, asked,
       reaches: { if asked.isOfOne { reaches($0) } }, say: say)
     let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
     guard let (read, part) = partDueLongest(reads, asked) else {
@@ -384,10 +385,10 @@ func readNextPart(
           ))
         return stood
       }
-      say(
-        .passed(
-          "one-gate review: \(clone) has no part of a path to be read now"
-            + (asked.isOfOne ? ", as the one that is named is not open for \(reviewer.name)" : "")))
+      sayNoPart(
+        of: clone,
+        as: asked.isOfOne ? "the one that is named is not open for \(reviewer.name)" : nil,
+        say: say)
       return nil
     }
     let before = Set(try linesNoted(by: reviewer.name, in: clone))
@@ -424,7 +425,7 @@ func readNextPart(
     }
     let review = PartUnderReview(
       read: read, part: part, clone: clone, repository: repository, reviewer: reviewer,
-      raised: raised,
+      agent: agent, raised: raised,
       answer:
         "\(home)/\(reviewsFolderInHome)/\(repository)/"
         + nameOfATurnsAnswer(part.part, at: read.commit, by: reviewer.name))
@@ -474,7 +475,8 @@ func readNextPart(
     if case .failed(_, _, let files) = answered.end { unread = files }
     try note(
       try line(of: answered), of: part, in: read, leaving: unread, clone: clone, repository,
-      by: reviewer, answer: review.answer, again: asked.command(of: reviewer), reaches: reaches,
+      by: reviewer, as: agent, answer: review.answer, again: asked.command(of: reviewer),
+      reaches: reaches,
       say: say)
     say(
       .passed("one-gate review: the answer is \(review.answer) (\(seconds(since: began))s)"))
@@ -486,19 +488,28 @@ func readNextPart(
   }
 }
 
+func sayNoPart(of clone: String, as why: String? = nil, say: (Line) -> Void) {
+  say(
+    .passed(
+      "one-gate review: \(clone) has no part of a path to be read now\(why.map { ", as \($0)" } ?? "")"
+    ))
+}
+
 /// Notes `line`, the end of a turn of `part` that left `unread`. Where that turn is the one after which the part is given no
 /// other until someone asks, the repository's session is told first: a run that ends between the two has the turn, or its
 /// line, again, and so the message, while a line whose message was lost would be told by nobody.
 private func note(
   _ line: String, of part: OpenPart, in read: PathBeingRead, leaving unread: [String]?,
-  clone: String, _ repository: String, by reviewer: Reviewer, answer: String?, again: String,
+  clone: String, _ repository: String, by reviewer: Reviewer, as agent: Agent, answer: String?,
+  again: String,
   reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws {
   var notTold: (any Error)?
   if let unread, part.cutShort + 1 == turnsOfAPart {
     do {
       try tell(
-        of: unread, of: part.part, in: read, repository, by: reviewer, answer: answer, say: say)
+        of: unread, of: part.part, in: read, repository, by: reviewer, as: agent, answer: answer,
+        say: say)
     } catch { notTold = error }
   }
   try appendNote(
@@ -528,7 +539,8 @@ extension PartsAsked {
 /// line. Where one part is named, that one's turns alone, by the notes fetched again once the findings are read. Given is one
 /// that finished its part.
 private func noteTheTurnsThatStand(
-  of clone: String, _ repository: String, by reviewer: Reviewer, findings: String, home: String,
+  of clone: String, _ repository: String, by reviewer: Reviewer, as agent: Agent, findings: String,
+  home: String,
   _ asked: PartsAsked, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> PartTurn? {
   var reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
@@ -559,7 +571,7 @@ private func noteTheTurnsThatStand(
       }
     reaches(.writing(isOfAReviewer: false))
     try note(
-      line, of: part, in: read, leaving: unread, clone: clone, repository, by: reviewer,
+      line, of: part, in: read, leaving: unread, clone: clone, repository, by: reviewer, as: agent,
       answer: nil, again: asked.command(of: reviewer), reaches: reaches, say: say)
     if case .points(let count) = turn.end {
       finished = PartTurn(
@@ -604,7 +616,7 @@ private func sayWhatIsLeft(
 /// Tells the repository's session that `turnsOfAPart` turns of a part left `unread`.
 private func tell(
   of unread: [String], of part: RangePart, in read: PathBeingRead, _ repository: String,
-  by reviewer: Reviewer, answer: String?, say: (Line) -> Void
+  by reviewer: Reviewer, as agent: Agent, answer: String?, say: (Line) -> Void
 ) throws {
   let names = unread.prefix(filesTold).joined(separator: "\n- ")
   let more = unread.count - filesTold
@@ -619,7 +631,7 @@ private func tell(
       + "\"not-reviewed\" ends them."
       + (answer.map { " The last answer is \($0) there." } ?? ""))
   let program = try tellTheSession(
-    of: repository, message, by: reviewer, noted: "the turn",
+    of: repository, message, by: agent, noted: "the turn",
     what: "the files that it did not read",
     toSend: "the names of those files")
   say(.passed("one-gate review: the files that no turn read told by \(program)"))
