@@ -757,8 +757,10 @@ private func isSetToMirrorOrigin(_ repository: String) throws -> Bool {
 }
 
 /// Those of `names` that stand as words in the tree of `ref`, in a file or a path: in what git prints of the tree alone,
-/// as what it warns of may hold a name too, in a folder's path. Refused where git cannot search the tree, as which names
-/// are the repository's own words is not known then.
+/// as what it warns of may hold a name too, in a folder's path. Of a file that is binary by its bytes or by the tree's own
+/// .gitattributes the path alone is read, and nothing beside the repository has a say in that, as in the look itself
+/// (`gitJudgesWhatIsText`): a name that stands in compressed bytes by chance is no word of the repository's. Refused where
+/// git cannot search the tree, as which names are the repository's own words is not known then.
 private func wordsStanding(in ref: String, among names: Set<String>, repository: String) throws
   -> Set<String>
 {
@@ -777,16 +779,39 @@ private func wordsStanding(in ref: String, among names: Set<String>, repository:
       "which of the private names origin's branch holds already is not known, as \(ref) of \(repository) cannot be "
         + "searched: \(refused)\n\(try mendOfWhatIsLacking(in: repository))", end: refused.end)
   }
-  // that each object of the tree is there, as git grep passes over a file whose object is not and ends as it does of the rest
-  _ = try answerWhereItPasses(
-    git(["rev-list", "--objects", "--no-walk", "--quiet", ref]), in: repository,
-    refused: { throw try notSearched($0) })
-  let lines = try answerWhereItPasses(
-    git(["grep", "-I", "-h", "-i", "-E", "-e", "(\(alternation))", ref]), in: repository,
-    refused: { refused in
-      // 1 is where no line matches
-      if refused.end != .exited(1) { throw try notSearched(refused) }
-    })
+  // the id of the commit and not of its tree, as git grep goes by no attribute in a tree given by itself; that of a tree
+  // where `ref` is one, the empty one that an origin with no branch holds
+  let commit = try answer(git(["rev-parse", "--verify", ref]), in: repository)
+  if try isAPartialClone(repository) {
+    // its own git asks origin for all that it lacks of these files, and for a link's words too, in one go before it counts
+    // their lines, as no git does in the repository that borrows them
+    _ = try answerWhereItPasses(
+      git([
+        "diff", "--shortstat", "--no-renames", "--no-ext-diff", "--no-textconv",
+        emptyTree(in: repository), commit,
+      ]), in: repository, refused: { throw try notSearched($0) })
+  }
+  let lines = try withCommittedBytes(of: repository) { borrowed, environment in
+    let environment = ProgramEnvironment.ofThisProcess(adding: environment)
+    // that each object of the tree is there, as git grep passes over a file whose object is not and ends as it does of the rest
+    _ = try answerWhereItPasses(
+      git(["rev-list", "--objects", "--no-walk", "--quiet", commit]), in: borrowed,
+      environment: environment, refused: { throw try notSearched($0) })
+    let tree = try answer(git(["rev-parse", "\(commit)^{tree}"]), in: borrowed)
+    let attributes = try attributesHeld(by: [tree], in: borrowed)[tree] ?? AttributesHeld()
+    let source = try attributes.source(
+      of: tree, in: repository, writingInto: "\(borrowed)/.git/objects")
+    let words = ["grep", "-I", "-h", "-i", "-E", "-e", "(\(alternation))", commit]
+    return try toldOfAnOlderGit {
+      try answerWhereItPasses(
+        git([takingAttributes(from: source)] + words), in: borrowed, environment: environment,
+        refused: { refused in
+          // 1 is where no line matches, and 129 where git knows no --attr-source
+          if refused.end == .exited(129) { throw refused }
+          if refused.end != .exited(1) { throw try notSearched(refused) }
+        })
+    }
+  }
   let paths = try answer(git(["ls-tree", "-r", "-z", "--name-only", ref]), in: repository)
     .replacingOccurrences(of: "\0", with: "\n")
   return Set(privateNamesIn(paths, among: names)).union(

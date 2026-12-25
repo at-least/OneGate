@@ -605,11 +605,12 @@ private func eachSetOfAttributes(
     .sorted { $0.value[0] < $1.value[0] }.map { ($0.key, $0.value) }
 }
 
-private func takingAttributes(from tree: String) -> String { "--attr-source=\(tree)" }
+/// The word by which git takes the attributes of `tree` for those of the files, before the command.
+func takingAttributes(from tree: String) -> String { "--attr-source=\(tree)" }
 
 /// `work`, whose git is told by `takingAttributes(from:)` where the attributes are: an older one ends as for any wrong word.
-private func toldOfAnOlderGit(_ work: () throws -> Void) throws {
-  do { try work() } catch let refused as Refused where refused.end == .exited(129) {
+func toldOfAnOlderGit<Made>(_ work: () throws -> Made) throws -> Made {
+  do { return try work() } catch let refused as Refused where refused.end == .exited(129) {
     throw Refused(
       "which files of a commit are text is not known, as git --attr-source is of git 2.41 or later, and "
         + "\(try answer(git(["--version"]))) answered: install git 2.41 or later here",
@@ -645,9 +646,10 @@ private let patchWords =
 /// with a parent (`FilesToReadAsNew`). The words keep a textconv driver from showing a binary file as text
 /// where the repository's own git prints the patch, for a partial clone; and no `--text` is ever given.
 ///
-/// The words that origin's tree holds are searched by the repository's own git (`git grep -I`, `wordsStanding` in
-/// PrivateNames.swift), by the attributes of the files checked out and the user's settings: where one of those calls a
-/// binary file text, a name that stands in it by chance is taken as a word of the repository's own and not looked for.
+/// The words that origin's tree holds are read of the files that are text by the same rule, with that tree's own
+/// .gitattributes (`wordsStanding` in PrivateNames.swift). So where the two sides do not read alike, a name is refused
+/// that might have passed, and none passes that is not read: of a file that is binary there and text in what is
+/// published, or that is a link, whose target's path git searches in no tree, no word of origin's is known.
 private let gitJudgesWhatIsText = ["--no-textconv"]
 
 /// The paths of the files a commit or a diff adds, each ended by a zero and never quoted: a renamed file as one added,

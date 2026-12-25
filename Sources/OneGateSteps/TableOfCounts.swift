@@ -56,11 +56,10 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "45eb904b5a17e6aa70db7bbaa9aaacab667fd64fc23d63d8cbddfcde00c0ddd7"
+package let hashOfWhatRunsAStep = "2de5dc0c51c782892a0ce343be912f63d184bcbcf3888fcdb9302e5b4cf2971f"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "45eb904b: the git that writes OneGate's own copy of the index runs no hook of the user's and leaves no part of it in the "
-  + "repository's git folder: the tree that a pass is noted of is the same, and each step is run as it was"
+  "2de5dc0c: a question to a program may be given an environment of its own by its caller, which nothing that runs a step does"

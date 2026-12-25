@@ -24,10 +24,11 @@ public import func ProcessRunner.programOnPath
 /// status than 0. It throws where the program gave no answer: it did not start, ran past its bound or was ended by a
 /// signal, the gate's own too. `refused` is told of a refusal first, for a caller to which it is an error.
 package func answerWhereItPasses(
-  _ words: [String], in folder: String, refused told: (Refused) throws -> Void = { _ in }
+  _ words: [String], in folder: String, environment: ProgramEnvironment = .ofThisProcess(),
+  refused told: (Refused) throws -> Void = { _ in }
 ) throws -> String? {
   do {
-    return try answer(words, in: folder)
+    return try answer(words, in: folder, environment: environment)
   } catch let refused as Refused {
     try refuseIfInterrupted()
     guard case .exited? = refused.end else { throw refused }
