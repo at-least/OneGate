@@ -61,6 +61,34 @@ extension DescribedSwiftTest {
   }
 }
 
+/// A check that lists a package's tests, of a part whose entries run them.
+package struct TestListOfAPart: Sendable {
+  package let name: String
+  package let tests: DescribedSwiftTest
+  /// The other system where the entries that run the tests are all left to it, and nil else.
+  package let onlyOn: GateSystem?
+  /// The checks of the part that stand before it on this system.
+  package let after: [String]
+}
+
+extension DescribedPart {
+  /// Those of its entries, each once: it is run before the first of them, a step's after every check.
+  package var testLists: [TestListOfAPart] {
+    var lists: [TestListOfAPart] = []
+    let entries = checks + steps
+    for tests in entries.compactMap(\.swiftTest)
+    where !lists.contains(where: { $0.name == tests.listName }) {
+      let its = entries.filter { $0.swiftTest?.listName == tests.listName }
+      let first = its.first(where: \.isHere)
+      lists.append(
+        TestListOfAPart(
+          name: tests.listName, tests: tests, onlyOn: first == nil ? its.first?.onlyOn : nil,
+          after: checks.prefix { $0.name != first?.name }.filter(\.isHere).map(\.name)))
+    }
+    return lists
+  }
+}
+
 /// A path in a package's folder, from the repository's root.
 func inPackage(_ package: String, _ path: String) -> String {
   package == "." ? path : "\(package)/\(path)"

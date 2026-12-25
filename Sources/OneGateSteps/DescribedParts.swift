@@ -9,7 +9,7 @@ extension Description {
     clock: @escaping ClockOfBounds = { .now }
   ) -> [Part] {
     parts.map { part in
-      let here = (part.checks + part.steps).filter { $0.onlyOn == nil || $0.onlyOn == .current }
+      let here = (part.checks + part.steps).filter(\.isHere)
       return Part(
         part.name, on: part.onlyOn,
         kinds: here.reduce(into: []) { $0.formUnion(part.kinds(of: $1)) },
@@ -48,7 +48,7 @@ extension DescribedPart {
   /// The tools that OneGate starts on this system for it and for what it rests on, whose versions its pass is of. What is left
   /// to the other system starts none here, and a pass serves on the system alone that gave it.
   func tools(of entry: DescribedEntry) -> Set<ToolOfAStep> {
-    let here = ([entry] + restsOn(entry)).filter { $0.onlyOn == nil || $0.onlyOn == .current }
+    let here = ([entry] + restsOn(entry)).filter(\.isHere)
     return Set(here.compactMap { $0.tool(in: name) })
   }
 
@@ -113,7 +113,7 @@ private final class DescribedRun {
       try steps.checks(run)
     }
     for check in part.checks {
-      if case .refuseLines(let lines) = check.kind, isHere(check) {
+      if case .refuseLines(let lines) = check.kind, check.isHere {
         let (root, whys) = (steps.repository, whys(of: check))
         let held = files ?? Result { try Repository(holding: root).files() }
         files = held
@@ -127,7 +127,7 @@ private final class DescribedRun {
       }
       try runThoseReadingAlone()
       files = nil
-      if let tests = check.swiftTest, isHere(check) { try listTests(for: tests) }
+      if let tests = check.swiftTest, check.isHere { try listTests(for: tests) }
       if let system = check.onlyOn, system != .current {
         steps.leave(check.name, to: system)
         continue
@@ -135,14 +135,11 @@ private final class DescribedRun {
       try steps.check(check.name, as: recorded(check), reads: check.reads) { try work(of: check) }
     }
     try runThoseReadingAlone()
-    for step in part.steps where isHere(step) {
+    for step in part.steps where step.isHere {
       if let tests = step.swiftTest { try listTests(for: tests) }
     }
+    for tests in part.testListsAlone { try listTests(for: tests) }
     for step in part.steps { try run(step) }
-  }
-
-  private func isHere(_ entry: DescribedEntry) -> Bool {
-    entry.onlyOn == nil || entry.onlyOn == .current
   }
 
   /// Skips the part whole where `one-gate test` need run none of its checks and steps here, and answers whether it did.
@@ -155,7 +152,7 @@ private final class DescribedRun {
     var skipped: [(name: String, why: String)] = []
     var withoutReads: [String] = []
     var notPassed: [String] = []
-    for check in part.checks where isHere(check) {
+    for check in part.checks where check.isHere {
       guard let recorded = recorded(check) else {
         withoutReads.append(check.name)
         continue
@@ -166,7 +163,7 @@ private final class DescribedRun {
         notPassed.append(check.name)
       }
     }
-    for step in part.steps where isHere(step) {
+    for step in part.steps where step.isHere {
       // one whose reads are not known, or that always runs, is told of once it runs
       guard let reads = try? reads(of: step),
         let why = try steps.whyItIsSkipped(
@@ -176,7 +173,7 @@ private final class DescribedRun {
     }
     if skipped.isEmpty { return false }
     var lists: Set<String> = []
-    for tests in (part.checks + part.steps).filter(isHere).compactMap(\.swiftTest)
+    for tests in (part.checks + part.steps).filter(\.isHere).compactMap(\.swiftTest)
     where lists.insert(tests.listName).inserted {
       if let list = recordedList(of: tests),
         let why = try steps.whyItIsSkipped(tests.listName, list)
@@ -288,7 +285,7 @@ private final class DescribedRun {
       return step.reads
     }
     // what it is built from is asked on the system that runs it, and here it is left to that one
-    guard isHere(step) else { return reads + [inPackage(tests.package, "Package.swift")] }
+    guard step.isHere else { return reads + [inPackage(tests.package, "Package.swift")] }
     return Array(Set(reads + (try read(tests.package).reads(of: tests.targets)))).sorted()
   }
 

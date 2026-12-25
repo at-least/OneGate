@@ -1,31 +1,46 @@
 import Foundation
 
-/// A run of some of the gate, for work under way: `one-gate test <part>...` of the parts named, and
-/// `one-gate test --step <part>/<step> [--filter <text>]` of one step, of a `swift-test` the tests alone whose names hold
-/// the text. Each step runs whatever passed, on this machine and in no container, and no pass is recorded.
+/// A run of some of the gate, for work under way: `one-gate test <part>...` of the parts named,
+/// `one-gate test --step <part>/<step> [--filter <text>]` of one step, of a `swift-test` the tests
+/// alone whose names hold the text, and `one-gate test --check <part>/<check>` of one check, none of those before it. Each
+/// runs whatever passed, on this machine and in no container, and no pass is recorded.
 struct RunByHand {
   static let step = "--step"
+  static let check = "--check"
   static let here = "--here"
   static let ofParts = "<part>..."
   static let ofAStep = "\(step) <part>/<step> [\(filterOfARunByHand) <text>]"
+  static let ofACheck = "\(check) <part>/<check>"
 
   let described: Description
   private let whole: Description
   let what: String
   private let words: [String]
-  /// The entries left out that test the program the step runs.
+  /// The entries left out that test the program the step or the check runs.
   private var testers: [String] = []
+  /// Of a run of one check: its name, and the checks of its part that stand before it and run on this system.
+  private var checkAlone: (name: String, after: [String])?
   /// The other parts that run on this system, whose checks may build what a step here takes.
   private var partsLeftOut: [String] {
     whole.parts.filter { part in
       (part.onlyOn ?? .current) == .current && !described.parts.contains { $0.name == part.name }
     }.map(\.name)
   }
-  /// Nil where the run has every part of this system.
-  private var saidOfThePartsLeftOut: String? {
-    if partsLeftOut.isEmpty { return nil }
-    let (parts, its) = partsLeftOut.count == 1 ? ("the part", "its") : ("the parts", "their")
-    return "not run: \(parts) \(partsLeftOut.joined(separator: ", ")), with \(its) checks"
+  /// What the run leaves out that may build what it takes; none where it has every part of this system.
+  private var saidOfWhatIsLeftOut: [String] {
+    var said: [String] = []
+    if let (name, after) = checkAlone, !after.isEmpty {
+      let (checks, stand) = after.count == 1 ? ("the check", "stands") : ("the checks", "stand")
+      said.append(
+        "not run: \(checks) \(after.joined(separator: ", ")), which \(stand) before \(name) and may build what it takes"
+      )
+    }
+    if !partsLeftOut.isEmpty {
+      let (parts, its) = partsLeftOut.count == 1 ? ("the part", "its") : ("the parts", "their")
+      said.append(
+        "not run: \(parts) \(partsLeftOut.joined(separator: ", ")), with \(its) checks")
+    }
+    return said
   }
 
   /// Nil where the words ask for the gate's own run.
@@ -33,7 +48,7 @@ struct RunByHand {
     guard words.first == "test" else { return nil }
     let rest = Array(words.dropFirst())
     guard
-      rest.contains(where: { !$0.hasPrefix("--") || [Self.step, filterOfARunByHand].contains($0) })
+      rest.contains(where: { !$0.hasPrefix("--") || Self.flags.contains($0) })
     else { return nil }
     self.words = words
     let systems = "\(GateSystem.current.described)"
@@ -59,31 +74,50 @@ struct RunByHand {
       (self.described, what) = (described, rest.joined(separator: " "))
       return
     }
-    guard rest.count == 2 || rest.count == 4, rest[0] == Self.step,
+    guard rest.count == 2 || rest.count == 4, [Self.step, Self.check].contains(rest[0]),
       rest.count == 2 || rest[2] == filterOfARunByHand, !rest[rest.count - 1].isEmpty
     else {
       throw Refused(
-        "one-gate test takes the parts to run, or \(Self.step) <part>/<step> and after it \(filterOfARunByHand) <text>, or --all "
-          + "and its own, and was given \(rest.joined(separator: " "))")
+        "one-gate test takes the parts to run, or \(Self.step) <part>/<step> and after it \(filterOfARunByHand) <text>, or "
+          + "\(Self.ofACheck), or --all and its own, and was given \(rest.joined(separator: " "))")
     }
-    let names = rest[1].split(separator: "/", maxSplits: 1).map(String.init)
-    guard names.count == 2, var part = description.parts.first(where: { $0.name == names[0] }),
-      var asked = part.steps.first(where: { $0.name == names[1] })
-    else {
-      let steps = description.parts.flatMap { part in part.steps.map { "\(part.name)/\($0.name)" } }
-      throw Refused(
-        "\(descriptionFile) has no step \(rest[1]): name one of \(steps.joined(separator: ", "))")
+    let (name, filter) = (rest[1], rest.count == 4 ? rest[3] : nil)
+    let named = try Self.named(name, by: rest[0], filter: filter, in: description)
+    var part = named.part
+    func refuseOnAnotherSystem(_ kind: String, _ only: GateSystem?) throws(Refused) {
+      if let only = only ?? part.onlyOn, only != .current {
+        throw Refused("the \(kind) \(name) runs on \(only.described) alone, and this is \(systems)")
+      }
     }
-    if let only = asked.onlyOn ?? part.onlyOn, only != .current {
-      throw Refused("the step \(rest[1]) runs on \(only.described) alone, and this is \(systems)")
+    var asked: DescribedEntry
+    switch named.entry {
+    case .step(let step):
+      try refuseOnAnotherSystem("step", step.onlyOn)
+      asked = step
+    case .check(let check):
+      try refuseOnAnotherSystem("check", check.onlyOn)
+      let before = part.checks.prefix { $0.name != check.name }
+      checkAlone = (name, before.filter(\.isHere).map(\.name))
+      testers = check.testedBy
+      (part.checks, part.steps) = ([check], [])
+      described.parts = [part]
+      (self.described, what) = (described, name)
+      return
+    case .testList(let list):
+      try refuseOnAnotherSystem("check", list.onlyOn)
+      checkAlone = (name, list.after)
+      (part.checks, part.steps, part.testListsAlone) = ([], [], [list.tests])
+      described.parts = [part]
+      (self.described, what) = (described, name)
+      return
     }
-    if rest.count == 4 {
+    if let filter {
       guard case .swiftTest(var tests) = asked.kind else {
         throw Refused(
-          "\(filterOfARunByHand) picks among the tests of a \"\(DescriptionKey.swiftTest.rawValue)\", and \(rest[1]) is none: leave it "
+          "\(filterOfARunByHand) picks among the tests of a \"\(DescriptionKey.swiftTest.rawValue)\", and \(name) is none: leave it "
             + "out")
       }
-      tests.filter = rest[3]
+      tests.filter = filter
       asked.kind = .swiftTest(tests)
     }
     var needed: Set<String> = []
@@ -108,6 +142,67 @@ struct RunByHand {
     (self.described, what) = (described, rest.dropFirst().joined(separator: " "))
   }
 
+  private static let flags = [step, check, filterOfARunByHand]
+
+  private enum Named {
+    case step(DescribedEntry)
+    case check(DescribedEntry)
+    /// The one OneGate runs before the first `swift-test` of a package.
+    case testList(TestListOfAPart)
+  }
+
+  /// What `name` names, given after `flag`. One of the other kind is refused with the command to type, and one of neither
+  /// with the names there are.
+  private static func named(
+    _ name: String, by flag: String, filter: String?, in description: Description
+  ) throws(Refused) -> (part: DescribedPart, entry: Named) {
+    let wanted = flag == check ? "check" : "step"
+    // which rule of the standard refuses a line is asked by the same word
+    let ofTheStandard =
+      flag == check
+      ? "; a rule of the standard is no check of a part: \(whatLooksAtTheStandard)" : ""
+    let names = name.split(separator: "/", maxSplits: 1).map(String.init)
+    guard let part = description.parts.first(where: { $0.name == names.first }) else {
+      throw Refused(
+        "\(descriptionFile) has no \(wanted) \(name): write it as <part>/<\(wanted)>, of one of the parts "
+          + description.parts.map(\.name).joined(separator: ", ") + ofTheStandard)
+    }
+    let entry = names.count == 2 ? names[1] : ""
+    let itsCheck: Named? =
+      part.checks.first { $0.name == entry }.map { .check($0) }
+      ?? part.testLists.first { $0.name == entry }.map { .testList($0) }
+    if let itsCheck {
+      let noFilter =
+        filter == nil
+        ? "" : ", with no \(filterOfARunByHand), which picks among the tests of a step alone"
+      if flag != check || filter != nil {
+        throw Refused(
+          "\(name) is a check\(flag == check ? "" : " and no step"): run "
+            + typedInAShell(["one-gate", "test", check, name]) + noFilter)
+      }
+      return (part, itsCheck)
+    }
+    if let itsStep = part.steps.first(where: { $0.name == entry }) {
+      if flag != step {
+        throw Refused(
+          "\(name) is a step and no check: run "
+            + typedInAShell(
+              ["one-gate", "test", step, name] + (filter.map { [filterOfARunByHand, $0] } ?? [])))
+      }
+      return (part, .step(itsStep))
+    }
+    func listed(_ kind: String, _ names: [String]) -> String {
+      names.isEmpty
+        ? "no \(kind)"
+        : "the \(kind)\(names.count == 1 ? "" : "s") "
+          + names.map { "\(part.name)/\($0)" }.joined(separator: ", ")
+    }
+    throw Refused(
+      "\(descriptionFile) has no \(wanted) \(name): the part \(part.name) has "
+        + listed("check", part.checks.map(\.name) + part.testLists.map(\.name)) + ", and "
+        + listed("step", part.steps.map(\.name)) + ofTheStandard)
+  }
+
   /// `first` is called before all else, and is where the run holds its checkout.
   func run(
     in root: String, lock: String?, say: @escaping (Line) -> Void = say,
@@ -115,7 +210,7 @@ struct RunByHand {
   ) -> Int32 {
     say(
       .passed(
-        "gate: \(what) alone, on this machine and in no container: each step runs whatever passed, no pass is recorded, and "
+        "gate: \(what) alone, on this machine and in no container: \(checkAlone == nil ? "each step" : "it") runs whatever passed, no pass is recorded, and "
           + "the standard is not looked at: \(whatLooksAtTheStandard)"))
     let began = ContinuousClock.now
     do {
@@ -128,28 +223,28 @@ struct RunByHand {
             + words.joined(separator: " "))
       }
       try linkReadsTheWorktreeLacks(repository: root, say: say)
-      if let saidOfThePartsLeftOut {
+      for said in saidOfWhatIsLeftOut {
         say(
           .passed(
-            "gate: \(saidOfThePartsLeftOut), so what a step here takes from one of them is what an earlier run left"
-          ))
+            "gate: \(said), so what \(checkAlone == nil ? "a step here takes from one of them" : "the check takes from there") "
+              + "is what an earlier run left"))
       }
       if !testers.isEmpty {
         say(
           .passed(
-            "gate: not run, though it tests the program this step runs: \(testers.joined(separator: ", "))"
+            "gate: not run, though it tests the program this \(checkAlone == nil ? "step" : "check") runs: \(testers.joined(separator: ", "))"
           ))
       }
       let files = try Repository(holding: root).files()
       let ran = try runParts(
         described.gateParts(of: whole), running: .byHand, files: files, root: root, say: say)
       if ran.ends.isEmpty {
-        // the standard and the parts left out once more, as the last line alone may be read
+        // the standard and what is left out once more, as the last line alone may be read
         say(
           .passed(
             "gate: \(what) passed, by hand, in \(seconds(since: began))s: no pass is recorded, and the standard was not "
               + "looked at: \(whatLooksAtTheStandard)"
-              + (saidOfThePartsLeftOut.map { "; \($0)" } ?? "")))
+              + saidOfWhatIsLeftOut.map { "; \($0)" }.joined()))
         return 0
       }
       say(.failed("gate: \(ran.ends.joined(separator: "; "))"))

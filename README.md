@@ -67,10 +67,16 @@ and which goes with the run ("The temporary folder of a run", below).
   workflow, the names and the plans), the keys in what a push would publish and
   the messages of the commits are looked at by the gate that starts a container before it does, and the one inside says
   so.
-- `one-gate test <part>...` and `one-gate test --step <part>/<step> [--filter <text>]` run some of it by hand, for work
-  under way: each step runs whatever passed, on this machine and in no container, and no pass is recorded; the
-  standard is not looked at, which `one-gate standard` does, and the other parts that run on this system are left out with
-  their checks. The first lines say both, and the last line of a pass again.
+- `one-gate test <part>...`, `one-gate test --step <part>/<step> [--filter <text>]` and `one-gate test --check
+  <part>/<check>` run some of it by hand, for work under way: each step runs whatever passed, on this machine and in no
+  container, and no pass is recorded; the standard is not looked at, which `one-gate standard` does, and the other parts
+  that run on this system are left out with their checks. The first lines say both, and the last line of a pass again.
+  - `--step` runs the checks of the step's part first, and the steps that it needs. With `--filter` a `"swift-test"` runs those
+    of its tests alone whose names, as the build's list has them, hold the text. A text that no name holds is refused.
+  - `--check` runs one check alone, as the writer of a `"refuse-lines"` does with a fault planted for it. The checks that
+    stand before it in its part do not run, and are named beside the parts left out, as one of them may build what it takes.
+    `test-list` is such a check too (below), and one of a `"swift-test"` lists the tests first, as in its part's run. No
+    word runs all the checks of a part, as some build and test: that is a run of the part.
 - `one-gate test --all --note --unattended` is a run of the whole gate that another program sent to this machine and nobody
   watches, and `one-gate due --each <folder of clones>` says which runs are due ("A whole gate sent to a machine", below).
 - `one-gate passed [<commit>]` (HEAD unless given) asks whether the whole gate has passed for a commit, on every system
@@ -348,7 +354,7 @@ is `true` is left out where it is not so.
 | "plant" | `"folder": "sdk/src/main/java/app/api"` |
 
 - `"systems"` are those the gate runs on; `one-gate test` on another is refused. Two runs of `one-gate test` in one
-  checkout are never at work at once, in any form of it (`--all`, parts, `--step`) and with no key that asks for it: the
+  checkout are never at work at once, in any form of it (`--all`, parts, `--step`, `--check`) and with no key that asks for it: the
   second waits until the first has ended, by the file `gate-run.lock` of the checkout's own git folder. Two worktrees or
   two clones wait for none of that. A step whose program starts `one-gate test` in the same checkout would wait for
   itself, and is refused at once. Only `one-gate test` is held off so: a build started by hand beside a run, or a

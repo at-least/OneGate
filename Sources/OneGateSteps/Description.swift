@@ -16,6 +16,8 @@ package struct DescribedPart: Equatable, Sendable {
   let why: String?
   package var checks: [DescribedEntry] = []
   package var steps: [DescribedEntry] = []
+  /// The lists of tests that are asked with no entry that runs them, as a run by hand of that check alone does.
+  package var testListsAlone: [DescribedSwiftTest] = []
 }
 
 /// A check or a step.
@@ -46,6 +48,8 @@ package struct DescribedEntry: Equatable, Sendable {
   package var needs: [String] = []
   /// The entry in one line, its keys in order and those that only tell a reader something left out: what it does.
   var does = ""
+
+  package var isHere: Bool { onlyOn == nil || onlyOn == .current }
 }
 
 package struct DescribedShipping: Equatable, Sendable {

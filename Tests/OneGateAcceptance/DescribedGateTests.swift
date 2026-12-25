@@ -279,18 +279,18 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   }
 }
 
-#if os(Linux)
-  private func lines(_ name: String, among path: String) -> String {
-    """
-            {
-              "check": "\(name)",
-              "refuse-lines": { "pattern": "planted", "among": ["\(path)"] },
-              "reads": ["\(path)"],
-              "fix": "mend \(name)"
-            }
-    """
-  }
+private func lines(_ name: String, among path: String) -> String {
+  """
+          {
+            "check": "\(name)",
+            "refuse-lines": { "pattern": "planted", "among": ["\(path)"] },
+            "reads": ["\(path)"],
+            "fix": "mend \(name)"
+          }
+  """
+}
 
+#if os(Linux)
   /// A check with no reads is held to none, as its part always runs. Those that only read run one after another there, as
   /// a file is of the check that ran when it was opened.
   @Test(.startsAStrace) func oneGateReadsNamesTheLineOfTheCheckOrTheStepWhoseReadsMissAFile()
@@ -364,7 +364,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
       (["test", "server"], "one-gate.json has no part server: name one of src"),
       (
         ["test", "--step", "src/unti"],
-        "one-gate.json has no step src/unti: name one of src/unit, src/more"
+        "one-gate.json has no step src/unti: the part src has no check, and the steps src/unit, src/more"
       ),
       (["test", "--step", "src/unit", "--filter", "a"], "src/unit is none: leave it out"),
       (["test", "--filter", "a"], "--step <part>/<step> and after it --filter <text>"),
@@ -375,6 +375,98 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
       #expect(refused.end == .exited(1))
       #expect(refused.text.asOneLog.contains(why), "\(refused.text.asOneLog)")
     }
+  }
+}
+
+/// The check that is written is asked alone, its fault planted: the one before it, which may take minutes, does not run,
+/// and is named at the start and at the end, as it may build what this one takes.
+@Test func aCheckIsRunByHandAloneAndSaysTheChecksBeforeItThatWereNotRun() throws {
+  let other = GateSystem.current == .linux ? "macOS" : "linux"
+  let gate = describedGate(
+    describedStep("unit", "echo unit >> ran"),
+    checks: [
+      describedCheck("build", "echo build >> ran; false"),
+      describedCheck("away", "false").replacing(
+        "\"check\": \"away\",", with: "\"check\": \"away\", \"only-on\": \"\(other)\","),
+      lines("rule", among: "src"), describedCheck("later", "echo later >> ran; false"),
+    ]
+  ).replacing(
+    "\n  ]\n}",
+    with: ",\n    {\"part\": \"docs\", \"steps\": [\(describedStep("links", "false"))]}\n  ]\n}")
+  try inRepository(["src/a": "1\nplanted\n", ".gitignore": "ran\n", "one-gate.json": gate]) {
+    folder in
+    let refused = try oneGate("test", "--check", "src/rule", in: folder)
+    #expect(refused.end == .exited(1), "\(refused.text.asOneLog)")
+    #expect(
+      refused.text.asOneLog.contains(
+        "src/a:2: planted\neach line above holds what planted takes: "),
+      "\(refused.text.asOneLog)")
+    #expect(
+      refused.text.asOneLog.contains(
+        "gate: src/rule alone, on this machine and in no container: it runs whatever passed, no pass is recorded, and"
+      ),
+      "\(refused.text.asOneLog)")
+
+    try write(["src/a": "1\n"], in: folder)
+    let left = "not run: the check build, which stands before src/rule and may build what it takes"
+    let docs = "not run: the part docs, with its checks"
+    for _ in 1...2 {
+      let passed = try oneGate("test", "--check", "src/rule", in: folder)
+      #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
+      // the second time too, as no pass is kept
+      #expect(passed.text.asOneLog.contains("src: rule passed"), "\(passed.text.asOneLog)")
+      #expect(
+        passed.text.asOneLog.contains(
+          "gate: \(left), so what the check takes from there is what an earlier run left\n"),
+        "\(passed.text.asOneLog)")
+      #expect(
+        passed.text.asOneLog.hasSuffix(
+          "s: no pass is recorded, and the standard was not looked at: one-gate standard looks at it; \(left); \(docs)"
+        ), "\(passed.text.asOneLog)")
+    }
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/ran"))
+
+    let names =
+      ": the part src has the checks src/build, src/away, src/rule, src/later, and the step src/unit"
+    let ofTheStandard =
+      "; a rule of the standard is no check of a part: one-gate standard looks at it"
+    for (words, why) in [
+      (
+        ["--step", "src/rule"],
+        "src/rule is a check and no step: run one-gate test --check src/rule"
+      ),
+      (
+        ["--step", "src/rule", "--filter", "a"],
+        "src/rule is a check and no step: run one-gate test --check src/rule, with no --filter, which picks among the "
+          + "tests of a step alone"
+      ),
+      (
+        ["--check", "src/unit"],
+        "src/unit is a step and no check: run one-gate test --step src/unit"
+      ),
+      (
+        ["--check", "src/unit", "--filter", "a b"],
+        "src/unit is a step and no check: run one-gate test --step src/unit --filter 'a b'"
+      ),
+      (["--step", "src/rul"], "one-gate.json has no step src/rul\(names)"),
+      (["--check", "src/rul"], "one-gate.json has no check src/rul\(names)\(ofTheStandard)"),
+      (["--check", "src"], "one-gate.json has no check src\(names)\(ofTheStandard)"),
+      (
+        ["--check", "stop-says-why"],
+        "one-gate.json has no check stop-says-why: write it as <part>/<check>, of one of the parts src, docs"
+          + ofTheStandard
+      ),
+      (
+        ["--check", "src/away"],
+        "the check src/away runs on \(other) alone, and this is \(other == "linux" ? "macOS" : "linux")"
+      ),
+      (["--check"], "or --check <part>/<check>, or --all and its own, and was given --check"),
+    ] {
+      let said = try attempt([try besideTheTests("one-gate"), "test"] + words, in: folder)
+      #expect(said.end == .exited(1), "\(words)")
+      #expect(said.text.asOneLog.hasSuffix(why), "\(said.text.asOneLog)")
+    }
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/ran"))
   }
 }
 

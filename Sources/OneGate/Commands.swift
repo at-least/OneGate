@@ -24,7 +24,7 @@ package struct Subcommand: Sendable {
 package let subcommands: [Subcommand] = [
   Subcommand(
     "test", "[--all [--give-way] [--note]]", "--all --note \(Run.unattended)", RunByHand.ofParts,
-    RunByHand.ofAStep),
+    RunByHand.ofAStep, RunByHand.ofACheck),
   Subcommand("due", wordsOfEachClone, at: .anywhere),
   Subcommand("format"),
   Subcommand("gradle", "<folder> <Gradle's words>"),

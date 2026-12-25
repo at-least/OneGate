@@ -434,22 +434,44 @@ private func manifest(_ name: String, _ rest: String) -> String {
       first.said.contains { $0.contains("c not run here, as it is left to \(other.rawValue)") })
 
     // by hand, the tests alone whose names hold a text, and none is no pass
-    func byHand(_ filter: String) throws -> (status: Int32, said: [String]) {
+    func byHand(_ asked: String...) throws -> (status: Int32, said: [String]) {
       let made = try description(
         reading: Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(descriptionFile)")),
         files: Repository(holding: folder).files())
       var said: [String] = []
-      let words = ["test", RunByHand.step, "p/b", filterOfARunByHand, filter]
-      let status = try #require(try RunByHand(asked: words, of: made))
+      let status = try #require(try RunByHand(asked: ["test"] + asked, of: made))
         .run(in: folder, lock: nil) { said.append("\($0)") }
       return (status, said)
     }
-    let picked = try byHand("second")
+    let picked = try byHand(RunByHand.step, "p/b", filterOfARunByHand, "second")
     #expect(picked.status == 0, "\(picked.said)")
     #expect(picked.said.contains { $0.contains("b: 1 tests ran, as swift test list lists them") })
-    let none = try byHand("third")
+    let none = try byHand(RunByHand.step, "p/b", filterOfARunByHand, "third")
     #expect(none.status == 1)
     #expect(none.said.contains { $0.contains("no test of p/b has a name that holds ") })
+
+    // a check alone lists the tests before it runs them, as in its part's run, and the list is a check of its own
+    let asACheck = gate.replacing(
+      "\"fix\": \"mend the errors\"}],",
+      with:
+        "\"fix\": \"mend the errors\"}, {\"check\": \"b-too\", \"swift-test\": {\"package\": \".\", \"targets\": [\"BTests\"]}}],"
+    )
+    try write([descriptionFile: asACheck], in: folder)
+    let tested = try byHand(RunByHand.check, "p/b-too")
+    #expect(tested.status == 0, "\(tested.said)")
+    #expect(tested.said.contains { $0.contains("p: passed test-list b-too") }, "\(tested.said)")
+    #expect(tested.said.contains { $0.contains("b-too: 2 tests ran, as swift test list lists") })
+    #expect(tested.said.contains { $0.contains("not run: the check build, which stands before") })
+    #expect(!tested.said.contains { $0.contains("build passed") }, "\(tested.said)")
+    try write([descriptionFile: gate], in: folder)
+    let list = try byHand(RunByHand.check, "p/test-list")
+    #expect(list.status == 0, "\(list.said)")
+    #expect(list.said.contains { $0.contains("p: passed test-list\")") }, "\(list.said)")
+    #expect(list.said.contains { $0.contains("not run: the check build, which stands before") })
+    let unknown = #expect(throws: Refused.self) { try byHand(RunByHand.check, "p/list") }
+    #expect(
+      unknown?.description.contains(
+        "the part p has the checks p/build, p/test-list, and the steps p/a, p/b, p/c") == true)
 
     // the library is read by the target built from it alone, as the manifest says
     try write(["Sources/L/L.swift": "public let one = 2\n"], in: folder)
@@ -478,9 +500,11 @@ private func manifest(_ name: String, _ rest: String) -> String {
       ], in: folder)
     let unnamed = try run()
     #expect(unnamed.status == 1)
-    #expect(
-      unnamed.said.contains {
-        $0.contains("the suite Two of BTests: 1 tests of the package . that no \\\"swift-test\\\"")
-      }, "\(unnamed.said)")
+    let suiteTwo =
+      "the suite Two of BTests: 1 tests of the package . that no \\\"swift-test\\\""
+    #expect(unnamed.said.contains { $0.contains(suiteTwo) }, "\(unnamed.said)")
+    let listed = try byHand(RunByHand.check, "p/test-list")
+    #expect(listed.status == 1)
+    #expect(listed.said.contains { $0.contains(suiteTwo) }, "\(listed.said)")
   }
 }
