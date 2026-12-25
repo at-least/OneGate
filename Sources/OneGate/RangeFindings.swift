@@ -130,10 +130,14 @@ func foundAnswer(
 private func titleAndText(ofThePointAt path: String, number: Int) throws -> (
   title: String, text: ArraySlice<String>
 ) {
-  let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+  // no further than the bound, as the reviewer's program wrote the file, and nothing bounds what it writes
+  var bytes = Data()
+  try eachPiece(ofFile: path) { piece in
+    bytes += piece
+    return bytes.count <= proofsBound
+  }
   guard bytes.count <= proofsBound else {
-    throw Refused(
-      "found/\(number).md is \(bytes.count) bytes, past the \(proofsBound) a point may hold")
+    throw Refused("found/\(number).md is past the \(proofsBound) bytes a point may hold")
   }
   guard let whole = String(data: bytes, encoding: .utf8) else {
     throw Refused("found/\(number).md is no UTF-8 text")
