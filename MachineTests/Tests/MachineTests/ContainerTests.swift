@@ -227,7 +227,7 @@
               echo "folders $(folders)"
             else
               echo "folders $(folders) containers $(containers) mounts $(mounts)"
-              docker images --quiet --no-trunc >../images
+              docker images --all --quiet --no-trunc >../images
             fi
             kill -TERM $pid
             SECONDS=0; status=0; wait $pid || status=$?
@@ -258,7 +258,8 @@
           #expect(before.contains(image), "\(before) \(said)")
         }
         #expect(
-          try !answer(["docker", "images", "--quiet", "--no-trunc"]).contains(image), "\(said)")
+          try !answer(["docker", "images", "--all", "--quiet", "--no-trunc"]).contains(image),
+          "\(said)")
         // the gate in the container says its own, and the one outside where that was
         if !step.isEmpty {
           let isSaidInside = said.contains(" s into the step \(step). Ended: sh -c grep ")
@@ -281,6 +282,76 @@
         added.text.contains(
           "kept/file of the clone's main checkout \(folder), as this worktree has none"),
         "\(added.text)")
+    }
+  }
+
+  /// A run that is killed deletes nothing: its container runs on and its image stays, until the next run deletes both and
+  /// says so. The image is looked for by the id docker gave the run that built it. Any gate of the machine deletes what a
+  /// killed one left, so another test's could come before the next run of this one: a docker beside the real one has both
+  /// runs write and look for a label of this test's own, which no other gate looks for.
+  @Test func theNextRunDeletesTheContainerAndTheImageOfAKilledOne() throws {
+    let docker = try programOnPath("docker")
+    let label = "one-gate.gate-\(UUID().uuidString.lowercased())"
+    try inRepository([
+      ".gitignore": "/said\n", "src/a": "1",
+      "one-gate.json": describedGate([try step("held", "sleep 900")]),
+      "one-gate.Dockerfile": try image("curl"),
+    ]) { folder in
+      let laidOut = try oneGate("format", in: folder)
+      #expect(laidOut.end == .exited(0), "\(laidOut.text)")
+      let bin = "\(folder)/../bin"
+      try write(
+        [
+          "docker": """
+          #!/bin/bash
+          exec \(docker) "${@//one-gate.gate/\(label)}"
+
+          """
+        ], in: bin)
+      try run(["chmod", "755", "\(bin)/docker"], output: .ofThisProcess, errors: .ofThisProcess)
+      let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
+      let environment = ProgramEnvironment.ofThisProcess(adding: ["PATH": path])
+      /// The ids of what docker holds with the label.
+      func held(_ listing: [String]) throws -> [String] {
+        try answer(
+          [docker] + listing + ["--all", "--quiet", "--no-trunc", "--filter", "label=\(label)"]
+        ).split(separator: "\n").map(String.init)
+      }
+      // where the test fails, no run of a gate would delete them
+      defer {
+        for (listing, deletion) in [("ps", ["rm", "--force", "--volumes"]), ("images", ["rmi"])] {
+          for id in (try? held([listing])) ?? [] { _ = try? attempt([docker] + deletion + [id]) }
+        }
+      }
+      let killed = try attempt(
+        [
+          "bash", "-c",
+          """
+          \(countsOfTheRun)
+          "$0" test --all >said 2>&1 & pid=$!
+          until docker top "$(name)" 2>/dev/null | grep -q 'sleep 900$' || ! kill -0 $pid; do sleep 0.05; done
+          name; echo "$(cat "$HOME/.cache/one-gate/containers/$(name)/image")"
+          kill -KILL $pid
+          # the shell says of a job that it was killed
+          { wait $pid; } 2>/dev/null
+          """, try programUnderTest(),
+        ], in: folder, environment: environment)
+      let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
+      let named = killed.text.split(separator: "\n").map(String.init)
+      try #require(named.count == 2, "\(killed.text) \(said)")
+      let (name, image) = (named[0], named[1])
+      #expect(try held(["ps"]).count == 1, "\(said)")
+      #expect(try held(["images"]) == [image], "\(said)")
+      // what is left goes before the next run builds its own image, which fails here, as that takes minutes
+      try write(["one-gate.Dockerfile": "FROM busybox:1.37\nRUN exit 3\n"], in: folder)
+      let next = try oneGate("test", "--all", in: folder, environment: environment)
+      #expect(next.end == .exited(1), "\(next.text)")
+      for deleted in ["the container \(name)", "the image \(image)"] {
+        #expect(
+          next.text.contains("gate: deleted \(deleted), whose run is gone"), "\(next.text)")
+      }
+      #expect(try held(["ps"]) == [], "\(next.text)")
+      #expect(try held(["images"]) == [], "\(next.text)")
     }
   }
 

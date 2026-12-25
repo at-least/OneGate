@@ -1212,8 +1212,10 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
         : .failed(
           "gate: the container \(words[0]), whose run is gone, is not deleted: \(said.asOneLog)"))
   }
+  // a run's image has no tag, and docker names none such unless it is asked for all, since version 29. All are also those
+  // that another image was made from, and an image made from a run's has its label and goes as that does
   let images = try answer([
-    "docker", "images", "--quiet", "--no-trunc", "--filter", "label=\(ownerLabel)",
+    "docker", "images", "--all", "--quiet", "--no-trunc", "--filter", "label=\(ownerLabel)",
   ])
   for image in Set(images.split(separator: "\n").map(String.init)) {
     let (asked, owner) = try attempt([
@@ -1230,10 +1232,21 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
     }
     guard isLeft("the image \(image)", by: owner.asOneLog[...], say: say) else { continue }
     let (end, said) = try attempt(["docker", "rmi", image])
-    say(
-      end == .exited(0)
-        ? .passed("gate: deleted the image \(image), whose run is gone")
-        : .failed("gate: the image \(image), whose run is gone, is not deleted: \(said.asOneLog)"))
+    if end == .exited(0) {
+      say(.passed("gate: deleted the image \(image), whose run is gone"))
+    } else if said.asOneLog.localizedCaseInsensitiveContains("no such image") {
+      // another run deleted it meanwhile, or docker did, with the last image that was made from it
+      continue
+    } else if said.asOneLog.contains("conflict: unable to delete") {
+      say(
+        .passed(
+          "gate: the image \(image), whose run is gone, stays while a container or another image uses it, and there is "
+            + "nothing to mend: a run of one-gate test --all after that deletes it: \(said.asOneLog)"
+        ))
+    } else {
+      say(
+        .failed("gate: the image \(image), whose run is gone, is not deleted: \(said.asOneLog)"))
+    }
   }
   for name in try namesIfThere(inFolder: containersFolder) ?? []
   where !isInterrupted
