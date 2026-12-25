@@ -5,8 +5,9 @@ import Foundation
 struct AttributesHeld: Hashable {
   /// The id of each regular file, by its path.
   fileprivate(set) var files: [Data: String] = [:]
-  /// The paths of those that are links. git reads no attributes through a link in a checkout, but where it is told to read
-  /// them from a tree it takes the words of the link, the path it leads to, for them.
+  /// The paths of those that are links. The words of a link are the path it leads to and no attributes, and are read as none
+  /// here, though git takes them for some where it reads a tree, or the index, as it does for a link that is checked out and
+  /// staged: through the link itself, to the file it leads to, it reads none.
   fileprivate(set) var links: Set<Data> = []
 
   /// The tree that git is to read the attributes from, for `--attr-source` and for check-attr's `--source`: `tree`, whose

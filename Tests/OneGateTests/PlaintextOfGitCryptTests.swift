@@ -127,7 +127,8 @@ func aSecretCommittedInPlaintextIsRefusedByItsPath(_ given: CommitOfSecrets) thr
   }
 }
 
-/// git reads no attributes through a link in a checkout, so what such a link leads to hides no secret either.
+/// The words of a link are the path it leads to and no attributes, though git takes them for some where it reads a tree or
+/// the index, so a link that is named as if it were some hides no secret either.
 @Test func noAttributeThatALinkIsNamedForHidesASecret() throws {
   try inAClone { folder in
     try write([".gitattributes": "s/** filter=git-crypt\n", "s/a": secret], in: folder)

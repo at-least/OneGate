@@ -764,7 +764,7 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
 
 /// The .gitattributes that a commit holds says which of that commit's files are binary, and no other commit's does: not one
 /// before it, one behind it, or that of the files checked out. A commit's own goes on to decide, and how many files it
-/// makes binary is told. A link is none, as git reads no attributes through one.
+/// makes binary is told. A link is none: its words are the path it leads to, and no attributes.
 @Test func eachCommitsOwnAttributesSayWhichOfItsFilesAreText() throws {
   try inAClone { folder in
     func id(_ files: [String: String], _ message: String) throws -> String {
