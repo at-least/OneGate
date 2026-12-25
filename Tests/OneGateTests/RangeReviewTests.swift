@@ -652,7 +652,8 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
     #expect(
       prompt.contains(
         " A repository with a \(program).json runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and "
-          + "`\(program) test --all` runs every one, "), "\(prompt)")
+          + "`\(program) test <part>` runs every check and step of a part, which may take longer than you have; "
+          + "`\(program) test --all` does not run here, as it needs docker."), "\(prompt)")
   }
 }
 
