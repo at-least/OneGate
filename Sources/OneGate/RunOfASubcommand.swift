@@ -21,7 +21,7 @@ package func inAFolderOfItsOwn(_ words: [String], _ work: () -> Int32) -> Int32 
         say: words.first == "test" ? { say(.failed($0)) } : nil, work)
     } catch {
       if let status = interruptedStatus { return status }
-      say(.failed("one-gate: \(error)"))
+      say(.failed("one-gate: \(saidOfAnEnd(by: error))"))
       if asksForOneReview(words) {
         return EndOfOneReview.noReviewerStarted.told(of: "one review", say: { say($0) })
       }
@@ -70,7 +70,7 @@ package func oneGate(_ words: [String], in folder: String, home: String) -> Int3
     do {
       return runUnattended(rest, in: folder, home: home, program: try ownProgram(), say: say)
     } catch {
-      say(.failed("one-gate: \(error)"))
+      say(.failed("one-gate: \(saidOfAnEnd(by: error))"))
       return couldNotRun
     }
   case "due":
@@ -135,7 +135,7 @@ private func ending(_ work: () throws -> Int32) -> Int32 {
     return try work()
   } catch {
     if let status = interruptedStatus { return status }
-    say(.failed("one-gate: \(error)"))
+    say(.failed("one-gate: \(saidOfAnEnd(by: error))"))
     return 1
   }
 }

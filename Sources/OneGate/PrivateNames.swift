@@ -143,7 +143,9 @@ package func privateNamesMain(
       return 0
     } catch {
       if let status = interruptedStatus { return status }
-      say(.failed("one-gate private-names: \(error) (\(seconds(since: began))s)"))
+      say(
+        .failed(
+          "one-gate private-names: \(saidOfAnEnd(by: error)) (\(seconds(since: began))s)"))
       return switch error {
       case is NotJudged: notJudged
       case is KeyFound: keyFound
