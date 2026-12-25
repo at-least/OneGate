@@ -30,7 +30,8 @@ package let subcommands: [Subcommand] = [
   Subcommand("gradle", "<folder> <Gradle's words>"),
   Subcommand("passed", "[<commit>|\(RunByHand.here)]"),
   Subcommand(
-    "private-names", "--commit <commit>", "--text <file> [--replaced-by <words>]", at: .anywhere),
+    "private-names", "--commit <commit>…", "--commit --stdin",
+    "--text <file> [--replaced-by <words>]", at: .anywhere),
   Subcommand("reads", "[--give-way] [--note]"),
   Subcommand("running", at: .anywhere),
   Subcommand(

@@ -1732,13 +1732,29 @@ does a process that is traced already; on macOS it ends with 1, notes nothing an
 
 `one-gate private-names --commit <commit>` reads one commit as a push publishes it (its message, the paths it adds and
 the lines it adds) for keys that give access to a service and for files that git-crypt was to encrypt and did not, in
-every repository, and for the names of the owner's private repositories, in a public one, for a hook before each push; `one-gate
-private-names --text <file>` reads a file's text for both, for a text about to be published where the repository's
-readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each key and each name written as the words,
-saying on standard error, as a line of JSON, how many places of each name and how many keys of each kind were. Each runs inside the checkout of the
-repository the words go to, a mirror of it (`git clone --mirror`), or a bare repository with origin's branch fetched
-into origin/…: `privateNamesMain` in Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit
-status it ends with. It needs git alone for the keys, and gh too for the names, and no `one-gate.json`.
+every repository, and for the names of the owner's private repositories, in a public one. `one-gate private-names
+--commit <commit> <commit>…` reads several so in one pass, and `one-gate private-names --commit --stdin` those whose
+names stand on its standard input, one a line, of which there may be any number: the way for a hook before each push
+(below). `one-gate private-names --text <file>` reads a file's text for both, for a text about to be published where the
+repository's readers see it (an issue), and with `--replaced-by "<words>"` prints that text with each key and each name
+written as the words, saying on standard error, as a line of JSON, how many places of each name and how many keys of
+each kind were. Each runs inside the checkout of the repository the words go to, a mirror of it (`git clone --mirror`),
+or a bare repository with origin's branch fetched into origin/…: `privateNamesMain` in
+Sources/OneGate/PrivateNames.swift says what it reads, where, and each exit status it ends with. It needs git alone for
+the keys, and gh too for the names, and no `one-gate.json`.
+
+A push of many commits is one call. GitHub is asked for the names once and origin's tree is read once, git prints all
+the commits in one pass, and each is read to the end, whatever another holds. Each commit that is refused has one line
+on standard output, `<short id> <kinds>: <place>: <what>; <place>: <what>…`, so that a hook prints the mend of its own
+for each. The kinds, with a comma between them, are those of `KindOfFind` in Sources/OneGate/CommitsOfAPush.swift:
+`key`; `pushed-key`, in a commit that origin holds already; `plaintext`, a file that git-crypt was to encrypt; and
+`name`. Those that hold nothing share one line more, which begins with `one-gate private-names: ` and says once what was
+looked for and what was left out. Standard error has the mend of each kind that was found. The status is that of one
+commit, and of several that differ the first of these: a key or a file in plaintext, a name, not judged, nothing. So a
+hook refuses the push by the status alone, and a commit that was found is not hidden behind names that could not be
+looked for, which are told of on standard error all the same. A word that names no commit is refused before anything is
+read. No commit on standard input is a pass, as a push may publish none: a hook has to see for itself that what lists
+them ended well.
 
 A key is known by its maker's beginning with a body of the maker's length after it, so a beginning alone, as a document
 or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind with its
@@ -1758,15 +1774,16 @@ name too, with how it is mended (`filesOfGitCrypt` in Sources/OneGate/PlaintextO
 is asked); it needs git 2.40 or later in a repository whose `.gitattributes` names git-crypt. What is not committed yet
 is not asked, as an unlocked checkout holds its secrets in plaintext.
 
-`one-gate test` reads what a push would publish: a line that origin holds already is not read. `--commit <commit>` reads
-all that its commit adds, whether origin holds the commit or not, and says of a key in one that origin holds that it is
-revoked with its maker, as no rewording of the commit takes it back. Both read a file that git encrypts by a filter as
-git publishes it, encrypted, and of a file that git takes for binary its path alone: the line that says that nothing was
-found tells how many such files there were. A line, a file and a commit may be of any length, as what is read is not
-kept: of what begins as a key does, `mostHeldOfAKey` bytes are held (Sources/OneGateSteps/KeysOfServices.swift). A
-private key that has not ended by then is refused by its first line and body, and any other by its place and what it
-begins as, so none passes for its length. A known limit: a private key is known by its first line (`-----BEGIN …`) with
-the body after it, so a commit that adds a body alone, under a first line that origin holds already, passes.
+`one-gate test` reads what a push would publish: a line that origin holds already is not read. It reads the commits as
+`--commit` reads several, in one pass. `--commit <commit>` reads all that a commit adds, whether origin holds the commit
+or not, and says of a key in one that origin holds that it is revoked with its maker, as no rewording of the commit
+takes it back. Both read a file that git encrypts by a filter as git publishes it, encrypted, and of a file that git
+takes for binary its path alone: the line that says that nothing was found tells how many such files there were. A line,
+a file and a commit may be of any length, as what is read is not kept: of what begins as a key does, `mostHeldOfAKey`
+bytes are held (Sources/OneGateSteps/KeysOfServices.swift). A private key that has not ended by then is refused by its
+first line and body, and any other by its place and what it begins as, so none passes for its length. A known limit: a
+private key is known by its first line (`-----BEGIN …`) with the body after it, so a commit that adds a body alone,
+under a first line that origin holds already, passes.
 
 A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `one-gate
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to
