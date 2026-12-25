@@ -91,11 +91,12 @@ struct CrashReport {
   }
 }
 
-/// The time a report gives its crash, as "2026-12-24 20:55:57.7533 +0800".
+/// The time a report gives its crash, as "2026-12-24 20:55:57.7533 +0800", or macOS's log one of its lines, with no space
+/// before the zone.
 func date(ofACrash text: String) -> Date? {
   guard
     let said = text.wholeMatch(
-      of: /(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(\.\d+)? ([+-]\d\d)(\d\d)/),
+      of: /(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(\.\d+)? ?([+-]\d\d)(\d\d)/),
     let second = try? Date(
       "\(said.output.1)T\(said.output.2)\(said.output.4):\(said.output.5)", strategy: .iso8601)
   else { return nil }

@@ -38,12 +38,12 @@ package let countsOfSteps = CountsOfSteps(
     case .swiftTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .xcodebuildTest:
       StepCount(
-        2,
-        "a run is refused where a test failed in one of its runs and was skipped, or failed as it is expected to, in "
-          + "another; and one whose tests all passed, where macOS dated an old report of a crash of the tests' program "
-          + "anew since it began, a report of a crash since then names a library or a tool that the build left, or there is "
-          + "one and a test bundle has no UUID for each processor or what Xcode copied into the build is not known",
-        sha256: "45e3a2fe"
+        3,
+        "a run whose tests all passed is refused where macOS's log tells of a crash of a process that ran them, or of the "
+          + "name of one or of a program the run built and not known to be another's, of which macOS saved no report; and "
+          + "where macOS dated an old report of a crash of such a program anew since it began, however few reports of that "
+          + "name stand there, as macOS counts those deleted too, but where the log tells of a crash that it was dated for",
+        sha256: "f8f84d93"
       )
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
@@ -54,18 +54,18 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "59055a5178efb34385d6170889f8c158b10bfe02b766c6dc941f65e4660c62d8"
+package let hashOfWhatRunsAStep = "32a9ae0112a17efcfaa96f5337e2b81ca32b1c630450e4a959fe05054c429872"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "59055a51: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "32a9ae01: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
   + "order they began to wait, the wait is told apart from the step's work in its line and its times, as are the "
-  + "build, the list and the tests of Xcode's and the look at macOS's reports of crashes before them, and the "
+  + "build, the list and the tests of Xcode's, and the "
   + "variable by which the tries of an unattended run find their checkout held is taken from what a step's program is"
   + " given, as the others of OneGate's are; beside the second, a folder is removed by this process with no chmod and"
   + " only where it is the one that is meant, a part says which of its steps left many entries in the run's folder, "
@@ -73,9 +73,10 @@ package let whyNoOtherCountIsRaised =
   + "and nested work leaves a signal's last line to the outermost: how a program of any one kind but "
   + "\"xcodebuild-test\" is started, bounded, ended and judged is as before; whose crash failed the tests of a step "
   + "of \"xcodebuild-test\" is told beside the refusal, by one reading of what Xcode holds, which is read only where "
-  + "macOS wrote or dated a report since the tests began, and with the libraries of a simulator left out, and which "
-  + "run is refused is as the raised count says, and the command that makes room for more reports is said to do so once "
-  + "the Mac has been restarted; a check has reads and passes of its own beside the steps, a part "
+  + "macOS wrote or dated a report since the tests began or its log tells of a crash with none, and with the libraries "
+  + "of a simulator left out, and which run is refused is as the raised count says, and no such run waits for a report "
+  + "of macOS's before its tests, as one that comes late tells of its crash's time, and no command is told any more as "
+  + "one that makes room for more reports; a check has reads and passes of its own beside the steps, a part "
   + "that every check and step of has passed is left out whole, the refuse-lines that stand together run at once, on "
   + "threads of their own, each of which has the run's folder, the time of its step and the place a signal names as "
   + "the thread that began it has them, but that a thread of a review names no place, and no step runs on one, on the "
@@ -89,8 +90,8 @@ package let whyNoOtherCountIsRaised =
   + "step is given them; OneGate's own work "
   + "starts no more programs at once than there are processors, and the folder the gate is in and the "
   + "words it was started with are asked in Environment.swift alone; what a program printed is searched for the end of a line by the system's memchr, which "
-  + "finds the same end, and a reader may name the most bytes of a line, which one-gate reads does of strace's log and "
-  + "no step's work does: every line is given to who reads it as before; a step that runs is "
+  + "finds the same end, and a reader may name the most bytes of a line, which one-gate reads does of strace's log and, "
+  + "of a step's work, the reader of macOS's log alone: every line is given to who reads it as before; a step that runs is "
   + "started, ended and judged as before, for the same reads, words, counts and tools; "
   + "what a program printed may be read from its file's end too, and a line of it by its first bytes alone, which only what tells of a run's end does, and no step's work; "
   + "a record of a step that cannot be read stops its part as one whose tools cannot be asked does, where it was taken for none, which no step that runs meets, and the ends of the other steps are recorded all the same; "

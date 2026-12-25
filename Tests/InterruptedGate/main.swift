@@ -305,28 +305,45 @@ if place == "steps-on-simulators-a-minute-later" {
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
 }
+/// What `words` hold of the questions after Xcode's tests: the folder of macOS's reports of crashes; the seconds xcresulttool is
+/// given to print the record, those each question of a crash is, those a report being written is, and those before macOS's
+/// log is asked; the folder of that log, and the user whose crashes are looked for; whether OneGate is to take itself for one
+/// in a sandbox, true or false.
+func questions(_ words: [String]) -> QuestionsAfterXcodesTests {
+  let seconds = words[1...4].map { Int($0) ?? 0 }
+  return QuestionsAfterXcodesTests(
+    reports: words[0], secondsForTheRecord: seconds[0], secondsForAnAnswer: seconds[1],
+    secondsForAReport: seconds[2], secondsUntilTheLog: seconds[3], filesOfTheLog: words[5],
+    user: UInt32(words[6]) ?? 0, isInASandbox: Bool(words[7]))
+}
 if place == "steps-of-xcodebuild" {
-  // every step of the folder's one-gate.json, macOS's reports of crashes in the folder given, and after it the seconds
-  // xcresulttool is given to print the record, those each question of a crash is, and those a report being written is; then
-  // whether OneGate is to take itself for one in a sandbox, true or false; a word after them is the text that the names of
-  // the first step's tests to run hold, as a run by hand asks
+  // every step of the folder's one-gate.json, with the questions after its tests that the first eight words tell; a word after
+  // them is the text that the names of the first step's tests to run hold, as a run by hand asks
   let words = Array(CommandLine.arguments.dropFirst(2))
   let repository = FileManager.default.currentDirectoryPath
-  let seconds = words.dropFirst().prefix(3).map { Int($0) ?? 0 }
   let parts = exitOnError {
     let whole = try descriptionOfTheGate(in: repository, asked: ["test"])
     var described = whole
-    if words.count > 5, case .xcodebuildTest(var tests) = whole.parts[0].steps[0].kind {
-      tests.filter = words[5]
+    if words.count > 8, case .xcodebuildTest(var tests) = whole.parts[0].steps[0].kind {
+      tests.filter = words[8]
       described.parts[0].steps[0].kind = .xcodebuildTest(tests)
     }
-    return described.gateParts(
-      of: whole,
-      afterXcodesTests: QuestionsAfterXcodesTests(
-        reports: words[0], secondsForTheRecord: seconds[0], secondsForAnAnswer: seconds[1],
-        secondsForAReport: seconds[2], isInASandbox: Bool(words[4])))
+    return described.gateParts(of: whole, afterXcodesTests: questions(words))
   }
   exit(saidWhenSignalled { runGate(parts, repository: repository, run: .all) })
+}
+if place == "crashes-in-the-log" {
+  // what the log tells of crashes since the second given, by the questions that the words after it tell or, with none, those
+  // of this machine: a line for each, its number, its process and the path of its report, and then the memory this took
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  let log = exitOnError {
+    try crashesInTheLog(
+      since: Date(timeIntervalSince1970: Double(words[0]) ?? 0), tests: .now,
+      asking: words.count > 1 ? questions(Array(words[1...])) : .ofThisMachine)
+  }
+  for crash in log.ended { print(crash.number, crash.process, crash.savedAs ?? "no report") }
+  print("held at most \(mostMemoryHeld())")
+  exit(0)
 }
 #if os(Linux)
   /// From here on this process can open no file; what is open stays open.

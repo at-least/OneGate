@@ -588,15 +588,8 @@ private final class DescribedRun {
     let build = BuildForTests(
       derivedData: "\(root)/\(tests.derivedData)", environment: .ofThisProcess(adding: environment),
       secondsForAnAnswer: questions.secondsForAnAnswer)
-    let (reportsBefore, secondsOfTheReports) = try time.timed {
-      // one written late is of a crash before these tests
-      if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
-        steps.say(
-          "\(running.entry.name): \(notWhole), before these tests began: a report of a crash before them that comes "
-            + "meanwhile may be taken for one of theirs")
-      }
-      return Result { try CrashReportsHeld(in: questions.reports) }
-    }
+    // with no wait for one that macOS still writes, as it is told to be of a crash before these tests by its own time
+    let reportsBefore = Result { try CrashReportsHeld(in: questions.reports) }
     let ((end, log), secondsOfTheTests) = try time.timed {
       try running.attempt(
         tests.words(
@@ -605,15 +598,12 @@ private final class DescribedRun {
         in: root, fix: "mend the test that hangs",
         asItHangs: tellingBuildSettings(endWithStacksOfTheApps))
     }
+    let run = EndedRunOfTests(build: build, before: reportsBefore, end: .now)
     // before how they ended, as where a run that failed spent its time is asked too
     let waits = saidOfWaits(time.waits)
-    let ofTheReports =
-      secondsOfTheReports > 0
-      ? "; before the tests began, \(secondsOfTheReports)s went by as macOS's reports of crashes were looked at"
-      : ""
     steps.say(
       "\(running.entry.name): built in \(secondsOfTheBuild)s, its tests listed in \(secondsOfTheList)s and run in "
-        + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)\(ofTheReports)"
+        + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)"
     )
     let output = log.asOneLog
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
@@ -651,7 +641,7 @@ private final class DescribedRun {
         var asIfTheyPassed = ran
         for test in ran.failed { asIfTheyPassed.ends[test] = "Passed" }
         crash = try ran.crashThatFailedTests(
-          of: build, since: reportsBefore,
+          of: run,
           alsoFailed: [
             // those xcodebuild ends with where its tests failed, or passed by another try
             [0, 65].contains(status)
@@ -725,8 +715,19 @@ private final class DescribedRun {
       let crashes: [CrashOfTheBuild]
       do {
         crashes = try reportsOfCrashes(
-          in: build, since: reportsBefore,
-          asking: questions,
+          in: run,
+          numbers: {
+            try inFolder { scratch in
+              let diagnostics = "\(scratch)/diagnostics"
+              _ = try answer(
+                [
+                  "xcrun", "xcresulttool", "export", "diagnostics", "--path", bundle,
+                  "--output-path", diagnostics,
+                ], environment: .ofThisProcess(adding: environment),
+                stoppingAfter: questions.secondsForTheRecord)
+              return try numbersOfTheTestsProcesses(of: whatRan.bundles, toldIn: diagnostics)
+            }
+          }, asking: questions,
           say: { steps.say("\(running.entry.name): \($0)") })
       } catch {
         try refuseIfInterrupted()

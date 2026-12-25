@@ -1,13 +1,20 @@
 import Foundation
 
 /// The program macOS starts to write the report of a crash, and only for as long as it writes it.
-private let reportWriter = "ReportCrashService"
+let reportWriter = "ReportCrashService"
 
 /// The reports of processes of one name that macOS keeps in a user's folder, whatever their days, as read on macOS
-/// 27.3.1 in what writes them and seen by writing some with it to a folder of a test's own.
-/// (/Library/Logs/DiagnosticReports, which is not looked at, was seen to hold more of one name.) Files in the folder
-/// Retired there count for nothing. Removing one makes room once the Mac has been restarted, and not at once: a crash
-/// reporter that runs since before was seen to go on counting the files that were removed. Of a crash past them:
+/// 27.3.1 in what writes them (OSAnalytics.framework, which the system's osanalyticshelper calls) and seen by having it
+/// count files in a folder of a test's own. (/Library/Logs/DiagnosticReports, which is not looked at, was seen to hold
+/// more of one name.) Files in the folder Retired there count for nothing.
+///
+/// macOS holds the count in the memory of osanalyticshelper, one process that runs for days, and a file that somebody
+/// deletes goes on counting: 25 were counted where 15 files stood, and where none did. It counts the files again as that
+/// process starts, so as the Mac does, and where one single file is gone, the first that it met as it counted last, whose
+/// name it writes to its log as private. Nobody can tell that file, which may be of another name, so deleting some makes
+/// room for certain only once the Mac was started anew, and fewer files than these do not tell that there is room.
+///
+/// Of a crash past them:
 /// - where the same crash is among those kept, it writes nothing, and dates one of these anew;
 /// - where another crash is there more than once, it deletes the oldest report of that one, dates another of it anew, and
 ///   writes the new report;
@@ -25,76 +32,246 @@ package struct QuestionsAfterXcodesTests: Sendable {
   let secondsForAnAnswer: Int
   /// The seconds a report being written is waited for.
   let secondsForAReport: Int
+  /// The seconds after the end of the tests before which macOS's log is not asked (`CrashesAsked`).
+  let secondsUntilTheLog: Int
+  /// The folder macOS keeps its log in.
+  let filesOfTheLog: String
+  /// The user whose processes the tests are.
+  let user: UInt32
   /// Whether OneGate itself runs in a sandbox, by which it is told why an exit test was not run: nil where that is not known.
   let isInASandbox: Bool?
 
-  static let ofThisMachine = QuestionsAfterXcodesTests(
+  package static let ofThisMachine = QuestionsAfterXcodesTests(
     reports: "\(NSHomeDirectory())/Library/Logs/DiagnosticReports",
     secondsForTheRecord: programBound, secondsForAnAnswer: 60, secondsForAReport: 60,
+    secondsUntilTheLog: 1, filesOfTheLog: "/var/db/diagnostics", user: getuid(),
     isInASandbox: OneGateSteps.isInASandbox())
+}
+
+/// A run of xcodebuild's tests that has ended, of which it is asked whether a process crashed.
+struct EndedRunOfTests {
+  let build: BuildForTests
+  /// macOS's reports as the tests began.
+  let before: Result<CrashReportsHeld, any Error>
+  let end: ContinuousClock.Instant
+}
+
+/// What tells of the crashes on this Mac since the tests of a run began: macOS's reports, and its log.
+struct CrashesSinceTheTests {
+  /// The reports as the tests began.
+  let then: CrashReportsHeld
+  /// Those after the log was read, so that each report it tells of is there.
+  let now: CrashReportsHeld
+  /// nil where it cannot be read: the reports alone tell of crashes then.
+  let log: CrashesInTheLog?
+  /// Why a report may be missing though its crash is not told either.
+  let notWhole: String?
+
+  /// `say` is told what the log came to. It throws where the reports cannot be read.
+  init(
+    of run: EndedRunOfTests, asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
+  ) throws {
+    func cannotBeRead(_ error: any Error) -> Refused {
+      Refused("macOS's reports of crashes in \(questions.reports) cannot be read: \(error)")
+    }
+    do { then = try run.before.get() } catch { throw cannotBeRead(error) }
+    let began = ContinuousClock.now
+    // from before the tests on, as the report of an earlier crash may come since, or an old one be dated anew for it
+    let asked = try CrashesAsked(
+      since: then.taken.addingTimeInterval(-Double(questions.secondsForAReport)), tests: run.end,
+      asking: questions)
+    notWhole = asked.notWhole
+    switch asked.log {
+    case .success(let told):
+      log = told
+      let since = then.taken
+      say(
+        "macOS's log was read for the crashes of this user's processes since these tests began, in "
+          + "\(seconds(since: began))s, and tells of \(told.ended.count { $0.began >= since })"
+          + (told.ofOtherUsers == 0
+            ? ""
+            : "; the lines of \(told.ofOtherUsers) more are left out, as another user's \(reportWriter) wrote them, as "
+              + "root's does those of an exit test that crashes as it is to"))
+    case .failure(let error):
+      log = nil
+      say(
+        "macOS's log cannot be read for the crashes since these tests began, so its reports alone tell of them, and one "
+          + "that it saved no report of may be missed: \(onOneLineWithoutKeys("\(error)"))")
+    }
+    do { now = try CrashReportsHeld(in: questions.reports) } catch { throw cannotBeRead(error) }
+  }
+
+  var written: [String] { now.written(since: then) }
+
+  /// The crashes of any process that the log tells of and that have no report, those shortly before the tests too: macOS
+  /// saved none, or it is gone.
+  private var withNoReport: [CrashInTheLog] {
+    (log?.ended ?? []).filter { !($0.savedAs.map(now.holds) ?? false) }
+  }
+
+  /// Those of them since the tests began, of processes named `names`.
+  func withNoReport(of names: Set<String>) -> [CrashInTheLog] {
+    withNoReport.filter { $0.began >= then.taken && names.contains($0.process) }
+  }
+
+  /// Whether any of it may be of what the run built, for which that is read.
+  var asksWhatWasBuilt: Bool {
+    !written.isEmpty || !now.renewed(since: then).isEmpty
+      || withNoReport.contains { $0.began >= then.taken }
+  }
+
+  /// Names to `say` each crash with no report that is passed over with no look at whose it was.
+  func sayWhichArePassedOver(otherThan names: Set<String>, say: (String) -> Void) {
+    func tell(_ crashes: [CrashInTheLog], _ why: String) {
+      if crashes.isEmpty { return }
+      let numbers = Dictionary(grouping: crashes, by: \.process).mapValues {
+        $0.map { "\($0.number)" }.joined(separator: ", ")
+      }
+      say(
+        "macOS's log tells of crashes with no report that are passed over, as \(why): "
+          + numbers.keys.sorted().map { "\($0) (\(numbers[$0] ?? ""))" }.joined(separator: ", "))
+    }
+    tell(withNoReport.filter { $0.began < then.taken }, "they were before these tests began")
+    tell(
+      withNoReport.filter { $0.began >= then.taken && !names.contains($0.process) },
+      "none was of a process named as these tests' are or as a program that this run built")
+  }
+
+  /// The old reports of processes named `names` that macOS dated anew since the tests began, each with the crash that
+  /// accounts for it: one of its name that the log tells of, begun before that date, with no report of its own, and each
+  /// for one file. nil where none does: it was dated for a crash that the log does not tell of, or to make room for the
+  /// report of another.
+  func datedAnew(of names: Set<String>) -> [(path: String, crash: CrashInTheLog?)] {
+    var left = (log?.ended ?? []).filter { $0.savedAs == nil }
+    // the earliest first, as each crash that came before it came before the later ones too
+    return now.renewed(since: then).filter {
+      process(ofTheReport: $0).map(names.contains) ?? false
+    }.map { path in
+      let its = left.indices.filter {
+        isReport(path, ofA: left[$0].process) && left[$0].began <= now.date(of: path)
+      }.max { left[$0].began < left[$1].began }
+      return (path, its.map { left.remove(at: $0) })
+    }
+  }
 }
 
 /// The reports macOS wrote since `before` of a crash of a process that had something loaded of `build`. A process
 /// that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends with 0, and neither
 /// its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on 2026-12-24 and is
 /// held by no test, since the crash of a process named xctest fails whatever UI test runs on the Mac at that time.
+/// Of a crash that macOS saved no report of its log tells, and whose it was by the number of the process, which `numbers`
+/// answers of those that ran the tests, in seconds and with room on the disk, so it is asked for such a crash alone.
 /// `say` is told where the reports may not be whole. It throws where there are reports and it is not known whose they
-/// are, and where macOS had a crash of a process of the tests' name and may have written no report of it. A folder
-/// that is full is said and no more, as that alone tells of no crash: refused for it, every commit would fail on that
-/// Mac until somebody emptied the folder.
+/// are, and where a process of the tests' name or a program that the run built had a crash with no report, but where that is
+/// known to be another's: a run that is started again costs less than a crash that nobody sees. Where the log cannot be
+/// read, a folder that is full is said and no more, as that alone tells of no crash: refused for it, every commit would
+/// fail on that Mac until somebody emptied the folder.
 ///
 /// None of them is of an exit test that crashes as it is to. Swift Testing takes the port away from its child by which a
 /// process asks for a report, and macOS wrote the one of such a crash to /Library/Logs/DiagnosticReports, as was seen with
 /// Xcode 27.2 on macOS 27.3.1 of a program that Swift Testing ran; that the child XCTest starts does the same was read in
-/// XCTest's symbols alone.
+/// XCTest's symbols alone. Nor does the log tell of one here: root's ReportCrashService writes that, whose lines are left out.
 func reportsOfCrashes(
-  in build: BuildForTests, since before: Result<CrashReportsHeld, any Error>,
-  asking questions: QuestionsAfterXcodesTests,
-  say: (String) -> Void
+  in run: EndedRunOfTests, numbers: () throws -> Set<Int32>,
+  asking questions: QuestionsAfterXcodesTests, say: (String) -> Void
 ) throws -> [CrashOfTheBuild] {
-  if let notWhole = try whatKeepsTheReportsFromBeingWhole(questions) {
+  let since: CrashesSinceTheTests
+  do { since = try CrashesSinceTheTests(of: run, asking: questions, say: say) } catch {
+    try refuseIfInterrupted()
+    throw Refused(
+      "whether a process that held them crashed as it exited is not known, as \(error)")
+  }
+  if let notWhole = since.notWhole {
     say(
       "\(notWhole): whether a process of these tests crashed as it exited after the last report is not known, and the "
         + "reports that are there are read")
   }
-  let folder = questions.reports
-  let processes = processes(ofTheTestsBuiltIn: build.derivedData)
-  let now: CrashReportsHeld
-  let then: CrashReportsHeld
-  do {
-    then = try before.get()
-    now = try CrashReportsHeld(in: folder)
-  } catch {
-    throw Refused(
-      "whether a process that held them crashed as it exited is not known, as macOS's reports of crashes in "
-        + "\(folder) cannot be read: \(error)")
-  }
-  let written = now.written(since: then)
-  let told = written + processes.flatMap { now.renewed(ofA: $0, since: then) }
+  let processes = processes(ofTheTestsBuiltIn: run.build.derivedData)
   let built: ProgramsBuilt?
   do {
-    built = try told.isEmpty ? nil : ProgramsBuilt(of: build)
+    built = since.asksWhatWasBuilt ? try ProgramsBuilt(of: run.build) : nil
     let own = try built.map {
-      try crashes(toldBy: written, of: $0, runBy: processes, say: say).own
+      try crashes(
+        toldBy: since.written, since: since.then.taken, of: $0, runBy: processes, say: say
+      ).own
     }
     if let own, !own.isEmpty { return own }
   } catch {
     try refuseIfInterrupted()
+    let told = since.written + since.now.renewed(since: since.then)
     throw Refused(
-      "a process that held them may have crashed as it exited: macOS wrote reports of crashes since they began, or "
-        + "dated old ones anew, and \(error)\nread whether one of the reports is of these tests, and where none is, "
-        + "run it again: \(told.joined(separator: ", "))")
+      "a process that held them may have crashed as it exited: "
+        + (told.isEmpty
+          ? "macOS's log tells of crashes with no report since they began, and \(error)\nrun it again"
+          : "macOS wrote reports of crashes since they began, or dated old ones anew, and \(error)\nread whether one of the "
+            + "reports is of these tests, and where none is, run it again: \(told.joined(separator: ", "))")
+    )
   }
-  for process in processes {
-    let noRoom = now.saidOfNoRoom(for: process, since: then)
-    let renewed = now.renewed(ofA: process, since: then)
-    if let why = built.flatMap({ whyOneMayBeOfTheTests(among: renewed, of: $0) }) {
+  let names = Set(processes).union(built?.names ?? [])
+  since.sayWhichArePassedOver(otherThan: names, say: say)
+  let mayHaveCrashed = { (process: String) in
+    processes.contains(process)
+      ? "a process that held them may have crashed as it exited"
+      : "a program that this run built may have crashed since they began"
+  }
+  func noRoom(for process: String) -> String {
+    since.now.saidOfNoRoom(for: process).map { "; \($0)" } ?? ""
+  }
+  let datedAnew = since.datedAnew(of: names)
+  let withNoReport = since.withNoReport(of: names)
+  let underWay = since.log?.underWay ?? []
+  if !withNoReport.isEmpty || !underWay.isEmpty {
+    let numbers = try NumbersOfTheTests(asking: numbers)
+    let andTheTests = "these tests ran in \(numbers.said) (\(numbers.saidOfTheTime))"
+    let mend = "\nmend what runs then (what atexit was given, a thread that still runs)"
+    if let own = underWay.first(where: numbers.hold) {
       throw Refused(
-        "a process that held them may have crashed as it exited: since they began macOS had a crash of a process named "
-          + "\(process), and it \(why)\nmake room for its next report, and run it again"
-          + (noRoom.map { ": \($0)" } ?? ""))
+        "a process that held them crashed as it exited: macOS's log tells that the report of process \(own) was begun, and "
+          + "not that it was done, and \(andTheTests)\(mend)")
     }
-    if let noRoom {
+    func oldReport(of crash: CrashInTheLog, _ words: String) -> String {
+      datedAnew.first { $0.crash == crash }.map {
+        "; macOS dated an old report anew\(words), which may have the stack of that crash: \($0.path)"
+      } ?? ""
+    }
+    if let own = withNoReport.first(where: { numbers.hold($0.number) }) {
+      throw Refused(
+        "a process that held them crashed as it exited: macOS's log tells of \(own.said), and \(andTheTests)\(mend)"
+          + oldReport(of: own, " since") + noRoom(for: own.process))
+    }
+    for crash in withNoReport {
+      let itsOld = datedAnew.filter { $0.crash == crash }.map(\.path)
+      let why =
+        numbers.whyNotAnothers(
+          crash, beside: names.subtracting([xcodesTestProgram]))
+        ?? built.flatMap { whatMayBeOfTheTests(among: itsOld, of: $0) }.map {
+          "\(andTheTests), and macOS dated an old report anew, which \($0.what): \($0.path)"
+        }
+      guard let why else {
+        say(
+          "macOS's log tells of \(crash.said): it is passed over as none of theirs, as \(andTheTests)"
+        )
+        continue
+      }
+      throw Refused(
+        "\(mayHaveCrashed(crash.process)): macOS's log tells of \(crash.said), and whose it was is not known, as "
+          + "\(why)\(oldReport(of: crash, ""))\nrun it again, and mend what crashes where it comes again"
+          + noRoom(for: crash.process))
+    }
+  }
+  if let built,
+    let old = whatMayBeOfTheTests(
+      among: datedAnew.filter { $0.crash == nil }.map(\.path), of: built)
+  {
+    let process = process(ofTheReport: old.path) ?? ""
+    throw Refused(
+      "\(mayHaveCrashed(process)): since they began macOS had a crash of a process named \(process), and it "
+        + "\(mayHaveWrittenNone(old))\nthe old report may have the stack of that crash: mend it where it is of these tests, "
+        + "and run it again where it is not\(noRoom(for: process))")
+  }
+  // where the log was read it tells that there was no such crash
+  if since.log == nil {
+    for noRoom in processes.compactMap(since.now.saidOfNoRoom) {
       say(
         "whether a process of these tests crashed as it exited is not known, as its report may not have been written: "
           + noRoom)
@@ -125,16 +302,26 @@ struct CrashNotOfTheBuild {
   }
 }
 
-/// The crashes that the files `reports` tell of, `own` those of a process that had something loaded of `built`, whatever its
+/// The crashes since `start` that the files `reports` tell of, `own` those of a process that had something loaded of `built`, whatever its
 /// name was: it is the app where one holds the tests, and it may be a tool of theirs. It throws why that is not known of
 /// one that macOS named for a process of `processes` or for a program built. `say` is told of any other that cannot be
-/// read, as each crash on the Mac leaves one and no run is to be refused for it.
+/// read, as each crash on the Mac leaves one and no run is to be refused for it, and of one that tells by its own time that
+/// the crash was before `start`, whose report came late.
 func crashes(
-  toldBy reports: [String], of built: ProgramsBuilt, runBy processes: [String],
+  toldBy reports: [String], since start: Date, of built: ProgramsBuilt, runBy processes: [String],
   say: (String) -> Void
 ) throws -> (own: [CrashOfTheBuild], others: [CrashNotOfTheBuild]) {
-  let read = try reports.compactMap { path in
-    do { return try CrashReport(readFrom: path) } catch {
+  let read = try reports.compactMap { path -> CrashReport? in
+    do {
+      let report = try CrashReport(readFrom: path)
+      if let captured = report?.captured, captured < start {
+        say(
+          "macOS's report of a crash before these tests began came since then, and is passed over: \(path)"
+        )
+        return nil
+      }
+      return report
+    } catch {
       let process = process(ofTheReport: path)
       if let process, processes.contains(process) || built.names.contains(process) { throw error }
       say(
@@ -161,51 +348,23 @@ func crashes(
 /// library of the runtime of an iOS simulator (`/Volumes/VOLUME/*/dyld_sim`, UIKitCore), which each process in one has
 /// loaded before any test, and whose UUIDs are the runtime's and not the Xcode's. A repository on another volume is named
 /// so too: the price is that a crash of its tests may be told as one of which it is not known whose it was. An old report
-/// that macOS dated anew is not read by this (`whyOneMayBeOfTheTests`): such a repository's would name no program, and
+/// that macOS dated anew is not read by this (`whatMayBeOfTheTests`): such a repository's would name no program, and
 /// refuse a sound run.
 private func mayBeOfASimulatorsRuntime(_ image: CrashReport.Image) -> Bool {
   image.path?.hasPrefix("/Volumes/VOLUME/") == true
-}
-
-/// Waits while macOS writes the report of a crash, and answers why one may be missing from their folder all the same: it
-/// was still being written, or the question had no answer, as on a busy Mac. That says nothing of the tests.
-func whatKeepsTheReportsFromBeingWhole(_ questions: QuestionsAfterXcodesTests) throws -> String? {
-  // not ps, which on macOS no program in a sandbox may start, as it is setuid root, and which reads more than names
-  let words = ["pgrep", "-x", reportWriter]
-  func noAnswer(as why: String) throws -> String {
-    try refuseIfInterrupted()
-    return
-      "\(words.joined(separator: " ")), asked whether macOS was still writing the report of a crash, gave no answer "
-      + "(\(onOneLineWithoutKeys(why)))"
-  }
-  let limit = ContinuousClock.now + .seconds(questions.secondsForAReport)
-  while true {
-    let ended: End
-    let text: OutputAndErrors
-    do { (ended, text) = try attempt(words, stoppingAfter: questions.secondsForAnAnswer) } catch {
-      return try noAnswer(as: "\(error)")
-    }
-    // what pgrep ends with where it finds none
-    if ended == .exited(1) { return nil }
-    guard ended == .exited(0) else {
-      let text = text.asOneLog
-      return try noAnswer(as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")")
-    }
-    guard ContinuousClock.now < limit else {
-      return "macOS was still writing the report of a crash after \(questions.secondsForAReport) s"
-    }
-    usleep(100_000)
-  }
 }
 
 /// The reports of crashes a folder of macOS's holds at a time, each with the file's date. A Mac that never wrote one has no
 /// such folder.
 struct CrashReportsHeld {
   private let folder: String
+  /// When they were looked at.
+  let taken: Date
   private var dates: [String: Date] = [:]
 
   init(in folder: String) throws {
     self.folder = folder
+    taken = Date()
     let files = FileManager.default
     guard files.fileExists(atPath: folder) else { return }
     for name in try files.contentsOfDirectory(atPath: folder) where name.hasSuffix(".ips") {
@@ -215,35 +374,37 @@ struct CrashReportsHeld {
     }
   }
 
-  /// Those that were not there at `before`. The time of a crash tells less, as its report is written some time after it.
+  /// Those that were not there at `before`: one of an earlier crash may be among them, as a report is written some time after
+  /// its crash, and is told by the time it names (`crashes(toldBy:)`).
   func written(since before: CrashReportsHeld) -> [String] {
     dates.keys.filter { before.dates[$0] == nil }.sorted()
   }
 
-  /// Those of `process` that were there at `before` and that macOS dated anew since, as a crash came for which it had no room
-  /// (`reportsMacOSKeeps`): so none where fewer stood there than it keeps, where something else dated them.
-  func renewed(ofA process: String, since before: CrashReportsHeld) -> [String] {
-    let written = written(since: before).count { isReport($0, ofA: process) }
-    guard before.of(process).count + written >= reportsMacOSKeeps else { return [] }
-    return of(process).filter { path in
-      before.dates[path].map { $0 < dates[path] ?? .distantPast } ?? false
-    }
+  /// Whether the file that macOS's log names `path` stands there, by its name, as the log may name the folder otherwise.
+  func holds(_ path: String) -> Bool {
+    dates["\(folder)/\((path as NSString).lastPathComponent)"] != nil
   }
 
-  /// What is said of a folder that has no room for a report of `process`, with the command that makes some; nil where there
-  /// is room. That takes the oldest away, one of them being enough for one report, and none that bears a date since
-  /// `before`, which may be what tells of a crash of the run's time.
-  func saidOfNoRoom(for process: String, since before: CrashReportsHeld) -> String? {
-    let all = of(process)
-    if all.count < reportsMacOSKeeps { return nil }
-    let old = all.filter { before.dates[$0] != nil && before.dates[$0] == dates[$0] }
-      .sorted { (dates[$0] ?? .distantPast, $0) < (dates[$1] ?? .distantPast, $1) }
-      .prefix(all.count - reportsMacOSKeeps + reportsRoomIsMadeFor)
+  /// Those that were there at `before` and that macOS dated anew since, the earliest date first, as a crash came for which
+  /// it had no room, or for which it had to make some. How many stand there tells nothing of that, as macOS counts those
+  /// deleted too (`reportsMacOSKeeps`), and nothing else of what writes them dates one anew.
+  func renewed(since before: CrashReportsHeld) -> [String] {
+    dates.keys.filter { path in
+      before.dates[path].map { $0 < date(of: path) } ?? false
+    }.sorted { (date(of: $0), $0) < (date(of: $1), $1) }
+  }
+
+  func date(of path: String) -> Date { dates[path] ?? .distantPast }
+
+  /// What is said of a folder that is known to have no room for a report of `process`, as macOS keeps no more than stand
+  /// there. Nil tells of no room, as macOS may count more than stand there. No command is told, as none makes room.
+  func saidOfNoRoom(for process: String) -> String? {
+    let count = of(process).count
+    if count < reportsMacOSKeeps { return nil }
     return
-      "\(folder) holds \(all.count) reports of crashes of \(process), and macOS keeps \(reportsMacOSKeeps) of one name"
-      + (old.isEmpty
-        ? ", all written since the run began: once they are read, take some away"
-        : "; this makes room for more once this Mac has been restarted, by the oldest: \(typedInAShell(["rm"] + old))")
+      "\(folder) holds \(count) reports of crashes of \(process), and macOS keeps \(reportsMacOSKeeps) of one name: it has "
+      + "room for more once some are deleted and the Mac was started anew after that, as until then it goes on counting "
+      + "those deleted"
   }
 
   private func of(_ process: String) -> [String] {
@@ -251,31 +412,30 @@ struct CrashReportsHeld {
   }
 }
 
-/// How many reports the command has room for that takes the oldest away.
-private let reportsRoomIsMadeFor = 3
-
-/// The end of a sentence that says why a crash that macOS dated an old report anew for may have been of the tests of
-/// `built`, with that report: the old one is of the same crash (`reportsMacOSKeeps`), so where each of `renewed`
-/// names other programs than these the crash was of others, and this is nil. They and the process, which may be the
-/// app that hosts the tests, are told by their names, as an earlier build of the same has other UUIDs. A copy of a
-/// library of Xcode's is a program of others here: a process that ran these tests to their end names their bundle
-/// beside it.
-func whyOneMayBeOfTheTests(
+/// The first of `renewed`, old reports that macOS dated anew, that may be of a crash of the tests of `built`, with what tells
+/// so: a verb and what it names. macOS dates one anew that is of the same crash as the one it was dated for, or another to
+/// make room (`reportsMacOSKeeps`), so where each names other programs than these it was none of theirs that is known,
+/// and this is nil. They and the process, which may be the app that hosts the tests, are told by their names, as an
+/// earlier build of the same has other UUIDs. A copy of a library of Xcode's is a program of others here: a process that
+/// ran these tests to their end names their bundle beside it.
+func whatMayBeOfTheTests(
   among renewed: [String], of built: ProgramsBuilt
-) -> String? {
+) -> (path: String, what: String)? {
   for path in renewed {
-    let why: String
     do {
       guard let report = try CrashReport(readFrom: path) else { continue }
       let these = ([report.process] + report.programs.compactMap(\.name))
         .filter(built.names.contains)
       if !report.programs.isEmpty, these.isEmpty { continue }
-      why = these.isEmpty ? "names no program" : "names \(these.joined(separator: ", "))"
-    } catch { why = "tells nothing, as \(error)" }
-    return
-      "may have written no report of it, as it dated an old one of the same crash anew, which \(why): \(path)"
+      return (path, these.isEmpty ? "names no program" : "names \(these.joined(separator: ", "))")
+    } catch { return (path, "tells nothing, as \(error)") }
   }
   return nil
+}
+
+/// The end of a sentence on a crash that macOS had, by an old report that it dated anew.
+func mayHaveWrittenNone(_ old: (path: String, what: String)) -> String {
+  "may have written no report of it, as it dated an old one anew, which \(old.what): \(old.path)"
 }
 
 /// The name of the process for whose crash macOS named the file: `xctest-2026-12-24-101500.ips`, a part of the second
@@ -289,13 +449,18 @@ func isReport(_ path: String, ofA process: String) -> Bool {
   OneGateSteps.process(ofTheReport: path) == process
 }
 
+/// The program of Xcode's that runs each test bundle that no app holds, whichever repository's.
+let xcodesTestProgram = "xctest"
+
 /// The names of the processes that run the test bundles built in `derivedData`, by which macOS names their reports: of a
 /// bundle inside an app that app's program, which hosts its tests or runs its UI tests, and Xcode's xctest of any other.
 func processes(ofTheTestsBuiltIn derivedData: String) -> [String] {
   let products = "\(derivedData)/Build/Products"
   return Set(
     bundlesOfTests(in: products).map { bundle in
-      guard let app = bundle.range(of: ".app/", options: .backwards) else { return "xctest" }
+      guard let app = bundle.range(of: ".app/", options: .backwards) else {
+        return xcodesTestProgram
+      }
       let path = String(bundle[..<app.lowerBound])
       return Bundle(path: "\(products)/\(path).app")?.executableURL?.lastPathComponent
         ?? (path as NSString).lastPathComponent

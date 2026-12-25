@@ -61,10 +61,12 @@ package struct BytesRead: ~Copyable {
     }
   }
 
-  /// The bytes up to the next `end`, without it, or those that are left where none comes; nil once all are taken.
-  package mutating func part(endedBy end: UInt8) throws -> [UInt8]? {
+  /// The bytes up to the next `end`, without it, or those that are left where none comes; nil once all are taken. A part of
+  /// more than `most` bytes is refused; with none given its program bounds its parts.
+  package mutating func part(endedBy end: UInt8, atMost most: Int = .max) throws -> [UInt8]? {
     let name = name
-    return try part(endedBy: end, noLongerThan: .max) { _ in Refused("\(name) has too long a part")
+    return try part(endedBy: end, atMost: most) { _ in
+      Refused("\(name) holds a line of more than \(most) bytes, and no more of one is read")
     }
   }
 
@@ -94,10 +96,10 @@ package struct BytesRead: ~Copyable {
     return (try take(count, keeping: count), start == 0)
   }
 
-  /// `part(endedBy:)`, of which no more than `most` bytes and a block are held: of a longer one `refusal` makes the error
-  /// that is thrown, of the bytes it begins with.
+  /// `part(endedBy:atMost:)`, of which no more than `most` bytes and a block are held: of a longer one `refusal` makes the
+  /// error that is thrown, of the bytes it begins with.
   package mutating func part(
-    endedBy end: UInt8, noLongerThan most: Int, orElse refusal: (ArraySlice<UInt8>) -> any Error
+    endedBy end: UInt8, atMost most: Int, orElse refusal: (ArraySlice<UInt8>) -> any Error
   ) throws -> [UInt8]? {
     guard try hasMore() else { return nil }
     var bytes: [UInt8] = []

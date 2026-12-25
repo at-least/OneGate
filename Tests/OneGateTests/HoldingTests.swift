@@ -156,17 +156,20 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
 }
 
 /// The lock is free, and one that began to wait before has not taken it yet: it is that one's, and nobody is said to hold it.
+/// That one looked last in an hour from now, so it is passed over on no machine, however long this one takes.
 @Test func aFreeLockIsLeftToTheOneThatBeganToWaitBefore() throws {
   try inFolder { folder in
     try write(["a.lock": ""], in: folder)
     let elder = try PlaceInTheLine(for: FilesOfALock(of: "\(folder)/a.lock"))
+    var later = timespec()
+    #expect(unsafe clock_gettime(CLOCK_MONOTONIC, &later) == 0)
+    later.tv_sec += 3600
+    #expect(unsafe futimens(elder.descriptor, [later, later]) == 0)
     var said: [String] = []
     try whileHolding(
       "\(folder)/a.lock", what: "the kite", sayingEach: .milliseconds(1),
       say: {
         if case .passed(let text) = $0 { said.append(text) }
-        // it looks as this one does
-        _ = try? elder.waitingBefore()
         if said.count == 2 { elder.leave() }
       }
     ) { said.append("worked") }

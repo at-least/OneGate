@@ -124,7 +124,10 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
         [0, 1].map { index in
           CheckThatReads(name: "\(index)", recorded: nil, reads: nil) {
             begun[index].signal()
-            guard begun[1 - index].wait(timeout: .now() + 20) == .success else {
+            guard
+              begun[1 - index].wait(timeout: .now() + .seconds(secondsUntilATestGivesUp))
+                == .success
+            else {
               throw Refused("the other did not begin")
             }
           }
@@ -170,12 +173,15 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
   let all = DispatchSemaphore(value: 0)
   let made = eachOnAThread(Array(0...count), atMost: count + 1) { item -> Bool in
     if item == count {
-      for _ in 0..<count where begun.wait(timeout: .now() + 20) != .success { return false }
+      for _ in 0..<count
+      where begun.wait(timeout: .now() + .seconds(secondsUntilATestGivesUp)) != .success {
+        return false
+      }
       for _ in 0..<count { all.signal() }
       return atOnce([0, 1]) { $0 + 1 } == [1, 2]
     }
     begun.signal()
-    return all.wait(timeout: .now() + 20) == .success
+    return all.wait(timeout: .now() + .seconds(secondsUntilATestGivesUp)) == .success
   }
   #expect(made == Array(repeating: true, count: count + 1))
 }
@@ -200,7 +206,7 @@ private func gate(_ parts: [Part]) throws -> (ends: [String], said: [Line]) {
         return true
       }
       if now == four { for _ in 0..<four { atWork.signal() } }
-      return atWork.wait(timeout: .now() + 20) == .success
+      return atWork.wait(timeout: .now() + .seconds(secondsUntilATestGivesUp)) == .success
     }
     return (made == Array(repeating: true, count: 40), begun.withLock { $0.most })
   }
