@@ -70,6 +70,16 @@ enum WhereAGateStopped: Codable, Equatable {
   /// Whether every step had passed for the files, by the gate's own pass or one it found.
   var isAtAPass: Bool { self == .atARecordedPass || self == .onceItsPassWasRecorded }
 
+  /// The checks that failed, each as `<part>/<check>`, none where a step did or a look refused the files.
+  var checksThatEndedIt: [String] {
+    guard case .parts(let ends, _, _) = self else { return [] }
+    return named(in: ends.filter { $0.hasPrefix("\(stoppedAt) ") }, after: stoppedAt)
+  }
+
+  private func named(in ends: [String], after beginning: String) -> [String] {
+    ends.flatMap { $0.dropFirst(beginning.count).split(separator: " ").map(String.init) }
+  }
+
   /// What a second try of the gate is to run: the steps that failed, and nil for every step. After a check that failed
   /// some steps did not run, and a gate that named no step may have run none.
   var stepsToRunAgain: [String]? {
@@ -77,7 +87,7 @@ enum WhereAGateStopped: Codable, Equatable {
     guard case .parts(let ends, needARunOfAll: false, _) = self, !ends.isEmpty,
       ends.allSatisfy({ $0.hasPrefix(begins) })
     else { return nil }
-    return ends.flatMap { $0.dropFirst(begins.count).split(separator: " ").map(String.init) }
+    return named(in: ends, after: failedAt)
   }
 }
 

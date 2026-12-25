@@ -155,6 +155,7 @@ package func wholeRun(
   // answer by then. Never with --note: a pass at the second run is left to chance, and GitHub is not to take it as a pass
   let secondTry = SecondTry(
     steps: first.ownStatus == nil ? nil : first.stopped.stepsToRunAgain,
+    checks: first.stopped.checksThatEndedIt,
     // one that ran nothing for a pass found no fault in what that pass says
     notCounted: first.stopped == .atARecordedPass ? nil : recordBefore, isInANewContainer: false)
   let second = try run(

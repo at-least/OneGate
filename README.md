@@ -1621,7 +1621,7 @@ once where that came to its bound.
 | system | the first try, of every step | the second try, of what failed |
 | --- | --- | --- |
 | Linux | in a container of `one-gate.Dockerfile` | in another, made as the first one's, its image built anew |
-| macOS | in the checkout | in the checkout, as the first left it |
+| macOS | in the checkout | in the checkout, as the first left it but for a `swift build` that failed |
 
 - The second is of each step that failed, whatever its `"reads"` and `"only-in-all"` say, or of every step where the
   first does not tell which are to run (`stepsToRunAgain` in Sources/OneGate/WhereAGateStopped.swift): a check ended it,
@@ -1631,6 +1631,11 @@ once where that came to its bound.
   for each who has the commit alone: a package that `one-gate.Dockerfile` does not install fails both. Where no
   container could be made, the second try asks docker for one again. It finds nothing that the first one built, so a
   build that failed begins from nothing.
+- In the checkout a check that failed and whose words are `swift build` builds from nothing at the second try too: a build
+  that goes on from a failed one can pass with nothing changed, though no fresh clone builds. The folder of that build
+  goes first, `out` in the package's `.build` or the system's folder there for `--build-system native`, and nothing else
+  of `.build`, so no package is fetched again (`deleteWhatFailedToBuild` in Sources/OneGateSteps/BuildFromNothing.swift).
+  A check that builds by a script or another program goes on from what the first left, and the run says so.
 - The second records no pass, of a step or of the whole, as one that comes after a failure is left to chance, and says so
   (Sources/OneGate/SecondTry.swift). A step that fails in it is recorded in the clone as failed, so that `one-gate test`
   runs it until it passed. That run is on the machine itself: a step that passes by it and fails in both tries needs what

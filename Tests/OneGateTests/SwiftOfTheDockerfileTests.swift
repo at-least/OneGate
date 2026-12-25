@@ -109,7 +109,8 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
     await #expect(processExitsWith: .success) {
       try inRepository([containerFile: "FROM swift:6.4.3-trixie\n"]) { folder in
         try putOnThePath("docker", "exit 1", in: "\(folder)/../bin")
-        let told = SecondTry(steps: ["src/unit"], notCounted: nil, isInANewContainer: false)
+        let told = SecondTry(
+          steps: ["src/unit"], checks: [], notCounted: nil, isInANewContainer: false)
         unsafe setenv(secondTryVariable, try told.value(), 1)
         let ran = "\(folder)/../ran"
         var said: [Line] = []

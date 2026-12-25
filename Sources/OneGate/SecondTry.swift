@@ -9,6 +9,9 @@ struct SecondTry: Codable, Equatable {
   /// Those that failed, each as `<part>/<step>`, which `one-gate test` runs. Nil for `one-gate test --all`, where the
   /// first try named no step, or not each step that is to run.
   let steps: [String]?
+  /// The checks that ended the first try, each as `<part>/<check>`, after which every step runs. In the checkout, as on
+  /// macOS, one that failed to build is to build from nothing (`deleteWhatFailedToBuild`).
+  let checks: [String]
   /// The passes that the first try began beside, which it ran all the same, as for files that ship from another commit or
   /// for another Swift: with nothing run again they would hide what failed. Nil where the first try ran nothing for them.
   let notCounted: RecordBefore?

@@ -904,6 +904,45 @@ func aStepThatFailsForWhatItShipsIsNotedAsTheCommitsFailure(build: String, uses:
   }
 }
 
+/// Outside a container, as on macOS, the second try is in the checkout that the first left. Here a build fails from nothing
+/// and passes on top of what failed, as one of Swift's did: it builds from nothing again, so the commit is noted as failed.
+/// What else lies in the package's `.build` stays, and a check that builds by a shell runs on what is there.
+@Test func aSwiftBuildThatFailedBuildsFromNothingAtTheSecondTryOutsideAContainer() throws {
+  let swift = """
+    case "$*" in
+      "build --show-bin-path") echo "$PWD/.build/out/Products/Debug"; exit 0 ;;
+      build)
+        echo ran >>"$HOME"/ran
+        [ ! -e .build/out/left ] || exit 0
+        mkdir -p .build/out/Products/Debug; touch .build/out/left .build/kept
+        echo "a.swift:1:1: error: planted"; exit 1 ;;
+    esac
+    PATH=${PATH#*:} exec swift "$@"
+    """
+  for (inAShell, status) in [(false, Int32(1)), (true, 76)] {
+    let check = describedCheck("build", "swift build")
+      .replacing(inAShell ? "none" : #"["sh", "-c", "swift build"]"#, with: #"["swift", "build"]"#)
+    let files = [
+      "one-gate.json": describedGate(describedStep("unit", "true"), checks: [check]),
+      ".gitignore": "/.build/\n",
+    ]
+    try withAGate("true", files: files) { sent in
+      let ran = try sent.oneGate(
+        beside: ["swift": swift], "test", "--all", "--note", "--unattended")
+      let text = ran.text.asOneLog
+      #expect(ran.end == .exited(status), "\(text)")
+      #expect(sent.timesRan() == 2, "\(text)")
+      let second = try sent.outputOfTheSecondTry(in: text)
+      let build = "\(sent.clone)/.build"
+      #expect(
+        second.contains("gate: deleted \(build)/out, as src/build failed in") == !inAShell,
+        "\(second)")
+      #expect(second.contains("src/build failed in the first try and runs on") == inAShell)
+      #expect(FileManager.default.fileExists(atPath: "\(build)/kept"), "\(second)")
+    }
+  }
+}
+
 /// A refusal before the first part, at both tries, is the commit's failure as GitHub's run notes it: by OneGate's own
 /// words for the look that refused, and no word of the refusal, which may name what a public repository is not to say.
 @Test func anUnattendedRunTheStandardRefusesIsNotedAsTheCommitsFailureWithNoWordOfTheRefusal()

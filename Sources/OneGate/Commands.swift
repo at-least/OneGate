@@ -233,6 +233,13 @@ private func gateAnswer(
         status = try RunTimer.$current.withValue(timer) {
           try workflowLookedAtOutsideAContainer()
           try filesAndCommitsLookedAt(on: on)
+          if let checks = secondTry?.checks, !checks.isEmpty {
+            try during("the deletion of what failed to build") {
+              try deleteWhatFailedToBuild(
+                checks, of: try descriptionOfTheGate(in: repository, asked: arguments).parts,
+                in: repository, say: say)
+            }
+          }
           return runGate(
             parts, repository: repository, run: asked.run, secondTry: secondTry, say: say)
         }

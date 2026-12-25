@@ -160,7 +160,9 @@ private func ran(
       #expect(ran.first?.told == nil)
       #expect(ran.last?.words == again.words)
       let told = SecondTry(
-        steps: again.steps, notCounted: stopped == .atARecordedPass ? nil : nothingRecorded,
+        steps: again.steps,
+        checks: stopped == .parts(["stopped at q/check", "failed at p/a"]) ? ["q/check"] : [],
+        notCounted: stopped == .atARecordedPass ? nil : nothingRecorded,
         isInANewContainer: false)
       #expect(try ran.last?.told == told.value())
     }
@@ -179,7 +181,8 @@ private func ran(
       var said: [Line] = []
       let ended = runGate(
         [part], repository: folder, run: .changed,
-        secondTry: SecondTry(steps: failed, notCounted: nil, isInANewContainer: isInANewContainer)
+        secondTry: SecondTry(
+          steps: failed, checks: [], notCounted: nil, isInANewContainer: isInANewContainer)
       ) { said.append($0) }
       #expect(ended == Int32(status), "\(said)")
       let isSaid = "\(said)".contains("p/gone failed in the first try and did not run in this one")
@@ -193,10 +196,10 @@ private func ran(
 @Test func aRunThatIsNoSecondTryIsRefusedWhatTellsOfOne() async {
   await #expect(processExitsWith: .success) {
     let ofSteps = SecondTry(
-      steps: ["p/a", "q/b"], notCounted: RecordBefore(tree: "t", lines: 2),
+      steps: ["p/a", "q/b"], checks: [], notCounted: RecordBefore(tree: "t", lines: 2),
       isInANewContainer: false)
-    let ofEveryStep = SecondTry(steps: nil, notCounted: nil, isInANewContainer: false)
-    let ofNone = SecondTry(steps: [], notCounted: nil, isInANewContainer: false)
+    let ofEveryStep = SecondTry(steps: nil, checks: [], notCounted: nil, isInANewContainer: false)
+    let ofNone = SecondTry(steps: [], checks: [], notCounted: nil, isInANewContainer: false)
     let (all, changed) = (Asked(run: .all), Asked(run: .changed))
     for (value, asked) in [
       (try ofSteps.value(), all), (try ofEveryStep.value(), changed),

@@ -101,8 +101,10 @@ func runInAContainer(
       [gateInTheContainer] + (secondTry?.words ?? ["test", "--all"]),
       told: try failedBefore.map {
         [
-          secondTryVariable: try SecondTry(steps: $0, notCounted: nil, isInANewContainer: true)
-            .value()
+          secondTryVariable: try SecondTry(
+            steps: $0, checks: [], notCounted: nil, isInANewContainer: true
+          )
+          .value()
         ]
       } ?? [:], in: name, of: image, inside: inside, standing: standing.words, asked: asked,
       repository: repository
