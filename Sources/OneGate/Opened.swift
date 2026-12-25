@@ -3,6 +3,8 @@ import Foundation
 /// How a traced run ended, in a file beside the steps' own once its last part did: what `runParts` says ended it.
 struct TracedEnd: Codable {
   let ends: [String]
+  /// The checks and steps whose time the run could not note, each as `<part>/<name>`: what they opened is not judged.
+  var notNoted: [String] = []
 
   private static func file(beside steps: String) -> String { "\(steps).end" }
 
@@ -327,6 +329,14 @@ func refuseReadsThatMissAFile(
           "\(Run.stepsTo)\(noted)",
         ] + words, in: repository.root, noted: noted, say: say)
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }
+      // before the steps' file is read, which may end in half a line then
+      if let notNoted = ended?.notNoted, !notNoted.isEmpty {
+        throw NotJudged(
+          description:
+            "the traced run could not note when \(notNoted.joined(separator: " ")) ran, so what each opened is told apart from "
+            + "nothing else and no reads are judged: the lines above say why; mend that (a disk that is full, as the run's "
+            + "temporary folder is on it) and run one-gate reads again")
+      }
       let steps = try StepsNoted.read(noted)
       guard !steps.isEmpty else {
         // its own end first, as the last line is what a program that keeps the end alone has of it

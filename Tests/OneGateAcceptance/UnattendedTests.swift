@@ -1915,6 +1915,24 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     }
   }
 
+  /// The time of one step is not noted, here as a folder stands in the place of the steps' file while that one runs: what the
+  /// step opened is told apart from nothing, so the look is noted as one that judged none, and names it.
+  @Test(.startsAStrace) func aLookThatCouldNotNoteWhenAStepRanJudgesNoneAndNamesTheStep() throws {
+    let file = #"f=$(tr '\0' '\n' </proc/$PPID/cmdline | sed -n 's/^--steps-to=//p')"#
+    let gate = describedGate(
+      describedStep("lost", #"\#(file); mv "$f" "$f.away"; mkdir "$f"; cat src/a"#),
+      describedStep("after", #"\#(file); rmdir "$f"; mv "$f.away" "$f"; cat src/a"#))
+    try withAGate("true", files: ["one-gate.json": gate]) { sent in
+      let look = try sent.oneGate("reads", "--note")
+      #expect(look.end == .exited(69), "\(look.text.asOneLog)")
+      #expect(
+        look.text.asOneLog.contains("the traced run could not note when src/lost ran, "),
+        "\(look.text.asOneLog)")
+      #expect(
+        sent.note("gate-reads")?.contains(#""judged":false"#) == true, "\(look.text.asOneLog)")
+    }
+  }
+
   /// A look that came to no step judged none, which is noted too: it is due again sooner than one that did.
   @Test(.startsAStrace) func aLookAtTheReadsThatJudgedNoneIsNotedAsThat() throws {
     try withAGate("cat src/a", checks: [describedCheck("build", "exit 1")]) { sent in
