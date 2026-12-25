@@ -170,7 +170,7 @@ private struct Seconds {
 /// Runs the "xcodebuild-test" on the stand-ins, its entry saying `more`.
 private func run(
   _ planted: [String: String], seconds: Seconds = Seconds(), and moreSteps: String = "",
-  saying more: String = ""
+  saying more: String = "", filter: String? = nil
 ) throws -> Ran {
   try inTheKitesRepository(
     programs: [
@@ -191,7 +191,7 @@ private func run(
         "env", "ONE_GATE_STOPPED=\(state)/stopped",
         try besideTheTests("interrupted-gate"), "steps-of-xcodebuild", "\(state)/reports",
         "\(seconds.forTheRecord)", "\(seconds.forAnAnswer)", "\(seconds.forAReport)",
-      ], in: folder,
+      ] + (filter.map { [$0] } ?? []), in: folder,
       environment: .ofThisProcess(adding: [
         // by which Foundation finds the home on macOS, and by no HOME
         "PATH": "\(state):\(path)", "HOME": "\(state)/home", "CFFIXED_USER_HOME": "\(state)/home",
@@ -217,6 +217,28 @@ private func run(
     ), "\(ran.text)")
   #expect(try #require(Int(line.1)) >= 2)
   #expect(try #require(Int(line.2)) >= 1)
+}
+
+/// The run has the test picked alone, by its name in the list of the build, and passes though the other did not run.
+@Test func aFilterHasXcodebuildRunTheTestsItPicksAlone() throws {
+  let saysItsWords = #"echo "its words: $*""#
+  let both = ["lists-lands": "", "run-does": "\(saysItsWords)\nexit 65"]
+  let one = try run(
+    ["lists-lands": "", "run-does": #"echo "$*" >"$state/reports/words""#], filter: "flies")
+  #expect(one.end == .exited(0), "\(one.text)")
+  #expect(one.text.contains(testsRan), "\(one.text)")
+  let named = try run(both, filter: "flies")
+  #expect(
+    named.text.contains(
+      /its words: .* -resultBundlePath [^ ]+ -only-testing:KiteTests\/flies\(\)\n/),
+    "\(named.text)")
+  let none = try run(both, filter: "dives")
+  #expect(none.end == .exited(1), "\(none.text)")
+  #expect(
+    none.text.contains(
+      "no test of p/tests has a name that holds \"dives\", of the 2 that xcodebuild built for it: "),
+    "\(none.text)")
+  #expect(!none.text.contains("its words: "), "\(none.text)")
 }
 
 /// It is in none of the three times, which are of what Xcode does, and is said where it took a second or more.

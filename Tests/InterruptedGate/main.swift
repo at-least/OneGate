@@ -307,12 +307,20 @@ if place == "steps-on-simulators-a-minute-later" {
 }
 if place == "steps-of-xcodebuild" {
   // every step of the folder's one-gate.json, macOS's reports of crashes in the folder given, and after it the seconds
-  // xcresulttool is given to print the record, those each question of a crash is, and those a report being written is
+  // xcresulttool is given to print the record, those each question of a crash is, and those a report being written is; a
+  // word after them is the text that the names of the first step's tests to run hold, as a run by hand asks
   let words = Array(CommandLine.arguments.dropFirst(2))
   let repository = FileManager.default.currentDirectoryPath
-  let seconds = words.dropFirst().map { Int($0) ?? 0 }
+  let seconds = words.dropFirst().prefix(3).map { Int($0) ?? 0 }
   let parts = exitOnError {
-    try descriptionOfTheGate(in: repository, asked: ["test"]).gateParts(
+    let whole = try descriptionOfTheGate(in: repository, asked: ["test"])
+    var described = whole
+    if words.count > 4, case .xcodebuildTest(var tests) = whole.parts[0].steps[0].kind {
+      tests.filter = words[4]
+      described.parts[0].steps[0].kind = .xcodebuildTest(tests)
+    }
+    return described.gateParts(
+      of: whole,
       afterXcodesTests: QuestionsAfterXcodesTests(
         reports: words[0], secondsForTheRecord: seconds[0], secondsForAnAnswer: seconds[1],
         secondsForAReport: seconds[2]))

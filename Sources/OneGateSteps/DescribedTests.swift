@@ -9,6 +9,8 @@ package struct DescribedXcodebuildTest: Equatable, Sendable {
   let derivedData: String
   var onlyTesting: [String] = []
   var skipTesting: [String] = []
+  /// Of the tests it runs those alone whose names hold this, as a run by hand asks.
+  package var filter: String?
 
   func words(_ action: [String], destination: String) -> [String] {
     [
@@ -21,10 +23,51 @@ package struct DescribedXcodebuildTest: Equatable, Sendable {
     onlyTesting.map { "-only-testing:\($0)" } + skipTesting.map { "-skip-testing:\($0)" }
   }
 
+  /// The words that choose its tests among those built, `listed` being the ones a run has: the names its entry gives, and
+  /// where a filter leaves some of those out, each test left by the name xcodebuild lists it by, which -only-testing takes.
+  func choice(among listed: Set<String>) throws(Refused) -> [String] {
+    let picked = listed.filter(holds)
+    if picked.count == listed.filter(unfiltered.holds).count { return chosen }
+    let words = picked.sorted().map { "-only-testing:\($0)" }
+    // macOS takes 1 MiB in all the words and the environment
+    guard words.reduce(0, { $0 + $1.utf8.count }) < 500_000 else {
+      throw Refused(
+        "\(picked.count) tests have names that hold \"\(filter ?? "")\", too many to name to xcodebuild: give a longer text, "
+          + "or leave \(filterOfARunByHand) out")
+    }
+    return words
+  }
+
+  private var unfiltered: Self {
+    var all = self
+    all.filter = nil
+    return all
+  }
+
+  /// Why a run of the tests a filter picks is refused before any of them runs, nil where it is not or there is no filter:
+  /// it picks none, or one that the scheme or its test plan switched off, which the run would pass over. `entry` is the
+  /// step's name.
+  func refusalOfTheFilter(among listed: XcodeTestsListed, of entry: String) -> String? {
+    guard let filter else { return nil }
+    let off = listed.off.filter(holds).sorted()
+    if !off.isEmpty {
+      return
+        "\(off.joined(separator: " "))\nthe names of the tests above hold \"\(filter)\", and the scheme \(scheme) or its test "
+        + "plan leaves them out, so this run would not run them: switch them on there, or give a text that they do not hold"
+    }
+    if listed.on.contains(where: holds) { return nil }
+    let all = listed.on.filter(unfiltered.holds).sorted()
+    let shown = all.prefix(20).joined(separator: ", ")
+    return
+      "no test of \(entry) has a name that holds \"\(filter)\", of the \(all.count) that xcodebuild built for it: give a "
+      + "part of one of \(shown)\(all.count > 20 ? " (and \(all.count - 20) more)" : "")"
+  }
+
   /// `test` as xcodebuild lists it, `AppTests/Suite/name()`: each name given is a target's, a suite's or a test's.
   func holds(_ test: String) -> Bool {
     (onlyTesting.isEmpty || onlyTesting.contains { isInside(test, folder: $0) })
       && !skipTesting.contains { isInside(test, folder: $0) }
+      && (filter.map(test.contains) ?? true)
   }
 
   /// Another choice of the same build's tests.
@@ -285,7 +328,9 @@ extension DescribedXcodebuildTest {
     if !missing.isEmpty {
       refusals.append(
         "\(missing.joined(separator: " "))\nxcodebuild built the tests above and ran none of them: look at what its output "
-          + "says of them")
+          + "says of them"
+          + (filter == nil
+            ? "" : ", and at whether the scheme \(scheme) or its test plan leaves them out"))
     }
     let notListed = ran.ends.keys.filter { !listed.contains($0) }.sorted()
     if !notListed.isEmpty {

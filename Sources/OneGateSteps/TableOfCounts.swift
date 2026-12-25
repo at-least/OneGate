@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "66cd4a192211474d47ab27b5a25772ff0eea4f3dc4804e99dc11453ead00d8af"
+package let hashOfWhatRunsAStep = "835a1e15d8e1977482f2314541a5dcab98f0d8f8b32ae625f6ec76fd835849fd"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "66cd4a19: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "835a1e15: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -100,4 +100,5 @@ package let whyNoOtherCountIsRaised =
   + "the second try of a whole gate on Linux runs the steps that failed in a new container, where a step with reads that is not named is skipped, and it records no pass there nor here, so no pass that stood is of a step that runs otherwise, and each step that runs is started, bounded and judged as in the first try; "
   + "the folder of a swift build that failed in the first try is deleted before a second in the checkout: no step that passed could fail for it; "
   + "a comment on the words of git names one user of them less; "
-  + "the checks of a part that list its tests are named for a run by hand, which may ask one alone, and whether an entry runs here is asked in one place: the gate's own run lists the same tests after the same checks"
+  + "the checks of a part that list its tests are named for a run by hand, which may ask one alone, and whether an entry runs here is asked in one place: the gate's own run lists the same tests after the same checks; "
+  + "an \"xcodebuild-test\" may be given a text by a run by hand, which records no pass, and runs those of its tests that hold it: with none, xcodebuild is given the words it was, and what ran is judged as before"

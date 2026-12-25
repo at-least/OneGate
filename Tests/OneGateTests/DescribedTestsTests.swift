@@ -343,6 +343,74 @@ func aRunOfXcodebuildThatDidNotHoldItsTestsIsRefused(
   #expect(!one.holds("T/OneMore/a()"))
 }
 
+/// A run by hand names each test its text picks by the name xcodebuild lists it by, within what the step runs.
+@Test func theTestsAFilterPicksAreNamedToXcodebuildFromItsList() throws {
+  let listed: Set = [
+    "T/One/lands()", "T/One/flies()", "T/`a name/with words`()", "T/three(n:)", "U/lands()",
+  ]
+  func words(_ filter: String?, only: [String] = [], skip: [String] = []) throws -> [String] {
+    var tests = chosen(only: only, skip: skip)
+    tests.filter = filter
+    return try tests.choice(among: listed)
+  }
+  #expect(try words("lands") == ["-only-testing:T/One/lands()", "-only-testing:U/lands()"])
+  #expect(try words("lands", only: ["T"]) == ["-only-testing:T/One/lands()"])
+  #expect(try words("lands", skip: ["T/One"]) == ["-only-testing:U/lands()"])
+  #expect(try words("a name") == ["-only-testing:T/`a name/with words`()"])
+  #expect(try words("(n:)") == ["-only-testing:T/three(n:)"])
+  // where it leaves none out, and with no filter, the step's own names
+  #expect(try words("(", only: ["T"]) == ["-only-testing:T"])
+  #expect(try words(nil, skip: ["U"]) == ["-skip-testing:U"])
+  var tests = probe
+  tests.filter = "a"
+  let many = Set(
+    (0..<20_000).map { "T/a\($0)" + String(repeating: "x", count: 20) + "()" } + ["T/b()"])
+  let refused = #expect(throws: Refused.self) { try tests.choice(among: many) }
+  #expect(
+    refused?.description
+      == "20000 tests have names that hold \"a\", too many to name to xcodebuild: give a longer text, or leave --filter out"
+  )
+}
+
+@Test func aFilterThatPicksNoTestOrOneSwitchedOffIsRefusedBeforeTheRun() {
+  func refusal(_ filter: String?, only: [String] = []) -> String? {
+    var tests = chosen(only: only)
+    tests.filter = filter
+    return tests.refusalOfTheFilter(
+      among: XcodeTestsListed(on: ["T/a()", "T/b()", "U/c()"], off: ["T/old()", "U/older()"]),
+      of: "p/tests")
+  }
+  #expect(refusal(nil) == nil)
+  #expect(refusal("a()") == nil)
+  #expect(
+    refusal("z")
+      == "no test of p/tests has a name that holds \"z\", of the 3 that xcodebuild built for it: give a part of one of "
+      + "T/a(), T/b(), U/c()")
+  #expect(
+    refusal("c", only: ["T"])
+      == "no test of p/tests has a name that holds \"c\", of the 2 that xcodebuild built for it: give a part of one of "
+      + "T/a(), T/b()")
+  #expect(
+    refusal("old", only: ["T"])
+      == "T/old()\nthe names of the tests above hold \"old\", and the scheme App or its test plan leaves them out, so this "
+      + "run would not run them: switch them on there, or give a text that they do not hold")
+}
+
+/// The others of the build are none of its business, and one it chose and xcodebuild passed over is.
+@Test func aRunOfTheTestsAFilterPicksIsHeldToThoseAlone() {
+  var tests = probe
+  tests.filter = "a"
+  let listed: Set = ["T/a()", "T/ab()", "U/c()"]
+  #expect(
+    tests.refusal(
+      listed: listed, ran: XcodeTestsRan(ends: ["T/a()": "Passed", "T/ab()": "Passed"]))
+      == nil)
+  #expect(
+    tests.refusal(listed: listed, ran: XcodeTestsRan(ends: ["T/a()": "Passed"]))
+      == "T/ab()\nxcodebuild built the tests above and ran none of them: look at what its output says of them, and at "
+      + "whether the scheme App or its test plan leaves them out")
+}
+
 // MARK: gradle-test, node-test
 
 @Test func aGradleTasksReportsStandInItsModulesFolder() {

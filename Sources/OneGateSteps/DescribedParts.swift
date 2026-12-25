@@ -577,6 +577,14 @@ private final class DescribedRun {
           "\(refusal)\nthis was refused after the build and its listing, before any test ran")
       }
     }
+    // with no "fix" of the entry's, as the text is to be mended
+    if let refusal = tests.refusalOfTheFilter(
+      among: listed, of: "\(part.name)/\(running.entry.name)")
+    {
+      throw Refused(
+        "\(refusal)\nthis was refused after the build and its listing, before any test ran")
+    }
+    let choice = try tests.choice(among: listed.on)
     let build = BuildForTests(
       derivedData: "\(root)/\(tests.derivedData)", environment: .ofThisProcess(adding: environment),
       secondsForAnAnswer: questions.secondsForAnAnswer)
@@ -592,7 +600,7 @@ private final class DescribedRun {
     let ((end, log), secondsOfTheTests) = try time.timed {
       try running.attempt(
         tests.words(
-          ["test-without-building", "-resultBundlePath", bundle] + tests.chosen,
+          ["test-without-building", "-resultBundlePath", bundle] + choice,
           destination: destination),
         in: root, fix: "mend the test that hangs",
         asItHangs: tellingBuildSettings(endWithStacksOfTheApps))

@@ -352,6 +352,20 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
         all.text.asOneLog.contains(
           "all: 4 tests ran, as xcodebuild lists them, 1 of them skipped: ProbeTests/Old/testAway() (the reason given: no server); of no test: ProbeTests/Base"
         ), "\(all.text.asOneLog)")
+      for (text, name) in [("Outer/one", "a suite's"), ("numbers", "one with arguments")] {
+        let one = try runs("--step", "p/all", "--filter", text, in: folder)
+        #expect(one.end == .exited(0), "\(name): \(one.text.asOneLog)")
+        #expect(
+          one.text.asOneLog.contains("all: 1 tests ran, as xcodebuild lists them"),
+          "\(name): \(one.text.asOneLog)")
+      }
+      let none = try runs("--step", "p/all", "--filter", "Inner", in: folder)
+      #expect(none.end == .exited(1))
+      #expect(
+        none.text.asOneLog.contains(
+          "no test of p/all has a name that holds \"Inner\", of the 4 that xcodebuild built for it: "
+        ),
+        "\(none.text.asOneLog)")
 
       try write(
         ["one-gate.json": described(step("old", ", \"only-testing\": [\"ProbeTests/Old\"]"))],

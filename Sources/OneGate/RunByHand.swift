@@ -1,7 +1,7 @@
 import Foundation
 
 /// A run of some of the gate, for work under way: `one-gate test <part>...` of the parts named,
-/// `one-gate test --step <part>/<step> [--filter <text>]` of one step, of a `swift-test` the tests
+/// `one-gate test --step <part>/<step> [--filter <text>]` of one step, of a `swift-test` or an `xcodebuild-test` the tests
 /// alone whose names hold the text, and `one-gate test --check <part>/<check>` of one check, none of those before it. Each
 /// runs whatever passed, on this machine and in no container, and no pass is recorded.
 struct RunByHand {
@@ -112,13 +112,18 @@ struct RunByHand {
       return
     }
     if let filter {
-      guard case .swiftTest(var tests) = asked.kind else {
+      switch asked.kind {
+      case .swiftTest(var tests):
+        tests.filter = filter
+        asked.kind = .swiftTest(tests)
+      case .xcodebuildTest(var tests):
+        tests.filter = filter
+        asked.kind = .xcodebuildTest(tests)
+      default:
         throw Refused(
-          "\(filterOfARunByHand) picks among the tests of a \"\(DescriptionKey.swiftTest.rawValue)\", and \(name) is none: leave it "
-            + "out")
+          "\(filterOfARunByHand) picks among the tests of a \"\(DescriptionKey.swiftTest.rawValue)\" or an "
+            + "\"\(DescriptionKey.xcodebuildTest.rawValue)\", and \(name) is none: leave it out")
       }
-      tests.filter = filter
-      asked.kind = .swiftTest(tests)
     }
     var needed: Set<String> = []
     func need(_ step: DescribedEntry) {

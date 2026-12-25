@@ -71,8 +71,10 @@ and which goes with the run ("The temporary folder of a run", below).
   <part>/<check>` run some of it by hand, for work under way: each step runs whatever passed, on this machine and in no
   container, and no pass is recorded; the standard is not looked at, which `one-gate standard` does, and the other parts
   that run on this system are left out with their checks. The first lines say both, and the last line of a pass again.
-  - `--step` runs the checks of the step's part first, and the steps that it needs. With `--filter` a `"swift-test"` runs those
-    of its tests alone whose names, as the build's list has them, hold the text. A text that no name holds is refused.
+  - `--step` runs the checks of the step's part first, and the steps that it needs. With `--filter` a `"swift-test"` or an
+    `"xcodebuild-test"` runs those of its tests alone whose names, as the build's list has them, hold the text. A text that
+    no name holds is refused, and so is one that a test holds which the scheme or its test plan switched off, before any
+    test runs.
   - `--check` runs one check alone, as the writer of a `"refuse-lines"` does with a fault planted for it. The checks that
     stand before it in its part do not run, and are named beside the parts left out, as one of them may build what it takes.
     `test-list` is such a check too (below), and one of a `"swift-test"` lists the tests first, as in its part's run. No
