@@ -17,9 +17,10 @@ one-gate := $(CURDIR)/$(scratch)/debug/one-gate
 build:
 	swift build --quiet --build-system native --scratch-path $(scratch) $(static) --product one-gate
 
-# what no run of the program itself can hold first, then the whole gate by it
+# what no run of the program itself can hold first, then the whole gate by it; its git has none of the user's settings and
+# makes up no name, as that of the steps unit and acceptance in one-gate.json, whose words a test holds these to
 test: build
-	ONE_GATE="$(one-gate)" swift test --package-path MachineTests
+	ONE_GATE="$(one-gate)" GIT_CONFIG_COUNT=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_KEY_0=user.useConfigOnly GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_VALUE_0=true swift test --package-path MachineTests
 	"$(one-gate)" test --all
 
 format: build

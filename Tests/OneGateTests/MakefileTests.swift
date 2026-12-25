@@ -233,3 +233,24 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
   }
   #expect(ofMake == [swiftlyBinInHome], "one-gate: \(swiftlyBinInHome), Makefile: \(ofMake)")
 }
+
+/// The tests that make test starts itself have git's settings from no user, by the words that one-gate.json gives its steps
+/// of tests: the two files cannot share them.
+@Test func makeTestGivesTheMachinesTestsTheSettingsOfGitThatTheStepsHave() throws {
+  let description = try JSONSerialization.jsonObject(
+    with: Data(contentsOf: root.appending(path: "one-gate.json")))
+  let parts = try #require((description as? [String: Any])?["parts"] as? [[String: Any]])
+  let steps = parts.flatMap { $0["steps"] as? [[String: Any]] ?? [] }
+  let lines = try answer(
+    ["/usr/bin/make", "--dry-run", "--old-file=build", "test"], in: root.path,
+    environment: .ofThisProcess(adding: outsideAnyMake))
+  let words = lines.split(whereSeparator: \.isWhitespace).filter { $0.hasPrefix("GIT_") }
+  for name in ["unit", "acceptance"] {
+    let step = try #require(steps.first { $0["step"] as? String == name }, "\(name)")
+    let given = try #require(step["environment"] as? [String: String], "\(name)")
+    let ofTheStep = given.filter { $0.key.hasPrefix("GIT_") }.map { "\($0.key)=\($0.value)" }
+    #expect(
+      words.map(String.init).sorted() == ofTheStep.sorted(),
+      "the Makefile's line of MachineTests, and one-gate.json's step \(name)")
+  }
+}
