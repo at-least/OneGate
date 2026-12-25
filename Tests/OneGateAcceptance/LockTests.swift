@@ -283,14 +283,14 @@ private let notSaid = "what holds it has not said who it is, "
   }
 }
 
-/// So an agent's one-gate test never waits for the background's run of every step.
+/// So an agent's one-gate test never waits for a run of every step that gives way.
 @Test func aRunThatGivesWayEndsOnceAnotherWaits() throws {
   let name = "test-\(UUID().uuidString)"
   defer { removeTheLock(ofTheGate: name) }
   try inRepository(["a": "1"]) { folder in
     let ready = "\(folder)/../ready"
     let output = "\(folder)/../output"
-    let background = try Running(
+    let givingWay = try Running(
       [try besideTheTests("interrupted-gate"), "gives-way", name, ready], in: folder,
       output: .file(output), errors: .ofThisProcess
     )
@@ -299,7 +299,7 @@ private let notSaid = "what holds it has not said who it is, "
     // 143 too, so only the clock tells that the program was ended with it
     let began = ContinuousClock.now
     try holdTheGateLock(named: name, givingWay: false) { _ in }
-    #expect(try background.wait() == .exited(143))
+    #expect(try givingWay.wait() == .exited(143))
     #expect(ContinuousClock.now - began < .seconds(secondsUntilATestGivesUp))
     let said = try String(contentsOfFile: output, encoding: .utf8)
     #expect(

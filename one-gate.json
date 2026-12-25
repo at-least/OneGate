@@ -42,7 +42,7 @@
           "why": "attemptWithErrorsApart starts a program, reads what it printed and tells of a file it cannot read: the same written out by hand is a second place for each. It does not see: the two files under other names than output and errors, or named over two lines",
           "refuse-lines": {
             "pattern": "output: \\.file\\(output\\), errors: \\.file\\(errors\\)",
-            "among": ["Sources/OneGate", "Sources/OneGateBackground"]
+            "among": ["Sources/OneGate"]
           },
           "fix": "call attemptWithErrorsApart(words, stoppingAfter: …), of Sources/OneGateSteps/Programs.swift, and judge the end, the output and the errors it answers; one that keeps what was printed as a file of its own names that file for what it holds"
         },
@@ -89,12 +89,6 @@
             "one-gate.Dockerfile",
             "one-gate.json"
           ],
-          "reads-its-sources": true
-        },
-        {
-          "step": "background",
-          "swift-test": { "package": ".", "targets": ["OneGateBackgroundTests"] },
-          "reads": ["Package.resolved"],
           "reads-its-sources": true
         },
         {

@@ -156,7 +156,7 @@ if place == "places-side-by-side" {
   exit(0)
 }
 if place == "gives-way" {
-  // holds the lock named as the background's run does, says so in the file given, and ends when another run waits
+  // holds the lock named as a run that gives way does, says so in the file given, and ends when another run waits
   let words = CommandLine.arguments.dropFirst(2)
   let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) in
     try steps.step("waits", of: [.run], with: []) {
@@ -275,7 +275,7 @@ if place == "two-simulators-of-one-turn" {
 }
 if place == "steps-on-simulators" {
   // every step of the folder's one-gate.json, their simulators held in the folder given; with a lock's name after it, as
-  // the background's run does, which gives way to another that waits for that lock
+  // a run does that gives way to another that waits for that lock
   let words = Array(CommandLine.arguments.dropFirst(2))
   let repository = FileManager.default.currentDirectoryPath
   let parts = exitOnError {
@@ -357,7 +357,7 @@ if place == "steps-of-xcodebuild" {
     exit(0)
   }
   if place == "ends-a-gate-at-its-bound" {
-    // as one-gate test-main does a gate that hangs, in the folder given, with no file left to open once it has started
+    // as one-gate test --all --note --unattended does a gate that hangs, in the folder given, with no file left to open once it has started
     let folder = CommandLine.arguments[2]
     let ran = exitOnError {
       try runOfAGate(
@@ -467,7 +467,7 @@ if place == "as-one-gate" {
   exit(
     oneGate(
       Array(CommandLine.arguments.dropFirst(2)), in: FileManager.default.currentDirectoryPath,
-      home: NSHomeDirectory(), testMain: { _ in fatalError("no test runs test-main by it") }))
+      home: NSHomeDirectory()))
 }
 if place == "whole-run-in-a-container" || place == "test" {
   // of the folder's checkout, by the docker the PATH holds: each try of "unattended" too, by the words it is given

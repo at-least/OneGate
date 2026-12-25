@@ -1,10 +1,10 @@
 # one-gate test --all --note on Linux on GitHub's standard machine, for the public repository whose workflow calls this one:
 # its pass is a note on the commit, refs/notes/gate/linux, which one-gate passed reads, and a run that failed, hung or never
-# began is a note in refs/notes/gate-failed, which the machine that tells the sessions reads; what a machine of the owner's
+# began is a note in refs/notes/gate-failed, which one-gate due reads; what a machine of the owner's
 # noted there of its own system (one-gate test --all --note --unattended) stays in it. The run's own token pushes
 # both, so the caller gives it `contents: write`; a key is needed for a private package alone (package-key). It is
-# called by a push or a schedule and never on a pull request, whose code is a stranger's. macOS's full gate runs on the
-# macOS machine's one-gate test-main, as GitHub's standard Mac has no Xcode that builds OneGate.
+# called by a push or a schedule and never on a pull request, whose code is a stranger's. macOS's full gate runs on a
+# Mac of one's own, as GitHub's standard Mac has no Xcode that builds OneGate: one-gate due names it there.
 name: gate
 on:
   workflow_call:
@@ -56,7 +56,7 @@ jobs:
             case $system in
               Linux) ;;
               *)
-                echo "::error::systems names $system: give '[\"Linux\"]', as macOS's full gate runs on the macOS machine's one-gate test-main"
+                echo "::error::systems names $system: give '[\"Linux\"]', as macOS's full gate runs on a Mac of one's own, where one-gate due names it"
                 exit 1
                 ;;
             esac
@@ -189,8 +189,7 @@ jobs:
               echo "the whole output of each program that failed, whose path a line of this note names under" \
                 "$HOME/.cache/one-gate/failures, is in this run's artifact failures-${{ matrix.system }}"
             fi
-            # last, so that the note's last line is the gate's own: one-gate test-main tells two failures of no step
-            # apart by it
+            # last, so that the note's last line is the gate's own: one-gate due tells a failure of no step by it
             echo "-- its last lines"
             tail -c 4000 "$RUNNER_TEMP/plain.txt"
           } >"$RUNNER_TEMP/failed/${{ matrix.system }}.txt"
@@ -243,7 +242,7 @@ jobs:
             else
               git fetch --quiet origin '+refs/notes/*:refs/notes/*'
               # the systems whose gate printed what failed come last, so that the note's last line is a gate's own:
-              # one-gate test-main tells two failures of no step apart by it
+              # one-gate due tells a failure of no step by it
               for system in $(jq -r '.[]' <<<"$SYSTEMS"); do
                 [[ -f $RUNNER_TEMP/failed/$system.txt ]] && continue
                 if [[ -f $RUNNER_TEMP/failed/$system.not-begun ]]; then

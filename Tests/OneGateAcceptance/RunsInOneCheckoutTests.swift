@@ -160,7 +160,7 @@ func runsInTwoWorktreesOrTwoClonesOfOneRepositoryGoSideBySide(other kind: String
   }
 }
 
-/// The background's run, whose checkout a person's run then waits for: that one is not to wait hours for it.
+/// Of a run that gives way a person's run waits for the checkout: that one is not to wait hours for it.
 @Test func aRunThatGivesWayDoesSoForOneThatWaitsForItsCheckout() throws {
   try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
     let there = "\(folder)/.git"

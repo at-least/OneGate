@@ -66,7 +66,7 @@ import Testing
       text.asOneLog
         == "one-gate: no swift on the PATH: install a Swift toolchain (swiftly on Linux, Xcode on macOS)",
       "\(text.asOneLog)")
-    for name in ["private-names", "running", "test-main", "version"] {
+    for name in ["private-names", "running", "version"] {
       let without = try attempt(
         [program, name], in: home, environment: .ofThisProcess(adding: none))
       #expect(
@@ -532,122 +532,6 @@ import Testing
   }
 }
 
-/// An open of its files may not return, so what it began is said before the first: here that first one is refused.
-@Test func testMainSaysItBeginsBeforeItOpensAFile() throws {
-  let program = try besideTheTests("one-gate")
-  try inFolder { home in
-    try write([".cache": "a file, no folder"], in: home)
-    let ran = try attempt(
-      [program, "test-main", home, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true"], in: home,
-      environment: .ofThisProcess(adding: ["HOME": home]))
-    #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
-    let lines = ran.text.asOneLog.split(separator: "\n")
-    #expect(lines.count >= 2, "\(ran.text.asOneLog)")
-    #expect(lines.first?.contains(" begins as process ") == true, "\(ran.text.asOneLog)")
-    // each folder an open may hang in, as no line follows it then
-    #expect(
-      lines.first?.contains(
-        " opens its files in \(home)/.cache/one-gate next, then its lock in \(home)/.cache/onegate/locks, "
-      )
-        == true, "\(ran.text.asOneLog)")
-    #expect(lines.last?.hasPrefix("one-gate: ") == true, "\(ran.text.asOneLog)")
-  }
-}
-
-@Test func testMainRunsOutsideAnyCheckoutAndHandlesLockAndSignals() throws {
-  let program = try besideTheTests("one-gate")
-  try inFolder { home in
-    let projects = "\(home)/projects"
-    try FileManager.default.createDirectory(atPath: projects, withIntermediateDirectories: true)
-    let usage = "one-gate test-main <folder of the repositories>"
-    let refused = try attempt(
-      [program, "test-main"], in: home, environment: .ofThisProcess(adding: ["HOME": home]))
-    #expect(refused.end == .exited(1))
-    #expect(refused.text.asOneLog.contains(usage), "\(refused.text.asOneLog)")
-    let words = [
-      program, "test-main", projects, "--tell", "/usr/bin/true", "--alert", "/usr/bin/true",
-    ]
-    let ran = try attempt(words, in: home, environment: .ofThisProcess(adding: ["HOME": home]))
-    #expect(ran.end == .exited(0), "\(ran.text.asOneLog)")
-    // the first line says that where none follows, the open of its files has not returned
-    #expect(
-      ran.text.asOneLog.split(separator: "\n").dropFirst().first
-        == "one-gate test-main: its files are open, and it looks at the clones now, in \(projects)",
-      "\(ran.text.asOneLog)")
-    #expect(FileManager.default.fileExists(atPath: "\(home)/.cache/one-gate/test-main/known"))
-    let lockPath = "\(home)/.cache/onegate/locks/gate-test-main.lock"
-    #expect(FileManager.default.fileExists(atPath: lockPath))
-
-    // inside a checkout, whose description it does not read
-    try inRepository(["one-gate.json": "not valid"]) { broken in
-      let fromThere = try attempt(
-        words, in: broken, environment: .ofThisProcess(adding: ["HOME": home]))
-      #expect(fromThere.end == .exited(0), "\(fromThere.text.asOneLog)")
-    }
-
-    // while another process holds the lock: invalid words are refused immediately, and a waiting run ended by SIGTERM
-    // exits 143 with the signal's line
-    let lock = unsafe open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
-    try #require(lock >= 0)
-    defer {
-      flock(lock, LOCK_UN)
-      close(lock)
-    }
-    try #require(flock(lock, LOCK_EX | LOCK_NB) == 0)
-    let refusedWhileLocked = try attempt(
-      [program, "test-main"], in: home, environment: .ofThisProcess(adding: ["HOME": home]),
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(refusedWhileLocked.end == .exited(1))
-    #expect(refusedWhileLocked.text.asOneLog.contains(usage))
-    let signalled = try attempt(
-      [
-        "bash", "-c",
-        """
-        HOME="$1" "$0" test-main "$2" --tell /usr/bin/true --alert /usr/bin/true >"$1/said" 2>&1 & pid=$!
-        SECONDS=0; until grep -qs "waiting for the lock of the gate gate-test-main" "$1/said" || ! kill -0 $pid; do ((SECONDS < 600)) || exit 3; sleep 0.05; done
-        kill -TERM $pid
-        status=0; wait $pid || status=$?
-        echo "status:$status"
-        """, program, home, projects,
-      ], in: home)
-    let said = try String(contentsOfFile: "\(home)/said", encoding: .utf8)
-    #expect(
-      signalled.text.asOneLog == "status:\(128 + SIGTERM)", "\(signalled.text.asOneLog)\n\(said)")
-    #expect(said.contains("gate: ended by SIGTERM, exit status 143"), "\(said)")
-  }
-}
-
-/// What a look at the schedules has not come to is not begun after a signal, and that is no fault it has to tell: the
-/// alert a signal ended is kept for the next look, and the other machine is not asked.
-@Test func testMainThatASignalEndsInAnAlertSaysNoMoreThanThat() throws {
-  try inFolder { home in
-    let known = ".cache/one-gate/test-main/known/.watched.json"
-    try write(
-      [
-        known: #"{"alerted": false, "unsentAlert": "an alert"}"#,
-        "alert": "#!/bin/sh\nkill -TERM $PPID\nsleep 900\n", "projects/.keep": "",
-      ], in: home)
-    try makeExecutable("\(home)/alert")
-    let ran = try attempt(
-      [
-        try besideTheTests("one-gate"), "test-main", "\(home)/projects", "--tell", "/usr/bin/true",
-        "--alert", "\(home)/alert", "--watch", "watched.invalid",
-      ], in: home, environment: .ofThisProcess(adding: ["HOME": home]),
-      stoppingAfter: secondsUntilATestGivesUp)
-    #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text.asOneLog)")
-    let last = ran.text.asOneLog.split(separator: "\n").last ?? ""
-    #expect(last.hasPrefix("gate: ended by SIGTERM, exit status 143, "), "\(ran.text.asOneLog)")
-    #expect(
-      ran.text.asOneLog.contains("an alert to the user did not go, and is sent again"),
-      "\(ran.text.asOneLog)")
-    // the last line tells of the signal, and no other
-    #expect(!ran.text.asOneLog.contains("ended by signal"), "\(ran.text.asOneLog)")
-    #expect(!ran.text.asOneLog.contains("watched.invalid"), "\(ran.text.asOneLog)")
-    let kept = try String(contentsOfFile: "\(home)/\(known)", encoding: .utf8)
-    #expect(kept.contains("an alert"), "\(kept)")
-  }
-}
-
 #if os(Linux)
   /// In a folder whose name strace escapes and a shell would end a word at. Of the steps, `left` leaves a program
   /// running that opens a file once the last step runs, and `made`, the last, waits for that and reads what it wrote
@@ -712,9 +596,9 @@ import Testing
     }
   }
 
-  /// A traced run that ran no test step is told by its own end on the last line of one-gate reads, which
-  /// `one-gate test-main` tells one such run from another by: a check that stopped its part, or a refusal before any
-  /// part, here of a worktree's link that git would not ignore.
+  /// A traced run that ran no test step is told by its own end on the last line of one-gate reads, which a program that
+  /// keeps the end alone has of it: a check that stopped its part, or a refusal before any part, here of a worktree's link
+  /// that git would not ignore.
   @Test(.startsAStrace) func readsThatJudgedNothingNamesTheEndOfTheTracedRun() throws {
     func lastLine(in folder: String) throws -> String {
       let (end, text) = try oneGate("reads", in: folder)
@@ -815,9 +699,8 @@ import Testing
     }
   }
 
-  /// `one-gate test-main` runs one-gate reads in a worktree git added, which holds none of the main checkout's ignored
-  /// files: they are linked there for a run on the machine, are no file of the repository its reads could miss, and stay
-  /// after it.
+  /// A worktree git added holds none of the main checkout's ignored files: they are linked there for a run on the
+  /// machine, are no file of the repository its reads could miss, and stay after it.
   @Test(.startsAStrace) func readsInAWorktreeReadsTheMainCheckoutsIgnoredFiles() throws {
     try inRepository([
       ".gitignore": "/data\n*.bin\n", "a": "1",

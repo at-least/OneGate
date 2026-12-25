@@ -174,7 +174,7 @@ package let gitVariablesOfAHook = [
   "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
 ]
 
-/// The one place where a git of OneGate's and of its background's is written. A hook's GIT_DIR and its like would name
+/// The one place where a git of OneGate's is written. A hook's GIT_DIR and its like would name
 /// another repository, and a subfolder for the root. An object is read as it is and not as refs/replace has it in this
 /// clone alone, as a push sends the object itself.
 package func git(_ words: [String], index: String? = nil) -> [String] {

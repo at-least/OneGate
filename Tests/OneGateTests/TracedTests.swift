@@ -39,9 +39,8 @@ private func status(tracedBy process: String) -> String {
   #expect(named(["test"], given: "7 4711") == nil)
   // what a gate of another tracer left running started it
   #expect(named(["test"], given: "7 99") == "12 4711")
-  // these start gates of the same checkout
+  // it starts gates of the same checkout
   #expect(named(["test", "--all", "--note", Run.unattended]) == nil)
-  #expect(named(["test-main", "projects"]) == nil)
 }
 
 #if os(Linux)

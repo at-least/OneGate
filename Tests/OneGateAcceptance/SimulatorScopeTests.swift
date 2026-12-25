@@ -1032,7 +1032,7 @@ private func stepOnASimulator(
   }
 }
 
-/// So an agent's one-gate test waits for no background's run that itself waits for a simulator.
+/// So an agent's one-gate test waits for no run that gives way and itself waits for a simulator.
 @Test func aRunThatGivesWayDoesSoWhileItWaitsForASimulator() throws {
   let name = "test-\(UUID().uuidString)"
   defer { removeTheLock(ofTheGate: name) }
@@ -1040,18 +1040,18 @@ private func stepOnASimulator(
     let turn = try turnHeld(in: state)
     defer { close(turn) }
     let output = "\(state)/said"
-    let background = try Running(
+    let givingWay = try Running(
       [try besideTheTests("interrupted-gate"), "steps-on-simulators", "\(state)/holds", name],
       in: folder, environment: .ofThisProcess(adding: environment(of: state)),
       output: .file(output), errors: .file(output))
     try wait { said(in: output).contains(waits) }
-    // bounded, as the background's run would wait for as long as the turn is held here
+    // bounded, as the run that gives way would wait for as long as the turn is held here
     let (end, text) = try attempt(
       [try besideTheTests("interrupted-gate"), "holds-lock", name, "\(state)/ready"],
       stoppingAfter: secondsUntilATestGivesUp)
     #expect(end == .exited(0), "\(text.asOneLog)")
     #expect(
-      try background.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(143),
+      try givingWay.wait(stoppingAfter: secondsUntilATestGivesUp) == .exited(143),
       "\(said(in: output))")
     #expect(
       said(in: output).contains(

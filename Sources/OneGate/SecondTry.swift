@@ -38,7 +38,7 @@ struct SecondTry: Codable, Equatable {
     case (let steps?, .changed) where !steps.isEmpty: return told
     default:
       throw Refused(
-        "\(secondTryVariable) is \"\(value)\", which one-gate test-main and one-gate test --all --note \(Run.unattended) alone give the "
+        "\(secondTryVariable) is \"\(value)\", which one-gate test --all --note \(Run.unattended) alone gives the "
           + "second try of a gate, with its words, and these are others: run it with none, env -u \(secondTryVariable) one-gate test"
       )
     }

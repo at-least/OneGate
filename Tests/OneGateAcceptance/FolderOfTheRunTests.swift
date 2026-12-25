@@ -384,9 +384,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
   }
 }
 
-/// A gate in the background goes on for hours and starts gates that make their own; its words here are refused before it
-/// begins, as this machine's own would.
-@Test(arguments: [(["version"], false), (["test-main", "kite"], false), (["systems"], true)])
+@Test(arguments: [(["version"], false), (["systems"], true)])
 func aSubcommandThatStartsNothingItselfMakesNoFolder(words: [String], makesOne: Bool) throws {
   try onAMachine(describedGate(describedStep("unit", "true"))) { machine, repository in
     let run = try attempt(

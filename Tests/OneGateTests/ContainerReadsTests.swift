@@ -53,7 +53,7 @@ private func refusal(_ work: () throws -> Void) -> String {
   }
 }
 
-/// `one-gate test-main` runs in a worktree git added, which holds none of the main checkout's ignored files.
+/// A worktree git added holds none of the main checkout's ignored files.
 @Test func aFileAWorktreeLacksIsReadFromTheClonesMainCheckout() throws {
   try inRepository([".gitignore": "/kept\n/data/\n", "a": "1"]) { folder in
     let main = try real(folder)

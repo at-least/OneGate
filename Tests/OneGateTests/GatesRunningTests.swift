@@ -12,7 +12,6 @@ import Testing
       712 /home/a/.local/bin/one-gate test --all --note
       713 one-gate reads --give-way
       714 swift test
-      715 /home/a/.local/bin/one-gate test-main /home/a/projects --tell x --alert y
       716 /home/a/.local/bin/one-gate running
       717 bash -c one-gate test
       718 strace -f /home/a/.local/bin/one-gate test --all

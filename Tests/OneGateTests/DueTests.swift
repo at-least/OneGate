@@ -594,6 +594,45 @@ func whatGitHubRunsIsLeftToItAndItsFailureIsNamedUntilALaterCommitPassed(noting:
   }
 }
 
+/// A workflow that does not parse names no systems: the clone could not be looked at, by the place where the parser
+/// stopped, rather than taken for one whose gate GitHub does not run.
+@Test func aWorkflowThatDoesNotParseIsSaidByItsLine() throws {
+  try withApp(["one-gate.json": linuxAlone, gateWorkflow: "jobs: {gate: [\n"]) { app in
+    let look = try app.due()
+    #expect(look.lines == [])
+    #expect(look.status == notEachLookedAt)
+    #expect(
+      look.said.first?.contains("\(gateWorkflow) does not parse as YAML (line 2") == true,
+      "\(look.said)")
+  }
+}
+
+/// A look reads the notes of GitHub's failures back to the newest end and no further: one before it is no end any more,
+/// whatever it holds, and here cannot be read, which is an error where it is read.
+@Test func aNoteOfGitHubsBeforeTheNewestEndIsNotRead() throws {
+  try withApp(["one-gate.json": linuxAlone, gateWorkflow: gateWorkflowToWrite]) { app in
+    let older = try app.tip()
+    try app.note("page\n-- Linux\ngate: failed at src/older", in: "gate-failed")
+    let look = try app.due()
+    #expect(look.lines.contains { $0.contains("src/older") }, "\(look)")
+    // as that look fetched them, so that the next one fetches nothing of what is lost
+    let id = try gitAnswer(
+      ["rev-parse", "refs/notes/one-gate-due-failed:\(older)"], in: app.clone)
+    try FileManager.default.removeItem(
+      atPath: "\(app.clone)/.git/objects/\(id.prefix(2))/\(id.dropFirst(2))")
+    #expect(try app.due().status == notEachLookedAt)
+
+    let newer = try app.push(["src/a": "2"])
+    try app.note("page\n-- Linux\ngate: failed at src/newer", in: "gate-failed")
+    let later = try app.due()
+    #expect(later.status == 0, "\(later.said)")
+    #expect(
+      later.lines == [
+        #"{"commit":"\#(newer)","failedOnGitHub":"failed at src/newer","origin":"\#(app.origin)","repository":"app"}"#
+      ])
+  }
+}
+
 @Test func aRepositoryWithNoGateOfItsOwnIsLeftOutAndSaid() throws {
   try withApp([:]) { app in
     let look = try app.due()

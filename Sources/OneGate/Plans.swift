@@ -23,8 +23,8 @@ let reviewNotesFetched = "refs/notes/one-gate-commit-review/"
 /// about the plan meanwhile. One that a reviewer failed on for any other reason holds the work, as that can be mended.
 /// Where origin's notes cannot be fetched, those fetched before are read: a finished review stays one, so it lets the work
 /// pass, and it is said that origin was not asked; a spent quota lets nothing through, as a line after it may say more.
-/// Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished (on GitHub,
-/// `one-gate test-main`'s) touches no network. Where origin's branch is not fetched the check says so and passes.
+/// Origin's notes are fetched only when a plan holds back a change, so a run with nothing unpublished (on GitHub, or of
+/// a commit `one-gate due` named) touches no network. Where origin's branch is not fetched the check says so and passes.
 package func refuseWorkOnPlansNotReviewed(
   repository: String, fetchBound: Int = networkBound, say: (Line) -> Void
 ) throws {

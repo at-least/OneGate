@@ -1,7 +1,7 @@
 package import Foundation
 
-/// How a whole gate ended that a program ran and nobody watched, its failed steps run once more: `one-gate test-main`'s
-/// and `one-gate test --all --note --unattended`'s.
+/// How a whole gate ended that nobody watched, its failed steps run once more: that of `one-gate test --all --note
+/// --unattended`.
 package enum RunEnd: Codable, Equatable {
   case passed
   /// The gate says that it runs on other systems alone.

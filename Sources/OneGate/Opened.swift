@@ -325,7 +325,7 @@ func refuseReadsThatMissAFile(
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }
       let steps = try StepsNoted.read(noted)
       guard !steps.isEmpty else {
-        // its own end first, as `one-gate test-main` tells one such run from another by this line
+        // its own end first, as the last line is what a program that keeps the end alone has of it
         let own = ended.flatMap { $0.ends.isEmpty ? nil : " (\($0.ends.joined(separator: "; ")))" }
         throw NotJudged(
           description:

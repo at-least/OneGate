@@ -16,9 +16,9 @@ package func gatesRunning() throws -> [String] {
   return gatesRunning(among: processes)
 }
 
-/// `processes` is a line for each, its number and its words. `one-gate test-main` and what starts a gate (a shell, strace,
-/// `one-gate test --all --note --unattended`) are none; the former program's gates, whose words are the same, are, as both
-/// programs run on a machine while its repositories move.
+/// `processes` is a line for each, its number and its words. What starts a gate (a shell, strace, `one-gate test --all
+/// --note --unattended`) is none; the former program's gates, whose words are the same, are, as both programs run on a
+/// machine while its repositories move.
 func gatesRunning(among processes: String) -> [String] {
   processes.split(separator: "\n").map { String($0.drop(while: \.isWhitespace)) }.filter { line in
     let words = line.split(separator: " ")

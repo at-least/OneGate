@@ -9,12 +9,10 @@ let versionFlag = "--version"
 package func asksForItsUsage(_ words: [String]) -> Bool { words.dropFirst() == ["--help"] }
 
 /// `work`'s status, which runs the subcommand `words` name, with a temporary folder of the run's own (`inAFolderOfTheRun`)
-/// where the subcommand starts a program. `test-main` has none: it goes on for hours, and each gate it starts makes its
-/// own.
+/// but for `version`, which starts no program.
 package func inAFolderOfItsOwn(_ words: [String], _ work: () -> Int32) -> Int32 {
-  let startsNone = ["test-main", "version"]
   guard !asksForItsUsage(words),
-    subcommands.contains(where: { $0.name == words.first && !startsNone.contains($0.name) })
+    subcommands.contains(where: { $0.name == words.first && $0.name != "version" })
   else { return work() }
   return saidWhenSignalled {
     do {
@@ -32,10 +30,7 @@ package func inAFolderOfItsOwn(_ words: [String], _ work: () -> Int32) -> Int32 
 /// The program `one-gate`: `words` are its subcommand and that one's own. One that goes by a description is run for the
 /// checkout that holds `folder`, whose root becomes this process's folder; the environment is to have `swift` on its
 /// PATH then. `home` is the user's home folder, HOME where it is set, which `review` reads its machine's file in.
-/// `testMain` runs `test-main`, given its own words.
-package func oneGate(
-  _ words: [String], in folder: String, home: String, testMain: ([String]) -> Int32
-) -> Int32 {
+package func oneGate(_ words: [String], in folder: String, home: String) -> Int32 {
   // what is asked of a program first: --version is the subcommand version
   let words = words == [versionFlag] ? ["version"] : words
   guard let name = words.first else {
@@ -68,7 +63,6 @@ package func oneGate(
   let rest = Array(words.dropFirst())
   if asksForItsUsage(words) { return sayUsages(of: name) }
   switch name {
-  case "test-main": return testMain(rest)
   case "test" where asksForAnUnattendedRun(words):
     do {
       return runUnattended(rest, in: folder, home: home, program: try ownProgram(), say: say)

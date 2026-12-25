@@ -159,7 +159,7 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
     try removeWhatWasKept("\(folder.output.1)")
   }
 
-  /// One that threw would be begun again at each look of the background, for its hours.
+  /// One that threw would be told as a run that could not begin, and be begun again for its hours.
   @Test func aGateThatHangsIsJudgedByItsBoundWhereTheProcessesCannotBeRead() throws {
     try inFolder { folder in
       let (end, text) = try attempt(

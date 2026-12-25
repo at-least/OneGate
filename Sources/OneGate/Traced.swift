@@ -43,10 +43,10 @@ package let tracedGateVariable = "ONE_GATE_TRACED_GATE"
 
 /// What the process `process`, run with `words` and traced by `tracer`, writes into `tracedGateVariable`, which holds
 /// `given`; nil where that stays as it is. A gate that runs steps names itself, and one whose tracer an outer gate has
-/// named leaves that. A subcommand that starts gates of the same checkout (`one-gate test --all --note --unattended`,
-/// `one-gate test-main`) names none, or they would take themselves for a test's and record passes under the tracer: whoever
-/// writes a new form of `test` that starts such gates adds it to `asksForAnUnattendedRun`, by which alone
-/// the guard below tells such a form from one that runs steps.
+/// named leaves that. What starts gates of the same checkout (`one-gate test --all --note --unattended`) names none, or
+/// they would take themselves for a test's and record passes under the tracer: whoever writes a new form of `test` that
+/// starts such gates adds it to `asksForAnUnattendedRun`, by which alone the guard below tells such a form from one that
+/// runs steps.
 package func tracedGateToName(
   running words: [String], as process: Int32, tracedBy tracer: Tracer?, given: String?
 ) -> String? {

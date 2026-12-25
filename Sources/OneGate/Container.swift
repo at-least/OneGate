@@ -377,7 +377,7 @@ func devicesGiven(_ label: String, group: (String) -> UInt32?) throws -> [GivenD
 
 /// A path `LABEL one-gate.reads` names, and the folder of the machine it is read from: the checkout the run is in, or,
 /// where that is a worktree git added and it lacks the path, the clone's main checkout, as such a worktree holds none of
-/// the main checkout's ignored files (`one-gate test-main` runs in one).
+/// the main checkout's ignored files.
 struct ReadPlace: Equatable {
   let path: String
   let from: String
@@ -412,7 +412,7 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
           + (main.map { ", nor in the clone's main checkout \($0)" } ?? "")
           + (onGitHub
             ? ": GitHub's machines have no file git ignores, so a gate whose \(containerFile) has LABEL "
-              + "\(labelOfReads) has its full run on Linux on a machine that holds them, by one-gate test-main, and no "
+              + "\(labelOfReads) has its full run on Linux on a machine that holds them, as one-gate due names it, and no "
               + gateWorkflow
             : ": put it there"))
     }

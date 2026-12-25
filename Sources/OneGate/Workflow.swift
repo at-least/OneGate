@@ -1,9 +1,9 @@
 import Foundation
 import Yams
 
-/// The file by which GitHub's machines run a public repository's gate on Linux. `one-gate test-main` on Linux runs no
-/// gate of a repository that has it, so one that calls another workflow would leave Linux with no full run at all;
-/// macOS's full run is the macOS machine's `one-gate test-main`'s, whatever the repository has.
+/// The file by which GitHub's machines run a public repository's gate on Linux. `one-gate due` names no run on Linux of a
+/// repository that has it, so one that calls another workflow would leave Linux with no full run at all; macOS's is run
+/// on a Mac of one's own, as `one-gate due` names it, whatever the repository has.
 package let gateWorkflow = ".github/workflows/gate.yml"
 
 /// What gate-on-github.yml takes under `with:`. GitHub refuses a call that names another before it begins a job, so no
@@ -66,7 +66,7 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
   guard systems.contains(.linux) else {
     throw Refused(
       "\(gateWorkflow) is of a gate that names no Linux, and GitHub's machines run Linux alone, as the full gate of "
-        + "macOS runs on the macOS machine's one-gate test-main: delete it (git rm \(gateWorkflow))"
+        + "macOS runs on a Mac of one's own, where one-gate due names it: delete it (git rm \(gateWorkflow))"
     )
   }
   let workflow: Node?
@@ -158,15 +158,15 @@ func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]
   if !(try readsNamed(repository: repository)).isEmpty {
     refused.append(
       "\(gateWorkflow) runs the gate on Linux on GitHub's machines, which have no file git ignores, and \(containerFile) "
-        + "has LABEL \(labelOfReads), whose files a full run needs: drop the workflow, so one-gate test-main runs it on "
+        + "has LABEL \(labelOfReads), whose files a full run needs: drop the workflow, so one-gate due names its runs for "
         + "the Linux machine that holds them, or the label"
     )
   }
   if !refused.isEmpty { throw Refused(refused.joined(separator: "\n")) }
 }
 
-/// A private repository's full gate runs on the machines' `one-gate test-main` alone, Linux's and macOS's, as GitHub's
-/// minutes for it are paid for: its `gateWorkflow` is refused. Whether origin is private is GitHub's to say at each
+/// A private repository's full gate runs on machines of one's own alone, Linux's and macOS's, as `one-gate due` names it,
+/// as GitHub's minutes for it are paid for: its `gateWorkflow` is refused. Whether origin is private is GitHub's to say at each
 /// run, as `privateRepositories` lists it; where it cannot, as on GitHub's machines, the check says so and passes. A run
 /// in a container does not ask it: the gate that starts the container did.
 package func refuseAWorkflowOfAPrivateRepository(
@@ -196,8 +196,8 @@ package func refuseAWorkflowOfAPrivateRepository(
   throw Refused(
     "\(gateWorkflow) is of \(name), a private repository"
       + (itself.saidOfAFormerName(name).map { " (\($0))" } ?? "")
-      + ", whose full gate runs on the machines' one-gate test-main alone, on Linux and on macOS, as GitHub's minutes for "
-      + "it are paid for: delete it (git rm \(gateWorkflow))"
+      + ", whose full gate runs on machines of one's own alone, on Linux and on macOS, where one-gate due names it, as "
+      + "GitHub's minutes for it are paid for: delete it (git rm \(gateWorkflow))"
   )
 }
 
@@ -239,7 +239,7 @@ func refuseAPublicRepositoryWithNoWorkflow(
   guard try readsNamed(repository: repository).isEmpty else {
     return passedOver(
       "\(containerFile) has LABEL \(labelOfReads), whose files a full run needs and GitHub's machines lack: \(name)'s "
-        + "full gate on Linux is the machine's one-gate test-main's")
+        + "full gate on Linux runs on a machine of one's own, where one-gate due names it")
   }
   let privateRepositories: [PrivateRepository]
   do {
@@ -253,7 +253,8 @@ func refuseAPublicRepositoryWithNoWorkflow(
   }
   if let itself = try privateRepository(named: name, among: privateRepositories) {
     return passedOver(
-      "\(itself.said(of: name)): its full gate on Linux is the machine's one-gate test-main's")
+      "\(itself.said(of: name)): its full gate on Linux runs on a machine of one's own, where one-gate due names "
+        + "it")
   }
   throw Refused(
     "\(name) is not among the private repositories GitHub lists for the account gh is logged in as, so it is taken for a "

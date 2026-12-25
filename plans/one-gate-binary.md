@@ -23,8 +23,8 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
 ### One program, `one-gate`
 
 `one-gate` is OneGate's one product, installed on a machine, and every feature is a subcommand of it: `test`, `format`,
-`standard`, `passed`, `reads`, `shipped`, `times`, `systems`, `simulator`, `gradle`, `test-main`, `private-names`,
-`running` and `version` (`subcommands` in Sources/OneGate/Commands.swift has them all).
+`standard`, `passed`, `reads`, `shipped`, `times`, `systems`, `simulator`, `gradle`, `private-names`, `running`
+and `version` (`subcommands` in Sources/OneGate/Commands.swift has them all).
 
 - It is not named `gate`, a common word: of 2,199 lines that hold it in 13 repositories, 308 are the command. It is
   named as OneGate is, its two words joined by a hyphen, which is found by search and is taken for nothing else. Until
@@ -56,7 +56,7 @@ Today the command `gate` builds a Swift package, `Gate/`, in each repository and
   `one-gate standard --each <folder>` holds the tip of main of each clone in a folder to the standard and ends with the
   findings by repository. It is run on each system, as some rules are asked on one alone (Kotlin's layout on Linux, an
   Xcode project's settings on macOS), and for each folder that holds clones.
-- A clone in no such folder is named by `--repository`, as `one-gate test-main` takes one. `standard --each` runs no
+- A clone in no such folder is named by `--repository`, as `one-gate due` takes one. `standard --each` runs no
   step and reads no commit, so it does not meet a rule held there (detekt's configuration, the compiler's flags of a
   Gradle build, the list of a package's tests, the labels of an image): a version that changes one is tried by the
   candidate's `one-gate test --all` in a clone of each repository it is of, where the files that its image's label
@@ -349,20 +349,17 @@ name.
 - The products and names that go, as above, and with them `TheGate`, which says which of the two programs runs, and each
   `gate <subcommand>` in a refusal, which becomes `one-gate <subcommand>`; and `one-gate private-names`, `one-gate
   standard --each` and `one-gate version`.
-- `one-gate test-main` looks at the clones whose main has a `one-gate.json`. `one-gate running` prints the gates that
-  run on the machine, so that another program which waits for them looks for no process by its name. Without `--ci`, as
-  on the machine that is not to tell, `one-gate test-main` still reads what GitHub ran, tells nobody, and takes a pass
-  there for the run that `one-gate reads` waits for. It gives the program that tells a session the system whose gate it
-  is about, `linux` or `macos`, first.
+- `one-gate running` prints the gates that run on the machine, so that another program which waits for them looks for no
+  process by its name.
 - OneGate's own gate is a `one-gate.json` too, which `make test` runs by the program it has just built. What a run of
   the program cannot hold of itself is a package of its own, `MachineTests/`, run by `swift test` on the machine: the
   tests that start containers, as the container of a whole run has no docker, and that a failing step is refused at all.
-  A run of OneGate's gate by itself, as `one-gate test-main` starts it, says that it ran none of them. It is also by the
+  A run of OneGate's gate by itself, as a timer starts it, says that it ran none of them. It is also by the
   `one-gate` installed, so OneGate's own `one-gate.json` uses a new key only once the version that reads it is
   installed, and a commit that changes the standard and follows it is refused there until its version is. So such a
   commit is pushed to main with its version, tagged and installed the same day, as 0.36.0 was pushed; one that has to
-  stand there longer is refused by the schedule, and its session is told what it knows. A pass noted so is of
-  `one-gate.json` alone: what OneGate is tagged on is `make test` on both systems.
+  stand there longer fails each whole run of main until then. A pass noted so is of `one-gate.json` alone:
+  what OneGate is tagged on is `make test` on both systems.
 - A step's pass is kept by what `one-gate.json` says of it and by nothing of a file its code stands in, as no step has
   code in the gate any more.
 - `gate-on-github.yml` builds the tag of its own version, which is written in it and held to it by a test. So it and the
@@ -609,7 +606,7 @@ What its own plan has to answer, found by a review of this one:
   the copy is a repository of one commit, of the last tree without those files, and beside it stand the whole difference
   and a file for each commit, numbered in their order, with its id, its parents, its message and its difference from its
   first parent. The agent is told of every path left out. A file is a secret's by its path, but for one whose every blob
-  in the range begins as git-crypt's do: it stays as it is stored, its filter turned off as `one-gate test-main` does.
+  in the range begins as git-crypt's do: it stays as it is stored, its filter turned off.
 - Which steps read a file is the question `one-gate test` asks of a change, and is answered by the same code, by the
   folders a step's `reads` name, but for three things. A step of `"reads-its-sources"` counts for the folder of its
   package, and where that is the repository's root for its `Package.swift`, `Sources` and `Tests` alone, as `"."` would

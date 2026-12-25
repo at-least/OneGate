@@ -198,9 +198,9 @@ private func asked(_ words: [String], in folder: String) -> (refused: String?, s
   }
 }
 
-/// What `one-gate test-main` fetched of origin's main is origin's, though the clone's origin/main lags it: the
-/// background's run of origin's tip publishes nothing.
-@Test func whatTheBackgroundFetchedOfOriginIsNotRead() throws {
+/// What `one-gate due` fetched of origin's main is origin's, though the clone's origin/main lags it: a run of the tip it
+/// named, in a worktree of that clone, publishes nothing.
+@Test func whatALookAtWhatIsDueFetchedOfOriginIsNotRead() throws {
   try withUnpushed([]) { folder in
     try write(["file": "pushed\n"], in: folder)
     try commit("Pushed elsewhere\n\nBody.", in: folder)
@@ -208,9 +208,10 @@ private func asked(_ words: [String], in folder: String) -> (refused: String?, s
     // origin/main as the clone's own last fetch left it, before the push
     try git(["update-ref", "refs/remotes/origin/main", "HEAD~1"], in: folder)
     #expect(refusal(folder) != nil)
-    try git(
-      ["fetch", "--quiet", "--refmap=", "origin", "+refs/heads/main:\(backgroundsMain)"], in: folder
-    )
+    _ = try fetchedMain(in: folder)
+    #expect(
+      try gitAnswer(["rev-parse", "origin/main"], in: folder)
+        == gitAnswer(["rev-parse", "HEAD~1"], in: folder))
     #expect(refusal(folder) == nil)
   }
 }
@@ -269,7 +270,7 @@ private let old = "gate"
 @Test(arguments: [
   "one-gate test", "one-gate test on builder", "one-gate test on Linux", "onegate test",
   "\(old) test",
-  "onegate test on builder", "\(old) test on builder", "one-gate standard", "one-gate test-main",
+  "onegate test on builder", "\(old) test on builder", "one-gate standard",
   "one-gate test --all", "one-gate test --all --note on Linux", "one-gate test --step fleet/unit",
   "one-gate test fleet/unit on Linux", "`one-gate test`", "`one-gate test on builder`",
   "one-gate test.",

@@ -1,18 +1,11 @@
 package import Foundation
 
-/// Where a look puts what it fetches of origin: refs of its own, as origin/main is the agents' to move and the clone's
-/// notes are its commands' to fetch and prune, and apart for each program, as git refuses one of two fetches that move
-/// one ref at a time.
-package struct RefsOfALook: Sendable {
-  let main: String
-  /// In place of `refs/notes/gate`, with which origin's notes begin.
-  let notes: String
-
-  package static let ofTestMain = RefsOfALook(
-    main: backgroundsMain, notes: "refs/notes/one-gate-ci")
-  package static let ofDue = RefsOfALook(
-    main: "refs/one-gate/due", notes: "refs/notes/one-gate-due")
-}
+/// Where a look (`one-gate due`) puts origin's main in a clone, a ref of its own, as origin/main is the agents' to move:
+/// what it holds is origin's though origin/main lags.
+let mainOfALook = "refs/one-gate/due"
+/// Where it puts origin's notes, in place of `refs/notes/gate`, with which they begin there: the clone's own are its
+/// commands' to fetch and prune.
+private let notesOfALook = "refs/notes/one-gate-due"
 
 /// How many of main's commits a look reads the notes of GitHub's runs on, the newest first: back to the last that passed,
 /// so that a failure main left behind before the look is met too.
@@ -28,19 +21,18 @@ package let readsTriedAgainAfter: TimeInterval = 24 * 3600
 package let longestWaitForCI: TimeInterval = 30 * 3600
 
 /// Fetches origin's main into the clone and answers its commit; with no refmap, which would move origin/main too.
-package func fetchedMain(in clone: String, to refs: RefsOfALook) throws -> String {
+func fetchedMain(in clone: String) throws -> String {
   _ = try answer(
     git([
       "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin",
-      "+refs/heads/main:\(refs.main)",
+      "+refs/heads/main:\(mainOfALook)",
     ]), in: clone, stoppingAfter: networkBound)
-  return try answer(git(["rev-parse", refs.main]), in: clone)
+  return try answer(git(["rev-parse", mainOfALook]), in: clone)
 }
 
 /// What origin's notes say of main's commits, as a look fetched them into `clone`.
 package final class MainsNotes: ~Sendable {
   let clone: String
-  private let refs: RefsOfALook
   private let refused: (Refused) throws -> Void
   /// The commits a ref asked for has a note on, where those are no more than `commitsAtOnce`: one list of it holds for the
   /// whole look.
@@ -49,21 +41,20 @@ package final class MainsNotes: ~Sendable {
   /// `refused` is told where git does not list the notes of a ref, or does not give one it lists, and may throw it: a
   /// look that goes on takes the ref for one with no notes, and a note for one that cannot be read.
   package init(
-    fetchedInto clone: String, to refs: RefsOfALook, refused: @escaping (Refused) throws -> Void
+    fetchedInto clone: String, refused: @escaping (Refused) throws -> Void
   ) throws {
     self.clone = clone
-    self.refs = refs
     self.refused = refused
     _ = try answer(
       git([
         "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", "origin",
-        "+refs/notes/gate*:\(refs.notes)*",
+        "+refs/notes/gate*:\(notesOfALook)*",
       ]), in: clone, stoppingAfter: networkBound)
   }
 
   /// Where the fetch put origin's `ref`.
   private func fetched(_ ref: String) -> String {
-    refs.notes + ref.dropFirst("refs/notes/gate".count)
+    notesOfALook + ref.dropFirst("refs/notes/gate".count)
   }
 
   /// The commits origin's `ref` has a note on, those of `commits` among them at the least, none where origin has no such
@@ -330,8 +321,7 @@ package func newestEnd(
   return nil
 }
 
-/// The last run of one-gate reads that came to its end, as `one-gate test-main` keeps it and `one-gate reads --note` notes
-/// it.
+/// The last run of one-gate reads that came to its end, as `one-gate reads --note` notes it.
 package struct ReadsLook: Codable, Equatable {
   /// Git's id of `one-gate.json`, where the steps declare them.
   package var gate: String

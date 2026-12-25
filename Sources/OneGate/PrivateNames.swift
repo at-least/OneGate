@@ -254,12 +254,12 @@ private func textsAdded(by commit: String, short: String, repository: String) th
 }
 
 /// Whether origin holds a commit already, by what this repository has of origin: its branches as origin/… or
-/// `backgroundsMain` has them, or in a mirror the branches and tags alone, as a program that pushes from one keeps what it
+/// `mainOfALook` has them, or in a mirror the branches and tags alone, as a program that pushes from one keeps what it
 /// is about to push at a ref of its own.
 private func originHolds(_ commit: String, in repository: String) throws -> Bool {
   let ofOrigin =
     try isMirror(repository)
-    ? ["refs/heads", "refs/tags"] : ["refs/remotes/origin", backgroundsMain]
+    ? ["refs/heads", "refs/tags"] : ["refs/remotes/origin", mainOfALook]
   return try !answer(
     git(["for-each-ref", "--count=1", "--contains", commit, "--format=%(refname)"] + ofOrigin),
     in: repository
@@ -717,22 +717,18 @@ private func untrackedPublished(in repository: String) throws -> (paths: [String
   }
 }
 
-/// Where `one-gate test-main` fetches origin's main in a clone, leaving origin/main to the agents to move: what it holds
-/// is origin's though origin/main lags.
-package let backgroundsMain = "refs/one-gate/background"
-
 /// The commits a push would publish, the oldest first: each of HEAD's that no branch of origin holds, as origin/… or
-/// `backgroundsMain` has it; every one where origin has no branch yet, and none before the first commit. Nil where
+/// `mainOfALook` has it; every one where origin has no branch yet, and none before the first commit. Nil where
 /// `publishedBranch` is.
 func unpublishedCommits(repository: String) throws -> [String]? {
   guard try publishedBranch(of: repository) != nil else { return nil }
   guard try headOrNoFile(of: repository) == "HEAD" else { return [] }
   let (fetched, _) = try attempt(
-    git(["rev-parse", "--verify", "--quiet", backgroundsMain]), in: repository)
+    git(["rev-parse", "--verify", "--quiet", mainOfALook]), in: repository)
   return try answer(
     git(
       ["rev-list", "--reverse", "HEAD", "--not", "--remotes=origin"]
-        + (fetched == .exited(0) ? [backgroundsMain] : [])),
+        + (fetched == .exited(0) ? [mainOfALook] : [])),
     in: repository
   ).split(separator: "\n").map(String.init)
 }

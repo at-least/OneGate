@@ -242,8 +242,7 @@
         }
       }
 
-      // `one-gate test-main` runs in a worktree git added, which holds no file git ignores: there kept/file is the main
-      // checkout's. Its src/a is the commit's, so no step is held
+      // a worktree git added holds no file git ignores: there kept/file is the main checkout's. Its src/a is the commit's, so no step is held
       let worktree = "\(folder)-worktree"
       try git(["worktree", "add", "--quiet", "--detach", worktree], in: folder)
       defer { try? FileManager.default.removeItem(atPath: worktree) }

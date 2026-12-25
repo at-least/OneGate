@@ -44,11 +44,6 @@ package let subcommands: [Subcommand] = [
   Subcommand(
     "standard", "", wordsOfEachClone, andWhatIsComing, "\(andWhatIsComing) \(wordsOfEachClone)"),
   Subcommand("systems"),
-  Subcommand(
-    "test-main",
-    "<folder of the repositories> --tell <program> --alert <program> [--watch <ssh host>] "
-      + "[--repository <folder of one elsewhere>]… [--ci all|<repository>]…",
-    at: .anywhere),
   Subcommand("times"),
   Subcommand("trailers", "<commit>…", at: .anywhere),
   Subcommand("version", at: .anywhere),
@@ -385,7 +380,7 @@ private func gateAnswer(
       }
     }
     fatalError(
-      "oneGate(_:in:home:testMain:) refuses a word that is no subcommand, and runs \(name) itself")
+      "oneGate(_:in:home:) refuses a word that is no subcommand, and runs \(name) itself")
   } catch {
     if let status = interruptedStatus { return status }
     say(.failed("gate: \(saidOfAnEnd(by: error))"))

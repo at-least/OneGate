@@ -87,8 +87,8 @@ func pointersAstray(in text: String, root: URL) -> [String] {
       .split(separator: "\n").map { "\(file): \($0)" }
   }
   for path in [
-    ".github/workflows/gate.yml", ".cache/one-gate/test-main", "refs/one-gate/background",
-    ".local/share/swiftly/bin", toolsFolderInHome, jarsFolderInHome, failuresFolderInHome,
+    ".github/workflows/gate.yml", mainOfALook, ".local/share/swiftly/bin", toolsFolderInHome,
+    jarsFolderInHome, failuresFolderInHome,
     packagesFolderInHome,
   ] {
     let writing = lines.filter { $0.contains(path) && !$0.contains("///") }

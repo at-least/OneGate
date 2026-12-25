@@ -96,7 +96,7 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
   guard let origin = try configuredOrigin(of: clone) else {
     throw Refused("it has no origin: git remote add origin <address>, or delete the clone")
   }
-  let tip = try fetchedMain(in: clone, to: .ofDue)
+  let tip = try fetchedMain(in: clone)
   var look = LookForDue(said: ["main is at \(tip.prefix(12))"])
   func file(_ path: String, of commit: String = tip) throws -> String? {
     // asked first, as one that cannot be read is an error and no file the commit lacks
@@ -119,7 +119,7 @@ private func lookForWhatIsDue(in clone: String, named name: String, at now: Date
   case nil: break
   }
   let described = try file(descriptionFile)
-  let notes = try MainsNotes(fetchedInto: clone, to: .ofDue, refused: { throw $0 })
+  let notes = try MainsNotes(fetchedInto: clone, refused: { throw $0 })
   func due(of commit: String = tip) -> Due {
     Due(repository: name, origin: origin, commit: commit)
   }

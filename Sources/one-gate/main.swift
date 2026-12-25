@@ -1,6 +1,5 @@
 import Foundation
 import OneGate
-import OneGateBackground
 
 let folder = FileManager.default.currentDirectoryPath
 let given = ProcessInfo.processInfo.environment
@@ -28,5 +27,4 @@ if swift == nil, !asksForItsUsage(words),
   exit(statusWhereNothingRan(words))
 }
 // before a second thread, as the folder is given to all this process starts by variables of its own
-exit(
-  inAFolderOfItsOwn(words) { oneGate(words, in: folder, home: home) { testMain($0, home: home) } })
+exit(inAFolderOfItsOwn(words) { oneGate(words, in: folder, home: home) })

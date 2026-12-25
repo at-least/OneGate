@@ -50,7 +50,7 @@ private func ran(
   #expect(run?.end == .failed(at: "no step it names, and what it printed could not be read"))
 }
 
-/// A log that cannot be deleted is an error, which `one-gate test-main` ends its look with, and no log kept unseen.
+/// A log that cannot be deleted is an error, and no log kept unseen.
 @Test func anOldLogThatCannotBeDeletedIsAnError() throws {
   try inFolder { folder in
     let logs = "\(folder)/logs"
@@ -92,6 +92,31 @@ private func ran(
     #expect(throws: Refused.self) {
       try deleteOldLogs(in: logs, modified: { _ in throw Refused("no") }, say: { _ in })
     }
+  }
+}
+
+/// A second run begun in the same second as the first keeps the first one's log, each told by its own path.
+@Test func twoRunsOfOneSecondKeepALogEach() throws {
+  try inFolder { folder in
+    // more runs than seconds may go by between them
+    let runs = try (1...4).map { number in
+      try runOfAGate(
+        ["sh", "-c", "echo run \(number)"], of: "app", in: folder, logs: folder, say: { _ in })
+    }
+    #expect(Set(runs.map(\.log)).count == 4, "\(runs.map(\.log))")
+    #expect(
+      try runs.map { try String(contentsOfFile: $0.log, encoding: .utf8) }
+        == (1...4).map { "run \($0)\n" })
+  }
+}
+
+/// The failure that is told would be lost with an error, so that git lists none is said in the list's place.
+@Test func aFailureIsToldThoughTheCommitThatPassedLastIsGone() throws {
+  try inRepository(["a": "0"]) { folder in
+    let gone = String(repeating: "1", count: 40)
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let said = commitsSaid(since: gone, to: tip, in: folder, none: "none")
+    #expect(said.contains("git cannot list them: "), "\(said)")
   }
 }
 

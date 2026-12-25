@@ -48,8 +48,8 @@ to one standard, OneGate's (below), and keeps no configuration of its own.
 checkout's root, whatever folder of it it is called in, with git's variables cleared, so a git hook's finds the folder's
 repository. Whichever it is, `one-gate` first raises the files it may hold open at once from the soft limit to the hard
 one, which all it starts inherits (`raiseOpenFiles` in Sources/OneGateSteps/OpenFiles.swift), and says so only where the
-system does not let it. Each run of one but `test-main` and `version` has a temporary folder of its own, which all it
-starts is given and which goes with the run ("The temporary folder of a run", below).
+system does not let it. Each run of one but `version` has a temporary folder of its own, which all it starts is given
+and which goes with the run ("The temporary folder of a run", below).
 
 - `one-gate test` and `one-gate test --all` run the gate; "The two runs" below says what each runs. First a private
   repository is refused the workflow "Where the full gate runs" gives a public one, and the repository is held to the
@@ -151,8 +151,6 @@ starts is given and which goes with the run ("The temporary folder of a run", be
 - `one-gate running` prints a line for each gate that runs on this machine, its process's number and its words, for a
   program that waits for them, those of `onegate` ("Install `one-gate`", below) among them. A run of every step on Linux
   has a second one, of the gate in its container; one that is `--unattended` is the run it starts.
-- `one-gate test-main` runs the whole gate of every repository of a machine, for a timer ("Where the full gate runs",
-  below).
 - `one-gate trailers <commit>…` refuses each commit given whose message does not end with its trailers, for a hook
   before each push, in a bare repository too: `one-gate test` reads those alone that no branch of origin holds.
   What it refuses of a message is what `one-gate test` does (above).
@@ -196,9 +194,9 @@ starts is given and which goes with the run ("The temporary folder of a run", be
   `environment`, whose values are read from the environment the command is started with. Its network reaches no port
   that the machine listens on at its loopback address alone. The review's end is appended to the commit's note on
   origin's `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any
-  reviewer, its points are told to the repository's session by the program the machine's file gives in `tell`, whose exit statuses
-  are those of `<tell>` of `one-gate test-main` (below), those of a long
-  answer by its beginning and its file, and its answer
+  reviewer, its points are told to the repository's session by the program the machine's file gives in `tell`, whose exit
+  status says whether the session has them (`ToldASession` in Sources/OneGate/ToldASession.swift says which says what),
+  those of a long answer by its beginning and its file, and its answer
   alone is kept, as `~/.cache/one-gate/reviews/<repository>/<commit>-plan-<reviewer>.txt`. The answer is what the
   reviewer's program writes on standard output; what it writes on standard error is kept after it where the review did
   not finish. A spent quota, which a reviewer that ended by itself says in the last lines of either, of standard error
@@ -1041,8 +1039,8 @@ is skipped when what it tests changed. So a gate has two runs:
   `"reads"` as well: it runs every check and step once more under `strace`, the `"refuse-lines"` one after another, and
   refuses one that opened a file of the repository its reads do not name, or ran the tests
   of a Swift target built of one, as swift test's own build system names its programs (the target, what it links, and
-  the packages taken by a path), each file named. The schedule runs it after a pass, where `one-gate.json` changed since
-  it last did, or once `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed. It is no part of a pass: a
+  the packages taken by a path), each file named. `one-gate due` names it for a commit that passed, where `one-gate.json`
+  changed since the last look, or once `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed. It is no part of a pass: a
   program may end otherwise when it is traced, so a step that fails there is said and judged by what it opened till
   then. It does not see a source that a build had no need to read again, as it was built before, a file read by a
   container, over ssh or by a service that runs already, a folder listed and not opened, what another build than Swift's
@@ -1053,8 +1051,10 @@ is skipped when what it tests changed. So a gate has two runs:
   the step's line then says. So `one-gate test` in a process that is traced runs every step, records no pass of any, and
   says what traces it. `one-gate test --all` goes by the passes recorded and records its own there too, as docker's
   daemon starts its container and nothing traces the tests in it.
-- `one-gate test --all`, run by a machine's schedule (`one-gate test-main`, below), or for Linux on GitHub's machines
-  (below), and by hand before a release and before a library's tag: every check and test step, and a pass recorded. A
+- `one-gate test --all`, run by a timer of a machine of one's own, or for Linux on GitHub's machines ("Where the full gate
+  runs", below), and by hand before a release and before a library's tag: every check and test step, and a pass recorded.
+  With `--give-way` it ends, recording no pass, once another run waits for its checkout or for the gate's `"lock"`, and so
+  does `one-gate reads --give-way`. A
   step it fails that reads none of the files changed since that last pass was skipped by every run since, and it says
   so, but where a tool of the step is not found, as it may fail for that alone: when the failure comes from one of those
   files, the step's `reads` miss the path its test reads, and that path is added in the fix. It says so of a check with
@@ -1121,7 +1121,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - `LABEL one-gate.reads="data rom.bin"`, on a line of its own, names files and folders of the checkout that git ignores,
   as no commit may hold them, by the `.gitignore` the repository has: the steps read the machine's, and cannot write
   them. Such a run shows less than one without: a file missing from the repository is named there and not refused.
-  - A worktree git added holds none of the main checkout's ignored files, as `one-gate test-main`'s does not: a path it
+  - A worktree git added holds none of the main checkout's ignored files: a path it
     lacks is read from the clone's main checkout, and the run says so. A run that runs the steps on the machine
     (`one-gate test`, `one-gate test --all` on macOS, `one-gate reads`) links each such path to the main checkout's, and
     the links stay, for the later runs there. git ignores no link by a folder's
@@ -1132,8 +1132,8 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
     that the repository does not name. A tool the steps run is installed by `one-gate.Dockerfile`, by its release's
     address and checksum where Debian has no package of it, so that its version is the repository's; data no commit may
     hold is put in the checkout itself.
-  - GitHub's machines have no ignored file, so such a gate has its full run on Linux on a machine that holds them, by
-    `one-gate test-main`: `one-gate test` refuses a `.github/workflows/gate.yml` that runs it on Linux beside the label.
+  - GitHub's machines have no ignored file, so such a gate has its full run on Linux on a machine that holds them, as
+    `one-gate due` names it: `one-gate test` refuses a `.github/workflows/gate.yml` that runs it on Linux beside the label.
 - `LABEL one-gate.devices="/dev/kvm"` gives the container those devices of the machine, as an Android emulator needs
   KVM, and puts the steps' user in the group of the machine that may open each, by its number. A run on a machine that
   lacks one is refused before a step runs. GitHub's Linux machines have `/dev/kvm`.
@@ -1179,7 +1179,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   (a folder, a simulator, a container) is deleted, no part runs after it, and it ends with 128 and the signal's number,
   the status a shell gives that signal's end. A program that deletes what the gate made (`docker rm`, `simctl delete`) is
   asked nothing at the first signal, also where it runs already, and ends by itself or at a bound of its own; a gate that
-  `one-gate test-main` or `--unattended` started is killed `graceOfAGate` in Sources/OneGate/WholeRun.swift after it was
+  `--unattended` started is killed `graceOfAGate` in Sources/OneGate/WholeRun.swift after it was
   asked to end, its cleanup over or not. A SIGINT or a SIGTERM after the first signal, whichever that was, kills every
   program and ends the gate at once, the cleanup undone; a SIGHUP or a SIGPIPE after it does nothing, as a terminal that
   is closed may send two SIGHUP.
@@ -1198,7 +1198,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 
 ### The temporary folder of a run
 
-Every run of a subcommand but `test-main` and `version` makes one folder in the machine's temporary folder and gives it to all it
+Every run of a subcommand but `version` makes one folder in the machine's temporary folder and gives it to all it
 starts for theirs, by `TMPDIR`: checks, steps, builds, the tests' own programs, the compiler, and OneGate's own files. As
 the run ends, by a failure or a signal too, the folder goes with all that was left in it, so no test and no SwiftPM fills the
 machine's (each start of `swiftc` leaves a folder `TemporaryDirectory.*` there, and each SwiftPM command some of them and
@@ -1362,20 +1362,17 @@ installed beside it until each repository has moved. You move it in one commit:
 4. Run `one-gate test`, then `git add -A` and one commit of it all: `one-gate format` staged the renames alone.
 
 Until then `one-gate` runs nothing else there that goes by a description, and says what moves the repository and what
-runs a branch that is not to move yet; `one-gate test-main`, `one-gate due` and
-`one-gate standard --each` leave such a clone out and say so, and what `one-gate test-main` has not told of it yet is
-kept until it has moved. A repository with both files is refused and left out as well, with what to do with the old one.
-No program runs a gate there until that is done: `one-gate test-main` tells the user of it after `alertAfter` in
-Sources/OneGateBackground/Schedule.swift, as of each repository it cannot look at, and `one-gate due` ends with 75 for
-it.
+runs a branch that is not to move yet; `one-gate due` and `one-gate standard --each` leave such a clone out and say so. A
+repository with both files is refused and left out as well, with what to do with the old one. No program runs a gate
+there until that is done, and `one-gate due` ends with 75 for it.
 What goes by no description (`one-gate private-names`, `one-gate trailers`, `one-gate review`) runs there as anywhere.
 
 ### Where the full gate runs
 
 A public repository's `one-gate test --all --note` on Linux runs on GitHub's standard machine, so that no machine of
 one's own does it, where the repository has this file as `.github/workflows/gate.yml`. macOS's runs on a Mac of one's
-own, by `one-gate test-main` (below), as GitHub's standard Mac has no Xcode that builds OneGate, and so does Linux's of
-a private repository, whose minutes on GitHub's machines are paid for:
+own (below), as GitHub's standard Mac has no Xcode that builds OneGate, and Linux's of a private repository, whose
+minutes on GitHub's machines are paid for, on a machine of one's own too:
 
 ```yaml
 name: gate
@@ -1426,81 +1423,21 @@ jobs:
   ```
 - A gate that needs a service, another machine or a checkout beside its own gets none of them there.
 
-`one-gate test-main` runs `one-gate test --all` on a machine of one's own, so that nobody waits for it, and tells the
-sessions what GitHub's runs came to: started by a timer, it looks at each clone in a folder, says in a line what it runs
-or why it runs nothing, and ends when none is left to run. One machine runs Linux's gates and one macOS's, each with the
-`--watch` of the other, and the Linux one tells of GitHub's runs:
-
-```sh
-one-gate test-main ~/projects --tell <program> --alert tg-notify --watch mac --ci all
-one-gate test-main ~/projects --tell <program> --alert tg-notify --watch linux
-```
-
-- It runs the tip of origin's main, one repository at a time, once for a commit: when main has been quiet for `quiet` in
-  Sources/OneGateBackground/Schedule.swift and `whyBusy` in Sources/OneGateBackground/Schedule.swift finds the machine
-  not busy (another gate's run, its load, its free memory), or `longestWait` in Sources/OneGateBackground/Schedule.swift
-  after the first commit that waits, whatever the machine does. The commits between are passed over. The first look at
-  a new tip says until when main is to be quiet and by when it is run in any case, and the looks that find it waiting
-  still say nothing of it.
-- `--repository <folder>` adds a clone that is not in the folder, told of by its own folder's name as the others are.
-- It runs in a worktree of its own (in `worktrees` of `backgroundFolderInHome` in
-  Sources/OneGateBackground/Background.swift) of the clone, so its passes are found in the clone's other checkouts, and
-  it moves none of the clone's branches: what it fetched is `backgroundsMain` in Sources/OneGate/PrivateNames.swift.
-- A run begun on a quiet main gives way: `one-gate test --all --give-way` ends, recording no pass, once another run
-  waits for its checkout or for the gate's `"lock"`. It is begun again at a later look. A gate that takes no lock runs beside an agent's, at
-  the priority the timer's job gives the background.
-- After a failure what failed runs once more ("Where each try runs", below). What failed (with the end of the output,
-  where the gate ended by itself and named no step), whether it passed then, the commits since the last full pass and the
-  files all was printed to go to the repository's session by `<tell> linux|macos --from one-gate <repository> <text>`,
-  the system whose gate it is about, once for the same steps in `toldAgainAfter` in
-  Sources/OneGateBackground/Schedule.swift. `<tell>` ends with 0 where the session has the
-  message, with 3 where it sent nothing, and with any other status where it does not know (its messenger gave no answer
-  in time, its connection broke), its words saying where to look. A message is sent again at each look where `<tell>`
-  ended with 3 or did not start, and after `alertAfter` in Sources/OneGateBackground/Schedule.swift it goes to the user
-  by `<alert> <text>`, cut to `charactersOfAnAlert` there, as does a repository that could not be run for as long. At any
-  other end, a signal and the bound among them, it is not sent again, as the same work would be done twice: the log and
-  the user are told once, with the program's words, that it is not known whether the session has it. An alert that did
-  not go is tried again at each look. Of a repository's that say this, one that `<alert>` refuses keeps none behind it from
-  the user, and none is tried at that look past two refused one after the other, as with no network, nor past one for
-  which `<alert>` came to its bound or did not start.
-- A commit that passes at the first run is noted and the note pushed (`--note`), where `one-gate passed` reads it on any
-  machine. Where origin has no note of it all the same (exit status `passedWithNoNote` in Sources/OneGate/Notes.swift),
-  as it did not take the push or git could not read HEAD or the record of the pass, the same is run again at each look,
-  and runs no step where the pass is recorded, but where the image has another Swift by then (`--note`, above). One that
-  passes only the second time has no note: `one-gate test --all --note` by hand gives it one.
-- After a pass on Linux, `one-gate reads` (above) runs when `one-gate.json` changed since it last did, or once
-  `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed: a path missing from a step's reads is told to
-  the repository's session, and the pass stands.
-- On Linux, for a repository with `.github/workflows/gate.yml` it runs no `one-gate test --all`, as GitHub's machines
-  run it, but `one-gate reads`; where `--ci all` or `--ci <repository>` gives the machine the telling, it reads the
-  notes of GitHub's runs on main's commits and tells the repository's session a failure, though main has moved on since,
-  once in `toldAgainAfter` for the same one, and each such time that no run ended in `longestWaitForCI` in
-  Sources/OneGate/MainsNotes.swift, as a schedule may be of once a day. On macOS it reads no workflow, and runs
-  each repository's gate as one with none, as GitHub's machines run Linux alone.
-- A clone whose main has no `one-gate.json`, or whose gate does not run on this system, is left out, and said so.
-- A clone that `git-crypt unlock` gave its filters is run with each turned off (`gitCryptTurnedOff` in
-  Sources/OneGateBackground/Background.swift), as one fails in a worktree, which holds no key: its secrets are
-  ciphertext there, as on a machine without the key, for git and for the gate it runs.
-- On macOS it is started in the user's own session, as a UI test needs the screen, which a run begun beside it shares.
-- `--watch <ssh host>` reads the other machine's sign of life, which its own `one-gate test-main` writes as it runs
-  (`giveSigns` in Sources/OneGateBackground/Background.swift), at each look and during a long one, and tells the user
-  once when it is older than `silentAtMost` in Sources/OneGateBackground/Schedule.swift or could not be read for as
-  long.
-
-A unit that stops it sends SIGTERM to it alone (systemd's `KillMode=mixed`): it asks its gate to end by a SIGTERM of its
-own, and a gate that got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate` in
-Sources/OneGate/WholeRun.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
+What GitHub does not run, macOS's whole gates and Linux's of a repository with no such file, a timer of the machine's own
+starts, so that nobody waits for it: it runs `one-gate due`, and then `one-gate test --all --note --unattended` for each
+run of its system that this names, in a clone where the commit is checked out. Both are said below. On macOS the timer
+runs in the user's own session, as a UI test needs the screen, which a run begun beside it shares.
 
 ### A whole gate sent to a machine
 
-`one-gate due` says what is due and `one-gate test --all --note --unattended` runs it, for a program that sends jobs to
-machines (fleet, for one): that program says where and when, brings back what a run printed, and tells the failures.
+`one-gate due` says what is due and `one-gate test --all --note --unattended` runs it, for a timer or a program that sends
+jobs to machines (fleet, for one): that one says where and when, brings back what a run printed, and tells the failures,
+those of GitHub's runs too, as neither command tells anybody.
 Nothing is kept on any machine: what is known of a commit is in origin's notes, so any machine that looks says the same.
-`one-gate test-main` (above) does all of it by itself on the machine it is on, and reads none of a run's notes here but
-GitHub's.
 
 `one-gate due --each <folder of clones> [--repository <folder of one elsewhere>]…` looks at each clone once and runs
-nothing. It fetches origin's main and origin's `refs/notes/gate*` into refs of its own and moves no branch of the clone.
+nothing. It fetches origin's main and origin's `refs/notes/gate*` into refs of its own and moves no branch of the clone:
+what `mainOfALook` in Sources/OneGate/MainsNotes.swift holds is origin's to the clone's gates, though origin/main lags.
 Two runs of it on one clone are not to overlap, as git refuses one of two fetches that move the same ref. On standard
 output it prints a line of JSON for each thing that is due or is to be told, and nothing else; on standard error a line
 for each clone, with what is left out and why. Each object has the first three keys, and those of its kind:
@@ -1613,10 +1550,14 @@ refused it, by the words of `LookBeforeTheParts` in Sources/OneGate/LookBeforeTh
 writes why, by the words of `StopAfterTheParts` in Sources/OneGate/WhereAGateStopped.swift, and its exit status, and no
 path; of one that ended at none of these, that and its exit status alone.
 
+A unit that stops such a run sends SIGTERM to it alone (systemd's `KillMode=mixed`): it asks its gate to end by a SIGTERM
+of its own, and a gate that got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate`
+in Sources/OneGate/WholeRun.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
+
 #### Where each try runs
 
-A whole gate that nobody watches, `--unattended`'s and `one-gate test-main`'s, is tried twice where the first try fails, and
-once where that came to its bound.
+A whole gate that nobody watches, `--unattended`'s, is tried twice where the first try fails, and once where that came to
+its bound.
 
 | system | the first try, of every step | the second try, of what failed |
 | --- | --- | --- |
@@ -1758,7 +1699,7 @@ which systems it passes before a version is tagged.
 
 Each push to main runs both on GitHub's machines, by `.github/workflows/gate.yml` here: the job `gate`, every public
 repository's, and beside it `make-test`, whose failure is told by its red run on GitHub alone, as the note of a failure
-that `one-gate test-main` reads is the first job's.
+that `one-gate due` reads is the first job's.
 
 ## License
 

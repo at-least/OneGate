@@ -584,7 +584,7 @@ private func withOldNotes(ofAReview end: String, _ work: (_ folder: String) thro
   }
 }
 
-/// A run with nothing a push would publish, as on GitHub or `one-gate test-main`'s, passes before any fetch.
+/// A run with nothing a push would publish, as on GitHub or of a commit `one-gate due` named, passes before any fetch.
 @Test func nothingUnpublishedFetchesNothing() throws {
   try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
     try git(["remote", "set-url", "origin", "\(folder)/../nowhere.git"], in: folder)

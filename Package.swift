@@ -38,11 +38,8 @@ let package = Package(
         .product(name: "SwiftSyntax", package: "swift-syntax"),
         .product(name: "Yams", package: "Yams"),
       ], swiftSettings: strict),
-    // what runs one-gate test --all for every repository of a machine, by `one-gate test-main`
-    .target(name: "OneGateBackground", dependencies: ["OneGate"], swiftSettings: strict),
     // the program one-gate, which runs a repository's one-gate.json
-    .executableTarget(
-      name: "one-gate", dependencies: ["OneGate", "OneGateBackground"], swiftSettings: strict),
+    .executableTarget(name: "one-gate", dependencies: ["OneGate"], swiftSettings: strict),
     // a gate a test interrupts: a signal to the test process would end every test under way
     .executableTarget(
       name: "interrupted-gate", dependencies: ["OneGate", "OneGateSteps"],
@@ -58,9 +55,6 @@ let package = Package(
     // their own runs them, so that no other test waits for that turn
     .testTarget(
       name: "OneGateOnASimulator", dependencies: ["OneGate"], swiftSettings: strict),
-    .testTarget(
-      name: "OneGateBackgroundTests",
-      dependencies: ["OneGate", "OneGateBackground", "OneGateFixtures"], swiftSettings: strict),
     .testTarget(
       name: "OneGateTests",
       dependencies: [
