@@ -80,8 +80,15 @@
       "steps": [
         {
           "step": "unit",
-          "why": "its tests hold the README, the Makefile and the workflow GitHub runs to the code, and every file's words to its subcommands",
+          "why": "its tests hold the README, the Makefile and the workflow GitHub runs to the code, and every file's words to its subcommands. Its git has none of the user's settings and makes up no name, so a machine shows what a container does",
           "swift-test": { "package": ".", "targets": ["OneGateTests"] },
+          "environment": {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_KEY_0": "user.useConfigOnly",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_VALUE_0": "true"
+          },
           "reads": [
             ".gitignore",
             ".github",
@@ -101,8 +108,15 @@
         },
         {
           "step": "acceptance",
-          "why": "its tests run the program one-gate and the gate a test interrupts, which are no target's sources",
+          "why": "its tests run the program one-gate and the gate a test interrupts, which are no target's sources. Its git is as unit's",
           "swift-test": { "package": ".", "targets": ["OneGateAcceptance"] },
+          "environment": {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_KEY_0": "user.useConfigOnly",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_VALUE_0": "true"
+          },
           "reads": ["Package.resolved", "Sources", "Tests/InterruptedGate"],
           "reads-its-sources": true
         },
