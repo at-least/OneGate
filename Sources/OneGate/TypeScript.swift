@@ -248,7 +248,8 @@ func importedStylesheets(from files: [String]) throws -> [String] {
     let folder = folderHolding(file)
     for name in imports(in: text) where !name.contains("://") {
       if name.hasPrefix(".") || name.hasPrefix("/") {
-        left.append(URL(fileURLWithPath: "\(folder)/\(name)").standardizedFileURL.path)
+        // standardizedFileURL would name a file below macOS's /private by another path than its folder has
+        left.append(URL(fileURLWithPath: "\(folder)/\(name)").standardized.path)
         continue
       }
       left.append("\(folder)/\(name)")
