@@ -63,8 +63,11 @@
     """
 
   /// For a shell in a checkout whose file `said` has the lines of a whole run: the name of the run's container, and how many
-  /// folders, containers and mounts there are of that name. What wants none left counts one by the same words before.
+  /// folders, containers and mounts there are of that name. What wants none left counts one by the same words before. It
+  /// empties the file first: the run that is then started in the background empties it only as it begins, and until then a
+  /// look would find the lines of the run before.
   private let countsOfTheRun = """
+    : >said
     # of its own line, as the name of a dead run's container may be said before it
     name() { grep -osE 'of its own, \(shapeOfARunsContainer)' said | grep -oE 'gate-.*'; }
     folders() { ls -d "$HOME/.cache/one-gate/containers/$(name)" 2>/dev/null | wc -l; }
