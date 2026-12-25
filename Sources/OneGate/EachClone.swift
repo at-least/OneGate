@@ -161,7 +161,8 @@ private func endOfTheStandard(
     return .leftOut("it has no origin")
   }
   // the clone's objects are read where they are, and what origin has beyond them goes into the copy
-  _ = try answer(git(["clone", "--quiet", "--shared", "--no-checkout", "--no-tags", clone, copy]))
+  _ = try answer(
+    gitThatMakesARepository(.cloned, ["--shared", "--no-checkout", "--no-tags", clone, copy]))
   _ = try answer(git(["remote", "set-url", "origin", origin]), in: copy)
   _ = try answer(
     git([

@@ -809,7 +809,8 @@ private struct Inside {
     }
     // objects of its own: linked ones would let a step write into this clone's
     try run(
-      git(["clone", "--quiet", "--no-hardlinks", "--no-checkout", repository.root, checkout]),
+      gitThatMakesARepository(
+        .cloned, ["--no-hardlinks", "--no-checkout", repository.root, checkout]),
       output: .ofThisProcess, errors: .ofThisProcess)
     func inCopy(_ words: [String]) throws { _ = try answer(git(words), in: checkout) }
     try inCopy([

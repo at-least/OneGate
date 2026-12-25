@@ -138,64 +138,174 @@ func aSettingThatTheEnvironmentGivesGitIsTaken(environment: [String: String]) th
   }
 }
 
+/// A test's own process keeps its environment as it is, and so does this program, which has not cleared it as one-gate does:
+/// the git that it starts is given none of the variables all the same.
+@Test func eachGitIsStartedWithoutThem() throws {
+  try inRepository([".gitattributes": "s/** filter=git-crypt\n", "s/a": "PASSWORD=hunter2\n"]) {
+    folder in
+    let commit = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "git-crypt", commit], in: folder,
+      environment: .ofThisProcess(adding: ["GIT_LITERAL_PATHSPECS": "1", "GIT_DIR": "/nowhere"]))
+    #expect(end == .exited(0), "\(text.asOneLog)")
+    #expect(text.asOneLog.contains(", s/a: in plaintext\n"), "\(text.asOneLog)")
+  }
+}
+
+/// What a signal ended is told by the library that starts it, which shows a program's first twelve words: nothing stands
+/// before git's own.
+@Test func aGitThatASignalEndsIsNamedByItsOwnWords() throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    let bin = "\(folder)/../bin"
+    try write(
+      [
+        "git": """
+        #!/bin/sh
+        case "$*" in *"cat-file --batch-check"*) kill -TERM $PPID; exec sleep 900 ;; esac
+        exec \(try programOnPath("git")) "$@"
+
+        """
+      ], in: bin)
+    try makeExecutable("\(bin)/git")
+    let path = "\(bin):\(ProcessInfo.processInfo.environment["PATH"] ?? "")"
+    let (end, text) = try oneGate(
+      "private-names", "--commit", "HEAD", "HEAD", in: folder, environment: ["PATH": path],
+      stoppingAfter: secondsUntilATestGivesUp)
+    #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains(" Ended: git --no-replace-objects cat-file --batch-check="),
+      "\(text.asOneLog)")
+  }
+}
+
 #if os(Linux)
+  /// What a review is given, of which each form is made otherwise: a range with its history, one as its last tree, and a plan.
+  enum FormOfAReview: String, CaseIterable {
+    case history, lastTree, plan
+  }
+
+  /// What stands in the environment of a review for git: `variables`, in whose values `{given}` is the folder that holds `files`.
   struct GivenToAReview: CustomTestStringConvertible {
     let testDescription: String
-    let environment: [String: String]
+    var files: [String: String] = [:]
+    let variables: [String: String]
+    /// Those that show something else where it is taken.
+    var forms = FormOfAReview.allCases
   }
 
   private let decrypts = "sed s/CIPHER/PLAIN/"
+  private let namesTheDriver = "*.enc filter=fake diff=fake\n"
 
-  /// Whatever the environment has for git, a reviewer is shown no file that may hold a secret, each other as committed, and
-  /// the difference as git prints it.
-  @Test(
-    arguments: [KindOfReview.range, .plan],
-    [
-      GivenToAReview(
-        testDescription: "pathspecs read as files' names",
-        environment: ["GIT_LITERAL_PATHSPECS": "1"]),
-      GivenToAReview(
-        testDescription: "a program that prints no difference",
-        environment: ["GIT_EXTERNAL_DIFF": "true"]),
-      GivenToAReview(
-        testDescription: "programs that decrypt, by settings that are counted",
-        environment: [
-          "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "filter.fake.smudge",
-          "GIT_CONFIG_VALUE_0": decrypts, "GIT_CONFIG_KEY_1": "diff.fake.textconv",
-          "GIT_CONFIG_VALUE_1": decrypts,
-        ]),
-      GivenToAReview(
-        testDescription: "programs that decrypt, by the settings of git -c",
-        environment: [
-          "GIT_CONFIG_PARAMETERS":
-            "'filter.fake.smudge'='\(decrypts)' 'diff.fake.textconv'='\(decrypts)'"
-        ]),
-    ])
-  func aReviewerIsShownTheSameWhateverGitIsGiven(kind: KindOfReview, given: GivenToAReview) throws {
+  private let givenToReviews = [
+    GivenToAReview(
+      testDescription: "pathspecs read as files' names",
+      variables: ["GIT_LITERAL_PATHSPECS": "1"], forms: [.lastTree, .plan]),
+    GivenToAReview(
+      testDescription: "a program that prints no difference",
+      variables: ["GIT_EXTERNAL_DIFF": "true"], forms: [.lastTree]),
+    GivenToAReview(
+      testDescription: "a difference with no line around it",
+      variables: ["GIT_DIFF_OPTS": "-u0"], forms: [.lastTree]),
+    GivenToAReview(
+      testDescription: "a filter by settings that are counted",
+      variables: [
+        "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "filter.fake.smudge",
+        "GIT_CONFIG_VALUE_0": decrypts,
+      ]),
+    GivenToAReview(
+      testDescription: "a filter by the settings of git -c",
+      variables: ["GIT_CONFIG_PARAMETERS": "'filter.fake.smudge'='\(decrypts)'"]),
+    GivenToAReview(
+      testDescription: "a textconv by settings that are counted",
+      files: ["attributes": namesTheDriver],
+      variables: [
+        "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "diff.fake.textconv",
+        "GIT_CONFIG_VALUE_0": decrypts, "GIT_CONFIG_KEY_1": "core.attributesFile",
+        "GIT_CONFIG_VALUE_1": "{given}/attributes",
+      ], forms: [.lastTree]),
+    GivenToAReview(
+      testDescription: "a textconv by the settings of git -c",
+      files: ["attributes": namesTheDriver],
+      variables: [
+        "GIT_CONFIG_PARAMETERS":
+          "'diff.fake.textconv'='\(decrypts)' 'core.attributesfile'='{given}/attributes'"
+      ], forms: [.lastTree]),
+    GivenToAReview(
+      testDescription: "a template with a filter",
+      files: ["config": "[filter \"fake\"]\n\tsmudge = \(decrypts)\n"],
+      variables: ["GIT_TEMPLATE_DIR": "{given}"]),
+    GivenToAReview(
+      testDescription: "a template with a textconv",
+      files: [
+        "config": "[diff \"fake\"]\n\ttextconv = \(decrypts)\n", "info/attributes": namesTheDriver,
+      ], variables: ["GIT_TEMPLATE_DIR": "{given}"], forms: [.lastTree]),
+    GivenToAReview(
+      testDescription: "a template with a hook of a commit",
+      files: ["hooks/pre-commit": "#!/bin/sh\necho HOOKED >hooked.txt\n"],
+      variables: ["GIT_TEMPLATE_DIR": "{given}"], forms: [.lastTree]),
+    GivenToAReview(
+      testDescription: "attributes of the user's by which each file is binary",
+      files: ["git/attributes": "* -diff\n"], variables: ["XDG_CONFIG_HOME": "{given}"],
+      forms: [.lastTree]),
+    GivenToAReview(
+      testDescription: "attributes of the user's by which a line ends otherwise",
+      files: ["git/attributes": "* text eol=crlf\n"], variables: ["XDG_CONFIG_HOME": "{given}"]),
+    GivenToAReview(
+      testDescription: "another folder that holds the clone's objects",
+      variables: ["GIT_ALTERNATE_OBJECT_DIRECTORIES": "{given}/../kite.git/objects"],
+      forms: [.history]),
+    GivenToAReview(
+      testDescription: "ids of another kind for a new repository",
+      variables: ["GIT_DEFAULT_HASH": "sha256"]),
+  ]
+
+  /// Whatever the environment has for git, a reviewer is shown no file that may hold a secret, each other as committed, the
+  /// difference as git prints it and the history where it is given one.
+  @Test(arguments: givenToReviews.flatMap { given in given.forms.map { (given, $0) } })
+  func aReviewerIsShownTheSameWhateverGitIsGiven(
+    given: GivenToAReview, form: FormOfAReview
+  ) throws {
     try withRangesBegun(notReviewing: []) { reviewed, start in
-      var tip = try reviewed.pushed(
-        [
-          ".gitattributes": "*.enc filter=fake diff=fake\n", "a.enc": "CIPHER\n",
-          "kite.txt": "KITE\n", "secrets/key": "SECRET\n",
-        ], "Add a kite")
-      if kind == .plan { tip = try reviewed.pushed(["plans/a.md": "# A plan\n"], "A plan") }
+      let folder = "\(reviewed.folder)/given"
+      try write(given.files.merging(["its": "folder\n"]) { $1 }, in: folder)
+      for hook in given.files.keys where hook.hasPrefix("hooks/") {
+        try makeExecutable("\(folder)/\(hook)")
+      }
+      var files = [
+        ".gitattributes": namesTheDriver, "a.enc": "CIPHER\n", "README.md": "kite\nKITE\n",
+      ]
+      if form != .history { files["secrets/key"] = "SECRET\n" }
+      var tip = try reviewed.pushed(files, "Add a kite")
+      if form == .plan { tip = try reviewed.pushed(["plans/a.md": "# A plan\n"], "A plan") }
       let inIt = ReviewedRepository(
         checkout: reviewed.checkout, home: reviewed.home,
-        environment: reviewed.environment.merging(given.environment) { $1 })
+        environment: reviewed.environment.merging(
+          given.variables.mapValues { $0.replacing("{given}", with: folder) }
+        ) { $1 })
       let (end, text) = try inIt.review(
-        "one", "--reviewer", "fake", kind.rawValue, kind == .plan ? tip : "\(start)..\(tip)",
+        "one", "--reviewer", "fake", form == .plan ? "plan" : "range",
+        form == .plan ? tip : "\(start)..\(tip)",
         by: """
+          # as inside the sandbox, which has nothing of this environment
+          inTheCopy() { env -i PATH="$PATH" git -C "$copy" "$@"; }
           {
-            find ${copy:+"$copy"} ${tree:+"$tree"} ${range:+"$range"} -type f -exec cat {} +
-            [ -z "$copy" ] || git -C "$copy" cat-file --batch --batch-all-objects
-          } | grep -aoE 'KITE|SECRET|CIPHER|PLAIN' | sort -u >"$home/shown"
-          [ -z "$range" ] || cat "$range"/whole-from-* | grep '^+KITE' >"$home/difference"
+            find ${copy:+"$copy"} ${tree:+"$tree"} ${range:+"$range"} -name .git -prune -o -type f -exec cat {} + \
+              | sed 's/\\r/RETURN/g'
+            [ -z "$copy" ] || inTheCopy cat-file --batch --batch-all-objects
+          } | grep -aoE 'KITE|SECRET|CIPHER|PLAIN|HOOKED|RETURN' | sort -u >"$home/shown"
+          [ -z "$range" ] || cat "$range"/whole-from-* | grep -E '^[ +](kite|KITE)$' >"$home/difference"
+          [ -z "$copy" ] || inTheCopy log --format=%s 2>&1 | head -1 >"$home/history"
           echo 'Not read: none'; \(findsNothing)
           """)
       #expect(end == .exited(0), "\(text)")
       #expect(try reviewed.lines(of: "shown") == ["CIPHER", "KITE"], "\(text)")
       #expect(
-        try reviewed.lines(of: "difference") == (kind == .range ? ["+KITE"] : []), "\(text)")
+        try reviewed.lines(of: "difference") == (form == .lastTree ? [" kite", "+KITE"] : []),
+        "\(text)")
+      #expect(
+        try reviewed.lines(of: "history")
+          == (form == .plan ? [] : [form == .history ? "Add a kite" : "The tree of \(tip)"]),
+        "\(text)")
     }
   }
 #endif

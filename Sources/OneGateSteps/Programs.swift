@@ -85,9 +85,10 @@ private func variablesOfTheRunsFolder(notFor words: [String], given: [String: St
 
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
-/// its simctl. `start` is given the variables without those of `variablesOfOneGate`; with `keepsItsFiles` those that
-/// `environment` gives are the program's own, and stay. Without `saysWhatToInstall` the refusal of a program that is not
-/// found is the library's in the container too, with its `notOnThePath`.
+/// its simctl. `start` is given the variables without `gitVariablesThatChangeItsAnswers`, but for one that `environment`
+/// gives, and without those of `variablesOfOneGate`; with `keepsItsFiles` those that `environment` gives are the program's
+/// own, and stay. Without `saysWhatToInstall` the refusal of a program that is not found is the library's in the container
+/// too, with its `notOnThePath`.
 private func started(
   _ words: [String], environment: ProgramEnvironment = .ofThisProcess(), isOwn: Bool = false,
   keepsItsFiles: Bool = false, saysWhatToInstall: Bool = true,
@@ -102,6 +103,7 @@ private func started(
     return try start(
       environment.without(
         variablesOfOneGate.filter { !keepsItsFiles || given[$0] == nil }
+          + gitVariablesThatChangeItsAnswers.filter { given[$0] == nil }
           + variablesOfTheRunsFolder(notFor: words, given: given)))
   } catch let refused as Refused where saysWhatToInstall {
     throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
@@ -257,12 +259,7 @@ package func programOnPath(_ program: String, path: String? = nil) throws -> Str
   }
 }
 
-/// A program's first words and how many more, as a refusal names it: a git of OneGate's from its own words on.
-package func named(_ words: [String]) -> String {
-  let isAGitOfOneGates = words.starts(with: wordsThatUnsetGitVariables)
-  return ProcessRunner.Running.firstWords(
-    of: isAGitOfOneGates ? Array(words.dropFirst(wordsThatUnsetGitVariables.count)) : words)
-}
+package func named(_ words: [String]) -> String { ProcessRunner.Running.firstWords(of: words) }
 
 package func run(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),

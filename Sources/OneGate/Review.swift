@@ -384,7 +384,7 @@ struct FindingsClone {
     self.clone = clone
     if !FileManager.default.fileExists(atPath: "\(clone)/.git") {
       let cloned = try attempt(
-        git(["clone", "--quiet", "--no-checkout", origin, clone]), stoppingAfter: 120)
+        gitThatMakesARepository(.cloned, ["--no-checkout", origin, clone]), stoppingAfter: 120)
       guard cloned.end == .exited(0) else {
         throw Refused(
           "git clone \(origin) ended with \(cloned.end): \(why(cloned.text.asOneLog)); look at the address `findings` in the "

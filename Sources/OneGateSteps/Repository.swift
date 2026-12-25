@@ -168,41 +168,53 @@ func untrustedBecause(
 }
 
 /// The variables by which whoever starts OneGate, a git hook or a shell, would have git answer of something else than the
-/// repository as it is: every git OneGate and its tests' fixtures start has them unset, and `preparedEnvironment` takes them
-/// from what the program itself was started with.
+/// repository as it is. `preparedEnvironment` takes them from what the program itself was started with, and no program is
+/// started with one (`started` in Programs.swift), a git of the tests' fixtures neither, but where the call gives it.
 ///
 /// Not among them are those that give git settings, `GIT_CONFIG_COUNT` with its keys and values, and
 /// `GIT_CONFIG_PARAMETERS`, by which `git -c` hands its own on to a hook: a setting may be one that the user's git needs here
 /// (safe.directory, a proxy, a credential). By one of them, as by the same in the user's own file, git may still take a file
 /// for binary (core.attributesFile, core.bigFileThreshold). A git that needs none of the user's settings has them kept out by
-/// `noConfigOfTheUser`.
+/// `noConfigOfTheUser`. Nor is `GIT_TEMPLATE_DIR`, as `gitThatMakesARepository` takes no template.
 package let gitVariablesThatChangeItsAnswers = [
   // another repository than the folder's, as a hook has them
   "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+  // objects that are not the repository's: one that is made of another's takes none that stands there, and lacks it after
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
   // a pathspec read as the name of a file, or as another pattern: `git --literal-pathspecs push` gives its hook the first
   "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
   // a commit with other parents than its own, or with none
   "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
   // the attributes of another tree, by which a file may be binary
   "GIT_ATTR_SOURCE",
-  // another program's words in a difference's place
-  "GIT_EXTERNAL_DIFF",
+  // another program's words in a difference's place, and other lines around a change than the command asks for
+  "GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS",
   // the refs that a part of origin holds, where origin is a folder
   "GIT_NAMESPACE",
   // another file for the repository's settings, which `git config` alone reads
   "GIT_CONFIG",
+  // ids of another kind in a repository that is made, which reads none of another's objects then
+  "GIT_DEFAULT_HASH",
 ]
 
-/// The words before each git of OneGate's, which `named` leaves out of a refusal: they are more than it tells of a program.
-let wordsThatUnsetGitVariables =
-  ["env"] + gitVariablesThatChangeItsAnswers.flatMap { ["-u", $0] }
-
-/// The one place where a git of OneGate's is written, with `gitVariablesThatChangeItsAnswers` unset. An object is read as it
-/// is and not as refs/replace has it in this clone alone, as a push sends the object itself.
+/// The one place where a git of OneGate's is written. An object is read as it is and not as refs/replace has it in this
+/// clone alone, as a push sends the object itself.
 package func git(_ words: [String], index: String? = nil) -> [String] {
-  wordsThatUnsetGitVariables
-    + (index.map { ["GIT_INDEX_FILE=\($0)"] } ?? [])
-    + ["git", "--no-replace-objects"] + words
+  (index.map { ["env", "GIT_INDEX_FILE=\($0)"] } ?? []) + ["git", "--no-replace-objects"] + words
+}
+
+package enum HowARepositoryIsMade: String {
+  case initialized = "init"
+  case cloned = "clone"
+}
+
+/// The one place where the git is written that makes a repository. It takes no template, whose config, attributes and hooks
+/// git would copy into it, from the folder that `GIT_TEMPLATE_DIR` names, a setting of the user's or the machine: they would
+/// be the repository's own then, by which a filter writes other bytes than the committed and a hook runs at a commit.
+package func gitThatMakesARepository(
+  _ how: HowARepositoryIsMade, _ words: [String]
+) -> [String] {
+  git([how.rawValue, "--quiet", "--template="] + words)
 }
 
 /// The line and its newline in one write at the file's end (`O_APPEND`), as another gate, of this worktree or another,

@@ -56,12 +56,12 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "da4d42a37c5a531d8e467b49eec19fc40c96377349804eb7f63154bb2c28b880"
+package let hashOfWhatRunsAStep = "87740935b1fc1d681ebe0e44eb190f94efa1a5b2259d120df42d6de488f10d20"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "da4d42a3: more of git's variables are taken from what each step is given, and from each git of OneGate's own, for "
-  + "which the count of every step is raised, and a refusal names such a git by its own words alone; no kind's words and "
-  + "nothing of how what it printed is judged changed, so no kind's own count is raised beside it"
+  "87740935: more of git's variables are left out of what each step is given and of what each git of OneGate's own is "
+  + "started with, for which the count of every step is raised, and a repository of OneGate's own is made with no template; "
+  + "no kind's words and nothing of how what it printed is judged changed, so no kind's own count is raised beside it"

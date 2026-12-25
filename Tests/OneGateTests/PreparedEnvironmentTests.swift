@@ -5,13 +5,13 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
-/// However many variables are unset for it, a refusal says which git it was.
-@Test func aGitIsNamedByItsOwnWords() {
-  #expect(named(git(["rev-parse", "HEAD"])) == "git --no-replace-objects rev-parse HEAD")
-  #expect(
-    named(git(["write-tree"], index: "/an/index"))
-      == "GIT_INDEX_FILE=/an/index git --no-replace-objects write-tree")
-  #expect(named(["env", "-u", "A", "make"]) == "env -u A make")
+/// The library words the refusal of a start, by a program's first twelve words.
+@Test func aGitThatCannotBeStartedIsNamedByItsOwnWords() throws {
+  let refused = #expect(throws: Refused.self) {
+    try answer(git(["rev-parse", "HEAD"]), environment: .only(["PATH": "/nowhere"]))
+  }
+  let said = try #require(refused).description
+  #expect(said.hasPrefix("cannot start git --no-replace-objects rev-parse HEAD: "), "\(said)")
 }
 
 @Test func preparedEnvironmentUnsetsWhatChangesGitsAnswersAndAddsSwiftlyOnlyWhenNoSwiftIsFound()

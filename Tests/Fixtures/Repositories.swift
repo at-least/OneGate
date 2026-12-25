@@ -37,10 +37,8 @@ package func gitAttempt(
 }
 
 private func gitWords(_ words: [String], in folder: String) -> [String] {
-  // unset as OneGate unsets them, so a test's repository is the folder's, as it is
-  ["env"] + gitVariablesThatChangeItsAnswers.flatMap { ["-u", $0] } + ["git", "-C", folder]
-    + ["-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c", "commit.gpgsign=false"]
-    + words
+  ["git", "-C", folder, "-c", "user.name=gate", "-c", "user.email=gate@example.com"]
+    + ["-c", "commit.gpgsign=false"] + words
 }
 
 public func commit(_ message: String, in folder: String) throws {
