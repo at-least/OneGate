@@ -25,7 +25,7 @@ extension Line {
     error != EPIPE
   else { return }
   let why =
-    "gate: a line could not be written to standard \(name): \(unsafe String(cString: strerror(error))). The run ends "
+    "gate: a line could not be written to standard \(name): \(systemsWords(of: error)). The run ends "
     + "here, as whoever reads what it says would miss that line: mend what holds standard \(name) (df says whether its disk "
     + "is full) and run it again. The line: \(line.asPrinted)"
   switch line {

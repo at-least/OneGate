@@ -306,7 +306,7 @@ func textToRead(of file: String, in folder: String) throws -> (text: String, byt
   guard unsafe stat(path, &held) == 0 else {
     let error = errno
     guard error == ENOENT else {
-      throw refused(unsafe "cannot be looked at (\(String(cString: strerror(error))))")
+      throw refused("cannot be looked at (\(systemsWords(of: error)))")
     }
     let target = try? FileManager.default.destinationOfSymbolicLink(atPath: path)
     throw refused(target.map { "is a link to \($0), which leads to no file" } ?? "does not exist")

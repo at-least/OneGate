@@ -29,7 +29,7 @@ package struct BytesRead: ~Copyable {
     let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
     guard descriptor >= 0 else {
       throw Refused(
-        unsafe "cannot open what \(named(words)) printed, \(path): \(String(cString: strerror(errno)))"
+        "cannot open what \(named(words)) printed, \(path): \(systemsWords())"
       )
     }
     self.init(from: descriptor, named: "what \(named(words)) printed, \(path)")
@@ -56,7 +56,7 @@ package struct BytesRead: ~Copyable {
         // for a turn at the most, as a signal to this process may be given to another thread, which ends no wait of this
         var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
         _ = unsafe poll(&ready, 1, 100)
-      default: throw Refused(unsafe "cannot read \(name): \(String(cString: strerror(errno)))")
+      default: throw Refused("cannot read \(name): \(systemsWords())")
       }
     }
   }
@@ -111,7 +111,7 @@ package struct BytesRead: ~Copyable {
     let length = lseek(descriptor, 0, SEEK_END)
     let start = max(0, length - off_t(most))
     guard length >= 0, lseek(descriptor, start, SEEK_SET) == start else {
-      throw Refused(unsafe "cannot read \(name) from its end: \(String(cString: strerror(errno)))")
+      throw Refused("cannot read \(name) from its end: \(systemsWords())")
     }
     let count = Int(length - start)
     return (try take(count, keeping: count), start == 0)
@@ -179,7 +179,7 @@ func pipeToRead(in scratch: String, whatIsPrintedBy words: [String]) throws -> (
     case let descriptor = unsafe open(pipe, O_RDONLY | O_NONBLOCK | O_CLOEXEC), descriptor >= 0
   else {
     throw Refused(
-      unsafe "cannot make the pipe \(pipe) for what \(named(words)) prints: \(String(cString: strerror(errno)))"
+      "cannot make the pipe \(pipe) for what \(named(words)) prints: \(systemsWords())"
     )
   }
   return (pipe, descriptor)

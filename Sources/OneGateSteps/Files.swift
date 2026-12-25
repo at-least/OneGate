@@ -94,7 +94,7 @@ package func namesIfThere(inFolder path: String) throws(NotRead) -> [String]? {
   if folder < 0 {
     let error = errno
     if [ENOENT, ENOTDIR].contains(error) { return nil }
-    throw NotRead(path: path, why: unsafe String(cString: strerror(error)), isGone: false)
+    throw NotRead(path: path, why: systemsWords(of: error), isGone: false)
   }
   var names: [String] = []
   do {
@@ -104,16 +104,6 @@ package func namesIfThere(inFolder path: String) throws(NotRead) -> [String]? {
     }
   } catch { throw NotRead(path: path, why: "\(error)", isGone: false) }
   return names
-}
-
-private func systemsCode(of error: any Error) -> POSIXErrorCode? {
-  (error as? POSIXError ?? (error as? CocoaError)?.underlying as? POSIXError)?.code
-}
-
-/// What the system says of an error of its own or of one Foundation gives for a file ("Permission denied"), or the error
-/// as it stands where it holds none of the system's.
-package func systemsWords(of error: any Error) -> String {
-  systemsCode(of: error).map { unsafe String(cString: strerror($0.rawValue)) } ?? "\(error)"
 }
 
 /// Gives `look` the bytes of a file of any length piece by piece, `bytesReadAtOnce` in memory at once, until it answers
@@ -130,7 +120,7 @@ package func eachPiece(
       let error = errno
       if error == EINTR { continue }
       throw NotRead(
-        path: path, why: unsafe String(cString: strerror(error)),
+        path: path, why: systemsWords(of: error),
         isGone: [ENOENT, ENOTDIR].contains(error))
     }
     if count == 0 || !look(block[..<count]) { return }
@@ -165,24 +155,14 @@ package func textInUTF8(ofFile path: String) throws(NotRead) -> String? {
 }
 
 /// What `read` makes of the text of each of `files`, paths in `folder`, in their order: nil for one that is no text in
-/// UTF-8. The files are read at once, on every core.
+/// UTF-8. The files are read at once, on every core, and of several that are not read the first is told (`atOnce`).
 package func fromEachText<Answer: Sendable>(
   _ files: [String], in folder: String,
   _ read: @Sendable (_ file: String, _ text: String) -> Answer
 ) throws(NotRead) -> [Answer?] {
-  let answers = Mutex<[Int: Answer]>([:])
-  let notGiven = Mutex<NotRead?>(nil)
-  DispatchQueue.concurrentPerform(iterations: files.count) { index in
-    do throws(NotRead) {
-      guard let text = try textInUTF8(ofFile: "\(folder)/\(files[index])") else { return }
-      let answer = read(files[index], text)
-      answers.withLock { $0[index] = answer }
-    } catch {
-      notGiven.withLock { $0 = error }
-    }
+  try atOnce(files) { file throws(NotRead) in
+    try textInUTF8(ofFile: "\(folder)/\(file)").map { read(file, $0) }
   }
-  if let error = notGiven.withLock({ $0 }) { throw error }
-  return answers.withLock { answers in files.indices.map { answers[$0] } }
 }
 
 /// What the threads of one call share: the item the next of them takes, and what they made of those before it.

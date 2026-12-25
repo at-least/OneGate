@@ -67,7 +67,7 @@ let wereIgnored = [SIGINT, SIGTERM, SIGHUP].filter {
 if !wereIgnored.isEmpty {
   let program = exitOnError { try ownProgram() }
   unsafe execv(program, CommandLine.unsafeArgv)
-  fatalError("\(program) did not begin anew: \(unsafe String(cString: strerror(errno)))")
+  fatalError("\(program) did not begin anew: \(systemsWords())")
 }
 
 // Nothing here asks for the signals to be handled: the gate does.

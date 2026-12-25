@@ -632,7 +632,7 @@ private func newFolderOfACall() throws -> String {
   let wanted = "\(try realPath(temporary))/\(beginningOfAFoldersName())-XXXXXX"
   var template = Array(wanted.utf8CString)
   guard let made = unsafe mkdtemp(&template) else {
-    let why = unsafe String(cString: strerror(errno))
+    let why = systemsWords()
     throw Refused(
       "cannot make the folder \(wanted), whose XXXXXX mkdtemp fills in: \(why): where that name is in order, look at the "
         + "temporary folder \(temporary) with ls -ld, and at the room left there with df -h")
@@ -644,7 +644,7 @@ private func newFolderOfACall() throws -> String {
 /// `resolvingSymlinksInPath` takes off.
 package func realPath(_ path: String) throws -> String {
   guard let resolved = unsafe realpath(path, nil) else {
-    throw Refused(unsafe "cannot resolve the path \(path): \(String(cString: strerror(errno)))")
+    throw Refused("cannot resolve the path \(path): \(systemsWords())")
   }
   defer { unsafe free(resolved) }
   return unsafe String(cString: resolved)

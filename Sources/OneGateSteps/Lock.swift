@@ -377,7 +377,7 @@ package func whileWriting<Made>(
   defer { close(descriptor) }
   let isAlone = lock(descriptor, LOCK_EX | LOCK_NB) == 0
   if !isAlone && errno != EWOULDBLOCK {
-    try first(.notAtAll(why: unsafe String(cString: strerror(errno))))
+    try first(.notAtAll(why: systemsWords()))
     return try work()
   }
   if isAlone { try first(.alone) }

@@ -263,6 +263,3 @@ func isStillNamed(_ path: String, _ descriptor: Int32) -> Bool {
 
 /// The command by which a reader finds which process has the file at `path`.
 func named(byLsofOf path: String) -> String { "\(typedInAShell(["lsof", path])) names it" }
-
-/// Why a call to the system that has just been refused was, in the system's words.
-func systemsWords() -> String { unsafe String(cString: strerror(errno)) }

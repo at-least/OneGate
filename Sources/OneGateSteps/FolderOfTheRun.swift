@@ -265,7 +265,7 @@ struct FilesOfTheRuns {
   }
 
   private static func refused(_ path: String) -> Refused {
-    let why = unsafe String(cString: strerror(errno))
+    let why = systemsWords()
     return Refused(
       "this run has no temporary folder of its own, for which it makes \(path): \(why): look at what stands there and at the "
         + "folder it is in with ls -ld, and at the room left there with df -h")

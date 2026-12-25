@@ -681,7 +681,7 @@ private final class SimulatorHold: ~Sendable {
     self.path = path
     descriptor = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
     guard descriptor >= 0 else {
-      throw Refused(unsafe "cannot open \(path): \(String(cString: strerror(errno)))")
+      throw Refused("cannot open \(path): \(systemsWords())")
     }
     var held = stat()
     var named = stat()
@@ -749,7 +749,7 @@ private final class SimulatorHold: ~Sendable {
   /// no failure of the making.
   private func renew(for name: String, say: (Line) -> Void) {
     guard futimens(descriptor, nil) != 0 else { return }
-    let why = unsafe String(cString: strerror(errno))
+    let why = systemsWords()
     say(
       .failed(
         "simulator: the time of the hold \(path) is not set (\(why)), so a simulator \(name) that comes late may be "

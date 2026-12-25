@@ -942,7 +942,7 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
     }
     #expect(try clearing() == "worked")
     // which macOS says in other words than Linux
-    let itsWords = unsafe String(cString: strerror(EOPNOTSUPP))
+    let itsWords = systemsWords(of: EOPNOTSUPP)
     let why = "gate: the system gives no lock on the folder \(folder), \(itsWords), "
     #expect(
       said == [

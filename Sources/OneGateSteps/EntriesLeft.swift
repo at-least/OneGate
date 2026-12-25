@@ -45,7 +45,7 @@ struct NamesInAFolder {
   init(in folder: String) throws {
     let descriptor = unsafe open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard descriptor >= 0 else {
-      throw Refused(unsafe "\(folder) cannot be opened: \(String(cString: strerror(errno)))")
+      throw Refused("\(folder) cannot be opened: \(systemsWords())")
     }
     defer { close(descriptor) }
     try eachName(inFolderOf: descriptor) { name in

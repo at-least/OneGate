@@ -63,6 +63,16 @@
           "fix": "write folderHolding(path), of Sources/OneGateSteps/Files.swift"
         },
         {
+          "check": "the-systems-words-are-asked-for-in-one-place",
+          "why": "macOS's strerror writes the words of each error into one place that every thread of the process shares, so one may read those of another's error, or half of them",
+          "refuse-lines": {
+            "pattern": "strerror",
+            "among": ["Sources", "Tests"],
+            "except": ["Sources/OneGateSteps/SystemsWords.swift"]
+          },
+          "fix": "write systemsWords() for errno, or systemsWords(of: error), of Sources/OneGateSteps/SystemsWords.swift"
+        },
+        {
           "check": "machine-tests-are-apart",
           "why": "a run of the gate by itself runs none of MachineTests, and says so",
           "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],
