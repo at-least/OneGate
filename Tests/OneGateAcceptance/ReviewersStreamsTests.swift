@@ -75,6 +75,25 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
   }
 }
 
+/// What a reviewer prints is bounded by nothing but its time, and each stream is held whole: one past the bound fails the
+/// review, with why, and nothing of it is read or kept.
+@Test(arguments: [("", "output"), (" >&2", "error")])
+func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: String) throws {
+  try besideTheStandIns { checkout, home, environment in
+    try write(["reviewer": "head -c 16777217 /dev/zero\(stream)\n"], in: home)
+    let (end, text) = try attempt(
+      [try besideTheTests("interrupted-gate"), "review"], in: checkout,
+      environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
+    #expect(end == .exited(0))
+    let why =
+      "it ended with exit status 0 and wrote 16777217 bytes on standard \(named), past the 16777216 that are read, so "
+      + "nothing it wrote is kept"
+    #expect(
+      text.asOneLog.contains("ended: failed(\"\(why)\")\nkept: \(why)"),
+      "\(text.asOneLog.suffix(2000))")
+  }
+}
+
 #if os(Linux)
   /// A plan or a range, and what stands on origin of it, in the note of the reviewer.
   private struct Reviewed {

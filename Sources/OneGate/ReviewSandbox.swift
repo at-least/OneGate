@@ -362,7 +362,8 @@ struct ReviewersAnswer {
 /// machine's `shown`, a home with a copy of its sign-in at the home folder's own path, where the machine's tools look for
 /// their own, and a /tmp. What it wrote is kept nowhere where either stream holds the value of a variable it was given. The
 /// two are read from files outside `folder`, of which the reviewer writes what its mounts show; where they cannot be
-/// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names.
+/// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names. Where
+/// either is past `reviewersStreamBound` the review failed, and nothing of the two is read or kept.
 func runReviewer(
   _ reviewer: Reviewer, prompt: String, shown: [String], mounts: [Mount], workdir: String,
   pointsAre place: PointsOfAReview, bound: Int, home: String, folder: String, say: (Line) -> Void
@@ -417,7 +418,11 @@ func runReviewer(
       }
     }
     (ended, output, errors) = try attemptWithErrorsApart(
-      words, environment: .ofThisProcess(adding: values), stoppingAfter: bound)
+      words, environment: .ofThisProcess(adding: values), stoppingAfter: bound,
+      readingAtMost: reviewersStreamBound)
+  } catch let tooMuch as WroteTooMuch {
+    try refuseIfInterrupted()
+    return ReviewersAnswer(keepingNothingAs: "\(tooMuch), so nothing it wrote is kept")
   }
   // the stop throws for no signal, and what follows here and in the caller starts no program
   try refuseIfInterrupted()
@@ -430,6 +435,10 @@ func runReviewer(
   return ReviewersAnswer(
     ended, output: output, errors: errors, quotaSpent: reviewer.quotaSpent, pointsAre: place)
 }
+
+/// The most bytes of each of a reviewer's two streams that are read, as each is held whole in memory and nothing else bounds
+/// what a reviewer's program prints: sixteen times what one point may hold.
+let reviewersStreamBound = 16 << 20
 
 /// The first of `values`' names whose value stands in `data`.
 func nameOfAValue(in data: Data, of values: [String: String]) -> String? {
