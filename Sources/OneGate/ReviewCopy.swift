@@ -19,8 +19,12 @@ func withCommittedBytes<Made>(
   }
 }
 
-/// git's variables that leave the user's config and the machine's unread.
-let noConfigOfTheUser = ["GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
+/// git's variables that leave the user's config and the machine's unread, and the settings that the environment gives, by
+/// their count or as `git -c` hands them on: for a git that asks nobody for anything, so that none of them is needed.
+let noConfigOfTheUser = [
+  "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "0",
+  "GIT_CONFIG_PARAMETERS": "",
+]
 
 /// The files of `commit` of `clone` written into `folder` as committed (`withCommittedBytes`), without the paths left
 /// out of a review. By an index, as git archive leaves out the files that .gitattributes marks export-ignore and

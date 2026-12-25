@@ -5,7 +5,18 @@ import Testing
 @testable import OneGate
 @testable import OneGateSteps
 
-@Test func preparedEnvironmentUnsetsGitHookVariablesAndAddsSwiftlyOnlyWhenNoSwiftIsFound() throws {
+/// However many variables are unset for it, a refusal says which git it was.
+@Test func aGitIsNamedByItsOwnWords() {
+  #expect(named(git(["rev-parse", "HEAD"])) == "git --no-replace-objects rev-parse HEAD")
+  #expect(
+    named(git(["write-tree"], index: "/an/index"))
+      == "GIT_INDEX_FILE=/an/index git --no-replace-objects write-tree")
+  #expect(named(["env", "-u", "A", "make"]) == "env -u A make")
+}
+
+@Test func preparedEnvironmentUnsetsWhatChangesGitsAnswersAndAddsSwiftlyOnlyWhenNoSwiftIsFound()
+  throws
+{
   try inFolder { folder in
     let existingBin = "\(folder)/existing"
     let swiftlyBin = "\(folder)/home/\(swiftlyBinInHome)"
@@ -19,12 +30,12 @@ import Testing
     }
 
     var hookEnvironment: [String: String] = ["PATH": existingBin, "KEEP": "yes"]
-    for variable in gitVariablesOfAHook {
+    for variable in gitVariablesThatChangeItsAnswers {
       hookEnvironment[variable] = "/other"
     }
     let withSwift = preparedEnvironment(
       hookEnvironment, home: "\(folder)/home", currentDirectory: folder)
-    for variable in gitVariablesOfAHook {
+    for variable in gitVariablesThatChangeItsAnswers {
       #expect(withSwift.environment[variable] == nil)
     }
     #expect(withSwift.environment["KEEP"] == "yes")

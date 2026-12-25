@@ -45,11 +45,13 @@ to one standard, OneGate's (below), and keeps no configuration of its own.
 
 `one-gate --help` or `one-gate help` prints each way each one is called, and `one-gate <subcommand> --help` or `one-gate help
 <subcommand>` the ways of that one; `subcommands` in Sources/OneGate/Commands.swift is the list. One that goes by the description runs from the
-checkout's root, whatever folder of it it is called in, with git's variables cleared, so a git hook's finds the folder's
-repository. Whichever it is, `one-gate` first raises the files it may hold open at once from the soft limit to the hard
-one, which all it starts inherits (`raiseOpenFiles` in Sources/OneGateSteps/OpenFiles.swift), and says so only where the
-system does not let it. Each run of one but `version` has a temporary folder of its own, which all it starts is given
-and which goes with the run ("The temporary folder of a run", below).
+checkout's root, whatever folder of it it is called in. Whichever it is, `one-gate` first clears, for itself and all it
+starts, git's variables by which git would answer of something else than the folder's repository as it is, some of which a
+git hook has (`gitVariablesThatChangeItsAnswers` in Sources/OneGateSteps/Repository.swift), and raises the files it may
+hold open at once from the soft limit to the hard one, which all it starts inherits (`raiseOpenFiles` in
+Sources/OneGateSteps/OpenFiles.swift), and says so only where the system does not let it. Each run of one but `version` has
+a temporary folder of its own, which all it starts is given and which goes with the run ("The temporary folder of a run",
+below).
 
 - `one-gate test` and `one-gate test --all` run the gate; "The two runs" below says what each runs. First a private
   repository is refused the workflow "Where the full gate runs" gives a public one, and the repository is held to the

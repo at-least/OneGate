@@ -7,16 +7,16 @@ package let swiftlyBinInHome = ".local/share/swiftly/bin"
 /// The PATH a program is looked for on where none is set: the folders each system keeps its own programs in.
 package let pathWhereNoneIsSet = "/usr/bin:/bin"
 
-/// Removes git hook variables from `environment`, sets a `PATH` where there is none (`pathWhereNoneIsSet`), without which
-/// the library ProcessRunner starts no program named without its path, and prepends `\(home)/\(swiftlyBinInHome)` to it
-/// only when no `swift` is found on it.
+/// Removes `gitVariablesThatChangeItsAnswers` from `environment`, sets a `PATH` where there is none (`pathWhereNoneIsSet`),
+/// without which the library ProcessRunner starts no program named without its path, and prepends
+/// `\(home)/\(swiftlyBinInHome)` to it only when no `swift` is found on it.
 package func preparedEnvironment(
   _ environment: [String: String],
   home: String,
   currentDirectory: String
 ) -> (environment: [String: String], swift: String?) {
   var cleaned = environment
-  for variable in gitVariablesOfAHook {
+  for variable in gitVariablesThatChangeItsAnswers {
     cleaned[variable] = nil
   }
   let path = environment["PATH"] ?? pathWhereNoneIsSet

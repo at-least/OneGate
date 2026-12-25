@@ -257,7 +257,12 @@ package func programOnPath(_ program: String, path: String? = nil) throws -> Str
   }
 }
 
-package func named(_ words: [String]) -> String { ProcessRunner.Running.firstWords(of: words) }
+/// A program's first words and how many more, as a refusal names it: a git of OneGate's from its own words on.
+package func named(_ words: [String]) -> String {
+  let isAGitOfOneGates = words.starts(with: wordsThatUnsetGitVariables)
+  return ProcessRunner.Running.firstWords(
+    of: isAGitOfOneGates ? Array(words.dropFirst(wordsThatUnsetGitVariables.count)) : words)
+}
 
 package func run(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
