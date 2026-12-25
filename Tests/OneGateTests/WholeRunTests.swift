@@ -195,23 +195,38 @@ private func ran(
 }
 
 /// What the second try is told names a step that no part has: whether that one passes is not known, and the run is no
-/// pass, though each step it did run passed. Nor is it one of the commit's failures (`nowhereItNames`).
-@Test func aSecondTryThatDoesNotRunAStepThatFailedIsNoPass() throws {
-  try inRepository(["a": "1"]) { folder in
-    let part = Part("p") { (steps) throws(PartStopped) in try steps.step("unit") {} }
-    for (failed, status, isInANewContainer) in [
-      (["p/unit"], 0, false), (["p/gone", "p/unit"], 1, false), (["p/unit"], 0, true),
-      (["p/gone", "p/unit"], 1, true),
-    ] {
-      var said: [Line] = []
-      let ended = runGate(
-        [part], repository: folder, run: .changed,
-        secondTry: SecondTry(
-          steps: failed, checks: [], notCounted: nil, isInANewContainer: isInANewContainer)
-      ) { said.append($0) }
-      #expect(ended == Int32(status), "\(said)")
-      let isSaid = "\(said)".contains("p/gone failed in the first try and did not run in this one")
-      #expect(isSaid == (status == 1), "\(said)")
+/// pass, though each step it did run passed. Nor is it one of the commit's failures: the gate names no step to the program
+/// that started it, to which it names one that ran and failed. In a process of its own, whose environment names the file it says that in.
+@Test func aSecondTryThatDoesNotRunAStepThatFailedIsNoPassAndNoFailureOfTheCommit() async {
+  await #expect(processExitsWith: .success) {
+    try inRepository(["a": "1"]) { folder in
+      let part = Part("p") { (steps) throws(PartStopped) in try steps.step("unit") {} }
+      let file = "\(folder)/../stopped"
+      unsafe setenv(whereItStoppedVariable, file, 1)
+      let fails = Part("p") { (steps) throws(PartStopped) in
+        try steps.step("unit") { throw Refused("no") }
+      }
+      try #require(runGate([fails], repository: folder, run: .changed) { _ in } == 1)
+      let named = try WhereAGateStopped.read(from: file)
+      try #require(named == .parts(["failed at p/unit"]), "\(named)")
+      for (failed, status, isInANewContainer) in [
+        (["p/unit"], 0, false), (["p/gone", "p/unit"], 1, false), (["p/unit"], 0, true),
+        (["p/gone", "p/unit"], 1, true),
+      ] {
+        try? FileManager.default.removeItem(atPath: file)
+        var said: [Line] = []
+        let ended = runGate(
+          [part], repository: folder, run: .changed,
+          secondTry: SecondTry(
+            steps: failed, checks: [], notCounted: nil, isInANewContainer: isInANewContainer)
+        ) { said.append($0) }
+        try #require(ended == Int32(status), "\(said)")
+        let isSaid = "\(said)".contains(
+          "p/gone failed in the first try and did not run in this one")
+        try #require(isSaid == (status == 1), "\(said)")
+        let stopped = try WhereAGateStopped.read(from: file)
+        try #require(stopped == .nowhereItNames, "\(stopped)")
+      }
     }
   }
 }
