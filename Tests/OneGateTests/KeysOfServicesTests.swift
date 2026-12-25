@@ -943,6 +943,29 @@ private func lacking(in clone: String) throws -> [String] {
   }
 }
 
+/// What the parents of a merge hold is asked for too, though the clone's own attributes call it binary, by which its git
+/// reads none of it for a merge's patch.
+@Test func theFilesOfAMergesParentsThatAPartialCloneLacksAreAskedFor() throws {
+  try inRepository(["a": "one\n"]) { origin in
+    try git(["checkout", "--quiet", "-b", "other"], in: origin)
+    try write(["a": "theirs\n"], in: origin)
+    try commit("Theirs", in: origin)
+    try git(["checkout", "--quiet", "main"], in: origin)
+    try write(["a": "ours\n"], in: origin)
+    try commit("Ours", in: origin)
+    let merged = try gitAttempt(["merge", "--quiet", "--no-commit", "other"], in: origin)
+    try #require(merged.end == .exited(1), "the conflict's: \(merged.text.asOneLog)")
+    try write(["a": "both\n\(anthropic.whole)\n"], in: origin)
+    try commit("Merge", in: origin)
+    let clone = try partialClone(of: origin)
+    let parents = try ["HEAD^1:a", "HEAD^2:a"].map { try gitAnswer(["rev-parse", $0], in: origin) }
+    try #require(try Set(parents).isSubset(of: lacking(in: clone)))
+    try write([".git/info/attributes": "* -diff\n"], in: clone)
+    let read = ended(["--commit", "HEAD"], in: clone)
+    #expect(read.said.contains(", a:2: an Anthropic key"), "\(read)")
+  }
+}
+
 /// Past so many files as are kept, which nothing bounds, there are at least so many.
 @Test func ofManyBinaryFilesItIsSaidThatThereAreAtLeastSoMany() throws {
   try inAClone { folder in

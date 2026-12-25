@@ -147,10 +147,11 @@ struct LookAtWhatIsPublished {
         try reading(eachCommitWords + ["--format=%T %H %h%x00%B%x00"], of: all) {
           trees = try read(messages: &$0, of: commits)
         }
-        let patches =
-          eachCommitWords + ["--format=\(beginningOfACommit)%H %h"] + patchWords + mergeWords
+        let ofEach = eachCommitWords + ["--format=\(beginningOfACommit)%H %h"] + patchWords
+        let patches = ofEach + mergeWords
         let held = try attributesHeld(by: trees, in: repository)
-        try bringWhatAPartialCloneLacks(attributes: held, printedBy: patches, reading: all)
+        try bringWhatAPartialCloneLacks(
+          attributes: held, printedBy: ofEach + mergeWordsForEachParent, reading: all)
         // a path never begins with a slash
         let paths = eachCommitWords + ["--format=/%H %h"] + addedPathsWords + mergeWords
         try reading(paths, of: all) { try read(paths: &$0, of: commits) }
@@ -658,6 +659,11 @@ private let addedPathsWords = ["--no-renames", "--diff-filter=A", "--name-only",
 /// of one parent's is read in that parent's own commit, or not at all where origin holds it. Never given to `git diff`,
 /// where it turns a path a merge left in conflict into a combined diff of its stages.
 private let mergeWords = ["--diff-merges=dense-combined"]
+
+/// A merge as a patch for each parent, by which a partial clone's git asks origin for each file that git reads for
+/// `mergeWords`: for a combined diff it asks for none of a file's that the attributes it goes by call binary, and those are
+/// the clone's own there.
+private let mergeWordsForEachParent = ["--diff-merges=separate"]
 
 /// A piece of a line that a patch adds, with its file and the line's number there, or all of it.
 struct PieceAdded {
