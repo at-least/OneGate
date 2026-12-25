@@ -285,9 +285,15 @@ func rootStraceCanTrace(in repository: Repository) throws -> String {
           + "strace it runs the steps under cannot start. Run one-gate reads outside of that, where nothing traces it: a "
           + "step of a gate does not run it, as one-gate reads traces every step itself")
     }
-    guard (try? answer(["strace", "--version"])) != nil else {
+    guard let (end, said) = try attemptWhereItIsFound(["strace", "--version"]) else {
       throw NotJudged(
         description: "one-gate reads needs strace on the PATH: sudo apt-get install strace")
+    }
+    guard end == .exited(0) else {
+      throw NotJudged(
+        description:
+          "one-gate reads runs the steps under strace, and strace --version ended with \(end), so it ran no step: mend the "
+          + "strace that command -v strace names, as what it printed says: \(why(said.asOneLog))")
     }
     let root = try answer(["realpath", repository.root])
     if !isWrittenAsItIs(root) {

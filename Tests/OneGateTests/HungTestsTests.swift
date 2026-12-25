@@ -1,3 +1,5 @@
+import Foundation
+import OneGateFixtures
 import Testing
 
 @testable import OneGate
@@ -70,3 +72,34 @@ private let readBySample = """
       ["looksLeft(_:) (s.swift:1)", "spins() (s.swift:3)", "main (s.swift:4)"]
     ])
 }
+
+@Test func theProgramOfAProcessIsNamedForAsLongAsItRuns() {
+  #expect(programOf(2_147_483_000) == .gone)
+  guard case .named(let own) = programOf(getpid()) else {
+    Issue.record("programOf(getpid()) named no program but gave \(programOf(getpid()))")
+    return
+  }
+  #expect(!own.isEmpty)
+}
+
+#if os(Linux)
+  /// Linux names nobody the program of a process whose file may be run and not read, as it names no other user's: that is
+  /// told from a process that has ended.
+  @Test func aProcessWhoseProgramTheSystemDoesNotNameIsNotTakenForOneThatHasEnded() throws {
+    try inFolder { folder in
+      let program = "\(folder)/sleep"
+      try FileManager.default.copyItem(atPath: "/bin/sleep", toPath: program)
+      try FileManager.default.setAttributes([.posixPermissions: 0o111], ofItemAtPath: program)
+      let running = Process()
+      running.executableURL = URL(fileURLWithPath: program)
+      running.arguments = ["900"]
+      try running.run()
+      defer {
+        // not by SIGTERM, which a test's thread may have blocked, and so what it starts
+        kill(running.processIdentifier, SIGKILL)
+        running.waitUntilExit()
+      }
+      #expect(programOf(running.processIdentifier) == .notRead(why: "Permission denied"))
+    }
+  }
+#endif

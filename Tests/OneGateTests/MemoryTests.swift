@@ -1,4 +1,5 @@
 import Foundation
+import OneGateFixtures
 import Testing
 
 @testable import OneGate
@@ -28,11 +29,29 @@ import Testing
 
 @Test func aKillForMemoryIsSaidWithTheFailure() {
   #expect(memoryKills(in: "low 0\noom 3\noom_kill 2\noom_group_kill 0\n") == 2)
-  #expect(memoryKillsSaid(before: 2, after: 2) == "")
-  #expect(memoryKillsSaid(before: nil, after: nil) == "")
+  #expect(memoryKillsSaid(before: .counted(2), after: .counted(2)) == "")
+  #expect(memoryKillsSaid(before: .countedNowhere, after: .countedNowhere) == "")
   #expect(
-    memoryKillsSaid(before: 2, after: 5).hasPrefix(
+    memoryKillsSaid(before: .counted(2), after: .counted(5)).hasPrefix(
       "\nthe kernel killed 3 processes for memory meanwhile"))
+}
+
+/// A count that is there and is not read, here as a folder stands in its place, is no count of none: a failure says so.
+@Test func aCountOfKillsForMemoryThatIsNotReadIsSaidWithTheFailure() throws {
+  func kills(_ files: [String: String]) throws -> KillsForMemory {
+    try inFolder { folder in
+      try write(["cgroup": "0::/a\n"].merging(files) { $1 }, in: folder)
+      return .now(ofProcess: "\(folder)/cgroup", in: folder)
+    }
+  }
+  #expect(try kills(["a/memory.events": "oom_kill 2\n"]) == .counted(2))
+  #expect(try kills([:]) == .countedNowhere)
+  let notRead = try kills(["a/memory.events/file": ""])
+  let said = memoryKillsSaid(before: .counted(2), after: notRead)
+  #expect(
+    said.contains(
+      #/^\nwhether the kernel killed a process .* is not known: .*\/a\/memory\.events /#), "\(said)"
+  )
 }
 
 /// The run waits itself and says so once, as an agent told to come back would ask again and again.

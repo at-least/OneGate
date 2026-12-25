@@ -153,3 +153,19 @@ private func program(kind: UInt32, of processor: UInt32 = 0x0100_000c) -> [UInt8
     #expect(whetherThisProcessAsksForAReport() == 41)
   }
 #endif
+
+/// One that macOS put away between the look at the folder and the look at it is none; one whose date is not told is not
+/// taken for that, as the crash it tells of would be missed.
+@Test func aCrashReportWhoseDateIsNotReadEndsTheLook() throws {
+  try inFolder { folder in
+    try write(["reports/a.ips": "{}"], in: folder)
+    let reports = "\(folder)/reports"
+    // its names are told, and nothing of what they name
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: reports)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: reports)
+    }
+    let refused = #expect(throws: NotRead.self) { try CrashReportsHeld(in: reports) }
+    #expect(refused?.path == "\(reports)/a.ips")
+  }
+}

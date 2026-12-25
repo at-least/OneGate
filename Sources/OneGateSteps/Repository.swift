@@ -70,9 +70,9 @@ package struct Repository {
   /// Every path a step may read is one of them or a folder of them. One that git lists and the checkout lacks, as it is
   /// deleted and that not yet committed, or left out of a sparse checkout, is none.
   package func files() throws -> [String] {
-    paths(try read(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]))
+    try paths(try read(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]))
       // a link that leads nowhere is there
-      .filter { (try? FileManager.default.attributesOfItem(atPath: "\(root)/\($0)")) != nil }
+      .filter { try attributesIfThere(at: "\(root)/\($0)") != nil }
   }
 
   /// A failure is named by its git words, not by what runs git.

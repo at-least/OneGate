@@ -438,7 +438,7 @@ package func attempt(
 
 /// As `attempt`, for a caller to which it is an answer that the program is not found: nil where no folder of the PATH holds
 /// it, in the container as outside.
-func attemptWhereItIsFound(
+package func attemptWhereItIsFound(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   stoppingAfter seconds: Int = programBound
 ) throws -> (end: End, text: OutputAndErrors)? {

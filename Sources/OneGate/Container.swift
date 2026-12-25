@@ -50,7 +50,11 @@ func runInAContainer(
   defer { removeRunsFolder(folder, say: say) }
   let inside = try Inside(of: repository, tree: tree, program: program, in: folder)
   // its container is gone by then, as what is deferred last is done first
-  defer { if let made = imageMade(in: folder) { removeImage(made, say: say) } }
+  defer {
+    do { if let made = try imageMade(in: folder) { removeImage(made, say: say) } } catch {
+      left("the image of this run, whose id is not known: \(error)", say: say)
+    }
+  }
   let building = ContinuousClock.now
   // it goes where no program failed; rmdir takes none that holds a file
   defer { _ = unsafe rmdir(inside.failures) }
@@ -116,9 +120,14 @@ func runInAContainer(
   }
   // git is asked for what the run recorded alone, so where it gives no answer a run that failed still ends as it did
   let copyRead = Result { try Repository(holding: inside.checkout) }
-  var times = RunTimes.read(
-    (try? String(contentsOfFile: try RunTimes.file(in: copyRead.get()), encoding: .utf8)) ?? ""
-  ).last
+  var times: RunTimes?
+  do {
+    let file = try RunTimes.file(in: copyRead.get())
+    times = RunTimes.read(try textIfThere(ofFile: file) ?? "").runs.last
+  } catch {
+    // no failure of the run, whose steps are judged by how it ended
+    say(.failed("gate: how long the steps in the container took is not known: \(error)"))
+  }
   times?.steps.insert(imageStep, at: 0)
   times?.seconds = seconds(since: began)
   guard end == .exited(0) else {
@@ -301,9 +310,9 @@ private func left(_ what: String, say: (Line) -> Void) {
 /// Where docker writes the id of the image it made, so that a signal at any moment after leaves it known.
 private func imageFile(in folder: String) -> String { "\(folder)/image" }
 
-private func imageMade(in folder: String) -> String? {
-  (try? String(contentsOfFile: imageFile(in: folder), encoding: .utf8))?
-    .trimmingCharacters(in: .whitespacesAndNewlines)
+/// Nil where docker has made none.
+private func imageMade(in folder: String) throws -> String? {
+  try textIfThere(ofFile: imageFile(in: folder))?.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 /// What `containerFile` asks of the machine beside its packages, each by a LABEL of it.
@@ -345,8 +354,13 @@ private struct ContainerLabels {
     }
     reads = try placesOfReads(named, repository: repository, onGitHub: isOnGitHub)
     devices = try devicesGiven(label(Self.devicesLabel)) {
-      (try? FileManager.default.attributesOfItem(atPath: $0)[.groupOwnerAccountID] as? NSNumber)?
-        .uint32Value
+      guard let its = try attributesIfThere(at: $0) else { return nil }
+      guard let group = its[.groupOwnerAccountID] as? NSNumber else {
+        throw Refused(
+          "the system names no group of \($0), which the container's user is to be in: look at ls -l \($0)"
+        )
+      }
+      return group.uint32Value
     }
   }
 }
@@ -360,7 +374,7 @@ struct GivenDevice: Equatable {
 
 /// The devices `LABEL one-gate.devices="/dev/kvm"` names, each with its group as `group(of:)` answers it, nil for one this
 /// machine does not have.
-func devicesGiven(_ label: String, group: (String) -> UInt32?) throws -> [GivenDevice] {
+func devicesGiven(_ label: String, group: (String) throws -> UInt32?) throws -> [GivenDevice] {
   let place = "\(containerFile) has LABEL \(ContainerLabels.devicesLabel)"
   return try label.split(separator: " ").map(String.init).map { path in
     guard path.hasPrefix("/dev/"), !path.split(separator: "/").contains("..") else {
@@ -368,7 +382,7 @@ func devicesGiven(_ label: String, group: (String) -> UInt32?) throws -> [GivenD
         "\(place) with \(path), which is no device: write a path under /dev, as LABEL "
           + "\(ContainerLabels.devicesLabel)=\"/dev/kvm\"")
     }
-    guard let owner = group(path) else {
+    guard let owner = try group(path) else {
       throw Refused(
         "\(place) with \(path), which this machine does not have, so no step ran: run it on a machine that has it"
           + (path == "/dev/kvm"
@@ -1125,8 +1139,11 @@ private func builtImage(of checkout: String, in folder: String, say: (Line) -> V
     fix:
       "the image of the gate's container is not built from \(containerFile), so no step ran: mend that file"
   )
-  guard let image = imageMade(in: folder) else {
-    throw Refused("docker build ended with 0 and wrote no image's id to \(imageFile(in: folder))")
+  guard let image = try imageMade(in: folder) else {
+    throw Refused(
+      "docker build ended with 0 and wrote no image's id to \(imageFile(in: folder)), which its --iidfile names, so no step "
+        + "ran. No fix is known, as docker's own build writes it always: look at docker version, which tells whether another "
+        + "program answers to that name, and at df -h \(containersFolder)")
   }
   say(
     .passed(

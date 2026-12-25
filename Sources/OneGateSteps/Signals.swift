@@ -177,8 +177,16 @@ private func stand(at address: UInt) {
     let link = placeFurtherIn(than: file)
     // before the words change, as it is of those that stand there
     unsafe unlink(link)
-    try? Data("\(new.isOver ? "after" : "in") \(new.said)".utf8).write(
-      to: URL(fileURLWithPath: file), options: .atomic)
+    do {
+      try Data("\(new.isOver ? "after" : "in") \(new.said)".utf8).write(
+        to: URL(fileURLWithPath: file), options: .atomic)
+    } catch {
+      // the run goes on, as the file is read for what a signal's line tells and judges nothing
+      say(
+        .failed(
+          "gate: \(file), by which the program that started this gate tells where it is, was not written, so that one may "
+            + "name an earlier place: \(systemsWords(of: error))"))
+    }
     if let inside = unsafe new.inside { unsafe symlink(inside, link) }
   }
 }

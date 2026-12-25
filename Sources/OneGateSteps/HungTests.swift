@@ -25,7 +25,19 @@ func endOfHungSwiftTests(
 ) throws -> (text: String, seen: String) {
   var tests: [Int32] = []
   var notNamed: Refused?
-  do { tests = try program.processes().filter(isATestProcess) } catch let refused as Refused {
+  var notTold = ""
+  do {
+    for process in try program.processes() {
+      switch programOf(process) {
+      case .named(let name) where isATestsProgram(name): tests.append(process)
+      case .named, .gone: break
+      case .notRead(let why):
+        // the others' stacks are read all the same, as this may be no test's
+        notTold +=
+          "\nno stack of the process \(process) was read, as which program it runs is not known: \(why)"
+      }
+    }
+  } catch let refused as Refused {
     try refuseIfInterrupted()
     notNamed = refused
   }
@@ -34,7 +46,7 @@ func endOfHungSwiftTests(
     return (
       try trimmedText(of: output),
       "no process of its tests was running \(asItHung), so no stack was read: what ran then was swift test before them, "
-        + "as where it waits for another run that holds the package's build folder, or the program it is run under"
+        + "as where it waits for another run that holds the package's build folder, or the program it is run under\(notTold)"
     )
   }
   #if os(Linux)
@@ -42,14 +54,16 @@ func endOfHungSwiftTests(
   #else
     let seen = tests.isEmpty ? "" : stacksReadBySample(of: tests, root: root)
   #endif
-  var mayStillRun = ""
+  var mayStillRun = notTold
   do {
     // the tests' processes alone, as a program it is run under may have started swift test in a group of its own
-    try program.endAfterWhatItStarted(where: isATestProcess)
+    try program.endAfterWhatItStarted {
+      if case .named(let name) = programOf($0) { isATestsProgram(name) } else { false }
+    }
   } catch let refused as Refused {
     try refuseIfInterrupted()
     // the run is ended, and what it printed is what tells why it hung: what may still run is said beside it
-    mayStillRun = "\n\(refused)"
+    mayStillRun += "\n\(refused)"
   }
   let printed = try trimmedText(of: output)
   if let notNamed {
@@ -77,25 +91,34 @@ func endOfHungSwiftTests(
   #endif
 }
 
-/// Whether the process runs what SwiftPM starts to run a package's tests: a program of each target, one of them all by
-/// the native build system, and on macOS a helper that loads them.
-private func isATestProcess(_ process: Int32) -> Bool {
-  let name = programOf(process)
-  return name.hasSuffix("-test-runner") || name.hasSuffix(".xctest") || name == "xctest"
+/// Whether it is what SwiftPM starts to run a package's tests: a program of each target, one of them all by the native
+/// build system, and on macOS a helper that loads them.
+private func isATestsProgram(_ name: String) -> Bool {
+  name.hasSuffix("-test-runner") || name.hasSuffix(".xctest") || name == "xctest"
     || name == "swiftpm-testing-helper"
 }
 
-/// The name of the program a process runs, "" where it is gone.
-private func programOf(_ process: Int32) -> String {
+/// The program that a process runs.
+enum ProgramOfAProcess: Equatable {
+  case named(String)
+  /// The process has ended.
+  case gone
+  case notRead(why: String)
+}
+
+func programOf(_ process: Int32) -> ProgramOfAProcess {
   #if os(Linux)
-    let path = try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/\(process)/exe")
-    return ((path ?? "") as NSString).lastPathComponent
+    var bytes = [UInt8](repeating: 0, count: Int(PATH_MAX))
+    let length = unsafe readlink("/proc/\(process)/exe", &bytes, bytes.count)
   #else
-    var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-    let length = unsafe proc_pidpath(process, &path, UInt32(path.count))
-    return (String(decoding: path.prefix(Int(max(length, 0))), as: UTF8.self) as NSString)
-      .lastPathComponent
+    var bytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    let length = Int(unsafe proc_pidpath(process, &bytes, UInt32(bytes.count)))
   #endif
+  guard length > 0 else {
+    return [ENOENT, ESRCH].contains(errno) ? .gone : .notRead(why: systemsWords())
+  }
+  return .named(
+    (String(decoding: bytes.prefix(length), as: UTF8.self) as NSString).lastPathComponent)
 }
 
 #if os(Linux)
@@ -114,7 +137,12 @@ private func programOf(_ process: Int32) -> String {
     while ContinuousClock.now - began < .seconds(isSeen ? secondsForTheStacks : 2) {
       do {
         let isPrinting = try program.processes().contains {
-          programOf($0).hasPrefix("swift-backtrace")
+          // one whose program is not read is no backtracer, which runs as this user
+          if case .named(let name) = programOf($0) {
+            name.hasPrefix("swift-backtrace")
+          } else {
+            false
+          }
         }
         notRead = ""
         if isSeen, !isPrinting { return "" }
@@ -137,9 +165,12 @@ private func programOf(_ process: Int32) -> String {
           let (end, text) = try attempt(
             ["sample", "\(process)", "1", "-file", file, "-fullPaths"],
             stoppingAfter: secondsForTheStacks)
-          guard end == .exited(0), let stacks = try? String(contentsOfFile: file, encoding: .utf8)
-          else {
+          guard end == .exited(0) else {
             return "no stack of the process \(process) was read \(asItHung): \(text.asOneLog)"
+          }
+          let stacks: String
+          do { stacks = String(decoding: try bytes(ofFile: file), as: UTF8.self) } catch {
+            return "no stack of the process \(process) was read \(asItHung): \(error)"
           }
           return said(of: stacks, threads: framesByThread(readBySample: stacks, root: root))
         }.joined(separator: "\n")

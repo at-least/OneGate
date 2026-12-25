@@ -15,3 +15,20 @@ import Testing
   }
   #expect(id.count == 40)
 }
+
+/// One that git lists and the checkout lacks is none of the files. One in a folder that this user may not look into is there,
+/// so the list is refused and is not one without it, by which a step that reads it would be skipped.
+@Test func aFileThatIsThereAndIsNotReadIsNotLeftOutOfTheRepositorysFiles() throws {
+  try inRepository(["a": "1", "gone": "1", "kept/b": "1"]) { folder in
+    try FileManager.default.removeItem(atPath: "\(folder)/gone")
+    let repository = try Repository(holding: folder)
+    #expect(try repository.files().sorted() == ["a", "kept/b"])
+    let kept = "\(folder)/kept"
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: kept)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: kept)
+    }
+    let refused = #expect(throws: NotRead.self) { try repository.files() }
+    #expect(refused?.path.hasSuffix("/kept/b") == true)
+  }
+}

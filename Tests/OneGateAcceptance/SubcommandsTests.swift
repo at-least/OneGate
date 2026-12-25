@@ -884,3 +884,23 @@ import Testing
     }
   }
 #endif
+
+#if os(Linux)
+  /// A strace that is there and does not run is not told as one to install.
+  @Test(.startsAStrace) func aStraceThatDoesNotRunIsToldWithItsOwnWords() throws {
+    try inRepository(["src/a": "1", "one-gate.json": describedGate(describedStep("unit", "true"))])
+    { folder in
+      let programs = "\(folder)/.git/programs"
+      try write(["strace": "#!/bin/sh\necho 'cannot load a library' >&2\nexit 3\n"], in: programs)
+      try makeExecutable("\(programs)/strace")
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+      let (end, text) = try oneGate(
+        "reads", in: folder, environment: ["PATH": "\(programs):\(path)"])
+      #expect(end == .exited(69), "\(text.asOneLog)")
+      #expect(
+        text.asOneLog.contains("strace --version ended with exit status 3, so it ran no step: "),
+        "\(text.asOneLog)")
+      #expect(text.asOneLog.contains("cannot load a library"), "\(text.asOneLog)")
+    }
+  }
+#endif

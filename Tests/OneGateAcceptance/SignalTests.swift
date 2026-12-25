@@ -221,3 +221,17 @@ func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, sig
     }
   }
 #endif
+
+/// The file tells the program that started the gate where it is: where that cannot be written it is said, and the run goes on.
+@Test func aPlaceThatCannotBeWrittenForTheStarterIsSaid() throws {
+  try inRepository(["a": "a"]) { folder in
+    let file = "\(folder)/none/place"
+    let (end, text) = try attempt(
+      // by env, as no program that this one starts is given the variable
+      ["env", "ONE_GATE_PLACE=\(file)", try besideTheTests("interrupted-gate"), "says"], in: folder)
+    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains(#/gate: .*\/none\/place, by which .* No such file or directory/#),
+      "\(text.asOneLog)")
+  }
+}

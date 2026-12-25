@@ -247,8 +247,9 @@ private func keptAsItWasLeft(
 ) throws -> String? {
   let there = try listedSimulators(say: say).filter { $0.name == settled }
   guard let kept = there.first else { return nil }
+  let noted = try hold.text()
   if there.count == 1, kept.runtime == chosen.runtime, kept.deviceTypeIdentifier == chosen.device,
-    kept.isAvailable, kept.state == simulatorOff, let used = kept.lastUsedAt, used == hold.text
+    kept.isAvailable, kept.state == simulatorOff, let used = kept.lastUsedAt, used == noted
   {
     return kept.udid
   }
@@ -256,7 +257,7 @@ private func keptAsItWasLeft(
     .passed(
       "simulator: \(settled) is deleted and made again, as it is not as it was left: \(there.count) of that name, the "
         + "first \(kept.state), \(kept.isAvailable ? "" : "not ")available, last booted \(kept.lastUsedAt ?? "never"), "
-        + "and by OneGate \(hold.text.isEmpty ? "at no time it noted" : hold.text)"))
+        + "and by OneGate \(noted.isEmpty ? "at no time it noted" : noted)"))
   try deleteOrRefuse(settled, say: say)
   return nil
 }
@@ -606,7 +607,11 @@ private func delete(
   // stays for the next gates to look again, until no run looks any more. One that was seen is the one asked for, but
   // where more than one try asked it may be another's than the one with no answer
   let oneMayCome = mayCome && (!wasThere || (hold?.asks ?? 1) > 1)
-  let isOver = hold.map { $0.age > Double(deviceToolBound) } ?? false
+  var isOver = false
+  do { isOver = try hold.map { try $0.age() > Double(deviceToolBound) } ?? false } catch {
+    // it stays then, and the next run looks again
+    say(.failed("simulator: how old the hold of \(name) is is not known, so it stays: \(error)"))
+  }
   if let hold, isOver || (wasThere && !oneMayCome) { hold.forget() }
   if wasThere {
     say(.passed("simulator: deleted \(name)\(abandoned)"))
@@ -689,8 +694,16 @@ private final class SimulatorHold: ~Sendable {
 
   func forget() { unsafe unlink(path) }
 
-  /// What the holder wrote in it, to be read by the next.
-  var text: String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+  /// What the holder wrote in it, to be read by the next: "" where it wrote nothing. By the open file, as `renew`.
+  func text() throws -> String {
+    let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
+    do {
+      try file.seek(toOffset: 0)
+      return String(decoding: try file.readToEnd() ?? Data(), as: UTF8.self)
+    } catch {
+      throw NotRead(path: path, why: systemsWords(of: error), isGone: false)
+    }
+  }
 
   /// In its place and not by a new file, as the lock is the file's.
   func write(_ text: String) throws {
@@ -736,10 +749,18 @@ private final class SimulatorHold: ~Sendable {
       ))
   }
 
-  /// The seconds since it was made, renewed or written.
-  var age: Double {
-    let attributes = try? FileManager.default.attributesOfItem(atPath: path)
-    return (attributes?[.modificationDate] as? Date).map { Date().timeIntervalSince($0) } ?? 0
+  /// The seconds since it was made, renewed or written, by the open file, as `renew`.
+  func age() throws -> Double {
+    var its = stat()
+    guard unsafe fstat(descriptor, &its) == 0 else {
+      throw NotRead(path: path, why: systemsWords(), isGone: false)
+    }
+    #if canImport(Darwin)
+      let written = its.st_mtimespec
+    #else
+      let written = its.st_mtim
+    #endif
+    return Date().timeIntervalSince1970 - Double(written.tv_sec) - Double(written.tv_nsec) / 1e9
   }
 
   func release() { close(descriptor) }

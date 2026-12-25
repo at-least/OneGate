@@ -13,13 +13,18 @@ extension RunTimes {
     return String(decoding: try encoder.encode(self), as: UTF8.self)
   }
 
-  /// Those of a file's or a note's lines; one that a later OneGate wrote in another shape is left out.
-  static func read(_ text: String) -> [RunTimes] {
+  /// Those of a file's or a note's lines, and how many lines are not among them, as another OneGate wrote them in a shape
+  /// this one does not know, or a run that was killed wrote one in part.
+  static func read(_ text: String) -> (runs: [RunTimes], leftOut: Int) {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
-    return text.split(separator: "\n").compactMap {
-      try? decoder.decode(RunTimes.self, from: Data($0.utf8))
+    var read: (runs: [RunTimes], leftOut: Int) = ([], 0)
+    for line in text.split(separator: "\n") {
+      do { read.runs.append(try decoder.decode(RunTimes.self, from: Data(line.utf8))) } catch {
+        read.leftOut += 1
+      }
     }
+    return read
   }
 
   /// Adds it to `file`, a clone's (`file(in:)`).
@@ -60,7 +65,13 @@ func sayTimes(on systems: [GateSystem], in repository: Repository, say: (Line) -
     say(
       .failed("gate: origin's times are as last fetched, as they cannot be fetched now: \(error)"))
   }
-  let runs = try runsThisCloneHolds(on: systems, in: repository)
+  let (runs, leftOut) = try runsThisCloneHolds(on: systems, in: repository)
+  if leftOut > 0 {
+    say(
+      .passed(
+        "gate: \(leftOut) of the lines that hold a run's times are left out below, as this OneGate, \(oneGateVersion), cannot read "
+          + "them: a later one wrote them, or a run that was killed"))
+  }
   if runs.isEmpty {
     say(.passed("gate: no run of every step has its times noted: one-gate test --all keeps them"))
     return
@@ -76,21 +87,26 @@ func sayTimes(on systems: [GateSystem], in repository: Repository, say: (Line) -
 /// Origin's notes as last fetched, and this clone's own runs.
 private func runsThisCloneHolds(
   on systems: [GateSystem], in repository: Repository
-) throws -> [RunTimes] {
-  var runs: [RunTimes] = []
+) throws -> (runs: [RunTimes], leftOut: Int) {
+  var held: (runs: [RunTimes], leftOut: Int) = ([], 0)
   for system in systems {
-    for text in try repository.notes(in: timesRef(of: system)) { runs += RunTimes.read(text) }
+    for text in try repository.notes(in: timesRef(of: system)) {
+      let noted = RunTimes.read(text)
+      held.runs += noted.runs
+      held.leftOut += noted.leftOut
+    }
   }
-  let own = try RunTimes.file(in: repository)
-  for run in RunTimes.read((try? String(contentsOfFile: own, encoding: .utf8)) ?? "")
-  where !runs.contains(run) { runs.append(run) }
-  return runs
+  // no file where no run here has kept its times
+  let own = RunTimes.read(try textIfThere(ofFile: try RunTimes.file(in: repository)) ?? "")
+  for run in own.runs where !held.runs.contains(run) { held.runs.append(run) }
+  held.leftOut += own.leftOut
+  return held
 }
 
 /// How long a run of every step takes on this system, untraced as each run is that keeps its times, for who is about to
 /// wait for one. It fetches nothing.
 func saidOfTheLastRunThatPassed(in repository: Repository) throws -> String {
-  saidOfTheLastRunThatPassed(of: try runsThisCloneHolds(on: [.current], in: repository))
+  saidOfTheLastRunThatPassed(of: try runsThisCloneHolds(on: [.current], in: repository).runs)
 }
 
 /// One that failed may have stopped before most of its steps, so its time tells nothing of the next.

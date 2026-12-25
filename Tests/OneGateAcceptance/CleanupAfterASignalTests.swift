@@ -233,6 +233,9 @@ private func names(in folder: String) throws -> [String] {
       try write(["cgroup-driver": "systemd"], in: home)
       let ran = try run("whole-run-in-a-container")
       #expect(ran.end == .exited(says == nil ? status : 1), "\(ran.text)")
+      #expect(
+        ran.text.contains("gate: how long the steps in the container took is not known: "),
+        "\(ran.text)")
       if let says { #expect(ran.text.contains(says), "\(ran.text)") }
     }
   }

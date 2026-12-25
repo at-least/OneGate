@@ -369,8 +369,8 @@ struct CrashReportsHeld {
     guard files.fileExists(atPath: folder) else { return }
     for name in try files.contentsOfDirectory(atPath: folder) where name.hasSuffix(".ips") {
       let path = "\(folder)/\(name)"
-      // one may be put away meanwhile
-      dates[path] = try? files.attributesOfItem(atPath: path)[.modificationDate] as? Date
+      // none for one that was put away meanwhile
+      dates[path] = try attributesIfThere(at: path)?[.modificationDate] as? Date
     }
   }
 

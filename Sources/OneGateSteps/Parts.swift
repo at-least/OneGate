@@ -280,7 +280,7 @@ package final class Steps: ~Sendable {
   ) throws(PartStopped) -> Made {
     try refuse(checkNamed: name)
     try sayWhyItRuns(name, recorded)
-    let killed = killedForMemory()
+    let killed = KillsForMemory.now()
     let there = namesLeft(by: name)
     defer { note(whatIsLeftBy: name, since: there) }
     var made: Made?
@@ -290,7 +290,7 @@ package final class Steps: ~Sendable {
       }
     }
     try tell(tried, of: name, as: recorded, reads: reads) {
-      memoryKillsSaid(before: killed, after: killedForMemory())
+      memoryKillsSaid(before: killed, after: KillsForMemory.now())
     }
     guard let made else { fatalError("the check \(name) passed and made nothing") }
     return made
@@ -569,7 +569,7 @@ package final class Steps: ~Sendable {
     }
     if let ships, case .all = running { try refuseWhatCannotShip(ships, of: name) }
     let time = TimeOfAStep(by: clock)
-    let killed = killedForMemory()
+    let killed = KillsForMemory.now()
     let beganAt = Date().timeIntervalSince1970
     let there = namesLeft(by: name)
     defer {
@@ -606,7 +606,7 @@ package final class Steps: ~Sendable {
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
       RunTimer.current?.step("\(part)/\(name)", took: time, passed: false)
-      let memory = memoryKillsSaid(before: killed, after: killedForMemory())
+      let memory = memoryKillsSaid(before: killed, after: KillsForMemory.now())
       sayLine(
         .failed("\(part): \(name) failed after \(time.said): \(error)\(memory)"))
       if let recorded { try sayWhereItWasSkippedSince(name, recorded) }
