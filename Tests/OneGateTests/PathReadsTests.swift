@@ -54,6 +54,22 @@ private func newLines() throws -> [String] {
   #expect(try newLines().compactMap { PartLine($0, of: "another") }.isEmpty)
 }
 
+/// A path may hold words of hex digits, alone or behind a digit, and is read whole for all that: the hash behind it is told
+/// by its length, of either kind of id.
+@Test(arguments: [40, 64])
+func aPathThatHoldsWordsOfHexDigitsIsReadWhole(digits: Int) throws {
+  let commit = String(repeating: "ab12", count: digits / 4)
+  for path in ["port 2 old/", "Phase a notes/", "a b c/", "port/"] {
+    let line = try PartLine.written(
+      reviewer, RangePart(index: 1, of: 2), of: path, at: commit, asked: ["\(path)x"],
+      end: .points(3))
+    let read = try #require(PartLine(line, of: "fake"), "\(line)")
+    #expect(read.path == path)
+    #expect(read.commit == commit)
+    #expect(read.end == .points(3))
+  }
+}
+
 /// Two turns may begin in one second, and the second would write over the answer that the first one's findings name.
 @Test func eachTurnsAnswerHasAFileOfItsOwn() {
   let names = (1...3).map { _ in

@@ -13,9 +13,10 @@ private let headerOfGitCrypt = Data("\0GITCRYPT\0".utf8)
 /// already.
 ///
 /// The attributes are those of the commit, not the checkout's nor those this clone or this machine adds, which would hide
-/// a file from the look (`-filter`). A .gitattributes that is encrypted itself is one git reads nothing in where git-crypt
-/// is locked, so each file in plaintext beneath it is told; a .gitattributes in plaintext is as git-crypt asks for it. An
-/// empty file holds nothing, and some versions of git-crypt leave it empty.
+/// a file from the look (`-filter`), and its parents those that it names (`variablesOfEachGit`). A .gitattributes that is
+/// encrypted itself is one git reads nothing in where git-crypt is locked, so each file in plaintext beneath it is told; a
+/// .gitattributes in plaintext is as git-crypt asks for it. An empty file holds nothing, and some versions of git-crypt
+/// leave it empty.
 ///
 /// Where no commit asked for names git-crypt in a .gitattributes, each 500 commits cost four programs. One that does costs
 /// some four more, and two for each further `filesAskedAtOnce` of its files.
@@ -69,18 +70,21 @@ let mendOfPlaintext =
 private struct LookForPlaintext {
   let repository: String
   let scratch: String
-  /// A git folder of no attributes of its own whose objects are the repository's.
-  private let bare: String
+  /// A repository of no attributes and no config of its own whose objects are the repository's.
+  private let borrowed: String
 
   init(repository: String, scratch: String) throws {
     (self.repository, self.scratch) = (repository, scratch)
-    bare = "\(scratch)/bare"
+    borrowed = "\(scratch)/borrowed"
   }
 
   /// A file as a tree holds it.
   private struct File {
     let path: Data
     let id: String
+
+    init(path: Data, id: String) { (self.path, self.id) = (path, id) }
+    init(_ told: DifferenceTold) { self.init(path: told.path, id: told.id) }
 
     var name: String { String(decoding: path, as: UTF8.self) }
     var isOfAttributes: Bool {
@@ -90,9 +94,11 @@ private struct LookForPlaintext {
 
   /// What the .gitattributes of a tree say of git-crypt.
   private struct Attributes {
-    var nameGitCrypt = false
+    let tree: String
+    let held: AttributesHeld
+    let nameGitCrypt: Bool
     /// The folders whose .gitattributes is encrypted, each with a / at its end, and the root as nothing.
-    var foldersOfEncrypted: [Data] = []
+    let foldersOfEncrypted: [Data]
 
     var sayNothing: Bool { !nameGitCrypt && foldersOfEncrypted.isEmpty }
   }
@@ -106,7 +112,7 @@ private struct LookForPlaintext {
       var askedOfTheMerge: Set<Data> = []
       try eachPortionToAsk(of: commit) { files in
         try refuseIfInterrupted()
-        let given = try givenToGitCrypt(among: files, of: commit, itsOwn).filter {
+        let given = try givenToGitCrypt(among: files, by: itsOwn).filter {
           parents.count < 2 || askedOfTheMerge.insert($0.path).inserted
         }
         if !given.isEmpty { found.askedOf[commit, default: 0] += given.count }
@@ -134,8 +140,8 @@ private struct LookForPlaintext {
     let words = ["diff-tree", "-m", "-r", "--root", "-z", "--no-commit-id", "--no-renames", commit]
     try print(words, to: list)
     var changesAttributes = false
-    _ = try eachDifference(in: list, printedBy: words) { file, _, _ in
-      if file.isOfAttributes { changesAttributes = true }
+    _ = try eachDifference(in: list, printedBy: words) { told in
+      if File(told).isOfAttributes { changesAttributes = true }
     }
     var some: [File] = []
     func take(_ file: File) throws {
@@ -148,8 +154,8 @@ private struct LookForPlaintext {
     if changesAttributes {
       try eachFileHeld(by: commit, listedIn: list, take)
     } else {
-      _ = try eachDifference(in: list, printedBy: words) { file, mode, _ in
-        if mode.hasPrefix("100") { try take(file) }
+      _ = try eachDifference(in: list, printedBy: words) { told in
+        if told.isARegularFile { try take(File(told)) }
       }
     }
     if !some.isEmpty { try work(some) }
@@ -167,18 +173,19 @@ private struct LookForPlaintext {
       // mode, type and id, then the path
       let told = entry.prefix { $0 != UInt8(ascii: "\t") }
       let words = String(decoding: told, as: UTF8.self).split(separator: " ")
-      guard words.count == 3, told.count < entry.count else { throw notRead(entry, of: "ls-tree") }
+      guard words.count == 3, told.count < entry.count else {
+        throw notReadOfAttributes(entry, of: "ls-tree")
+      }
       if words[0].hasPrefix("100") {
         try take(File(path: Data(entry[(told.endIndex + 1)...]), id: String(words[2])))
       }
     }
   }
 
-  /// Those of `files` that `commit`'s attributes give to git-crypt, or that an encrypted .gitattributes may give to it.
-  private func givenToGitCrypt(among files: [File], of commit: String, _ attributes: Attributes)
-    throws -> [File]
-  {
-    var given = attributes.nameGitCrypt ? try pathsGivenToGitCrypt(among: files, by: commit) : []
+  /// Those of `files` that a commit's attributes give to git-crypt, or that an encrypted .gitattributes may give to it.
+  private func givenToGitCrypt(among files: [File], by attributes: Attributes) throws -> [File] {
+    var given =
+      attributes.nameGitCrypt ? try pathsGivenToGitCrypt(among: files, by: attributes) : []
     for folder in attributes.foldersOfEncrypted {
       given.formUnion(files.map(\.path).filter { $0.starts(with: folder) })
     }
@@ -208,7 +215,7 @@ private struct LookForPlaintext {
         try eachFileHeld(by: parent, at: some.map(\.path), listedIn: "\(scratch)/printed") { file in
           if ids[file.path] == file.id { same.append(file) }
         }
-        let given = try givenToGitCrypt(among: same, of: parent, itsOwn)
+        let given = try givenToGitCrypt(among: same, by: itsOwn)
         published.formUnion(try inPlaintext(among: given).map(\.path))
       }
     }
@@ -227,27 +234,8 @@ private struct LookForPlaintext {
           + "one of the commits: \(trees.first { !$0.allSatisfy(\.isHexDigit) } ?? "fewer trees than commits")"
       )
     }
-    // by the tree against the one of no file, as git diff-tree takes a pattern of paths and git ls-tree none
-    let noFile = try emptyTree(in: repository)
-    let words = [
-      "diff-tree", "--stdin", "-r", "-z", "--no-renames", "--", ":(glob)**/.gitattributes",
-    ]
-    let list = "\(scratch)/attributes"
-    try print(
-      words, reading: Data(Set(trees).map { "\(noFile) \($0)\n" }.joined().utf8), to: list)
-    var ids: Set<String> = []
-    // git reads none through a link
-    let told = try eachDifference(in: list, printedBy: words) { file, mode, _ in
-      if mode.hasPrefix("100") { ids.insert(file.id) }
-    }
-    // git ends with 0 also where it says nothing of a tree that it cannot read. This does not see a line of which git cannot
-    // read the first id: git gives that line back as it was and ends with 0 too, which is taken for the two trees that stand
-    // before their files, here of no file. That the first id is one of this repository's is `emptyTree(in:)`'s to give
-    if let notTold = trees.first(where: { !told.contains($0) }) {
-      throw Refused(
-        "whether a file that is given to git-crypt is committed in plaintext is not known, as git diff-tree says nothing of "
-          + "the tree \(notTold) of one of the commits: git fsck says what is wrong with it")
-    }
+    let held = try attributesHeld(by: trees, in: repository)
+    let ids = Set(held.values.flatMap(\.files.values))
     // one of more bytes is taken as one that names git-crypt
     let most = 1024 * 1024
     var (encrypted, nameGitCrypt): (Set<String>, Set<String>) = ([], [])
@@ -258,43 +246,31 @@ private struct LookForPlaintext {
         nameGitCrypt.insert(id)
       }
     }
-    var said: [String: Attributes] = [:]
-    _ = try eachDifference(in: list, printedBy: words) { file, mode, tree in
-      if !mode.hasPrefix("100") { return }
-      if encrypted.contains(file.id) {
-        said[tree, default: Attributes()].foldersOfEncrypted.append(
-          file.path.dropLast(".gitattributes".utf8.count))
-      } else if nameGitCrypt.contains(file.id) {
-        said[tree, default: Attributes()].nameGitCrypt = true
-      }
+    return trees.map { tree in
+      let itsOwn = held[tree] ?? AttributesHeld()
+      return Attributes(
+        tree: tree, held: itsOwn,
+        nameGitCrypt: itsOwn.files.values.contains(where: nameGitCrypt.contains),
+        foldersOfEncrypted: itsOwn.files.filter { encrypted.contains($0.value) }
+          .map { $0.key.dropLast(".gitattributes".utf8.count) })
     }
-    return trees.map { said[$0] ?? Attributes() }
   }
 
-  private func pathsGivenToGitCrypt(among files: [File], by commit: String) throws -> Set<Data> {
+  private func pathsGivenToGitCrypt(among files: [File], by attributes: Attributes) throws
+    -> Set<Data>
+  {
     if files.isEmpty { return [] }
-    if !FileManager.default.fileExists(atPath: bare) {
-      let objects = try answer(
-        git(["rev-parse", "--path-format=absolute", "--git-path", "objects"]), in: repository)
-      let ids = try answer(git(["rev-parse", "--show-object-format"]), in: repository)
-        .trimmingCharacters(in: .newlines)
-      _ = try answer(
-        gitThatMakesARepository(.initialized, ["--bare", "--object-format=\(ids)", bare]),
-        in: repository)
-      try FileManager.default.createDirectory(
-        atPath: "\(bare)/objects/info", withIntermediateDirectories: true)
-      try Data("\(objects)\n".utf8).write(
-        to: URL(fileURLWithPath: "\(bare)/objects/info/alternates"))
+    if !FileManager.default.fileExists(atPath: borrowed) {
+      try makeARepository(borrowed, borrowingTheObjectsOf: repository)
     }
+    let source = try attributes.held.source(
+      of: attributes.tree, in: repository, writingInto: "\(borrowed)/.git/objects")
     let said: Data
     do {
       said = try printed(
-        by: [
-          "--git-dir=\(bare)", "-c", "core.attributesFile=/dev/null", "check-attr",
-          "--source=\(commit)", "--stdin", "-z",
-          "filter",
-        ], reading: Data(files.map(\.path).joined(separator: [0])),
-        environment: .ofThisProcess(adding: ["GIT_ATTR_NOSYSTEM": "1"]))
+        by: ["check-attr", "--source=\(source)", "--stdin", "-z", "filter"], in: borrowed,
+        reading: Data(files.map(\.path).joined(separator: [0])),
+        environment: .ofThisProcess(adding: noConfigOfTheUser))
     } catch let refused as Refused where refused.end == .exited(129) {
       throw Refused(
         "whether a file that is given to git-crypt is committed in plaintext is not known, as git check-attr --source is "
@@ -304,7 +280,7 @@ private struct LookForPlaintext {
     // path, attribute, value, each ended by a NUL
     let words = said.split(separator: 0, omittingEmptySubsequences: false)
     guard words.count == 3 * files.count + 1 else {
-      throw notRead(Array(words.first ?? Data()), of: "check-attr")
+      throw notReadOfAttributes(Array(words.first ?? Data()), of: "check-attr")
     }
     var given: Set<Data> = []
     for at in stride(from: 0, to: words.count - 1, by: 3)
@@ -340,69 +316,27 @@ private struct LookForPlaintext {
       }
       return count
     }
-    guard count == ids.count else { throw notRead([], of: "cat-file") }
-  }
-
-  /// Gives `take` each file that git diff-tree, which `words` start, told in `list`, with its mode, or 000000 where it is
-  /// gone, and the second of the two trees it was given on its standard input. Answers each such tree that it told of, with
-  /// files or with none, and also that of a line which git could not read and gave back as it was.
-  private func eachDifference(
-    in list: String, printedBy words: [String],
-    _ take: (_ file: File, _ mode: String, _ tree: String) throws -> Void
-  ) throws -> Set<String> {
-    var trees: Set<String> = []
-    var tree = ""
-    // :mode mode id id status, of the file whose path is next
-    var ofTheNext: [Substring]?
-    var bytes = try BytesRead(file: list, printedBy: git(words))
-    while let part = try bytes.part(endedBy: 0) {
-      if let told = ofTheNext {
-        try take(File(path: Data(part), id: String(told[3])), String(told[1]), tree)
-        ofTheNext = nil
-        continue
-      }
-      var rest = part[...]
-      while let first = rest.first, first != UInt8(ascii: ":") {
-        // the two trees, on a line
-        let line = rest.prefix { $0 != UInt8(ascii: "\n") }
-        tree = String(
-          decoding: line.split(separator: UInt8(ascii: " ")).last ?? [], as: UTF8.self)
-        trees.insert(tree)
-        rest = rest[line.endIndex...].dropFirst()
-      }
-      if rest.isEmpty { continue }
-      let told = String(decoding: rest, as: UTF8.self).split(separator: " ")
-      guard told.count == 5 else { throw notRead(Array(rest), of: "diff-tree") }
-      ofTheNext = told
-    }
-    guard ofTheNext == nil else { throw notRead([], of: "diff-tree") }
-    return trees
+    guard count == ids.count else { throw notReadOfAttributes([], of: "cat-file") }
   }
 
   private func printed(
-    by words: [String], reading input: Data? = nil,
+    by words: [String], in folder: String? = nil, reading input: Data? = nil,
     environment: ProgramEnvironment = .ofThisProcess()
   ) throws -> Data {
     let path = "\(scratch)/printed"
-    try print(words, reading: input, to: path, environment: environment)
+    try print(words, in: folder, reading: input, to: path, environment: environment)
     return try Data(contentsOf: URL(fileURLWithPath: path))
   }
 
+  /// By a git in the repository, where no other folder is given.
   private func print(
-    _ words: [String], reading input: Data? = nil, to path: String,
+    _ words: [String], in folder: String? = nil, reading input: Data? = nil, to path: String,
     environment: ProgramEnvironment = .ofThisProcess()
   ) throws {
     let given = "\(scratch)/input"
     if let input { try input.write(to: URL(fileURLWithPath: given)) }
     try write(
-      whatIsPrintedBy: git(words), to: path, in: repository, environment: environment,
+      whatIsPrintedBy: git(words), to: path, in: folder ?? repository, environment: environment,
       reading: input == nil ? "/dev/null" : given)
-  }
-
-  private func notRead(_ told: [UInt8], of command: String) -> Refused {
-    Refused(
-      "whether a file that is given to git-crypt is committed in plaintext is not known, as git \(command) answered what "
-        + "OneGate does not read, which is a fault of OneGate's: \(String(decoding: told, as: UTF8.self))"
-    )
   }
 }

@@ -721,6 +721,249 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
   }
 }
 
+/// In a sparse checkout what is on the disk outside its cone is read as what is inside: a file git tracks, one it does not
+/// track, and one that a merge left in conflict. One that is not on the disk is as it was committed, and no deleted one.
+@Test func whatIsOnTheDiskOutsideASparseCheckoutsConeIsRead() throws {
+  let files = ["in/a.md": "a\n", "out/tracked.md": "a\n", "out/absent.md": "a\n"]
+  try inAClone(files) { folder in
+    try git(["checkout", "--quiet", "-b", "other"], in: folder)
+    try write(["out/tracked.md": "theirs\n"], in: folder)
+    try commit("Theirs", in: folder)
+    try git(["update-ref", "refs/remotes/origin/other", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try write(["out/tracked.md": "ours\n"], in: folder)
+    try commit("Ours", in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try git(["sparse-checkout", "set", "--cone", "in"], in: folder)
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/out/absent.md"))
+    #expect(try looked(in: folder).refused == nil, "nothing changed")
+
+    try write(["out/untracked.md": "a\n"], in: folder)
+    #expect(try looked(in: folder).refused == nil, "an untracked file that holds no key")
+    let key = "\(anthropic.whole)\n"
+    try write(["out/untracked.md": key, "out/tracked.md": key], in: folder)
+    let refused = try #require(try looked(in: folder).refused)
+    #expect(refused.contains("out/tracked.md:1, not committed: an Anthropic key\n"), "\(refused)")
+    #expect(refused.contains("out/untracked.md:1, not committed: an Anthropic key\n"), "\(refused)")
+    #expect(!refused.contains("absent"), "\(refused)")
+
+    try FileManager.default.removeItem(atPath: "\(folder)/out")
+    try git(["checkout", "--quiet", "HEAD", "--", "."], in: folder)
+    #expect(throws: (any Error).self, "it ends in a conflict") {
+      try git(["merge", "--quiet", "--no-edit", "other"], in: folder)
+    }
+    #expect(try gitAnswer(["ls-files", "--unmerged"], in: folder).contains("out/tracked.md"))
+    #expect(try looked(in: folder).refused == nil, "a conflict of lines that origin holds")
+    try write(["out/tracked.md": key], in: folder)
+    let inConflict = try #require(try looked(in: folder).refused)
+    #expect(inConflict.contains("out/tracked.md:1, not committed: an Anthropic key\n"))
+  }
+}
+
+/// The .gitattributes that a commit holds says which of that commit's files are binary, and no other commit's does: not one
+/// before it, one behind it, or that of the files checked out. A commit's own goes on to decide, and how many files it
+/// makes binary is told. A link is none: its words are the path it leads to, and no attributes.
+@Test func eachCommitsOwnAttributesSayWhichOfItsFilesAreText() throws {
+  try inAClone { folder in
+    func id(_ files: [String: String], _ message: String) throws -> String {
+      try write(files, in: folder)
+      try commit(message, in: folder)
+      return try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    }
+    let key = "\(anthropic.whole)\n"
+    let before = try id(["a.txt": key], "Before")
+    let itsOwn = try id([".gitattributes": "*.txt -diff\n", "b.txt": key], "Its own")
+    let after = try id([".gitattributes": "c -diff\n", "c.txt": key, "c": key], "After")
+    try git(["rm", "--quiet", ".gitattributes"], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/.gitattributes", withDestinationPath: "* -diff")
+    let ofALink = try id(["d.txt": key], "A link")
+    try git(["rm", "--quiet", ".gitattributes"], in: folder)
+    // by which each is binary, were it asked
+    _ = try id([".gitattributes": "* -diff\n"], "The files checked out")
+    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    try look.read(commits: [before, itsOwn, after, ofALink])
+    let short = { try gitAnswer(["rev-parse", "--short", $0], in: folder) }
+    #expect(
+      look.found.flatMap(\.keysTold) == [
+        "commit \(try short(before)), a.txt:1: an Anthropic key",
+        "commit \(try short(after)), c.txt:1: an Anthropic key",
+        "commit \(try short(ofALink)), d.txt:1: an Anthropic key",
+      ])
+    #expect(saidOfBinary(in: look.found).contains("the lines of 2 files,"), "b.txt and c")
+    #expect(ended(["--commit", itsOwn], in: folder).status == 0)
+  }
+}
+
+/// git gives no line of a file that was binary before, or is with a parent of a merge, so one that is text now is read whole,
+/// as nothing of it was read before; and one that is binary still is counted, with those that are new.
+@Test func aFileThatWasBinaryAndIsTextNowIsReadWhole() throws {
+  let key = "one\n\(anthropic.whole)\n"
+  // each path as git writes it: bare, with a blank, and quoted
+  let paths = ["a", "b/of it b/of it", "\"é\\\t.txt"]
+  let binary = Dictionary(uniqueKeysWithValues: paths.map { ($0, "\u{0}one\n") })
+  try inAClone(binary.merging(["still.bin": "\u{0}"]) { old, _ in old }) { folder in
+    try write(Dictionary(uniqueKeysWithValues: paths.map { ($0, key) }), in: folder)
+    try makeExecutable("\(folder)/a")
+    try write(["still.bin": "\u{0}\(key)"], in: folder)
+    let refused = try #require(try looked(in: folder).refused)
+    for path in paths {
+      #expect(refused.contains("\(path):2, not committed: an Anthropic key\n"), "\(refused)")
+    }
+    #expect(!refused.contains("still.bin"), "\(refused)")
+
+    try commit("Text", in: folder)
+    let ofText = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try write(["a": "\u{0}", "c": "\u{0}"], in: folder)
+    try commit("Binary again", in: folder)
+    let after = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    try look.read(commits: [after, ofText])
+    let short = try gitAnswer(["rev-parse", "--short", ofText], in: folder)
+    #expect(
+      look.found.flatMap(\.keysTold).sorted()
+        == paths.map { "commit \(short), \($0):2: an Anthropic key" }.sorted())
+    #expect(look.found.map(\.binary) == [["a", "c"], ["still.bin"], []])
+  }
+}
+
+/// A merge whose own file is text is read whole where a parent has it binary, as git tells nothing of it then.
+@Test func aMergesOwnTextIsReadThoughAParentHoldsABinaryFileThere() throws {
+  try inAClone(["a": "one\n", "b": "one\n"]) { folder in
+    try git(["checkout", "--quiet", "-b", "other"], in: folder)
+    try write(["a": "\u{0}other\n", "b": "\u{0}other\n"], in: folder)
+    try commit("Other", in: folder)
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try write(["a": "ours\n", "b": "ours\n"], in: folder)
+    try commit("Ours", in: folder)
+    let merged = try gitAttempt(["merge", "--quiet", "--no-commit", "other"], in: folder)
+    try #require(merged.end == .exited(1), "the conflict's: \(merged.text.asOneLog)")
+    try write(["a": "\(anthropic.whole)\n", "b": "\u{0}both\n"], in: folder)
+    let refused = try #require(try looked(in: folder).refused)
+    #expect(refused.contains("a:1, not committed: an Anthropic key\n"), "\(refused)")
+    try commit("Merge", in: folder)
+    try #require(try gitAnswer(["rev-parse", "HEAD^2"], in: folder).count == 40)
+    let read = ended(["--commit", "HEAD"], in: folder)
+    #expect(read.said.contains(", a:1: an Anthropic key"), "\(read)")
+    #expect(!read.said.contains(", b:"), "\(read)")
+  }
+}
+
+/// A file that git-crypt held encrypted, whose line a commit takes out of .gitattributes and which it puts in plaintext, is
+/// given to git-crypt by no attribute of that commit's, and is read as any other.
+@Test func aFileTakenFromGitCryptAndPutInPlaintextIsRead() throws {
+  let attributes = [
+    "secret.env": "\u{0}GITCRYPT\u{0}1234",
+    ".gitattributes": "*.env filter=git-crypt diff=git-crypt\n",
+  ]
+  try inAClone(attributes) { folder in
+    try write([".gitattributes": "", "secret.env": "\(anthropic.whole)\n"], in: folder)
+    let refused = try #require(try looked(in: folder).refused)
+    #expect(refused.contains("secret.env:1, not committed: an Anthropic key\n"), "\(refused)")
+    try commit("In plaintext", in: folder)
+    let read = ended(["--commit", "HEAD"], in: folder)
+    #expect(read.said.contains(", secret.env:1: an Anthropic key"), "\(read)")
+  }
+}
+
+/// How a clone holds its commits: with ids of SHA-256, from a folder whose objects it borrows, as a worktree of another, and
+/// with none of the commits before the last or of the files that are not checked out, which it asks origin for.
+enum KindOfAClone: String, CaseIterable {
+  case sha256, borrowing, worktree, shallow, partial
+}
+
+@Test(arguments: KindOfAClone.allCases)
+func aKeyIsFoundInACloneOfEachKind(_ kind: KindOfAClone) throws {
+  let key = "\(anthropic.whole)\n"
+  try inRepository(["README.md": "a\n"], ids: kind == .sha256 ? "sha256" : "sha1") { origin in
+    try write(["old.txt": key], in: origin)
+    try commit("A key", in: origin)
+    let ofTheKey = try gitAnswer(["rev-parse", "HEAD"], in: origin)
+    // of a shallow clone the one commit it holds, which adds all that stands in it
+    if kind != .shallow {
+      try write(["old.txt": "none\n"], in: origin)
+      try commit("None", in: origin)
+    }
+    let clone = "\(origin)/../clone"
+    let words: [String]? =
+      switch kind {
+      case .sha256: ["clone", "--quiet", origin, clone]
+      case .borrowing: ["clone", "--quiet", "--shared", origin, clone]
+      case .worktree: ["worktree", "add", "--quiet", "-b", "other", clone]
+      case .shallow: ["clone", "--quiet", "--depth=1", "file://\(origin)", clone]
+      case .partial: nil
+      }
+    if kind == .worktree {
+      try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: origin)
+    }
+    if let words { try git(words, in: origin) } else { _ = try partialClone(of: origin) }
+    let read = ended(["--commit", ofTheKey], in: clone)
+    #expect(read.said.contains(", old.txt:1: an Anthropic key"), "\(read)")
+    try write(["new.txt": key], in: clone)
+    try commit("Another key", in: clone)
+    try write(["README.md": key, "more.txt": key], in: clone)
+    let refused = try #require(try looked(in: clone).refused)
+    #expect(refused.contains(", new.txt:1: an Anthropic key\n"), "\(refused)")
+    #expect(refused.contains("README.md:1, not committed: an Anthropic key\n"), "\(refused)")
+    #expect(refused.contains("more.txt:1, not committed: an Anthropic key\n"), "\(refused)")
+  }
+}
+
+/// A partial clone of `origin`, which holds of its files those alone that are checked out.
+private func partialClone(of origin: String) throws -> String {
+  try git(["config", "uploadpack.allowFilter", "true"], in: origin)
+  try git(["config", "uploadpack.allowAnySHA1InWant", "true"], in: origin)
+  let clone = "\(origin)/../clone"
+  try git(["clone", "--quiet", "--filter=blob:none", "file://\(origin)", clone], in: origin)
+  return clone
+}
+
+/// Which files that a partial clone lacks.
+private func lacking(in clone: String) throws -> [String] {
+  try gitAnswer(["rev-list", "--objects", "--all", "--missing=print"], in: clone)
+    .split(separator: "\n").filter { $0.hasPrefix("?") }.map { String($0.dropFirst()) }
+}
+
+/// The .gitattributes of a commit that a partial clone lacks is asked for, also where the commit does not change it: git
+/// takes one that is not there for none, and the file would be binary.
+@Test func theAttributesThatAPartialCloneLacksAreAskedFor() throws {
+  try inRepository([".gitattributes": "*.bin diff\n"]) { origin in
+    let attributes = try gitAnswer(["rev-parse", "HEAD:.gitattributes"], in: origin)
+    try write(["a.bin": "\u{0}\n\(anthropic.whole)\n"], in: origin)
+    try commit("A key", in: origin)
+    let ofTheKey = try gitAnswer(["rev-parse", "HEAD"], in: origin)
+    try write([".gitattributes": "# none\n", "a.bin": "none\n"], in: origin)
+    try commit("None", in: origin)
+    let clone = try partialClone(of: origin)
+    try #require(try lacking(in: clone).contains(attributes))
+    let read = ended(["--commit", ofTheKey], in: clone)
+    #expect(read.said.contains(", a.bin:2: an Anthropic key"), "\(read)")
+  }
+}
+
+/// What the parents of a merge hold is asked for too, though the clone's own attributes call it binary, by which its git
+/// reads none of it for a merge's patch.
+@Test func theFilesOfAMergesParentsThatAPartialCloneLacksAreAskedFor() throws {
+  try inRepository(["a": "one\n"]) { origin in
+    try git(["checkout", "--quiet", "-b", "other"], in: origin)
+    try write(["a": "theirs\n"], in: origin)
+    try commit("Theirs", in: origin)
+    try git(["checkout", "--quiet", "main"], in: origin)
+    try write(["a": "ours\n"], in: origin)
+    try commit("Ours", in: origin)
+    let merged = try gitAttempt(["merge", "--quiet", "--no-commit", "other"], in: origin)
+    try #require(merged.end == .exited(1), "the conflict's: \(merged.text.asOneLog)")
+    try write(["a": "both\n\(anthropic.whole)\n"], in: origin)
+    try commit("Merge", in: origin)
+    let clone = try partialClone(of: origin)
+    let parents = try ["HEAD^1:a", "HEAD^2:a"].map { try gitAnswer(["rev-parse", $0], in: origin) }
+    try #require(try Set(parents).isSubset(of: lacking(in: clone)))
+    try write([".git/info/attributes": "* -diff\n"], in: clone)
+    let read = ended(["--commit", "HEAD"], in: clone)
+    #expect(read.said.contains(", a:2: an Anthropic key"), "\(read)")
+  }
+}
+
 /// Past so many files as are kept, which nothing bounds, there are at least so many.
 @Test func ofManyBinaryFilesItIsSaidThatThereAreAtLeastSoMany() throws {
   try inAClone { folder in

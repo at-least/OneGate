@@ -121,7 +121,7 @@ private func namesRead(of line: String, inPiecesOf size: Int, among names: Set<S
       try keysAndPrivateNamesUnpublished(repository: folder, names: names)?.found == [
         "commit \(tip)'s message: reed", "commit \(tip), reed/B.swift, its path: reed",
         "commit \(tip), Tests/A.swift:2: kite",
-        "README.md:2, not committed: pond", "kite/x.txt, not committed, its path: kite",
+        "kite/x.txt, not committed, its path: kite", "README.md:2, not committed: pond",
       ])
 
     try commit("Written", in: folder)
@@ -1133,6 +1133,54 @@ private func ended(
   try inRepository(["README.md": "Reads kite.json at start.\n"]) { folder in
     try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
     let found = try keysAndPrivateNamesUnpublished(repository: folder, names: ["kite", "kite.js"])
+    #expect(found?.ordinary == ["kite"])
+  }
+}
+
+/// What stands by chance in a binary file of origin's is no word of the repository's own, whatever the clone, the user's
+/// settings or the files checked out say of the file, so the name is looked for; and what origin's own .gitattributes calls
+/// text is read, a link of that name being none.
+@Test func aNameInABinaryFileOfOriginsIsStillLookedFor() throws {
+  try inRepository([
+    ".gitattributes": "forced.dat diff\nhidden.txt -diff\n", "held.dat": "\u{0}\nof kite\n",
+    "forced.dat": "\u{0}\nof lens\n", "hidden.txt": "of pond\n", "said.txt": "of reed\n",
+  ]) { folder in
+    try write(["in/a.txt": "of moss\n"], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/in/.gitattributes", withDestinationPath: "* -diff")
+    try commit("A link", in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    let names: Set = ["kite", "lens", "pond", "reed", "moss"]
+    func ordinary() throws -> [String]? {
+      try keysAndPrivateNamesUnpublished(repository: folder, names: names)?.ordinary
+    }
+    #expect(try ordinary() == ["lens", "moss", "reed"])
+    let overruling = "*.dat diff\nhidden.txt diff\nsaid.txt -diff\n"
+    try write([".git/info/attributes": overruling, ".git/of-the-user": "* diff\n"], in: folder)
+    #expect(try ordinary() == ["lens", "moss", "reed"], "the clone's")
+    try write([".git/info/attributes": "", ".gitattributes": overruling], in: folder)
+    try git(["config", "core.attributesFile", "\(folder)/.git/of-the-user"], in: folder)
+    #expect(try ordinary() == ["lens", "moss", "reed"], "the user's and the checkout's")
+  }
+}
+
+/// A partial clone's git asks origin for each file of its branch before the search, a binary one and a link too, as one that
+/// is not there refuses the search.
+@Test func theWordsOfAPartialClonesOriginAreRead() throws {
+  try inRepository(["README.md": "a tool\n"]) { origin in
+    try git(["checkout", "--quiet", "-b", "other"], in: origin)
+    try write(["other.txt": "of kite\n", "a.bin": "\u{0}\nof lens\n"], in: origin)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(origin)/link", withDestinationPath: "other.txt")
+    try commit("Other", in: origin)
+    try git(["checkout", "--quiet", "main"], in: origin)
+    try git(["config", "uploadpack.allowFilter", "true"], in: origin)
+    try git(["config", "uploadpack.allowAnySHA1InWant", "true"], in: origin)
+    let clone = "\(origin)/../clone"
+    try git(["clone", "--quiet", "--filter=blob:none", "file://\(origin)", clone], in: origin)
+    // checked out are none of the files of origin's branch
+    try git(["update-ref", "refs/remotes/origin/main", "origin/other"], in: clone)
+    let found = try keysAndPrivateNamesUnpublished(repository: clone, names: ["kite", "lens"])
     #expect(found?.ordinary == ["kite"])
   }
 }

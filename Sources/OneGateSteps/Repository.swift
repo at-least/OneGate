@@ -20,18 +20,13 @@ package struct Repository {
   package func writeTree() throws -> LookAtTheFiles {
     try inFolder { scratch in
       let index = "\(scratch)/index"
-      let own = try read(["rev-parse", "--path-format=absolute", "--git-path", "index"])
-      // a copy keeps what git knows of each file's times, so files that did not change are not read again
-      if FileManager.default.fileExists(atPath: own) {
-        // with its time: git reads again a file written in the second its index was, which a newer copy would hide. By
-        // cp, as Foundation rounds a time in a second's last microsecond to one the system refuses
-        try passing(["cp", "-p", own, index], fix: "git's index \(own) cannot be copied")
-      }
-      // every file git can add is added, so the tree is written of the rest
+      try copyTheIndex(of: root, to: index)
+      // every file git can add is added, so the tree is written of the rest; one outside a sparse checkout's cone that is
+      // on the disk too, whose change git passes over without a word else
       let (end, said) = try attempt(
         git(
-          ["-c", "advice.addEmbeddedRepo=false", "add", "--all", "--ignore-errors"], index: index),
-        in: root)
+          ["-c", "advice.addEmbeddedRepo=false", "add", "--all", "--sparse", "--ignore-errors"],
+          index: index), in: root)
       let id = try read(["write-tree"], index: index)
       let staged = paths(try read(["ls-files", "--stage", "-z"], index: index))
       let tagged = paths(try read(["ls-files", "-v", "-z"], index: index))
@@ -109,6 +104,18 @@ package struct Repository {
   }
 }
 
+/// The index of the checkout `root` copied to `path`, for a git that is to write to it, where it has one. A copy keeps what
+/// git knows of each file's times, so files that did not change are not read again.
+package func copyTheIndex(of root: String, to path: String) throws {
+  let own = try answer(
+    git(["rev-parse", "--path-format=absolute", "--git-path", "index"]), in: root)
+  if FileManager.default.fileExists(atPath: own) {
+    // with its time: git reads again a file written in the second its index was, which a newer copy would hide. By
+    // cp, as Foundation rounds a time in a second's last microsecond to one the system refuses
+    try passing(["cp", "-p", own, path], fix: "git's index \(own) cannot be copied")
+  }
+}
+
 /// The tree of the files as git wrote it, and why it may not be them. Each such look reads every file git does not know or
 /// knows as another whole, so one look is handed to what asks next to it.
 package typealias LookAtTheFiles = (id: String, untrustedBecause: UntrustedTree?)
@@ -173,9 +180,10 @@ func untrustedBecause(
 ///
 /// Not among them are those that give git settings, `GIT_CONFIG_COUNT` with its keys and values, and
 /// `GIT_CONFIG_PARAMETERS`, by which `git -c` hands its own on to a hook: a setting may be one that the user's git needs here
-/// (safe.directory, a proxy, a credential). By one of them, as by the same in the user's own file, git may still take a file
-/// for binary (core.attributesFile, core.bigFileThreshold). A git that needs none of the user's settings has them kept out by
-/// `noConfigOfTheUser`. Nor is `GIT_TEMPLATE_DIR`, as `gitThatMakesARepository` takes no template.
+/// (safe.directory, a proxy, a credential). A git whose answer one of them would change, as by core.attributesFile or
+/// core.bigFileThreshold a file is binary, has them kept out by `noConfigOfTheUser`, with those of the user's own file, in
+/// a repository that has none of the clone's either (`withCommittedBytes`): the look at what a push would publish reads
+/// its patches there. Nor is `GIT_TEMPLATE_DIR`, as `gitThatMakesARepository` takes no template.
 package let gitVariablesThatChangeItsAnswers = [
   // another repository than the folder's, as a hook has them
   "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
@@ -183,7 +191,7 @@ package let gitVariablesThatChangeItsAnswers = [
   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
   // a pathspec read as the name of a file, or as another pattern: `git --literal-pathspecs push` gives its hook the first
   "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
-  // a commit with other parents than its own, or with none
+  // a commit with other parents than its own, or with none: OneGate's own git is given the first anew (`variablesOfEachGit`)
   "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
   // the attributes of another tree, by which a file may be binary
   "GIT_ATTR_SOURCE",
@@ -198,10 +206,28 @@ package let gitVariablesThatChangeItsAnswers = [
 ]
 
 /// The one place where a git of OneGate's is written. An object is read as it is and not as refs/replace has it in this
-/// clone alone, as a push sends the object itself.
+/// clone alone, as a push sends the object itself; for the same reason it is started with `variablesOfEachGit`. With an
+/// `index` of OneGate's own it writes to that alone: no hook of the user's is run for it (post-index-change), and nothing of
+/// it is put into the repository's git folder, as core.splitIndex would have the most of it there, for weeks.
 package func git(_ words: [String], index: String? = nil) -> [String] {
-  (index.map { ["env", "GIT_INDEX_FILE=\($0)"] } ?? []) + ["git", "--no-replace-objects"] + words
+  guard let index else { return wordsOfEachGit + words }
+  return ["env", "\(namesAnIndex)\(index)"] + wordsOfEachGit
+    + ["-c", "core.hooksPath=/dev/null", "-c", "core.splitIndex=false"] + words
 }
+
+private let wordsOfEachGit = ["git", "--no-replace-objects"]
+private let namesAnIndex = "GIT_INDEX_FILE="
+
+/// Whether `words` are those that `git(_:index:)` writes.
+func isAGitOfOneGates(_ words: [String]) -> Bool {
+  words.drop { $0 == "env" || $0.hasPrefix(namesAnIndex) }.starts(with: wordsOfEachGit)
+}
+
+/// What each git of OneGate's is started with (`started` in Programs.swift), as no word of git's says it: a commit has the
+/// parents that it names, and not those that the clone's info/grafts gives it, by which a push would be read as publishing
+/// other commits than it does, and a commit as adding other lines. The file named here is one that cannot be there, as
+/// /dev/null is no folder: of one that is there, though empty, git warns each time.
+package let variablesOfEachGit = ["GIT_GRAFT_FILE": "/dev/null/no-grafts"]
 
 package enum HowARepositoryIsMade: String {
   case initialized = "init"

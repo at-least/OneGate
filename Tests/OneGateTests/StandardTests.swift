@@ -86,6 +86,33 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
   }
 }
 
+/// What the clone or the user's settings say of a file beside the repository's .gitattributes takes no secret from git-crypt,
+/// and gives it one more: the line of either would be printed.
+@Test func noAttributeOfTheCloneOrTheUserMakesASecretOfGitCryptsAnOrdinaryFile() throws {
+  let secret = "token  = 'x'\n"
+  try inRepository([
+    ".gitattributes": "secrets/** filter=git-crypt\n",
+    "in/.gitattributes": "/key.py filter=git-crypt\n",
+  ]) { folder in
+    try write(["secrets/a.py": secret, "in/key.py": secret, "mine.py": secret], in: folder)
+    let secrets = { (at: String) in
+      try secretsOfGitCrypt(
+        among: ["secrets/a.py", "key.py", "in/key.py", "mine.py"], repository: at)
+    }
+    #expect(try secrets(folder) == ["secrets/a.py", "in/key.py"])
+    let overruling = "* -filter\nmine.py filter=git-crypt\n"
+    try write([".git/info/attributes": overruling], in: folder)
+    #expect(try secrets(folder) == ["secrets/a.py", "in/key.py", "mine.py"], "the clone's")
+    try refuseWhatIsNotTheStandard(repository: folder)
+    try git(["worktree", "add", "--quiet", "../beside"], in: folder)
+    #expect(try secrets("\(folder)/../beside") == ["secrets/a.py", "in/key.py", "mine.py"])
+    // what the user's settings say is behind what the repository says, and overrules a macro of git's alone there
+    try write([".git/info/attributes": "", ".git/of-the-user": overruling], in: folder)
+    try git(["config", "core.attributesFile", "\(folder)/.git/of-the-user"], in: folder)
+    #expect(try secrets(folder) == ["secrets/a.py", "in/key.py", "mine.py"], "the user's")
+  }
+}
+
 @Test func aConfigurationOfARepositorysOwnIsRefused() throws {
   for name in [
     ".swift-format", "Sources/Runtime/.swift-format", ".swift-format-ignore",

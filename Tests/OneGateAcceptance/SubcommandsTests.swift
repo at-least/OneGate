@@ -204,9 +204,11 @@ import Testing
   }
 }
 
-/// An older git takes no --source, by which the attributes of a commit are read, and ends as for any wrong word: the look at
-/// a commit with a file of git-crypt's is refused, as a secret in plaintext would pass by it.
-@Test func aGitThatReadsNoAttributesOfACommitIsRefused() throws {
+/// An older git takes neither --attr-source nor check-attr's --source, by which the attributes of a commit are read, and ends
+/// as for any wrong word: the look at a commit is refused, as a key in a file that other attributes call binary, or a secret
+/// in plaintext, would pass by it.
+@Test(arguments: [("--attr-source", "2.41"), ("check-attr --source", "2.40")])
+func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) throws {
   try inFolder { home in
     let files = [".gitattributes": "s/** filter=git-crypt\n", "s/a": "PASSWORD=hunter2\n"]
     try inRepository(files) { folder in
@@ -216,7 +218,7 @@ import Testing
           "bin/git": """
           #!/bin/sh
           case " $* " in
-            *" check-attr --source="*) echo "error: unknown option \\`source'" >&2; exit 129 ;;
+            *" \(words)="*) echo "error: unknown option \\`source'" >&2; exit 129 ;;
             *" --version "*) echo "git version 2.39.5"; exit 0 ;;
           esac
           exec \(real) "$@"
@@ -234,7 +236,7 @@ import Testing
       #expect(old.end == .exited(1), "\(old.said)")
       #expect(
         old.said.contains(
-          "git check-attr --source is of git 2.40 or later, and git version 2.39.5 answered: install git 2.40 or later here"
+          "git \(words) is of git \(since) or later, and git version 2.39.5 answered: install git \(since) or later here"
         ),
         "\(old.said)")
       let new = try look(path)

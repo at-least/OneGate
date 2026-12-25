@@ -127,6 +127,18 @@ func aSecretCommittedInPlaintextIsRefusedByItsPath(_ given: CommitOfSecrets) thr
   }
 }
 
+/// The words of a link are the path it leads to and no attributes, though git takes them for some where it reads a tree or
+/// the index, so a link that is named as if it were some hides no secret either.
+@Test func noAttributeThatALinkIsNamedForHidesASecret() throws {
+  try inAClone { folder in
+    try write([".gitattributes": "s/** filter=git-crypt\n", "s/a": secret], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/s/.gitattributes", withDestinationPath: "* -filter")
+    try commit("Of a secret", in: folder)
+    #expect(try unpublished(folder) == [try place("s/a", in: folder)])
+  }
+}
+
 /// Each commit that a push would publish is asked for its own files by its own attributes, as one that encrypts a secret
 /// later publishes the earlier still; and a key found beside one is told too.
 @Test func aSecretEncryptedInALaterCommitIsRefusedInTheEarlier() throws {

@@ -53,11 +53,13 @@ struct PartLine: Equatable {
 
   /// nil where `line` is none, or another reviewer's.
   init?(_ line: String, of reviewer: String) {
-    // the path may hold blanks, and the hash after it is whole
+    // the path may hold blanks and words of hex digits, as `port 2 old/` does, so where it ends is told by the hash
+    // behind it, whose length no such word has by chance
     guard
       let read = line.wholeMatch(
-        of: /(\S+) \S+ read-part-([0-9]+)-of-([0-9]+) (.+?) ([0-9a-f]{40}) (.*)/),
-      read.output.1 == reviewer, let index = Int(read.output.2), let of = Int(read.output.3),
+        of: /(\S+) \S+ read-part-([0-9]+)-of-([0-9]+) (.+?) ([0-9a-f]{64}|[0-9a-f]{40}) (.*)/),
+      read.output.1 == reviewer,
+      let index = Int(read.output.2), let of = Int(read.output.3),
       index >= 1, index <= of
     else { return nil }
     part = RangePart(index: index, of: of)

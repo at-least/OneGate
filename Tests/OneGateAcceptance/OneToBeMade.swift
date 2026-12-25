@@ -47,13 +47,14 @@ import Testing
   private let port = (path: "port/", why: "the port stands still")
 
   /// `work` is given a review of `kind` that is still to be made, of a commit of so many `daysAgo`: one of a range or of a part
-  /// is due a day after that.
+  /// is due a day after that. `ids` is the kind of the repository's.
   func withOne(
-    _ kind: KindOfReview, daysAgo: Int = 0, _ work: (OneToBeMade) throws -> Void
+    _ kind: KindOfReview, daysAgo: Int = 0, ids: String = "sha1",
+    _ work: (OneToBeMade) throws -> Void
   ) throws {
     switch kind {
     case .plan:
-      try withAReviewedRepository { reviewed in
+      try withAReviewedRepository(ids: ids) { reviewed in
         let commit = try reviewed.pushed(["plans/a.md": "# A plan\n"], "A plan", daysAgo: daysAgo)
         try work(
           OneToBeMade(
@@ -61,7 +62,7 @@ import Testing
             line: "fake a-model plan \(commit)^..\(commit) "))
       }
     case .range:
-      try withRangesBegun(notReviewing: []) { reviewed, start in
+      try withRangesBegun(notReviewing: [], ids: ids) { reviewed, start in
         let tip = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: daysAgo)
         try work(
           OneToBeMade(
@@ -69,7 +70,7 @@ import Testing
             line: "fake a-model range \(start)..\(tip) "))
       }
     case .part:
-      try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      try withRangesBegun(notReviewing: [port], ids: ids) { reviewed, _ in
         let opened = try reviewed.pushed(
           ["one-gate.json": describedGate(notReviewing: [])], "The port is opened",
           daysAgo: daysAgo)

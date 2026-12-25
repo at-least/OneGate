@@ -235,3 +235,73 @@ private func memoryHeld(
   let (few, many) = (try held(thousands: 1), try held(thousands: 300))
   #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
 }
+
+/// `count` commits behind HEAD, each of which makes text of `files` files that were binary, by one program of git's, the last
+/// of them with a token in it.
+private func addCommitsOfTextThatWasBinary(
+  _ count: Int, files: Int, in folder: String
+) throws -> [String] {
+  var told = ""
+  func add(_ message: String, _ file: (Int) -> (path: String, text: String), files: Int) {
+    told += "commit refs/heads/main\ncommitter a <a@example.com> 1700000000 +0000\n"
+    told +=
+      "data \(message.utf8.count)\n\(message)\n"
+      + (message == "binary" ? "from refs/heads/main^0\n" : "")
+    for (path, text) in (1...files).map(file) {
+      told += "M 100644 inline \(path)\ndata \(text.utf8.count)\n\(text)\n"
+    }
+  }
+  add("binary", { ("\($0 % 100)/\($0).txt", "\u{0}\($0)") }, files: count * files)
+  for commit in 0..<count {
+    add(
+      "text",
+      { at in
+        let number = commit * files + at
+        return (
+          "\(number % 100)/\(number).txt", number == count * files ? madeUpToken : "line \(number)"
+        )
+      }, files: files)
+  }
+  try write(["../told": told], in: folder)
+  let ran = try attempt(["sh", "-c", "git fast-import --quiet --force <../told"], in: folder)
+  try #require(ran.end == .exited(0), "\(ran.text.asOneLog)")
+  return try gitAnswer(["rev-list", "--reverse", "-\(count)", "main"], in: folder)
+    .split(separator: "\n").map(String.init)
+}
+
+/// Whether a file that was binary is text now is asked of git by two programs for all of them, of however many commits.
+@Test func filesThatWereBinaryAreReadByAsManyProgramsHoweverManyTheyAre() throws {
+  func gitCalls(commits: Int, files: Int) throws -> Int {
+    try inRepository(["README.md": "a tool\n"]) { folder in
+      let commits = try addCommitsOfTextThatWasBinary(commits, files: files, in: folder)
+      let read = try looked(at: commits, in: folder)
+      #expect(read.end == .exited(66), "\(read)")
+      #expect(read.output.first?.contains(" key: ") == true, "\(read)")
+      return read.calls.git
+    }
+  }
+  #expect(try gitCalls(commits: 1, files: 1) == gitCalls(commits: 30, files: 50))
+}
+
+/// Nor is there anything held of each: 100 times as many of them cost less than 10 MB.
+@Test func theMemoryOfALookDoesNotFollowHowManyFilesWereBinary() throws {
+  func held(files: Int) throws -> Int {
+    try inRepository(["README.md": "a tool\n"]) { folder in
+      let commits = try addCommitsOfTextThatWasBinary(1, files: files, in: folder)
+      try write(["../ids": "\(commits[0])\n"], in: folder)
+      let ran = try attempt(
+        [
+          "sh", "-c", "exec \"$@\" <../ids", "sh", try besideTheTests("interrupted-gate"),
+          "memory-of-one-gate", "private-names", "--commit", "--stdin",
+        ], in: folder)
+      let said = ran.text.asOneLog
+      try #require(ran.end == .exited(66), "\(said.prefix(5000))")
+      #expect(
+        said.contains("\(files % 100)/\(files).txt:1: a GitHub token"), "\(said.prefix(5000))")
+      let held = try #require(said.components(separatedBy: "held at most ").last)
+      return try #require(Int(held.trimmingCharacters(in: .newlines)), "\(said.suffix(500))")
+    }
+  }
+  let (few, many) = (try held(files: 300), try held(files: 30_000))
+  #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
+}

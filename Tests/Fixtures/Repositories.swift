@@ -1,14 +1,15 @@
 import Foundation
 package import OneGate
 
-/// The repository sits a folder deep, so a worktree can go beside it.
+/// The repository sits a folder deep, so a worktree can go beside it. Its ids are of the kind `ids`, sha1 or sha256.
 public func inRepository<Result>(
-  _ files: [String: String], _ work: (String) throws -> Result
+  _ files: [String: String], ids: String = "sha1", _ work: (String) throws -> Result
 ) throws -> Result {
   try inFolder { folder in
     let repository = "\(folder)/repository"
     try FileManager.default.createDirectory(atPath: repository, withIntermediateDirectories: false)
-    try git(["init", "--quiet", "--initial-branch=main"], in: repository)
+    try git(
+      ["init", "--quiet", "--initial-branch=main", "--object-format=\(ids)"], in: repository)
     try write(files, in: repository)
     try commit("first", in: repository)
     return try work(repository)

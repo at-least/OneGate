@@ -194,21 +194,34 @@ func secretsOfGitCrypt(among paths: [String], repository: String) throws -> Set<
   try filesOf("filter", among: paths, repository: repository) { isAFilterOfGitCrypt($0) }
 }
 
-/// Those of `paths` whose attribute `name` in .gitattributes has a value `isAsked` takes. Asked of git for each path, as
-/// its pathspec of an attribute lists no file that is not added yet.
+/// Those of `paths` whose attribute `name` has a value `isAsked` takes, by the .gitattributes of the files checked out alone,
+/// or with what this clone and the user's settings add to them. Either is enough, as `.git/info/attributes` and
+/// core.attributesFile overrule a repository that gives a file to git-crypt, whose secret would be printed then, and a file
+/// that they alone give to it is a secret too. The first are asked for in a repository that has neither, with the checkout
+/// for its files and no index, so a .gitattributes that is staged and not on the disk counts by the second alone. Asked
+/// of git for each path, as its pathspec of an attribute lists no file that is not added yet.
 func filesOf(
   _ name: String, among paths: [String], repository: String, where isAsked: (Substring) -> Bool
 ) throws -> Set<String> {
-  var found: Set<String> = []
-  let words = git(["check-attr", "-z", name, "--"])
-  for some in portions(of: paths, after: words) {
-    // path, attribute, value, each ended by a NUL
-    let said = try answer(words + some, in: repository)
-      .split(separator: "\0", omittingEmptySubsequences: false)
-    for at in stride(from: 0, to: said.count - 2, by: 3)
-    where isAsked(said[at + 2]) { found.insert(String(said[at])) }
+  if paths.isEmpty { return [] }
+  return try withCommittedBytes(of: repository) { made, environment in
+    let ofTheFilesAlone = environment.merging([
+      "GIT_DIR": "\(made)/.git", "GIT_WORK_TREE": repository,
+    ]) { $1 }
+    var found: Set<String> = []
+    let words = git(["check-attr", "-z", name, "--"])
+    for variables in [[:], ofTheFilesAlone] {
+      for some in portions(of: paths, after: words) {
+        // path, attribute, value, each ended by a NUL
+        let said = try answer(
+          words + some, in: repository, environment: .ofThisProcess(adding: variables)
+        ).split(separator: "\0", omittingEmptySubsequences: false)
+        for at in stride(from: 0, to: said.count - 2, by: 3)
+        where isAsked(said[at + 2]) { found.insert(String(said[at])) }
+      }
+    }
+    return found
   }
-  return found
 }
 
 private func isGenerated(_ file: String) -> Bool {

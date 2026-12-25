@@ -482,8 +482,8 @@ private func blocks(of language: String, in text: String) throws -> [String] {
   #expect(workflow.contains("if ((status != \(doneWithNoNote))); then break; fi"))
 }
 
-/// The hook that README.md shows, run by git at a push: it stops one that publishes a key and one whose commits cannot be
-/// listed, and lets one pass that publishes none, or no commit.
+/// The hook that README.md shows, run by git at a push: it stops one that publishes a key, though this clone alone hides its
+/// commit, and one whose commits cannot be listed, and lets one pass that publishes none, or no commit.
 @Test func theHookOfTheReadmeStopsAPushThatPublishesAKey() throws {
   let begun = try #require(readme().components(separatedBy: "\n```bash\n#!/bin/bash\n").last)
   let hook = try "#!/bin/bash\n" + #require(begun.components(separatedBy: "```\n").first)
@@ -521,6 +521,13 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     let key = try push("main")
     #expect(key.end == .exited(1), "\(key)")
     #expect(key.text.contains(" key: a.txt:1: a GitHub token\n"), "\(key)")
+    // a push sends the parents that a commit names, whatever this clone alone gives it for one
+    try write(["a.txt": "none\n"], in: folder)
+    try commit("None", in: folder)
+    try git(["replace", "--graft", "HEAD", "origin/main"], in: folder)
+    let hidden = try push("main")
+    #expect(hidden.end == .exited(1), "\(hidden)")
+    #expect(hidden.text.contains(" key: a.txt:1: a GitHub token\n"), "\(hidden)")
     // a commit that is not here, as git push itself gives none: git rev-list fails, and nothing is taken for its list
     let absent = String(repeating: "1234567890", count: 4)
     let notListed = try attempt(

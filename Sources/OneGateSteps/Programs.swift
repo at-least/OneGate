@@ -24,10 +24,11 @@ public import func ProcessRunner.programOnPath
 /// status than 0. It throws where the program gave no answer: it did not start, ran past its bound or was ended by a
 /// signal, the gate's own too. `refused` is told of a refusal first, for a caller to which it is an error.
 package func answerWhereItPasses(
-  _ words: [String], in folder: String, refused told: (Refused) throws -> Void = { _ in }
+  _ words: [String], in folder: String, environment: ProgramEnvironment = .ofThisProcess(),
+  refused told: (Refused) throws -> Void = { _ in }
 ) throws -> String? {
   do {
-    return try answer(words, in: folder)
+    return try answer(words, in: folder, environment: environment)
   } catch let refused as Refused {
     try refuseIfInterrupted()
     guard case .exited? = refused.end else { throw refused }
@@ -48,6 +49,14 @@ extension ProgramEnvironment {
     switch self {
     case .ofThisProcess(let added, _): added
     case .only(let these): these
+    }
+  }
+
+  fileprivate func adding(_ variables: [String: String]) -> ProgramEnvironment {
+    switch self {
+    case .ofThisProcess(let added, let leftOut):
+      .ofThisProcess(adding: added.merging(variables) { $1 }, leavingOut: leftOut)
+    case .only(let these): .only(these.merging(variables) { $1 })
     }
   }
 
@@ -86,7 +95,7 @@ private func variablesOfTheRunsFolder(notFor words: [String], given: [String: St
 /// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
 /// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
 /// its simctl. `start` is given the variables without `gitVariablesThatChangeItsAnswers`, but for one that `environment`
-/// gives, and without those of `variablesOfOneGate`; with `keepsItsFiles` those that `environment` gives are the program's
+/// gives, and with `variablesOfEachGit` where it is a git of OneGate's; and without those of `variablesOfOneGate`; with `keepsItsFiles` those that `environment` gives are the program's
 /// own, and stay. Without `saysWhatToInstall` the refusal of a program that is not found is the library's in the container
 /// too, with its `notOnThePath`.
 private func started(
@@ -94,6 +103,7 @@ private func started(
   keepsItsFiles: Bool = false, saysWhatToInstall: Bool = true,
   by start: (_ environment: ProgramEnvironment) throws -> ProcessRunner.Running
 ) throws -> ProcessRunner.Running {
+  let environment = environment.adding(isAGitOfOneGates(words) ? variablesOfEachGit : [:])
   let given = environment.given
   if !isOwn, let why = startRefusal(words, environment: given) { throw Refused(why) }
   try writeStandardFiles(namedIn: words)
