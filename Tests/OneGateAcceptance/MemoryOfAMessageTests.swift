@@ -38,3 +38,24 @@ private func memoryHeld(ofALogOf blocks: Int) throws -> Int {
   let long = try memoryHeld(ofALogOf: 101)
   #expect(long - short < 10_000_000, "\(short) bytes, then \(long)")
 }
+
+/// What a reviewer writes in found/ is bounded by nothing but the disk. A point's file is read up to its bound and no
+/// further: of two files past it, the one of 256 MB more costs less than a twentieth of that.
+@Test func theMemoryOfAPointsFileDoesNotFollowWhatItsReviewerWrote() throws {
+  func held(ofAFileOf bytes: UInt64) throws -> Int {
+    try inFolder { folder in
+      try write(["1.md": "# One\n"], in: folder)
+      // a sparse one, which takes no room on the disk
+      let file = try FileHandle(forWritingTo: URL(fileURLWithPath: "\(folder)/1.md"))
+      try file.truncate(atOffset: bytes)
+      try file.close()
+      let text = try answer([try besideTheTests("interrupted-gate"), "found-by-a-reviewer", folder])
+      try #require(
+        text.contains(" past the 1048576 "), "\(text)")
+      let held = try #require(text.components(separatedBy: "held at most ").last)
+      return try #require(Int(held), "\(text)")
+    }
+  }
+  let (short, long) = (try held(ofAFileOf: 2 << 20), try held(ofAFileOf: 258 << 20))
+  #expect(long - short < 12_000_000, "\(short) bytes, then \(long)")
+}

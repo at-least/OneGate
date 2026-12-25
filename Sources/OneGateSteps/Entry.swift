@@ -12,11 +12,45 @@ extension Line {
 }
 
 /// A reader that is gone (`one-gate test | head`) ends the gate as a signal does, its cleanup done, so a line that finds
-/// none is dropped.
+/// none is dropped. A line that is lost for any other cause, as where the disk is full that holds the output's file, ends
+/// the run too (`endThisRun`), so that it records no pass which nobody could read what it stands on: why is told on the
+/// other of the two streams, and with the line.
 @Sendable package func say(_ line: Line) {
-  let printed = Data("\(line.asPrinted)\n".utf8)
+  let (descriptor, name) =
+    switch line {
+    case .passed: (STDOUT_FILENO, "output")
+    case .failed: (STDERR_FILENO, "error")
+    }
+  guard let error = errorOfWriting(Array("\(line.asPrinted)\n".utf8), to: descriptor),
+    error != EPIPE
+  else { return }
+  let why =
+    "gate: a line could not be written to standard \(name): \(unsafe String(cString: strerror(error))). The run ends "
+    + "here, as whoever reads what it says would miss that line: mend what holds standard \(name) (df says whether its disk "
+    + "is full) and run it again. The line: \(line.asPrinted)"
   switch line {
-  case .passed: try? FileHandle.standardOutput.write(contentsOf: printed)
-  case .failed: try? FileHandle.standardError.write(contentsOf: printed)
+  case .passed: endThisRun(saying: .failed(why))
+  case .failed: endThisRun(saying: .passed(why))
   }
+}
+
+/// Writes all of `bytes`, waiting for the room of a descriptor that does not block, or answers the error that kept the
+/// rest from it.
+private func errorOfWriting(_ bytes: [UInt8], to descriptor: Int32) -> Int32? {
+  var left = bytes[...]
+  while !left.isEmpty {
+    let count = left.withUnsafeBytes { unsafe write(descriptor, $0.baseAddress, $0.count) }
+    if count >= 0 {
+      left = left.dropFirst(count)
+      continue
+    }
+    let error = errno
+    if error == EAGAIN {
+      var room = pollfd(fd: descriptor, events: Int16(POLLOUT), revents: 0)
+      unsafe poll(&room, 1, -1)
+    } else if error != EINTR {
+      return error
+    }
+  }
+  return nil
 }

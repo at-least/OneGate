@@ -238,8 +238,12 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
     let system = GateSystem.current.rawValue
     let shipped = "\(folder)/.git/gate-shipped"
     let killed = "\(shipped)/0000-\(system).making-\(ended.processIdentifier)"
+    // by a OneGate that wrote the number alone, and by one of this version
     let running = "\(shipped)/1111-\(system).making-\(ProcessInfo.processInfo.processIdentifier)"
-    for each in [killed, running] {
+    let runningToo = "\(shipped)/2222-\(system).making-\(try MakerOfAThing.thisProcess().text)"
+    // whose number this process has now
+    let killedBefore = "\(running)_1b00000000"
+    for each in [killed, running, runningToo, killedBefore] {
       try FileManager.default.createDirectory(atPath: each, withIntermediateDirectories: true)
     }
     var said: [Line] = []
@@ -247,7 +251,9 @@ func aBuildThatLeavesNoFileWhereItShipsOneFails(folderThere: Bool, says: String)
       runGate([shipping(folder)], repository: folder, run: .all) { said.append($0) } == 0, "\(said)"
     )
     #expect(!FileManager.default.fileExists(atPath: killed), "\(said)")
+    #expect(!FileManager.default.fileExists(atPath: killedBefore), "\(said)")
     #expect(FileManager.default.fileExists(atPath: running))
+    #expect(FileManager.default.fileExists(atPath: runningToo))
     // by git's path of the folder, which on macOS is the temporary folder's real one (/private/var)
     let name = (killed as NSString).lastPathComponent
     #expect(
@@ -603,7 +609,31 @@ func aManifestThatLacksALineIsRefused(_ lacking: [String]) throws {
       text(said).contains {
         $0.contains(
           "gate-shipped/t4-\(system), the shipped files of the tree t4, older than the newest 3 trees' whose "
-            + "manifests cannot be read: to deploy that tree, ")
+            + "manifests do not say who kept them: to deploy that tree, ")
+      }, "\(said)")
+  }
+}
+
+/// A manifest that is there and is not read now, here as it is a folder, says nothing against its tree: the tree stays,
+/// though it is the oldest of more than are kept, and that is said.
+@Test func aTreeWhoseManifestIsThereAndIsNotReadStays() throws {
+  try inRepository([".gitignore": "/out/\n", "a": "1"]) { folder in
+    let system = GateSystem.current.rawValue
+    let shipped = "\(folder)/.git/gate-shipped"
+    for tree in ["t1", "t2", "t3"] {
+      try write(["\(tree)-\(system)/manifest": "entry e\n"], in: shipped)
+    }
+    let manifest = "\(shipped)/t0-\(system)/manifest"
+    try write(["file": ""], in: manifest)
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSince1970: 1_000_000)], ofItemAtPath: manifest)
+    var said: [Line] = []
+    #expect(runGate([shipping(folder)], repository: folder, run: .all) { said.append($0) } == 0)
+    #expect(FileManager.default.fileExists(atPath: "\(manifest)/file"), "\(said)")
+    #expect(
+      text(said).contains {
+        $0.contains("gate-shipped/t0-\(system) stays, whatever its age, ")
+          && $0.contains("Is a directory")
       }, "\(said)")
   }
 }

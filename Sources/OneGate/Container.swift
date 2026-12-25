@@ -41,13 +41,20 @@ func runInAContainer(
   let standing = try looking(at: .image) {
     standingOfAContainer(cgroupDriver: try dockersCgroupDriver(), user: getuid())
   }
+  // before the image is built, as one that cannot be read ends the run
+  let memory = try memoryLimit()
   try removeWhatEndedRunsLeft(say: say)
-  let name = "gate-\(getpid())-\(UUID().uuidString.prefix(8).lowercased())"
+  let name =
+    "gate-\(try MakerOfAThing.thisProcess().text)-\(UUID().uuidString.prefix(8).lowercased())"
   let folder = "\(containersFolder)/\(name)"
   defer { removeRunsFolder(folder, say: say) }
   let inside = try Inside(of: repository, tree: tree, program: program, in: folder)
   // its container is gone by then, as what is deferred last is done first
-  defer { if let made = imageMade(in: folder) { removeImage(made, say: say) } }
+  defer {
+    do { if let made = try imageMade(in: folder) { removeImage(made, say: say) } } catch {
+      left("the image of this run, whose id is not known: \(error)", say: say)
+    }
+  }
   let building = ContinuousClock.now
   // it goes where no program failed; rmdir takes none that holds a file
   defer { _ = unsafe rmdir(inside.failures) }
@@ -82,7 +89,7 @@ func runInAContainer(
   say(
     .passed(
       "gate: \(failedBefore == nil ? "every step runs" : "the steps that failed run") in a container of its own, \(name), made from \(containerFile) and gone once it ends"
-        + (memoryLimit().map { "; it has \(gigabytes($0)) of memory, as this session has" } ?? "")
+        + (memory.map { "; it has \(gigabytes($0)) of memory, as this session has" } ?? "")
         + (asked.boots ? "; it is booted by systemd, with the rights that needs" : "")
         + (asked.devices.isEmpty
           ? "" : "; it is given this machine's \(asked.devices.map(\.path).joined(separator: " "))")
@@ -106,15 +113,21 @@ func runInAContainer(
           )
           .value()
         ]
-      } ?? [:], in: name, of: image, inside: inside, standing: standing.words, asked: asked,
+      } ?? [:], in: name, of: image, heldTo: memory, inside: inside, standing: standing.words,
+      asked: asked,
       repository: repository
     ).wait(stoppingAfter: containerBound)
   }
   // git is asked for what the run recorded alone, so where it gives no answer a run that failed still ends as it did
   let copyRead = Result { try Repository(holding: inside.checkout) }
-  var times = RunTimes.read(
-    (try? String(contentsOfFile: try RunTimes.file(in: copyRead.get()), encoding: .utf8)) ?? ""
-  ).last
+  var times: RunTimes?
+  do {
+    let file = try RunTimes.file(in: copyRead.get())
+    times = RunTimes.read(try textIfThere(ofFile: file) ?? "").runs.last
+  } catch {
+    // no failure of the run, whose steps are judged by how it ended
+    say(.failed("gate: how long the steps in the container took is not known: \(error)"))
+  }
   times?.steps.insert(imageStep, at: 0)
   times?.seconds = seconds(since: began)
   guard end == .exited(0) else {
@@ -123,7 +136,11 @@ func runInAContainer(
       try WhereAGateStopped.read(from: inside.stopped).writeForTheStarter()
       return (status, on, times)
     }
-    throw Refused("the container \(name) ended with \(end)")
+    throw Refused(
+      "the container \(name) ended with \(end)\(try saidOfThePlace(in: inside.place)): where that is a step that ran for too "
+        + "long, give its entry in \(descriptionFile) a \"\(DescriptionKey.stopsAfter.rawValue)\", which ends its program "
+        + "alone and tells what it printed; where it is not, look at docker events and at the kernel's log (journalctl -k) for what "
+        + "ended it, as no fix is known")
   }
   if failedBefore != nil {
     say(
@@ -297,9 +314,9 @@ private func left(_ what: String, say: (Line) -> Void) {
 /// Where docker writes the id of the image it made, so that a signal at any moment after leaves it known.
 private func imageFile(in folder: String) -> String { "\(folder)/image" }
 
-private func imageMade(in folder: String) -> String? {
-  (try? String(contentsOfFile: imageFile(in: folder), encoding: .utf8))?
-    .trimmingCharacters(in: .whitespacesAndNewlines)
+/// Nil where docker has made none.
+private func imageMade(in folder: String) throws -> String? {
+  try textIfThere(ofFile: imageFile(in: folder))?.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 /// What `containerFile` asks of the machine beside its packages, each by a LABEL of it.
@@ -341,8 +358,13 @@ private struct ContainerLabels {
     }
     reads = try placesOfReads(named, repository: repository, onGitHub: isOnGitHub)
     devices = try devicesGiven(label(Self.devicesLabel)) {
-      (try? FileManager.default.attributesOfItem(atPath: $0)[.groupOwnerAccountID] as? NSNumber)?
-        .uint32Value
+      guard let its = try attributesIfThere(at: $0) else { return nil }
+      guard let group = its[.groupOwnerAccountID] as? NSNumber else {
+        throw Refused(
+          "the system names no group of \($0), which the container's user is to be in: look at ls -l \($0)"
+        )
+      }
+      return group.uint32Value
     }
   }
 }
@@ -356,7 +378,7 @@ struct GivenDevice: Equatable {
 
 /// The devices `LABEL one-gate.devices="/dev/kvm"` names, each with its group as `group(of:)` answers it, nil for one this
 /// machine does not have.
-func devicesGiven(_ label: String, group: (String) -> UInt32?) throws -> [GivenDevice] {
+func devicesGiven(_ label: String, group: (String) throws -> UInt32?) throws -> [GivenDevice] {
   let place = "\(containerFile) has LABEL \(ContainerLabels.devicesLabel)"
   return try label.split(separator: " ").map(String.init).map { path in
     guard path.hasPrefix("/dev/"), !path.split(separator: "/").contains("..") else {
@@ -364,7 +386,7 @@ func devicesGiven(_ label: String, group: (String) -> UInt32?) throws -> [GivenD
         "\(place) with \(path), which is no device: write a path under /dev, as LABEL "
           + "\(ContainerLabels.devicesLabel)=\"/dev/kvm\"")
     }
-    guard let owner = group(path) else {
+    guard let owner = try group(path) else {
       throw Refused(
         "\(place) with \(path), which this machine does not have, so no step ran: run it on a machine that has it"
           + (path == "/dev/kvm"
@@ -572,7 +594,8 @@ func standingOfAContainer(cgroupDriver: String, user: uid_t) -> (words: [String]
 /// Starts `program` in a new container `name` of `image`, its output this process's. `told` are the variables that tell it
 /// what this run is, and `standing` is what `standingOfAContainer` answers.
 private func started(
-  _ program: [String], told: [String: String], in name: String, of image: String, inside: Inside,
+  _ program: [String], told: [String: String], in name: String, of image: String,
+  heldTo memory: Int?, inside: Inside,
   standing: [String],
   asked: ContainerLabels, repository: Repository
 ) throws -> Running {
@@ -597,8 +620,11 @@ private func started(
     volumes.append("\(read.from)/\(read.path):\(repository.root)/\(read.path):ro")
   }
   let run =
-    ["docker", "run", "--name", name, "--label", "\(ownerLabel)=\(getpid())"]
-    + standing + limitsOfARun()
+    [
+      "docker", "run", "--name", name, "--label",
+      "\(ownerLabel)=\(try MakerOfAThing.thisProcess().text)",
+    ]
+    + standing + limitsOfARun(memory: memory)
     + volumes.flatMap { ["--volume", $0] }
     + asked.devices.flatMap { ["--device", $0.path, "--group-add", "\($0.group)"] }
   if !asked.boots {
@@ -608,12 +634,19 @@ private func started(
         + [image] + program,
       output: .ofThisProcess, errors: .ofThisProcess, endingWithin: secondsAGateHasToEnd)
   }
-  _ = try answer(
+  let booted =
     run + [
       "--detach", "--cgroupns", "private", "--tmpfs", "/run", "--tmpfs", "/run/lock",
       "--env", "container=docker",
     ] + rightsOfABootedContainer + [image, "/sbin/init"]
-      + unitsOfAMachine.map { "systemd.mask=\($0)" })
+    + unitsOfAMachine.map { "systemd.mask=\($0)" }
+  let (started, start) = try attempt(booted)
+  switch started {
+  case .exited(0): break
+  // what docker ends with where the image has no program to begin with, and where it cannot be run
+  case .exited(127), .exited(126): throw refusedToBoot("docker did not start it: \(start.asOneLog)")
+  default: throw Refused("\(start.asOneLog)\n\(named(booted)) ended with \(started)", end: started)
+  }
   let runtime = "/run/user/\(getuid())"
   let limit = ContinuousClock.now + .seconds(systemdStartsWithin)
   let root = try rootGivenItsControllers(of: name, until: limit)
@@ -623,9 +656,8 @@ private func started(
     let (end, said) = try attempt(manager)
     if end == .exited(0) { break }
     if ContinuousClock.now > limit {
-      throw Refused(
-        "the container's systemd did not start in \(systemdStartsWithin) s: \(said.asOneLog)\n\(containerFile) has LABEL "
-          + "\(ContainerLabels.bootsLabel)=systemd, so it installs systemd, systemd-sysv and dbus-user-session"
+      throw refusedToBoot(
+        "its systemd did not start the user's manager in \(systemdStartsWithin) s: \(said.asOneLog)"
       )
     }
     usleep(200_000)
@@ -637,7 +669,9 @@ private func started(
     setByTheImage: try JSONDecoder().decode([String]?.self, from: Data(set.utf8)) ?? [],
     path: try answer(["docker", "exec", name, "printenv", "PATH"]))
   // a program docker starts stands in the machine's init.scope, out of which the user's systemd may move nothing: so the
-  // gate is a service of the user's manager. env finds the program on the PATH given here, as systemd-run goes by its own
+  // gate is a service of the user's manager. env finds the program on the PATH given here, as systemd-run goes by its own.
+  // docker exec gives a signal to nothing in the container, so the run in there is not asked to end and needs no time for
+  // it (`secondsAGateHasToEnd`): it goes with the container
   return try Running(
     [
       "docker", "exec", "--user", user, "--env", "XDG_RUNTIME_DIR=\(runtime)", name, "systemd-run",
@@ -662,7 +696,11 @@ private func rootGivenItsControllers(of name: String, until limit: ContinuousClo
   -> String
 {
   let pid = try answer(["docker", "inspect", "--format", "{{.State.Pid}}", name])
-  let listed = try String(contentsOfFile: "/proc/\(pid)/cgroup", encoding: .utf8)
+  // docker names 0 for one that has ended
+  guard pid != "0", let listed = try textIfThere(ofFile: "/proc/\(pid)/cgroup") else {
+    let (_, said) = try attempt(["docker", "logs", name])
+    throw refusedToBoot("its /sbin/init has ended: \(said.asOneLog)")
+  }
   guard let line = listed.split(separator: "\n").first(where: { $0.hasPrefix("0::/") }) else {
     throw Refused(
       "the container \(name)'s first process stands in no cgroup of version 2 (/proc/\(pid)/cgroup reads \(listed)), "
@@ -671,24 +709,33 @@ private func rootGivenItsControllers(of name: String, until limit: ContinuousClo
   // systemd moves itself from the root into init.scope as it starts
   let path = String(line.dropFirst(3))
   let root = "/sys/fs/cgroup" + (path.hasSuffix("/init.scope") ? String(path.dropLast(11)) : path)
-  func words(_ file: String) -> Set<Substring> {
-    Set(
-      ((try? String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)) ?? "").split(
-        whereSeparator: \.isWhitespace))
+  func words(_ file: String) throws -> Set<Substring> {
+    guard let said = try textIfThere(ofFile: "\(root)/\(file)") else {
+      throw refusedToBoot(
+        "its cgroup \(root) is gone, so it has ended: docker ran /sbin/init in it")
+    }
+    return Set(said.split(whereSeparator: \.isWhitespace))
   }
-  let wanted = controllersOfTheBoot.intersection(words("cgroup.controllers"))
-  while !wanted.isSubset(of: words("cgroup.subtree_control")) {
+  let wanted = controllersOfTheBoot.intersection(try words("cgroup.controllers"))
+  while true {
+    let given = try words("cgroup.subtree_control")
+    if wanted.isSubset(of: given) { return root }
     if ContinuousClock.now > limit {
-      throw Refused(
-        "the container's systemd did not give its root cgroup \(wanted.sorted().joined(separator: " ")) in \(systemdStartsWithin) s "
-          + "(\(root)/cgroup.subtree_control reads \(words("cgroup.subtree_control").sorted())): \(containerFile) has "
-          + "LABEL \(ContainerLabels.bootsLabel)=systemd, so it installs systemd, systemd-sysv and dbus-user-session"
-      )
+      throw refusedToBoot(
+        "its systemd did not give its root cgroup \(wanted.sorted().joined(separator: " ")) in \(systemdStartsWithin) s "
+          + "(\(root)/cgroup.subtree_control reads \(given.sorted()))")
     }
     usleep(100_000)
     try refuseIfInterrupted()
   }
-  return root
+}
+
+/// A container that is to be booted by systemd and was not: `why`, then what its image needs for it.
+private func refusedToBoot(_ why: String) -> Refused {
+  Refused(
+    "the container was not booted by systemd: \(why)\n\(containerFile) has LABEL \(ContainerLabels.bootsLabel)=systemd, so "
+      + "write apt-get install systemd systemd-sysv dbus-user-session in it, or take that line out where no step starts a "
+      + "unit of systemd")
 }
 
 /// The user's manager reads its controllers once, as it starts: one started without them holds no unit to a limit.
@@ -1108,7 +1155,8 @@ private func builtImage(of checkout: String, in folder: String, say: (Line) -> V
   try passing(
     [
       "docker", "build", "--progress=plain", "--pull", "--no-cache", "--label",
-      "\(ownerLabel)=\(getpid())", "--iidfile", imageFile(in: folder), "--file",
+      "\(ownerLabel)=\(try MakerOfAThing.thisProcess().text)", "--iidfile", imageFile(in: folder),
+      "--file",
       "\(checkout)/\(containerFile)", context,
     ],
     // docker's own mark of the line that failed and of the build's end, beside the marks of a program in a RUN
@@ -1116,8 +1164,11 @@ private func builtImage(of checkout: String, in folder: String, say: (Line) -> V
     fix:
       "the image of the gate's container is not built from \(containerFile), so no step ran: mend that file"
   )
-  guard let image = imageMade(in: folder) else {
-    throw Refused("docker build ended with 0 and wrote no image's id to \(imageFile(in: folder))")
+  guard let image = try imageMade(in: folder) else {
+    throw Refused(
+      "docker build ended with 0 and wrote no image's id to \(imageFile(in: folder)), which its --iidfile names, so no step "
+        + "ran. No fix is known, as docker's own build writes it always: look at docker version, which tells whether another "
+        + "program answers to that name, and at df -h \(containersFolder)")
   }
   say(
     .passed(
@@ -1150,7 +1201,9 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
   ])
   for line in listed.split(separator: "\n") {
     let words = line.split(separator: " ")
-    guard words.count == 2, isGone(process: words[1]) else { continue }
+    guard words.count == 2, isLeft("the container \(words[0])", by: words[1], say: say) else {
+      continue
+    }
     // another run may have deleted it meanwhile
     let (end, said) = try attempt(["docker", "rm", "--force", "--volumes", String(words[0])])
     say(
@@ -1163,20 +1216,30 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
     "docker", "images", "--quiet", "--no-trunc", "--filter", "label=\(ownerLabel)",
   ])
   for image in Set(images.split(separator: "\n").map(String.init)) {
-    let owner = try? answer([
+    let (asked, owner) = try attempt([
       "docker", "image", "inspect", "--format", "{{index .Config.Labels \"\(ownerLabel)\"}}", image,
     ])
-    // another run may have deleted it meanwhile
-    guard let owner, isGone(process: owner[...]) else { continue }
+    guard asked == .exited(0) else {
+      // another run may have deleted it meanwhile
+      if owner.asOneLog.localizedCaseInsensitiveContains("no such image") { continue }
+      say(
+        .failed(
+          "gate: the image \(image) stays, as docker did not say which run made it: \(owner.asOneLog): docker rmi "
+            + "\(image) deletes it once no gate runs"))
+      continue
+    }
+    guard isLeft("the image \(image)", by: owner.asOneLog[...], say: say) else { continue }
     let (end, said) = try attempt(["docker", "rmi", image])
     say(
       end == .exited(0)
         ? .passed("gate: deleted the image \(image), whose run is gone")
         : .failed("gate: the image \(image), whose run is gone, is not deleted: \(said.asOneLog)"))
   }
-  let folders = (try? FileManager.default.contentsOfDirectory(atPath: containersFolder)) ?? []
-  for name in folders
-  where !isInterrupted && isGone(process: name.split(separator: "-").dropFirst().first) {
+  for name in try namesIfThere(inFolder: containersFolder) ?? []
+  where !isInterrupted
+    && isLeft(
+      "\(containersFolder)/\(name)", by: name.split(separator: "-").dropFirst().first, say: say)
+  {
     if removeRunsFolder("\(containersFolder)/\(name)", say: say) {
       say(.passed("gate: deleted \(containersFolder)/\(name), whose run is gone"))
     }

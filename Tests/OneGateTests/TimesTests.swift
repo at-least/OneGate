@@ -50,7 +50,7 @@ private func run(
     #expect(times.steps.map(\.name) == ["server/unit", "server/broken"])
     #expect(times.steps.map(\.passed) == [true, false])
     #expect(times.slowestTests.map(\.name) == ["quick()"])
-    #expect(try RunTimes.read(times.line()).map(\.steps) == [times.steps])
+    #expect(try RunTimes.read(times.line()).runs.map(\.steps) == [times.steps])
 
     #expect(RunTimer().times(commit: nil, on: "Linux, Swift 1", passed: true) == nil)
     try "2".write(toFile: "\(folder)/a", atomically: true, encoding: .utf8)
@@ -148,7 +148,7 @@ func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) thr
           name: "app/ui", seconds: 5, passed: passes,
           waits: [RunTimes.Wait(what: "the kite's turn", seconds: 60)])
       ])
-    #expect(try RunTimes.read(times.line()).map(\.steps) == [times.steps])
+    #expect(try RunTimes.read(times.line()).runs.map(\.steps) == [times.steps])
   }
 }
 
@@ -199,11 +199,11 @@ func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) thr
       #"{"began": "\#(Date(timeIntervalSince1970: began).formatted(.iso8601))", "on": "Linux, Swift 1", "#
       + #""machine": "own, 4 cores", "passed": true, "seconds": \#(seconds), "slowestTests": [], "#
       + #""steps": [{"name": "server/unit", "seconds": \#(seconds), "passed": true}]}"#
-    return try #require(RunTimes.read(line).first)
+    return try #require(RunTimes.read(line).runs.first)
   }
   let left =
     ", but of none that a OneGate kept which counted a step's wait for its turn in its time"
-  let kept = try #require(RunTimes.read(run(10, at: 3).line()).first)
+  let kept = try #require(RunTimes.read(run(10, at: 3).line()).runs.first)
   let said = timesSaid(
     of: [try anOlder(3009, at: 1), try anOlder(3010, at: 2), kept, run(11, at: 4)], on: "a kind")
   #expect(said.contains("    11 s, 10 s before: server/unit"), "\(said)")
@@ -224,14 +224,6 @@ func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) thr
     ],
     on: "a kind")
   #expect(said.contains("    50 s, 20 s before: server/unit"), "\(said)")
-}
-
-/// Docker starts a container outside the session whose limit a run on the machine itself would have.
-@Test func theMemoryARunMayTakeIsTheLowestLimitOfTheGroupsItIsIn() {
-  let limits = ["/a": "30\n", "/a/b": "max\n", "/a/b/c": "40\n"]
-  #expect(lowestLimit(of: "/a/b/c") { limits[$0] } == 30)
-  #expect(lowestLimit(of: "/a/b/c") { _ in "max\n" } == nil)
-  #expect(lowestLimit(of: "/") { _ in "5\n" } == nil)
 }
 
 @Test func aStepCheckedWithSwiftTestsPassedKeepsItsTestsTimes() throws {
@@ -392,4 +384,26 @@ func whatAStepWaitedForItsTurnIsToldBesideItsWorkAndIsNoneOfIt(passes: Bool) thr
     ) == nil)
   #expect(read("✘ Test slow() skipped: \"timed out after 12.5 seconds\"") == nil)
   #expect(read("✘ Test \"waits (5.0 seconds)\" skipped.") == nil)
+}
+
+/// Such a line is another OneGate's, or half of one, and how many are left out is said before the times.
+@Test func theLinesOfTimesThatAreNotReadAreCounted() throws {
+  try inRepository(["a": "1"]) { folder in
+    let repository = try Repository(holding: folder)
+    let file = try RunTimes.file(in: repository)
+    try write(
+      [(file as NSString).lastPathComponent: "{}\n\(try run(10, at: 3).line())\n{\"beg"],
+      in: folderHolding(file))
+    var said: [Line] = []
+    try sayTimes(on: [.current], in: repository) { said.append($0) }
+    #expect(
+      said.contains {
+        "\($0)".contains("gate: 2 of the lines that hold a run")
+      },
+      "\(said)")
+    // and a file that is there and is not read is not taken for a clone with no times
+    try FileManager.default.removeItem(atPath: file)
+    try write(["file": ""], in: file)
+    #expect(throws: NotRead.self) { try sayTimes(on: [.current], in: repository) { _ in } }
+  }
 }

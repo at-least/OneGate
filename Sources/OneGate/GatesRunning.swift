@@ -11,7 +11,8 @@ func gatesRunning() throws -> [String] {
   if end == .exited(1) { return [] }
   guard end == .exited(0) else {
     throw Refused(
-      "the gates that run are not known: \(words.joined(separator: " ")) \(end): \(errors)")
+      "the gates that run are not known, as \(named(words)) ended with \(end): \(why(errors)): run \(typedInAShell(words)) by "
+        + "hand, which ends with 0 or 1 where it could look at the processes")
   }
   return gatesRunning(among: processes)
 }

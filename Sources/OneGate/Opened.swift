@@ -3,6 +3,8 @@ import Foundation
 /// How a traced run ended, in a file beside the steps' own once its last part did: what `runParts` says ended it.
 struct TracedEnd: Codable {
   let ends: [String]
+  /// The checks and steps whose time the run could not note, each as `<part>/<name>`: what they opened is not judged.
+  var notNoted: [String] = []
 
   private static func file(beside steps: String) -> String { "\(steps).end" }
 
@@ -283,9 +285,15 @@ func rootStraceCanTrace(in repository: Repository) throws -> String {
           + "strace it runs the steps under cannot start. Run one-gate reads outside of that, where nothing traces it: a "
           + "step of a gate does not run it, as one-gate reads traces every step itself")
     }
-    guard (try? answer(["strace", "--version"])) != nil else {
+    guard let (end, said) = try attemptWhereItIsFound(["strace", "--version"]) else {
       throw NotJudged(
         description: "one-gate reads needs strace on the PATH: sudo apt-get install strace")
+    }
+    guard end == .exited(0) else {
+      throw NotJudged(
+        description:
+          "one-gate reads runs the steps under strace, and strace --version ended with \(end), so it ran no step: mend the "
+          + "strace that command -v strace names, as what it printed says: \(why(said.asOneLog))")
     }
     let root = try answer(["realpath", repository.root])
     if !isWrittenAsItIs(root) {
@@ -327,6 +335,14 @@ func refuseReadsThatMissAFile(
           "\(Run.stepsTo)\(noted)",
         ] + words, in: repository.root, noted: noted, say: say)
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }
+      // before the steps' file is read, which may end in half a line then
+      if let notNoted = ended?.notNoted, !notNoted.isEmpty {
+        throw NotJudged(
+          description:
+            "the traced run could not note when \(notNoted.joined(separator: " ")) ran, so what each opened is told apart from "
+            + "nothing else and no reads are judged: the lines above say why; mend that (a disk that is full, as the run's "
+            + "temporary folder is on it) and run one-gate reads again")
+      }
       let steps = try StepsNoted.read(noted)
       guard !steps.isEmpty else {
         // its own end first, as the last line is what a program that keeps the end alone has of it

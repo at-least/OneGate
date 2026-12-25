@@ -567,10 +567,18 @@ struct ReviewMachineFile {
       "write \(path) as a JSON object of \(Self.findingsWanted), and on a machine that reviews "
       + "\"reviewers\": [\(Reviewer.wanted), …], \(MemoryOfReviews.wanted) and \"shown\": [\"<whole path of the machine's tools that a review may "
       + "run>\", …]"
-    guard let data = FileManager.default.contents(atPath: path) else {
-      throw Refused("there is no \(path): \(wanted)")
+    let data: Data
+    do throws(NotRead) { data = try bytes(ofFile: path) } catch {
+      throw error.isGone ? Refused("there is no \(path): \(wanted)") : error
     }
-    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    // for the line of a mistake, which JSONSerialization does not give
+    do { _ = try jsonWithLines(data) } catch {
+      throw Refused("\(path):\(error.line): \(error.why)")
+    }
+    guard
+      let object = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+        as? [String: Any]
+    else {
       throw Refused("\(path) is no JSON object: \(wanted)")
     }
     if object["plans"] != nil {

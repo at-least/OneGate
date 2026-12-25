@@ -302,7 +302,7 @@ private func runTraced(
   let ran = try runParts(
     parts, running: .traced(StepsNoted(file: file)), files: files, root: repository.root, say: say)
   // a program a step left running keeps strace from its end, so the run says its own
-  try TracedEnd(ends: ran.ends).write(beside: file)
+  try TracedEnd(ends: ran.ends, notNoted: ran.notNoted).write(beside: file)
   return ran.ends.isEmpty ? 0 : 1
 }
 

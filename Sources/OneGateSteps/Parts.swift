@@ -156,6 +156,8 @@ package final class Steps: ~Sendable {
   /// What is said, once the part ends, of each check and step that left many entries in the run's temporary folder.
   fileprivate private(set) var saidOfWhatWasLeft: [String] = []
   fileprivate private(set) var failed: [String] = []
+  /// The checks and steps whose line for one-gate reads could not be written.
+  fileprivate private(set) var notNoted: [String] = []
   fileprivate private(set) var skipped: [String] = []
   fileprivate private(set) var passed: [String] = []
   fileprivate private(set) var elsewhere: [(step: String, system: GateSystem)] = []
@@ -278,7 +280,7 @@ package final class Steps: ~Sendable {
   ) throws(PartStopped) -> Made {
     try refuse(checkNamed: name)
     try sayWhyItRuns(name, recorded)
-    let killed = killedForMemory()
+    let killed = KillsForMemory.now()
     let there = namesLeft(by: name)
     defer { note(whatIsLeftBy: name, since: there) }
     var made: Made?
@@ -288,7 +290,7 @@ package final class Steps: ~Sendable {
       }
     }
     try tell(tried, of: name, as: recorded, reads: reads) {
-      memoryKillsSaid(before: killed, after: killedForMemory())
+      memoryKillsSaid(before: killed, after: KillsForMemory.now())
     }
     guard let made else { fatalError("the check \(name) passed and made nothing") }
     return made
@@ -368,7 +370,10 @@ package final class Steps: ~Sendable {
         StepRan(
           part: part, step: name, isACheck: isACheck, reads: reads.map(thoseThatNameAFile),
           began: began, ended: ended))
-    } catch { sayLine(.failed("\(part): \(name) is not noted for one-gate reads: \(error)")) }
+    } catch {
+      sayLine(.failed("\(part): \(name) is not noted for one-gate reads: \(error)"))
+      notNoted.append(name)
+    }
   }
 
   private func thoseThatNameAFile(_ paths: [String]) -> [String] {
@@ -564,7 +569,7 @@ package final class Steps: ~Sendable {
     }
     if let ships, case .all = running { try refuseWhatCannotShip(ships, of: name) }
     let time = TimeOfAStep(by: clock)
-    let killed = killedForMemory()
+    let killed = KillsForMemory.now()
     let beganAt = Date().timeIntervalSince1970
     let there = namesLeft(by: name)
     defer {
@@ -601,7 +606,7 @@ package final class Steps: ~Sendable {
     } catch {
       if isInterrupted { throw PartStopped("\(error)", at: nil) }
       RunTimer.current?.step("\(part)/\(name)", took: time, passed: false)
-      let memory = memoryKillsSaid(before: killed, after: killedForMemory())
+      let memory = memoryKillsSaid(before: killed, after: KillsForMemory.now())
       sayLine(
         .failed("\(part): \(name) failed after \(time.said): \(error)\(memory)"))
       if let recorded { try sayWhereItWasSkippedSince(name, recorded) }
@@ -800,15 +805,17 @@ extension LastPass {
 
 /// `ends` says how the parts that did not pass ended, and `named` those of its words that name a check or a step.
 /// `passed` are the steps and the checks that ran and passed, each as `<part>/<name>`; `needARunOfAll` is as
-/// `WhereAGateStopped.parts` has it, and so is `isOfAnothersCrash`.
+/// `WhereAGateStopped.parts` has it, and so is `isOfAnothersCrash`. `notNoted` are those that a traced run could not note,
+/// each as `<part>/<name>`.
 package func runParts(
   _ parts: [Part], running: StepsRun, files: [String], root: String = "",
   passes: StepPasses? = nil, say: @escaping (Line) -> Void
 ) throws -> (
   ends: [String], named: [String], passed: [String], skipped: [String],
   elsewhere: [(name: String, system: GateSystem)],
-  shipped: [ShippedFiles], needARunOfAll: Bool, isOfAnothersCrash: Bool
+  shipped: [ShippedFiles], needARunOfAll: Bool, isOfAnothersCrash: Bool, notNoted: [String]
 ) {
+  var notNoted: [String] = []
   var shipped: [ShippedFiles] = []
   var failed: [String] = []
   var passed: [String] = []
@@ -846,6 +853,7 @@ package func runParts(
     // a signal after the part's last step, in a check or a defer, ends the run before the next part
     try refuseIfInterrupted()
     failed += steps.failed
+    notNoted += steps.notNoted.map { "\(part.name)/\($0)" }
     passed += steps.passed.map { "\(part.name)/\($0)" }
     if steps.failedForWhatShips || unremoved != nil { needARunOfAll = true }
     if let stopped {
@@ -882,7 +890,7 @@ package func runParts(
   ends += left.map { "left \($0), which cannot be removed: delete it" }
   return (
     ends, named, passed, skipped, elsewhere, shipped, needARunOfAll,
-    isOfAnothersCrash: isOfAnothersCrash && !ends.isEmpty && !needARunOfAll
+    isOfAnothersCrash: isOfAnothersCrash && !ends.isEmpty && !needARunOfAll, notNoted
   )
 }
 

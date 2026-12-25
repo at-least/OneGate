@@ -46,7 +46,8 @@ private func mostOpenFiles(hard: rlim_t) throws -> rlim_t {
     guard unsafe sysctlbyname("kern.maxfilesperproc", &bound, &size, nil, 0) == 0 else {
       throw Refused(
         unsafe "the soft limit of open files was not raised, as \(systemsBound) cannot be read: "
-          + String(cString: strerror(errno)))
+          + "\(String(cString: strerror(errno))): run \(systemsBound) by hand, and run one-gate outside the sandbox it is in "
+          + "where that gives a number, as no other cause is known")
     }
     return min(hard, rlim_t(bound))
   #endif
@@ -56,7 +57,8 @@ private func limitOfOpenFiles() throws -> rlimit {
   var limit = rlimit()
   guard unsafe getrlimit(openFiles, &limit) == 0 else {
     throw Refused(
-      unsafe "the limit of open files cannot be read: \(String(cString: strerror(errno)))")
+      unsafe "the limit of open files cannot be read: \(String(cString: strerror(errno))): look at ulimit -n in the shell that "
+        + "starts one-gate, and at what sandbox it is in, as no other cause is known")
   }
   return limit
 }

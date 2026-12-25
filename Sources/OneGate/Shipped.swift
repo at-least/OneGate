@@ -97,7 +97,7 @@ private func store(
   }
   .map { (file: $0, from: "\(place)/\(filesName)/\($0.path)") }
   // a folder of its own, as another worktree of the clone may keep the same tree at once
-  let making = "\(place)\(makingInfix)\(ProcessInfo.processInfo.processIdentifier)"
+  let making = "\(place)\(makingInfix)\(try MakerOfAThing.thisProcess().text)"
   if FileManager.default.fileExists(atPath: making) {
     try FileManager.default.removeItem(atPath: making)
   }
@@ -215,8 +215,7 @@ private func forgetOlderShipped(
   // one whose gate was killed (SIGKILL, the memory's bound) while it copied, as its process runs no more
   for name in names.sorted() {
     guard let at = name.range(of: "\(suffix)\(makingInfix)"),
-      let pid = pid_t(name[at.upperBound...]),
-      kill(pid, 0) != 0, errno == ESRCH
+      isLeft("\(folder)/\(name)", by: name[at.upperBound...], say: say)
     else { continue }
     do {
       try FileManager.default.removeItem(atPath: "\(folder)/\(name)")
@@ -231,16 +230,23 @@ private func forgetOlderShipped(
   let kept =
     names
     .filter { $0.hasSuffix(suffix) }
-    .map { name in
+    .compactMap { name -> (name: String, at: Date, worktree: String)? in
       let manifest = "\(folder)/\(name)/\(manifestName)"
-      let at =
-        (try? FileManager.default.attributesOfItem(atPath: manifest))?[.modificationDate] as? Date
-      // whose files they are is not known where the manifest cannot be read: those go together
-      let worktree = (try? String(contentsOfFile: manifest, encoding: .utf8)).flatMap {
-        try? ShippedManifest(parsing: $0, of: manifest).worktree
+      do throws(NotRead) {
+        let at = try attributesIfThere(at: manifest)?[.modificationDate] as? Date
+        // whose files they are is not known where no manifest says it: those go together, one with no manifest as the oldest,
+        // as it is no tree's kept files
+        return (
+          name, at ?? .distantPast,
+          try textIfThere(ofFile: manifest).flatMap { worktree(in: $0, of: manifest) } ?? ""
+        )
+      } catch {
+        say(
+          .failed(
+            "gate: \(folder)/\(name) stays, whatever its age, as whose files it holds is not known: \(error)"
+          ))
+        return nil
       }
-      // a folder with no manifest is no tree's kept files: the oldest
-      return (name: name, at: at ?? .distantPast, worktree: worktree ?? "")
     }
     .sorted { $0.at > $1.at }
   let older = Dictionary(grouping: kept, by: \.worktree).flatMap { worktree, trees in
@@ -252,7 +258,8 @@ private func forgetOlderShipped(
           ? "kept by the worktree \(worktree), which is gone"
           : "older than the newest "
             + "\(shippedTreesKept) trees' "
-            + (worktree.isEmpty ? "whose manifests cannot be read" : "that \(worktree) kept")
+            + (worktree.isEmpty
+              ? "whose manifests do not say who kept them" : "that \(worktree) kept")
       )
     }
   }
@@ -274,6 +281,11 @@ private func forgetOlderShipped(
             + typedInAShell(["rm", "-r", "\(folder)/\(name)"])))
     }
   }
+}
+
+/// Which worktree a manifest names, nil where it is of no form that a OneGate reads.
+private func worktree(in text: String, of manifest: String) -> String? {
+  do { return try ShippedManifest(parsing: text, of: manifest).worktree } catch { return nil }
 }
 
 /// `one-gate shipped <folder>`: the files the runs of all kept for the tree of HEAD's commit on this system, copied into

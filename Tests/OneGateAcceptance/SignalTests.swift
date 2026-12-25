@@ -187,3 +187,51 @@ func aSignalWhileOriginIsReadEndsThePrivateNameCheckWithNoPass(name: String, sig
       "in the wait 2 in the check", "in the wait 2 in the check", "in the check", "after the check",
     ], "\(text.asOneLog)")
 }
+
+#if os(Linux)
+  /// macOS has no /dev/full, to which a write ends as on a full disk.
+  @Test func aRunWhoseLineIsLostToAFullDiskEndsAndRecordsNoPass() throws {
+    try inRepository([
+      "src/a": "1", "one-gate.json": describedGate(describedStep("unit", "cat src/a")),
+    ]) { folder in
+      let lost = try oneGate("test", in: folder, first: "exec >/dev/full")
+      #expect(lost.end == .exited(128 + SIGTERM), "\(lost.text.asOneLog)")
+      #expect(
+        lost.text.asOneLog.contains(
+          "gate: a line could not be written to standard output: No space left on device. The run ends here, "
+        ),
+        "\(lost.text.asOneLog)")
+      let next = try oneGate("test", in: folder)
+      #expect(next.end == .exited(0), "\(next.text.asOneLog)")
+      #expect(!next.text.asOneLog.contains("src: unit skipped"), "\(next.text.asOneLog)")
+    }
+  }
+
+  /// The step that failed is told on standard error, and why that line is lost on the other stream.
+  @Test func aFailuresLineThatIsLostIsToldOnTheOtherStream() throws {
+    try inRepository(["a": "a"]) { folder in
+      let (end, text) = try attempt(
+        ["sh", "-c", "exec \"$0\" says 2>/dev/full", try besideTheTests("interrupted-gate")],
+        in: folder)
+      #expect(end == .exited(128 + SIGTERM), "\(text.asOneLog)")
+      #expect(
+        text.asOneLog.contains(
+          #/standard error: No space left on device\. .* The line: said: fails failed/#),
+        "\(text.asOneLog)")
+    }
+  }
+#endif
+
+/// The file tells the program that started the gate where it is: where that cannot be written it is said, and the run goes on.
+@Test func aPlaceThatCannotBeWrittenForTheStarterIsSaid() throws {
+  try inRepository(["a": "a"]) { folder in
+    let file = "\(folder)/none/place"
+    let (end, text) = try attempt(
+      // by env, as no program that this one starts is given the variable
+      ["env", "ONE_GATE_PLACE=\(file)", try besideTheTests("interrupted-gate"), "says"], in: folder)
+    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains(#/gate: .*\/none\/place, by which .* No such file or directory/#),
+      "\(text.asOneLog)")
+  }
+}

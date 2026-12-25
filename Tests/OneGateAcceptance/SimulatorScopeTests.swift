@@ -506,6 +506,7 @@ private func plantASettled(in state: String) throws {
   }
   let said = /simctl bootstatus -b answered that id-[0-9]+ is up, and simctl lists it as Shutdown/
   #expect(ran.text.contains(said), "\(ran.text)")
+  #expect(ran.text.contains("look at the end of ~/Library/Logs/CoreSimulator/"), "\(ran.text)")
   #expect(ran.left.isEmpty, "\(ran.text)")
   #expect(ran.end != .exited(0), "\(ran.text)")
   #expect(!ran.text.contains("given off"), "\(ran.text)")
@@ -776,6 +777,35 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     ran.text.contains(
       "the simulator one-gate-a-b-1 is left, for the next run on one to delete: stuck"))
   #expect(ran.left.sorted() == ["one-gate-a-b-1\n", "one-gate-polish-2026-11-29\n"])
+}
+
+/// Where the hold of a killed gate cannot be opened, here as a folder stands in its place, whether one holds it is not
+/// known, so its simulator stays, and that is said with the path.
+@Test func aHoldThatCannotBeOpenedIsSaidAndHindersNoRun() throws {
+  let ran = try onTheStandIn(["sh", "-c", "echo worked", "{udid}"]) { state in
+    try write(
+      ["devices/other": "one-gate-a-b-5\n", "holds/one-gate-a-b-5/x": ""], in: state)
+  }
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(
+    ran.text.contains(#/simulator: \/.*\/holds\/one-gate-a-b-5, by which .* Is a directory/#),
+    "\(ran.text)")
+  #expect(ran.left == ["one-gate-a-b-5\n"])
+}
+
+@Test func aFolderOfHoldsThatCannotBeReadIsSaidAndHindersNoRun() throws {
+  let ran = try onTheStandIn([
+    "sh", "-c", "chmod 0700 \"${PATH%%:*}/holds\"; echo worked", "{udid}",
+  ]) { state in
+    // the making of one looks through the folder, of which the stand-in says that it is the simulator's
+    try plantASettled(in: state)
+    // a run may make its own hold in it still
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o300], ofItemAtPath: "\(state)/holds")
+  }
+  #expect(ran.end == .exited(0), "\(ran.text)")
+  #expect(
+    ran.text.contains(#/simulator: \/.*\/holds, by which .* Permission denied/#), "\(ran.text)")
 }
 
 /// `onegate` and the program that takes its place run on one machine, and what a killed run of either left goes by its

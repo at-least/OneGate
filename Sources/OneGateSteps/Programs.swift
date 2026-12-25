@@ -354,19 +354,33 @@ package func eachLine(
 }
 
 /// As `attempt`, with what the program wrote on standard error apart from its output, each in a file of a folder of this
-/// call's own.
+/// call's own. Where either is longer than `most` bytes neither is read, and that is thrown (`WroteTooMuch`): for a program
+/// whose length nothing else bounds.
 package func attemptWithErrorsApart(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int = programBound
+  stoppingAfter seconds: Int = programBound, readingAtMost most: Int = .max
 ) throws -> (end: End, output: String, errors: String) {
   try attemptWithErrorsApart(
-    words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: .endsAsWork)
+    words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: .endsAsWork,
+    readingAtMost: most)
+}
+
+/// A program wrote more on one of its two streams than its caller reads of it.
+package struct WroteTooMuch: Error, CustomStringConvertible {
+  package let end: End
+  package let stream: String
+  package let bytes: Int
+  package let most: Int
+
+  package var description: String {
+    "it ended with \(end) and wrote \(bytes) bytes on standard \(stream), past the \(most) that are read"
+  }
 }
 
 /// The same of a program that may be the cleanup's, as `answer`'s.
 func attemptWithErrorsApart(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int, atASignal: AtASignal
+  stoppingAfter seconds: Int, atASignal: AtASignal, readingAtMost most: Int = .max
 ) throws -> (end: End, output: String, errors: String) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
@@ -375,6 +389,15 @@ func attemptWithErrorsApart(
       words, in: folder, environment: environment, output: .file(output), errors: .file(errors),
       atASignal: atASignal
     ).wait(stoppingAfter: seconds)
+    if most < .max {
+      for (stream, path) in [("output", output), ("error", errors)] {
+        let size = try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber
+        guard let bytes = size?.intValue else {
+          throw Refused("the system gave no size of \(path), which \(named(words)) wrote", end: end)
+        }
+        if bytes > most { throw WroteTooMuch(end: end, stream: stream, bytes: bytes, most: most) }
+      }
+    }
     return (
       end, try printed(by: words, to: output, whichEndedWith: end),
       try printed(by: words, to: errors, whichEndedWith: end)
@@ -415,7 +438,7 @@ package func attempt(
 
 /// As `attempt`, for a caller to which it is an answer that the program is not found: nil where no folder of the PATH holds
 /// it, in the container as outside.
-func attemptWhereItIsFound(
+package func attemptWhereItIsFound(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   stoppingAfter seconds: Int = programBound
 ) throws -> (end: End, text: OutputAndErrors)? {
@@ -569,7 +592,7 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
       let amiss = keep(folder)
       tellOfTheEnd(left: "the folder \(folder), which cannot be removed: \(removal)")
       throw Refused(
-        "\(error); and \(folder) cannot be removed: \(removal)\(amiss)")
+        "\(error); and \(notRemoved(folder, removal))\(amiss)")
     }
     throw error
   }
@@ -577,9 +600,15 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
     try removeFolder(folder)
   } catch {
     let amiss = keep(folder)
-    throw Refused("\(folder) cannot be removed: \(error)\(amiss)")
+    throw Refused("\(notRemoved(folder, error))\(amiss)")
   }
   return result
+}
+
+/// A folder of a call's that stays: what the program that the call started may still write there, or took its rights from.
+private func notRemoved(_ folder: String, _ error: any Error) -> String {
+  "\(folder) cannot be removed: \(error): end what still writes there (lsof +D \(quotedForTheShell(folder)) names it), then rm -rf "
+    + quotedForTheShell(folder)
 }
 
 /// Made by mkdtemp, whose names differ with no file left to open too, where each `UUID()` is the same one.

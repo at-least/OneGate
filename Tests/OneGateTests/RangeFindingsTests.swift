@@ -84,7 +84,7 @@ private func read(
   let long = "# One\n" + String(repeating: "x", count: proofsBound)
   #expect(
     try read(["1.md": long], raised: 1)
-      == .refused("found/1.md is 1048582 bytes, past the 1048576 a point may hold"))
+      == .refused("found/1.md is past the 1048576 bytes a point may hold"))
   let big = try read(
     ["1.md": "# One\n", "1/big": String(repeating: "x", count: proofsBound + 1)], raised: 1
   )

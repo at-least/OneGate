@@ -1280,7 +1280,9 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
 - SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `one-gate test | head`) end the gate.
   Every program of its work is asked to end, at a SIGINT by a SIGINT and at any other by a SIGTERM, as a program may
   ignore a SIGPIPE, or read its settings anew at a SIGHUP, and run on. It is killed after `secondsToEnd` in the library
-  ProcessRunner, the run in a container after `secondsAGateHasToEnd` in Sources/OneGateSteps/Programs.swift; what those started
+  ProcessRunner, the run in a container after `secondsAGateHasToEnd` in Sources/OneGateSteps/Programs.swift, but one in a
+  container that systemd boots (`LABEL one-gate.boots=systemd`) after `secondsToEnd` too, as `docker exec`, by which it was
+  started, gives the signal to nothing in there: that run ends with its container, its own cleanup undone; what those started
   in groups of their own is asked and killed after them the same way, a server a step left running too. What the gate made
   (a folder, a simulator, a container) is deleted, no part runs after it, and it ends with 128 and the signal's number,
   the status a shell gives that signal's end. A program that deletes what the gate made (`docker rm`, `simctl delete`) is
@@ -1289,6 +1291,9 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   asked to end, its cleanup over or not. A SIGINT or a SIGTERM after the first signal, whichever that was, kills every
   program and ends the gate at once, the cleanup undone; a SIGHUP or a SIGPIPE after it does nothing, as a terminal that
   is closed may send two SIGHUP.
+- A line of the gate's own that cannot be written, as where the disk is full that holds the file its output goes to, ends
+  the gate as a SIGTERM does, so that it records no pass whose lines nobody can read: why is told on the other of
+  standard output and standard error, with the line. A pipe whose reader is gone is the SIGPIPE above.
 - A gate that a signal ends says so in its errors, in two lines. The first comes at once: the signal, the process that
   sent it and its command, where the system names one, and how long the gate had been in which step, check or other
   work. The last comes when all is cleaned up: which programs the signal ended, and which had to be killed; which

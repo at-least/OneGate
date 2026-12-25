@@ -43,13 +43,10 @@ package let countsOfSteps = CountsOfSteps(
     case .swiftTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .xcodebuildTest:
       StepCount(
-        3,
-        "a run whose tests all passed is refused where macOS's log tells of a crash of a process that ran them, or of the "
-          + "name of one or of a program the run built and not known to be another's, of which macOS saved no report; and "
-          + "where macOS dated an old report of a crash of such a program anew since it began, however few reports of that "
-          + "name stand there, as macOS counts those deleted too, but where the log tells of a crash that it was dated for",
-        sha256: "f8f84d93"
-      )
+        4,
+        "a run is refused where the system does not tell the date of a crash report that stands in macOS's folder of them, by "
+          + "which it is known whether the report came meanwhile",
+        sha256: "17d65c82")
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .detekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
@@ -59,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "9215b6ba8d709c1d9d021d6a644bd9f617442817def09c5e25b04b5d1c3fbb9e"
+package let hashOfWhatRunsAStep = "dd987f59dd945ad6c138a6b00dc3a3c2f87c1eaf291d02b73effd72dfa69b82e"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "9215b6ba: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "dd987f59: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -115,4 +112,13 @@ package let whyNoOtherCountIsRaised =
   + "SWIFT_WARNINGS_AS_WARNINGS_GROUPS is one more setting that no xcodebuild may be given, for which the count of \"run\" is raised: only its words may hold a setting, as those of \"xcodebuild-test\" are OneGate's own; "
   + "a file, and a text that is searched for keys, may be read piece by piece, which only the checks of the standard and the look at what a push would publish do: a text that is held whole, as what a step printed is, has the same keys masked in it as before; "
   + "the threads that the steps running at once are on are given the run's folder, the step's time and the place that a signal names for each work they take, where they were given them once for all their works, and each work has them as before; "
-  + "what is found of the keys in a text that is read piece by piece may be taken as it is found, which only the look at what a push would publish does"
+  + "what is found of the keys in a text that is read piece by piece may be taken as it is found, which only the look at what a push would publish does; "
+  + "a caller may say how many bytes of a program's two streams it reads at the most, which only the review of a commit does; "
+  + "a run under one-gate reads carries the names of the steps whose time it could not note to its end, and no other run notes any; "
+  + "a line of the gate's own that cannot be written, but where its reader is gone, ends the run as a SIGTERM does, which judges no step; "
+  + "the memory limit of a container is refused where it is there and is not read, before the container of a whole run begins, which on a machine that reads it is the limit it was; "
+  + "what a killed gate left of simulators is said where it cannot be looked at, which gives no step another simulator; "
+  + "what a run makes names it by its process's start beside the number, by which a later run alone tells what is left; "
+  + "a file that is there and is not read is an error, or is said, where it was taken for none: a crash report's date, for which the count of \"xcodebuild-test\" is raised, and else what judges no step (the kills for memory, a hung test's program and its stacks, a simulator's hold, the file that tells a gate's place) or a file that git lists, which a step that reads it fails at itself; "
+  + "a Gradle run whose tests did not all pass is refused as before, and is told with its skipped tests apart, how many failures are left out and its reports; "
+  + "refusals of a lock, of the limit of open files and of a folder that stays name what to look at"

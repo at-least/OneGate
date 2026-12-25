@@ -104,8 +104,10 @@ private func names(in folder: String) throws -> [String] {
       let ran = try run("whole-run-in-a-container")
       #expect(ran.wrong == [], "\(ran.text)")
       let calls = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
-      let name = try #require(calls.firstMatch(of: #/run --name (gate-[0-9]+-[0-9a-f]{8}) /#))
-        .output.1
+      let name = try #require(
+        calls.firstMatch(of: #/run --name (gate-[0-9]+_[0-9a-z]+-[0-9a-f]{8}) /#)
+      )
+      .output.1
       #expect(calls.contains("\nrm --force --volumes \(name)\n"), "\(calls)")
       #expect(calls.contains("\ncontainer inspect \(name)\n") == !isContainerMade, "\(calls)")
       #expect(calls.contains("\nrmi sha256:made\n"), "\(calls)")
@@ -146,6 +148,134 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
+  /// Each names the run that made it by its process's number and that process's start: here the number is this process's,
+  /// which another had before it. What a running one made stays, by a number alone too, as an earlier OneGate wrote it.
+  @Test func whatAKilledRunLeftGoesThoughAnotherProcessHasItsNumberNow() throws {
+    let (gone, running) = ("\(getpid())_1b00000000", "\(getpid())")
+    let there = docker.replacing("kill -TERM $PPID", with: "exit 0")
+      .replacing(
+        "case \"$1 $2\" in",
+        with: """
+          case "$1 $2 $5" in
+            "ps --all "*) printf '%s\\n' "gate-gone \(gone)" "gate-running \(running)" ;;
+            "images --quiet "*) printf '%s\\n' sha256:gone sha256:running sha256:unread sha256:deleted ;;
+            "image inspect sha256:gone") echo \(gone) ;;
+            "image inspect sha256:running") echo \(running) ;;
+            "image inspect sha256:unread") echo "the daemon's words" >&2; exit 1 ;;
+            "image inspect sha256:deleted") echo "Error: No such image: $5" >&2; exit 1 ;;
+          esac
+          case "$1 $2" in
+          """)
+    try besideStandIns(["docker": there], files: ["one-gate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      let folders = "\(home)/.cache/one-gate/containers"
+      try write(
+        [
+          "cgroup-driver": "systemd", "\(folders)/gate-\(gone)-aaaaaaaa/file": "",
+          "\(folders)/gate-\(running)-aaaaaaaa/file": "",
+        ].reduce(into: [:]) { $0[$1.key.replacing("\(home)/", with: "")] = $1.value }, in: home)
+      let ran = try run("whole-run-in-a-container")
+      let calls = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
+        .split(separator: "\n")
+      #expect(calls.contains("rm --force --volumes gate-gone"), "\(ran.text)")
+      #expect(!calls.contains("rm --force --volumes gate-running"), "\(ran.text)")
+      #expect(
+        calls.filter { $0.hasPrefix("rmi ") } == ["rmi sha256:gone", "rmi sha256:made"],
+        "\(calls)")
+      #expect(
+        ran.text.contains(
+          "gate: the image sha256:unread stays, as docker did not say which run made it: the daemon's words"
+        ), "\(ran.text)")
+      #expect(!ran.text.contains("sha256:deleted"), "\(ran.text)")
+      #expect(try names(in: folders) == ["gate-\(running)-aaaaaaaa"], "\(ran.text)")
+      // what this run made names it so itself
+      for made in ["run --name ", "build "] {
+        let call = try #require(calls.first { $0.hasPrefix(made) }, "\(calls)")
+        #expect(call.contains(#/--label one-gate\.gate=[0-9]+_[0-9a-z]+ /#), "\(call)")
+      }
+    }
+  }
+
+  @Test func whatAKilledReviewLeftGoesThoughAnotherProcessHasItsNumberNow() throws {
+    let gone = "\(getpid())_1b00000000-aaaaaaaa"
+    let systemctl = """
+      echo "$*" >>"$home/calls"
+      [ $2 != list-units ] || printf 'one-gate-review-%s.service loaded active running a review\\n' \
+        \(gone) \(getpid())-aaaaaaaa
+      """
+    try besideStandIns(["systemctl": systemctl]) { _, home, run in
+      let running = "\(home)/.cache/one-gate/reviews/.running"
+      try write(["\(gone)/file": "", "\(getpid())-aaaaaaaa/file": ""], in: running)
+      let ran = try run("stops-what-ended-reviews-left")
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      let stopped = try String(contentsOfFile: "\(home)/calls", encoding: .utf8)
+        .split(separator: "\n").filter { $0.contains(" stop ") }
+      #expect(stopped == ["--user stop one-gate-review-\(gone).service"], "\(ran.text)")
+      #expect(try names(in: running) == ["\(getpid())-aaaaaaaa"], "\(ran.text)")
+    }
+  }
+
+  /// `run --name` of docker's is what the gate stands in, and is ended here by a signal, once the gate in it has said its
+  /// place: the refusal says which step it stood in, and what bounds that alone.
+  @Test func aContainerThatIsEndedIsToldWithTheStepItStoodIn() throws {
+    let ended = docker.replacing(
+      "kill -TERM $PPID",
+      with: """
+        for word; do
+          case $word in
+            *:"$home") mkdir -p "${word%:*}/.cache/one-gate"
+              printf 'in the step app/unit' >"${word%:*}/.cache/one-gate/place" ;;
+          esac
+        done
+        kill -KILL $$
+        """)
+    try besideStandIns(["docker": ended], files: ["one-gate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      try write(["cgroup-driver": "systemd"], in: home)
+      let ran = try run("whole-run-in-a-container")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(
+        ran.text.contains(" ended with signal 9, as its gate was in the step app/unit: "),
+        "\(ran.text)")
+      #expect(ran.text.contains("\"stops-after\""), "\(ran.text)")
+    }
+  }
+
+  /// An image that is to be booted by systemd and holds none, by docker's own words of the start, or one whose /sbin/init
+  /// ends at once: each is refused with what the image needs.
+  @Test(arguments: [
+    (
+      starts:
+        #"echo 'exec: "/sbin/init": stat /sbin/init: no such file or directory' >&2; exit 127"#,
+      says: "docker did not start it: "
+    ), (starts: "echo an-id; exit 0", says: "its /sbin/init has ended: init's own words"),
+  ])
+  func aContainerThatSystemdDoesNotBootIsRefusedWithThePackagesItNeeds(starts: String, says: String)
+    throws
+  {
+    let boots = docker.replacing("kill -TERM $PPID", with: starts)
+      .replacing(
+        "case \"$1 $2\" in",
+        with: """
+          case "$*" in
+            "image inspect "*one-gate.boots*) echo systemd ;;
+            "inspect "*Pid*) echo 0 ;;
+            "logs "*) echo "init's own words" ;;
+          esac
+          case "$1 $2" in
+          """)
+    try besideStandIns(["docker": boots], files: ["one-gate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      try write(["cgroup-driver": "systemd"], in: home)
+      let ran = try run("whole-run-in-a-container")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.text.contains("the container was not booted by systemd: \(says)"), "\(ran.text)")
+      #expect(
+        ran.text.contains("write apt-get install systemd systemd-sysv dbus-user-session in it"),
+        "\(ran.text)")
+    }
+  }
+
   /// What the run recorded is read of its copy of the checkout by git: where that gives no answer, here as the copy is no
   /// repository any more, a run that failed ends with its own status, and one that passed is told to have passed.
   @Test(arguments: [
@@ -164,6 +294,9 @@ private func names(in folder: String) throws -> [String] {
       try write(["cgroup-driver": "systemd"], in: home)
       let ran = try run("whole-run-in-a-container")
       #expect(ran.end == .exited(says == nil ? status : 1), "\(ran.text)")
+      #expect(
+        ran.text.contains("gate: how long the steps in the container took is not known: "),
+        "\(ran.text)")
       if let says { #expect(ran.text.contains(says), "\(ran.text)") }
     }
   }

@@ -899,9 +899,12 @@ private func stacksOfTheApps(builtIn derivedData: String, on udid: String?, fold
       let name = line.split(separator: "/").last ?? ""
       let file = "\(folder)/\(pid).sample"
       let (end, said) = try attempt(["sample", pid, "2", "-file", file], stoppingAfter: 60)
-      guard end == .exited(0), let stacks = try? String(contentsOfFile: file, encoding: .utf8)
-      else {
+      guard end == .exited(0) else {
         return "the stacks of \(name) (process \(pid)) were not taken: \(said.asOneLog)"
+      }
+      let stacks: String
+      do { stacks = String(decoding: try bytes(ofFile: file), as: UTF8.self) } catch {
+        return "the stacks of \(name) (process \(pid)) were not taken: \(error)"
       }
       return "the stacks of \(name) (process \(pid)) \(asItHung): \(kept(stacks))"
     }.joined(separator: "\n")

@@ -159,8 +159,10 @@
       let given = try oneGate("shipped", target, in: folder)
       #expect(given.end == .exited(0), "\(given.text)")
       #expect(try String(contentsOfFile: "\(target)/out/app", encoding: .utf8) == "app\n")
-      let home = try #require(passed.text.firstMatch(of: /of its own, (gate-[0-9]+-[0-9a-f]{8})/))
-        .output.1
+      let home = try #require(
+        passed.text.firstMatch(of: /of its own, (gate-[0-9a-z_]+-[0-9a-f]{8})/)
+      )
+      .output.1
       #expect(
         !FileManager.default.fileExists(
           atPath: "\(NSHomeDirectory())/.cache/one-gate/containers/\(home)"))
@@ -200,7 +202,7 @@
               if [ -n "$1" ]; then grep -qs "$1" said; return; fi
               # a step's output is shown once it has ended, so its program is looked for in the container
               # its name is of its own line, as that of a dead run's container may be said before it
-              name=$(grep -osE 'of its own, gate-[0-9]+-[0-9a-f]{8}' said | grep -oE 'gate-.*')
+              name=$(grep -osE 'of its own, gate-[0-9a-z_]+-[0-9a-f]{8}' said | grep -oE 'gate-.*')
               docker top "$name" 2>/dev/null | grep -q 'sleep 900$'
             }
             until under_way "$1" || ! kill -0 $pid; do sleep 0.05; done
@@ -213,7 +215,8 @@
           ], in: folder)
         let said = try String(contentsOfFile: "\(folder)/said", encoding: .utf8)
         #expect(given.text == "ended with \(128 + SIGTERM)", "\(given.text) \(said)")
-        let name = try #require(said.firstMatch(of: /of its own, (gate-[0-9]+-[0-9a-f]{8})/)).output
+        let name = try #require(said.firstMatch(of: /of its own, (gate-[0-9a-z_]+-[0-9a-f]{8})/))
+          .output
           .1
         #expect(
           try answer(["docker", "ps", "--all", "--quiet", "--filter", "name=\(name)"]).isEmpty)
@@ -289,7 +292,7 @@
           """
           "$0" test --all >said 2>&1 & pid=$!
           # of its own line, as the name of a dead run's container may be said before it
-          name() { grep -osE 'of its own, gate-[0-9]+-[0-9a-f]{8}' said | grep -oE 'gate-.*'; }
+          name() { grep -osE 'of its own, gate-[0-9a-z_]+-[0-9a-f]{8}' said | grep -oE 'gate-.*'; }
           until docker top "$(name)" 2>/dev/null | grep -q 'sleep 0.7$'; do
             kill -0 $pid 2>/dev/null || { echo "no step of it was seen to run"; exit 1; }
             sleep 0.05
