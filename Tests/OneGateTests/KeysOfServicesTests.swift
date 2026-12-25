@@ -134,6 +134,48 @@ private func keysRead(ofLines lines: [String]) -> [String] {
   return keys.found.map { "\($0.line): \($0.kind)" }
 }
 
+/// Wherever a piece ends, the keys are those of the whole text, on the same lines: each kind alone, beside what a key may
+/// stand beside, and what only begins as one.
+@Test func aKeyIsFoundWhereverAPieceOfItsTextEnds() {
+  let key = anthropic.whole
+  let pem = [line("BEGIN"), body(64), body(40), line("END")].joined(separator: "\n")
+  let texts =
+    madeUpKeys.map { "a \($0.whole) b" } + madeUpKeys.flatMap(\.passing) + [
+      key, "\(key)\n\(key)", "--\(key)--", "%20\(key)", "\\u003d\(key)",
+      "\u{1B}[1;32m\(key)\u{1B}[0m",
+      "金鑰\(key)。", "x\(key)", "\(key)é", pem, "a\n--\(pem)--\n\(key)",
+      "\(line("BEGIN"))\n\(body(40))",
+      "\(line("BEGIN"))\nof none\n\(key)", pem.replacing("\n", with: "\\n"),
+    ]
+  var otherwise: [String] = []
+  for text in texts {
+    let whole = keysByLine(in: text).map { "\($0.line): \($0.kind)" }
+    let bytes = Array(text.utf8)
+    // each place that a first piece can end at, and then pieces of one size
+    for (first, size) in bytes.indices.map({ ($0, bytes.count) }) + (1...9).map({ ($0, $0) }) {
+      var keys = KeysInAText(lookingEach: 1)
+      var (at, number, end) = (0, 1, first)
+      keys.lineBegins(number)
+      while at < bytes.count {
+        // the caller begins a line where the last has ended, as a patch's pieces do
+        let upTo = bytes[at..<min(end, bytes.count)].firstIndex(of: UInt8(ascii: "\n"))
+        let next = upTo.map { $0 + 1 } ?? min(end, bytes.count)
+        keys.read(bytes[at..<next])
+        if upTo != nil {
+          number += 1
+          keys.lineBegins(number)
+        }
+        at = next
+        if at >= end { end += size }
+      }
+      keys.textEnds()
+      let read = keys.found.map { "\($0.line): \($0.kind)" }
+      if read != whole { otherwise.append("by \(first), then \(size): \(read), not \(whole)") }
+    }
+  }
+  #expect(otherwise.isEmpty, "\(otherwise.count) are read otherwise, as \(otherwise.prefix(10))")
+}
+
 /// What may be a key is waited for no longer than `mostHeldOfAKey`, and none is let pass for that: a private key whose
 /// last line stands further is told as one, and what has not come to an end is told as what begins as a key.
 @Test func aKeyLongerThanIsHeldIsTold() {

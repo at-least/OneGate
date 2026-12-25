@@ -373,22 +373,29 @@ struct NamesInALine {
 
   /// Looks at all but the word at the end, which may go on, and keeps that, with what a name may hold before it.
   private mutating func lookAtWhatIsWhole() {
-    // from the character before the words on, as a mark may still join that
-    let start = held.lastIndex { !isOfARunOfWords($0) } ?? held.startIndex
+    // the character before the words is kept as it is, as a mark may still join it: it is none of the first word's
+    let separator = held.lastIndex { !isOfARunOfWords($0) }
+    let start = separator.map { held.index(after: $0) } ?? held.startIndex
     let run = held[start...]
     look(in: String(held[..<(run.lastIndex(of: ".") ?? start)]))
     let words = run.split(separator: ".", omittingEmptySubsequences: false)
-    held = words.suffix(mostWords).map(shortened).joined(separator: ".")
+    held =
+      (separator.map { String(held[$0]) } ?? "")
+      + words.suffix(mostWords).map(shortened).joined(separator: ".")
   }
 
   /// A word at whose end more may come, as one that holds a name where the word does: hyphens at its ends are none of
-  /// it, and one longer than each name is none, whatever comes.
+  /// it, and one longer than each name is none, whatever comes. A hyphen at its end stays one, as a mark that joins it
+  /// ends the word there.
   private func shortened(_ word: Substring) -> String {
     let begun = word.drop { $0 == "-" }
+    if begun.isEmpty { return String(word.prefix(1)) }
     let itsOwn = withoutHyphensAtItsEnds(begun)
-    if itsOwn.count > mostCharacters { return String(repeating: "x", count: mostCharacters + 1) }
-    return itsOwn
-      + String(repeating: "-", count: min(begun.count - itsOwn.count, mostCharacters + 1))
+    let hyphens = min(begun.count - itsOwn.count, mostCharacters + 1)
+    return
+      (itsOwn.count > mostCharacters
+      ? String(repeating: "x", count: mostCharacters + 1) : String(itsOwn))
+      + String(repeating: "-", count: hyphens)
   }
 }
 
