@@ -65,7 +65,8 @@ package func refuseKeysAndPrivateNames(
 /// (`filesOfGitCrypt`), and for private repositories' names in a public one:
 /// `--commit <commit>` one commit as a push publishes it (its message, the paths it adds and
 /// the lines it adds); `--commit <commit> <commit>…`, or `--commit --stdin` with any number of them on standard input, one
-/// a line, for a hook before each push: all of them in the same way, in one pass, GitHub and origin's tree asked once
+/// a line, for a hook before each push (a list with none, or with no line feed at its end, may be cut short, and ends it
+/// with 1 before a commit is read): all of them in the same way, in one pass, GitHub and origin's tree asked once
 /// (`judge(commits:in:began:say:privateRepositories:)` says how each is told);
 /// `--text <file>` the text of a file (`textToRead` says how), for a text about to be published where the repository's
 /// readers see it, as an issue; and with `--replaced-by <words>` after it that text is printed with each key and each name written

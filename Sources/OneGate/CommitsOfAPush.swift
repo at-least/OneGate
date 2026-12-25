@@ -40,10 +40,6 @@ func judge(
     "one-gate private-names: \(text) (\(seconds(since: began))s)"
   }
   let commits = try commitsNamed(by: words, in: repository)
-  if commits.isEmpty {
-    say(.passed(told("no commit stands on standard input, so none was read")))
-    return 0
-  }
   // asked first, so that git prints each commit once; what they could not be had for is told once all are read
   let asked = Result {
     try privateNamesLookedFor(
@@ -135,7 +131,14 @@ func judge(
   return kindsFound == [.name] ? privateNameFound : keyFound
 }
 
-/// The names of commits on `input`, one a line, read to its end.
+/// What a caller does who gives no whole list, said behind what was wrong with it.
+private let mendOfAListCutShort =
+  "none was read, as a list that was cut short leaves out commits the push publishes: see that what lists them (git "
+  + "rev-list) ended with 0 before its list is given"
+
+/// The names of commits on `input`, one a line, read to its end. A program that failed as it listed them may have written
+/// none, or ended within a line, whose beginning may name another commit as a short id: so an input with no line is refused,
+/// and one whose last line has no line feed.
 func commitsGiven(on input: FileHandle) throws -> [String] {
   var (words, line): ([String], [UInt8]) = ([], [])
   func end() throws {
@@ -160,7 +163,17 @@ func commitsGiven(on input: FileHandle) throws -> [String] {
       }
     }
   }
-  if !line.isEmpty { try end() }
+  if !line.isEmpty {
+    throw Refused(
+      "--commit --stdin takes a commit on each line of standard input, and line \(words.count + 1), "
+        + "\(String(decoding: line, as: UTF8.self)), is the last and has no line feed at its end, so it may be cut short: "
+        + "\(mendOfAListCutShort), and end each line, the last too, as printf '%s\\n' does")
+  }
+  if words.isEmpty {
+    throw Refused(
+      "--commit --stdin takes a commit on each line of standard input, which holds none: \(mendOfAListCutShort), and "
+        + "where a push publishes no commit do not run one-gate private-names")
+  }
   return words
 }
 
@@ -184,7 +197,6 @@ private func commitsNamed(by words: [String], in repository: String) throws -> [
   if let ofLines = words.first(where: { $0.contains(where: \.isNewline) }) {
     throw Refused("--commit takes commits, and \(ofLines) names none here, so none was read")
   }
-  if words.isEmpty { return [] }
   try inFolder { scratch in
     let given = "\(scratch)/words"
     try Data(words.map { "\($0)^{commit}\n" }.joined().utf8).write(

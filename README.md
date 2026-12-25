@@ -1753,8 +1753,27 @@ looked for and what was left out. Standard error has the mend of each kind that 
 commit, and of several that differ the first of these: a key or a file in plaintext, a name, not judged, nothing. So a
 hook refuses the push by the status alone, and a commit that was found is not hidden behind names that could not be
 looked for, which are told of on standard error all the same. A word that names no commit is refused before anything is
-read. No commit on standard input is a pass, as a push may publish none: a hook has to see for itself that what lists
-them ended well.
+read. A list that may have been cut short is refused so too: standard input with no commit, as a `git rev-list` that
+failed leaves it, or with no line feed at its end. So a hook does not run it where a push publishes no commit, and ends
+each line, the last too. This is one, `.git/hooks/pre-push`:
+
+```bash
+#!/bin/bash
+# git gives it the remote's name, and on standard input a line for each ref: <ref> <commit> <the remote's ref> <its commit>
+set -euo pipefail
+none=$(git hash-object --stdin </dev/null | tr '0-9a-f' 0)
+pushed=()
+while read -r _ commit _; do
+  # a ref that is deleted publishes nothing
+  if [ "$commit" != "$none" ]; then pushed+=("$commit"); fi
+done
+if [ ${#pushed[@]} -eq 0 ]; then exit 0; fi
+# a command of its own, so that its failure ends the hook
+commits=$(git rev-list "${pushed[@]}" --not --remotes="$1")
+# the remote has each commit already
+if [ -z "$commits" ]; then exit 0; fi
+printf '%s\n' "$commits" | one-gate private-names --commit --stdin
+```
 
 A key is known by its maker's beginning with a body of the maker's length after it, so a beginning alone, as a document
 or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind with its

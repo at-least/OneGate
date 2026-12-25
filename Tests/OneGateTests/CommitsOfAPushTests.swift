@@ -83,7 +83,7 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
       .map { String($0.prefix { $0 != ":" }) }
     #expect(mends == ["key", "plaintext", "name"], "\(all.errors)")
     let given = try Ended(
-      ["--commit", "--stdin"], given: "HEAD~3\nHEAD~2\nHEAD~1\nHEAD", in: folder)
+      ["--commit", "--stdin"], given: "HEAD~3\nHEAD~2\nHEAD~1\nHEAD\n", in: folder)
     #expect(given.output.dropLast() == all.output.dropLast())
 
     #expect(try Ended(["--commit", "HEAD~2", "HEAD"], in: folder).status == keyFound, "plaintext")
@@ -167,10 +167,29 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
       #expect(ended.errors.first?.contains(says) == true, "\(ended.errors)")
       #expect(ended.timesAsked == 0, "\(words)")
     }
-    // as git's own do with none, and as a push that publishes no commit gives
-    let none = try Ended(["--commit", "--stdin"], in: folder)
-    #expect(none.status == 0)
-    #expect(none.output.first?.contains("no commit stands on standard input") == true)
+  }
+}
+
+/// What listed the commits may have failed: an input with none, and one that ends within a line, is refused before GitHub
+/// is asked and before a commit is read, though what stands on the line names a commit.
+@Test func aListOfCommitsThatWasCutShortIsRefused() throws {
+  try inAClone { folder in
+    try write(["a.txt": "\(madeUpToken)\n"], in: folder)
+    try commit("One", in: folder)
+    let id = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    for (given, says) in [
+      ("", "which holds none: none was read, "),
+      (id, "line 1, \(id), is the last and has no line feed at its end"),
+      ("HEAD~1\n\(id.prefix(9))", "line 2, \(id.prefix(9)), is the last and has no line feed"),
+    ] {
+      let ended = try Ended(["--commit", "--stdin"], given: given, in: folder)
+      #expect(ended.status == 1, "\(ended)")
+      #expect(ended.output == [], "\(ended)")
+      #expect(ended.errors.count == 1, "\(ended)")
+      #expect(ended.errors.first?.contains(says) == true, "\(ended)")
+      #expect(ended.errors.first?.contains("see that what lists them (git rev-list)") == true)
+      #expect(ended.timesAsked == 0, "\(ended)")
+    }
   }
 }
 
@@ -230,7 +249,7 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
   try inAClone { folder in
     try write(["a\nb/kite": "a\n"], in: folder)
     try commit("One", in: folder)
-    let read = try Ended(["--commit", "--stdin"], given: "HEAD", in: folder)
+    let read = try Ended(["--commit", "--stdin"], given: "HEAD\n", in: folder)
     #expect(read.output == ["\(try short(in: folder)) name: a b/kite, its path: kite"])
   }
 }
@@ -246,7 +265,7 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
       )
     }
     let commits = try gitAnswer(["rev-list", "HEAD", "--not", "origin/main"], in: folder)
-    let read = try Ended(["--commit", "--stdin"], given: commits, in: folder)
+    let read = try Ended(["--commit", "--stdin"], given: "\(commits)\n", in: folder)
     let count = commits.split(separator: "\n").count
     #expect(read.output.count == count)
     #expect(read.output.allSatisfy { $0.hasSuffix(" name: its message:2: kite") }, "\(read.output)")
