@@ -630,12 +630,19 @@ private func started(
         + [image] + program,
       output: .ofThisProcess, errors: .ofThisProcess, endingWithin: secondsAGateHasToEnd)
   }
-  _ = try answer(
+  let booted =
     run + [
       "--detach", "--cgroupns", "private", "--tmpfs", "/run", "--tmpfs", "/run/lock",
       "--env", "container=docker",
     ] + rightsOfABootedContainer + [image, "/sbin/init"]
-      + unitsOfAMachine.map { "systemd.mask=\($0)" })
+    + unitsOfAMachine.map { "systemd.mask=\($0)" }
+  let (started, start) = try attempt(booted)
+  switch started {
+  case .exited(0): break
+  // what docker ends with where the image has no program to begin with, and where it cannot be run
+  case .exited(127), .exited(126): throw refusedToBoot("docker did not start it: \(start.asOneLog)")
+  default: throw Refused("\(start.asOneLog)\n\(named(booted)) ended with \(started)", end: started)
+  }
   let runtime = "/run/user/\(getuid())"
   let limit = ContinuousClock.now + .seconds(systemdStartsWithin)
   let root = try rootGivenItsControllers(of: name, until: limit)
@@ -645,9 +652,8 @@ private func started(
     let (end, said) = try attempt(manager)
     if end == .exited(0) { break }
     if ContinuousClock.now > limit {
-      throw Refused(
-        "the container's systemd did not start in \(systemdStartsWithin) s: \(said.asOneLog)\n\(containerFile) has LABEL "
-          + "\(ContainerLabels.bootsLabel)=systemd, so it installs systemd, systemd-sysv and dbus-user-session"
+      throw refusedToBoot(
+        "its systemd did not start the user's manager in \(systemdStartsWithin) s: \(said.asOneLog)"
       )
     }
     usleep(200_000)
@@ -684,7 +690,11 @@ private func rootGivenItsControllers(of name: String, until limit: ContinuousClo
   -> String
 {
   let pid = try answer(["docker", "inspect", "--format", "{{.State.Pid}}", name])
-  let listed = try String(contentsOfFile: "/proc/\(pid)/cgroup", encoding: .utf8)
+  // docker names 0 for one that has ended
+  guard pid != "0", let listed = try textIfThere(ofFile: "/proc/\(pid)/cgroup") else {
+    let (_, said) = try attempt(["docker", "logs", name])
+    throw refusedToBoot("its /sbin/init has ended: \(said.asOneLog)")
+  }
   guard let line = listed.split(separator: "\n").first(where: { $0.hasPrefix("0::/") }) else {
     throw Refused(
       "the container \(name)'s first process stands in no cgroup of version 2 (/proc/\(pid)/cgroup reads \(listed)), "
@@ -693,24 +703,33 @@ private func rootGivenItsControllers(of name: String, until limit: ContinuousClo
   // systemd moves itself from the root into init.scope as it starts
   let path = String(line.dropFirst(3))
   let root = "/sys/fs/cgroup" + (path.hasSuffix("/init.scope") ? String(path.dropLast(11)) : path)
-  func words(_ file: String) -> Set<Substring> {
-    Set(
-      ((try? String(contentsOfFile: "\(root)/\(file)", encoding: .utf8)) ?? "").split(
-        whereSeparator: \.isWhitespace))
+  func words(_ file: String) throws -> Set<Substring> {
+    guard let said = try textIfThere(ofFile: "\(root)/\(file)") else {
+      throw refusedToBoot(
+        "its cgroup \(root) is gone, so it has ended: docker ran /sbin/init in it")
+    }
+    return Set(said.split(whereSeparator: \.isWhitespace))
   }
-  let wanted = controllersOfTheBoot.intersection(words("cgroup.controllers"))
-  while !wanted.isSubset(of: words("cgroup.subtree_control")) {
+  let wanted = controllersOfTheBoot.intersection(try words("cgroup.controllers"))
+  while true {
+    let given = try words("cgroup.subtree_control")
+    if wanted.isSubset(of: given) { return root }
     if ContinuousClock.now > limit {
-      throw Refused(
-        "the container's systemd did not give its root cgroup \(wanted.sorted().joined(separator: " ")) in \(systemdStartsWithin) s "
-          + "(\(root)/cgroup.subtree_control reads \(words("cgroup.subtree_control").sorted())): \(containerFile) has "
-          + "LABEL \(ContainerLabels.bootsLabel)=systemd, so it installs systemd, systemd-sysv and dbus-user-session"
-      )
+      throw refusedToBoot(
+        "its systemd did not give its root cgroup \(wanted.sorted().joined(separator: " ")) in \(systemdStartsWithin) s "
+          + "(\(root)/cgroup.subtree_control reads \(given.sorted()))")
     }
     usleep(100_000)
     try refuseIfInterrupted()
   }
-  return root
+}
+
+/// A container that is to be booted by systemd and was not: `why`, then what its image needs for it.
+private func refusedToBoot(_ why: String) -> Refused {
+  Refused(
+    "the container was not booted by systemd: \(why)\n\(containerFile) has LABEL \(ContainerLabels.bootsLabel)=systemd, so "
+      + "write apt-get install systemd systemd-sysv dbus-user-session in it, or take that line out where no step starts a "
+      + "unit of systemd")
 }
 
 /// The user's manager reads its controllers once, as it starts: one started without them holds no unit to a limit.

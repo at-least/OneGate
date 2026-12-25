@@ -215,6 +215,41 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
+  /// An image that is to be booted by systemd and holds none, by docker's own words of the start, or one whose /sbin/init
+  /// ends at once: each is refused with what the image needs.
+  @Test(arguments: [
+    (
+      starts:
+        #"echo 'exec: "/sbin/init": stat /sbin/init: no such file or directory' >&2; exit 127"#,
+      says: "docker did not start it: "
+    ), (starts: "echo an-id; exit 0", says: "its /sbin/init has ended: init's own words"),
+  ])
+  func aContainerThatSystemdDoesNotBootIsRefusedWithThePackagesItNeeds(starts: String, says: String)
+    throws
+  {
+    let boots = docker.replacing("kill -TERM $PPID", with: starts)
+      .replacing(
+        "case \"$1 $2\" in",
+        with: """
+          case "$*" in
+            "image inspect "*one-gate.boots*) echo systemd ;;
+            "inspect "*Pid*) echo 0 ;;
+            "logs "*) echo "init's own words" ;;
+          esac
+          case "$1 $2" in
+          """)
+    try besideStandIns(["docker": boots], files: ["one-gate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      try write(["cgroup-driver": "systemd"], in: home)
+      let ran = try run("whole-run-in-a-container")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(ran.text.contains("the container was not booted by systemd: \(says)"), "\(ran.text)")
+      #expect(
+        ran.text.contains("write apt-get install systemd systemd-sysv dbus-user-session in it"),
+        "\(ran.text)")
+    }
+  }
+
   /// What the run recorded is read of its copy of the checkout by git: where that gives no answer, here as the copy is no
   /// repository any more, a run that failed ends with its own status, and one that passed is told to have passed.
   @Test(arguments: [
