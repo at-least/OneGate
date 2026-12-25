@@ -120,12 +120,14 @@ func reviewEnd(
 }
 
 /// The prompt: the machine's words, then what is reviewed and how to answer, which OneGate reads.
-func planPrompt(own: String, repository: String, commit: String, plans: [String]) -> String {
+func planPrompt(
+  own: String, repository: String, commit: String, plans: [String], closed: ClosedHosts?
+) -> String {
   let leftOut = leftOutOfAReview.joined(separator: " ")
   return own.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + """
     The repository is \(repository), and the commit \(commit) adds or changes its plan\(plans.count == 1 ? "" : "s") \
     \(plans.joined(separator: ", ")). Your working folder is the repository at that commit, read-only, with the paths \
-    that may hold secrets left out (\(leftOut)).
+    that may hold secrets left out (\(leftOut)).\(closed.map { "\n\n\($0.told)" } ?? "")
 
     Start each point with a heading line of its own, `### <n>. <one-line title>`, numbered from 1 in order, and begin \
     no other line with #s and a number: an answer with more or fewer points than its last line says is a failed review. Nothing \
@@ -254,11 +256,14 @@ func answerOnAPlan(
       say(.passed("one-gate review: the review that is left had failed here, as \(told)"))
       return nil
     }
+    try fetchForReviews(plan.root, say: say)
+    let closed = try closedHosts(of: plan.root)
     let end: ReviewEnd
     reaches(.reviewing)
     do {
       end = try reviewed(
-        plan, by: reviewer, as: agent, shown: shown, home: home, bound: bound, say: say)
+        plan, by: reviewer, as: agent, shown: shown, closed: closed, home: home, bound: bound,
+        say: say)
     } catch {
       try refuseIfInterrupted()
       // the note is on origin, which may be public, and an error's words may name the machine's folders
@@ -577,8 +582,8 @@ private func refuseWhatIsMissing(for agent: Agent, of reviewer: String, home: St
 
 /// The plan reviewed by one reviewer, its answer kept.
 private func reviewed(
-  _ plan: PlanToReview, by reviewer: Reviewer, as agent: Agent, shown: [String], home: String,
-  bound: Int, say: (Line) -> Void
+  _ plan: PlanToReview, by reviewer: Reviewer, as agent: Agent, shown: [String],
+  closed: ClosedHosts?, home: String, bound: Int, say: (Line) -> Void
 ) throws -> ReviewEnd {
   let began = ContinuousClock.now
   say(
@@ -592,10 +597,10 @@ private func reviewed(
     try writeTreeForReview(of: plan.commit, in: plan.root, into: tree)
     let prompt = planPrompt(
       own: try String(contentsOfFile: agent.planPrompt, encoding: .utf8),
-      repository: plan.repository, commit: plan.commit, plans: plan.plans)
+      repository: plan.repository, commit: plan.commit, plans: plan.plans, closed: closed)
     let workdir = "/review/\(plan.repository)"
     let answer = try runReviewer(
-      reviewer.name, as: agent, prompt: prompt, shown: shown,
+      reviewer.name, as: agent, prompt: prompt, shown: shown, closed: closed,
       mounts: [Mount(on: tree, at: workdir, readOnly: true)],
       workdir: workdir, pointsAre: .headings, bound: bound, home: home, folder: folder,
       say: say)

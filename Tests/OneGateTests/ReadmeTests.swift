@@ -67,9 +67,9 @@ func pointersAstray(in text: String, root: URL) -> [String] {
     ])
 }
 
-/// Each version of OneGate the README shows (a tag to fetch, a folder) is this one.
+/// Each version of OneGate the README shows (a tag to fetch, a folder) is this one. Four numbers are an address.
 @Test func everyVersionOfOneGateTheREADMEShowsIsThisOne() throws {
-  let versions = try readme().matches(of: /(?:^|[^0-9.])(0\.[0-9]+\.[0-9]+)/).map {
+  let versions = try readme().matches(of: /(?:^|[^0-9.])(0\.[0-9]+\.[0-9]+)(?!\.[0-9])/).map {
     String($0.output.1)
   }
   #expect(versions.count >= 4)

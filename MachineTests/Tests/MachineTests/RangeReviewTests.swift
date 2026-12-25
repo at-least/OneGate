@@ -189,6 +189,66 @@
     }
   }
 
+  /// Prints how the system's resolver and a request end for each host of its words, a line for each of the two families, as
+  /// `4 kite.example 0.0.0.0 refused`.
+  private let looksHostsUp = """
+    use Socket qw(:addrinfo AF_INET AF_INET6 SOCK_STREAM);
+    use Errno;
+    for my $host (@ARGV) {
+      for ([4, AF_INET], [6, AF_INET6]) {
+        my ($number, $family) = @$_;
+        my ($why, @found) = getaddrinfo($host, 443, {family => $family, socktype => SOCK_STREAM});
+        my @ends;
+        for (@found) {
+          push @ends, (getnameinfo($_->{addr}, NI_NUMERICHOST))[1];
+          socket(my $to, $family, SOCK_STREAM, 0) or die $!;
+          push @ends, connect($to, $_->{addr}) ? "answered" : $!{ECONNREFUSED} ? "refused" : "$!";
+        }
+        print join(" ", $number, $host, @ends ? @ends : "none"), "\\n";
+      }
+    }
+    """
+
+  /// A host that the default branch closes to reviews is found at an address on which nothing answers, for IPv4 and IPv6, with a
+  /// dot at its end too, and so is one that the machine's own file gives another address, whose other lines stay. Nothing is
+  /// asked of the internet: the names are the machine's own, or under .invalid, which no DNS server knows.
+  @Test func aHostThatIsClosedToReviewsRefusesEachRequestInTheSandbox() throws {
+    let names = try String(contentsOfFile: "/etc/hosts", encoding: .utf8).split(separator: "\n")
+      .flatMap { $0.prefix { $0 != "#" }.split(whereSeparator: \.isWhitespace).dropFirst() }
+    let machines = try #require(
+      names.first { $0 != "localhost" && $0.wholeMatch(of: /[a-z0-9-]+/) != nil },
+      "/etc/hosts gives no name but localhost, as Debian's gives the machine's, so none is there to be closed: \(names)"
+    )
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let environment = ProgramEnvironment.ofThisProcess(adding: ["HOME": home])
+      let hosts = ["closed.one-gate.invalid", String(machines)]
+      _ = try pushed(
+        [
+          "one-gate.json":
+            "{ \"hosts-closed-to-reviews\": [\(hosts.map { "\"\($0)\"" }.joined(separator: ", "))] }\n"
+        ], "Close them", in: checkout)
+      try requirePassed(try oneGate("review", "range", in: checkout, environment: environment))
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      let asked = hosts + ["closed.one-gate.invalid.", "CLOSED.one-gate.invalid"]
+      try reviewer(
+        """
+        perl -e '\(looksHostsUp)' \(asked.joined(separator: " ")) || exit 1
+        echo "localhost is $(getent ahostsv4 localhost | head -1 | cut -d ' ' -f 1)"
+        echo 'Points raised: 0'
+
+        """, in: home)
+      let (end, text) = try oneGate("review", "range", in: checkout, environment: environment)
+      #expect(end == .exited(0), "\(text)")
+      let answer = try String(
+        contentsOfFile: "\(home)/.cache/one-gate/reviews/kite/\(tip)-range-fake.txt",
+        encoding: .utf8)
+      let wanted =
+        asked.flatMap { ["4 \($0) 0.0.0.0 refused", "6 \($0) :: refused"] }
+        + ["localhost is 127.0.0.1", "Points raised: 0"]
+      #expect(answer.split(separator: "\n").map(String.init) == wanted, "\(answer)")
+    }
+  }
+
   /// A range whose review fails is refused, noted with its time, and one finding of its range; the next review of a
   /// range holding its tip closes it as reviewed, given the tip's tree alone without the paths left out and each
   /// commit's patch beside it, as its trees hold such paths. A spent quota is noted nowhere and writes no finding.

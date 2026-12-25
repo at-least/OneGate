@@ -3,12 +3,19 @@ import OneGate
 import OneGateFixtures
 import Testing
 
-/// A `one-gate.json` whose entries of "not-reviewed" are `entries`, each a path and why; none where it is empty.
-func describedGate(notReviewing entries: [(path: String, why: String)]) -> String {
+/// A `one-gate.json` whose entries of "not-reviewed" are `entries`, each a path and why, and which closes `hosts` to its
+/// reviews; none of either where it is empty.
+func describedGate(
+  notReviewing entries: [(path: String, why: String)], closing hosts: [String] = []
+) -> String {
   let list = entries.map {
     "    {\n      \"path\": \"\($0.path)\",\n      \"why\": \"\($0.why)\"\n    }"
   }.joined(separator: ",\n")
-  let key = entries.isEmpty ? "" : "  \"not-reviewed\": [\n\(list)\n  ],\n"
+  let key =
+    (entries.isEmpty ? "" : "  \"not-reviewed\": [\n\(list)\n  ],\n")
+    + (hosts.isEmpty
+      ? ""
+      : "  \"hosts-closed-to-reviews\": [\n\(hosts.map { "    \"\($0)\"" }.joined(separator: ",\n"))\n  ],\n")
   return """
     {
       "systems": ["linux", "macOS"],
@@ -300,7 +307,6 @@ func aMistakenEntryIsRefusedByTheStandard(
   @Test(arguments: [
     (#""not-reviewed": [{ "path": "port/", "why": " " }],"#, "is no entry of \"not-reviewed\""),
     (#""not-reviewed": "port/","#, "is no entry of \"not-reviewed\""),
-    (#""not-reviewed": [{ "path": "port/", "why": "x" }]"#, "is no JSON, at line "),
   ])
   func anEntryWrittenWrongFreesNothingAndIsSaid(key: String, said: String) throws {
     let wrong = describedGate(notReviewing: []).replacing(
@@ -312,6 +318,22 @@ func aMistakenEntryIsRefusedByTheStandard(
       let (end, text) = try reviewed.review("range", by: findsNothing)
       #expect(end == .exited(0), "\(text)")
       #expect(text.contains(said), "\(text)")
+      #expect(try reviewed.promptGiven() != nil, "\(text)")
+    }
+  }
+
+  /// A range that begins at a file that is no JSON is reviewed whole, once the file is mended: where the default branch has it
+  /// so still, no review of the repository begins (`HostsClosedToReviewsTests`).
+  @Test func aDescriptionThatIsNoJSONWhereTheRangeBeginsFreesNothingAndIsSaid() throws {
+    let gate = describedGate(notReviewing: [port])
+    let wrong = gate.replacing("\"parts\"", with: "parts")
+    try withAReviewedRepository(files.merging(["one-gate.json": wrong]) { given, _ in given }) {
+      reviewed in
+      try #require(try reviewed.review("range").end == .exited(0))
+      _ = try reviewed.pushed(["port/a.txt": "b\n", "one-gate.json": gate], "The port")
+      let (end, text) = try reviewed.review("range", by: findsNothing)
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("is no JSON, at line "), "\(text)")
       #expect(try reviewed.promptGiven() != nil, "\(text)")
     }
   }

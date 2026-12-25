@@ -6,7 +6,8 @@ let rangeReviewBound = 90 * 60
 /// The end of the prompt of a review of `commit` of `clone` whose copy the reviewer builds in: what it may do there, and
 /// how each point is written, which OneGate reads. The tests are run by the program whose description the commit has, as a
 /// repository that has not moved from the former one is reviewed too.
-func howToReviewInACopy(of commit: String, in clone: String) throws -> String {
+func howToReviewInACopy(of commit: String, in clone: String, closed: ClosedHosts?) throws -> String
+{
   let holding = try Repository(holding: clone)
   let isOfTheFormer = try hasNotMoved { try holding.blob($0, of: commit) != nil }
   let (program, file) =
@@ -16,7 +17,7 @@ func howToReviewInACopy(of commit: String, in clone: String) throws -> String {
     it where you can, and say in it the command and the end of its output, or that you ran none and why. A repository \
     with a \(file) runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and `\(program) test \
     --all` runs every one, which may take longer than you have. You are in a sandbox with the internet and without docker, \
-    keys and the services of this machine: a test that fails for want of those is no fault of what you review.
+    keys and the services of this machine: a test that fails for want of those is no fault of what you review.\(closed.map { "\n\n\($0.told)" } ?? "")
 
     Write each point as a file of its own: /review/found/<n>.md, numbered from 1, its first line `# <one-line \
     title>`, then the sections Where, What is wrong, How checked, Proof. Where names each file the point is about by its \
@@ -32,7 +33,7 @@ func howToReviewInACopy(of commit: String, in clone: String) throws -> String {
 /// (`howToReviewInACopy`). `notReviewed` are the entries that count for the range (`RangeNotReviewed`).
 func rangePrompt(
   own: String, repository: String, in clone: String, range: ReviewRange, form: RangeCopyForm,
-  notReviewed: [PathNotReviewed]
+  notReviewed: [PathNotReviewed], closed: ClosedHosts?
 ) throws -> String {
   let leftOut = leftOutOfAReview.joined(separator: " ")
   let count = "\(range.commits.count) commit\(range.commits.count == 1 ? "" : "s")"
@@ -59,7 +60,7 @@ func rangePrompt(
     The repository is \(repository). Review the range \(range.words) of its default branch, \(count). \(given) The \
     paths that may hold secrets are left out (\(leftOut)).\(standing)
 
-    \(try howToReviewInACopy(of: range.tip, in: clone)) The last line of your answer is `Points raised: <n>`, the \
+    \(try howToReviewInACopy(of: range.tip, in: clone, closed: closed)) The last line of your answer is `Points raised: <n>`, the \
     number of point files you wrote (0 for nothing found).
     """
 }
@@ -201,11 +202,13 @@ func reviewRange(
       return .passedOver
     }
     guard let agent else { return asksForAReviewer() }
+    // one that could not be looked at fails with no reviewer started
+    let closed = notLookedAt == nil ? try closedHosts(of: clone) : nil
     // for a review that is made here alone, as a machine that gives each to a command may have no systemd to ask
     try removeWhatEndedReviewsLeft(home: home, say: say)
     let underReview = RangeUnderReview(
       range: range, clone: clone, repository: repository, reviewer: reviewer, agent: agent,
-      notReviewed: notReviewed.counting, answer: answer)
+      notReviewed: notReviewed.counting, closed: closed, answer: answer)
     let ended: RangeReviewEnd? = try withAReviewsFolder(home: home, say: say) { folder in
       var answered =
         if let notLookedAt {
@@ -378,6 +381,7 @@ private struct RangeUnderReview {
   let agent: Agent
   /// The entries that count for the range.
   let notReviewed: [PathNotReviewed]
+  let closed: ClosedHosts?
   /// The file its answer is kept in.
   let answer: String
 
@@ -406,11 +410,11 @@ private struct RangeUnderReview {
       let prompt = try rangePrompt(
         own: try String(contentsOfFile: agent.rangePrompt, encoding: .utf8),
         repository: repository, in: clone, range: range, form: answered.form,
-        notReviewed: notReviewed)
+        notReviewed: notReviewed, closed: closed)
       reaches(.reviewing)
       let given = try runReviewer(
-        reviewer.name, as: agent, prompt: prompt, shown: shown, mounts: mounts, workdir: workdir,
-        pointsAre: .files,
+        reviewer.name, as: agent, prompt: prompt, shown: shown, closed: closed, mounts: mounts,
+        workdir: workdir, pointsAre: .files,
         bound: bound, home: home, folder: folder, say: say)
       try FileManager.default.createDirectory(
         atPath: folderHolding(answer), withIntermediateDirectories: true)

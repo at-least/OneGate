@@ -99,7 +99,8 @@ struct ReviewSandbox {
   let bound: Int
 
   /// The system's own, read-only: its programs and libraries, and of /etc what a program needs to start, to find a name
-  /// and to trust a certificate. A - is systemd's for one that need not be there.
+  /// and to trust a certificate. A - is systemd's for one that need not be there. One of `mounts` that stands at the place of
+  /// one of these takes it, as /etc/hosts of a repository that closes hosts to its reviews.
   static let system = [
     "/usr", "-/bin", "-/sbin", "-/lib", "-/lib64", "-/etc/alternatives", "-/etc/ca-certificates",
     "-/etc/debian_version", "-/etc/group", "-/etc/hosts", "-/etc/ld.so.cache", "-/etc/ld.so.conf",
@@ -121,6 +122,9 @@ struct ReviewSandbox {
     let withheld =
       Set(ofTheManager + ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"])
       .subtracting(given + ["USER", "LOGNAME", "SHELL"]).sorted()
+    // systemd would take one of two mounts at one place, and say nothing of the other
+    let taken = Set(mounts.map(\.at))
+    let system = Self.system.filter { !taken.contains(String($0.drop { $0 == "-" })) }
     var properties = [
       // of a build's: the largest of a repository's own whole gate needs less
       "MemoryMax=16G", "MemorySwapMax=0", "OOMPolicy=continue",
@@ -129,7 +133,7 @@ struct ReviewSandbox {
       "TemporaryFileSystem=/:ro /dev/shm", "PrivatePIDs=yes", "PrivateIPC=yes",
       "ProtectControlGroups=yes", "PrivateDevices=yes", "BindPaths=/dev/net/tun",
       "UnsetEnvironment=\(withheld.joined(separator: " "))",
-      "BindReadOnlyPaths=\(Self.system.joined(separator: " "))",
+      "BindReadOnlyPaths=\(system.joined(separator: " "))",
     ]
     for mount in mounts {
       for path in [mount.on, mount.at]
@@ -364,14 +368,14 @@ struct ReviewersAnswer {
 }
 
 /// The reviewer run in a sandbox of its own, for `bound` seconds at most, in `folder`, the review's: the `mounts`, the
-/// machine's `shown`, a home with a copy of its sign-in at the home folder's own path, where the machine's tools look for
+/// machine's `shown`, an /etc/hosts of its own where hosts are `closed` to it, and else the machine's, a home with a copy of its sign-in at the home folder's own path, where the machine's tools look for
 /// their own, and a /tmp. What it wrote is kept nowhere where either stream holds the value of a variable it was given. The
 /// two are read from files outside `folder`, of which the reviewer writes what its mounts show; where they cannot be
 /// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names. Where
 /// either is past `reviewersStreamBound` the review failed, and nothing of the two is read or kept.
 func runReviewer(
-  _ reviewer: String, as agent: Agent, prompt: String, shown: [String], mounts: [Mount],
-  workdir: String,
+  _ reviewer: String, as agent: Agent, prompt: String, shown: [String], closed: ClosedHosts?,
+  mounts: [Mount], workdir: String,
   pointsAre place: PointsOfAReview, bound: Int, home: String, folder: String, say: (Line) -> Void
 ) throws -> ReviewersAnswer {
   let reviewersHome = "\(folder)/home"
@@ -393,6 +397,17 @@ func runReviewer(
     try FileManager.default.copyItem(atPath: resolved("\(home)/\(file)"), toPath: try placed(file))
   }
   for mark in agent.marks { try Data().write(to: URL(fileURLWithPath: try placed(mark))) }
+  var ofTheNames: [Mount] = []
+  if let closed {
+    // out of what the reviewer writes, and a mount that systemd has to make: where it cannot, the sandbox does not start
+    let hosts = "\(folder)/hosts"
+    try closed.file.write(to: URL(fileURLWithPath: hosts))
+    ofTheNames.append(Mount(on: hosts, at: "/etc/hosts", readOnly: true))
+    say(
+      .passed(
+        "one-gate review: closed to this review are the hosts \(closed.hosts.joined(separator: ", ")), by "
+          + "\(descriptionFile) of \(closed.readAt)"))
+  }
   let programs = "/review/bin"
   let sandbox = ReviewSandbox(
     unit: try unitOfAReview(), home: home,
@@ -400,7 +415,7 @@ func runReviewer(
       Mount(on: temporary, at: "/tmp", readOnly: false),
       Mount(on: reviewersHome, at: home, readOnly: false),
       Mount(on: resolved(agent.program), at: "\(programs)/\(reviewer)", readOnly: true),
-    ] + mounts + (try shownMounts(shown)),
+    ] + mounts + ofTheNames + (try shownMounts(shown)),
     workdir: workdir, path: "\(programs):\(environmentOfTheGate["PATH"] ?? pathWhereNoneIsSet)",
     variables: agent.environment.keys.sorted(), ofTheManager: try variablesOfTheManager(),
     bound: bound + 60)

@@ -1,0 +1,100 @@
+package import Foundation
+
+/// The hosts that no review of a repository may reach by their names, `"hosts-closed-to-reviews"` of its `one-gate.json`, read
+/// from `text`, that file, alone: whatever else is wrong with it is the gate's to refuse, and holds no review back. Refused
+/// where the text is no JSON or no object, or the list is written wrong, each mistake with its line. None where the file has
+/// no such key.
+package func hostsClosedToReviews(ofTheDescription text: Data) throws(Refused) -> [String] {
+  let whole: JSONWithLines
+  do { whole = try jsonWithLines(text) } catch {
+    throw Refused("\(descriptionFile):\(error.line): \(error.why)")
+  }
+  guard case .object(let members) = whole.value else {
+    throw Refused(
+      "\(descriptionFile):\(whole.line): \(whole.said) stands where the file's object has to")
+  }
+  let key = DescriptionKey.hostsClosedToReviews
+  guard let list = members.first(where: { $0.key == key.rawValue }) else { return [] }
+  var reader = DescriptionReader(files: [])
+  let hosts = reader.hostsClosedToReviews(
+    of: Fields(what: "the file", line: whole.line, members: [key: list.value]))
+  guard reader.refusals.isEmpty else { throw reader.refused }
+  return hosts
+}
+
+extension DescriptionReader {
+  /// The entries of `"hosts-closed-to-reviews"`, each the name of one host as the file /etc/hosts of a sandbox takes it.
+  mutating func hostsClosedToReviews(of file: Fields) -> [String] {
+    let key = DescriptionKey.hostsClosedToReviews
+    var hosts: [String] = []
+    for value in list(key, of: file) ?? [] {
+      guard case .string(let host) = value.value, !host.isEmpty else {
+        refuse(of: key, value, file, wanted: "a list of hosts' names, none empty", within: true)
+        continue
+      }
+      if let wrong = whatIsWrong(ofTheHost: host) {
+        refuse(value.line, "\"\(key.rawValue)\" of \(file.what) names \"\(host)\", \(wrong)")
+      } else if hosts.contains(host) {
+        refuse(
+          value.line, "\"\(key.rawValue)\" of \(file.what) names \"\(host)\" twice: delete one")
+      } else {
+        hosts.append(host)
+      }
+    }
+    return hosts
+  }
+}
+
+/// What is wrong with `written` as the name of one host, with the text to write; nil where it is one.
+private func whatIsWrong(ofTheHost written: String) -> String? {
+  if written.contains("*") {
+    return
+      "and the file by which a review's sandbox finds a host knows no *: write each host that it stands for by its whole name, "
+      + "as \(DescriptionKey.hostsClosedToReviews.example)"
+  }
+  let bare = hostAlone(in: written)
+  if isAnAddress(bare) {
+    return
+      "which is an address, and a request to one asks for no name, so that nothing here would stop it: write the name of the "
+      + "host, or delete the entry"
+  }
+  if bare == "localhost" {
+    return
+      "which is the sandbox itself, where a review's tests start servers of their own: delete the entry"
+  }
+  if isAHostsName(written) { return nil }
+  let kind =
+    "which is not the name of one host alone, in small letters, with no scheme, port or path"
+  return isAHostsName(bare)
+    ? "\(kind): write \"\(bare)\""
+    : "\(kind): write its name as DNS has it, of a-z, 0-9, - and _ with a dot between its parts, as "
+      + DescriptionKey.hostsClosedToReviews.example
+}
+
+/// What of `written`, an address of the web or a host with more about it, is the host, in small letters.
+private func hostAlone(in written: String) -> String {
+  var host = written.lowercased()[...]
+  if let scheme = host.firstRange(of: "://") { host = host[scheme.upperBound...] }
+  host = host.prefix { !"/?#".contains($0) }
+  if let user = host.lastIndex(of: "@") { host = host[host.index(after: user)...] }
+  if host.hasPrefix("[") { return String(host.dropFirst().prefix { $0 != "]" }) }
+  // of more than one colon it is an address of IPv6, which has no port outside its brackets
+  if host.count(where: { $0 == ":" }) == 1 { host = host.prefix { $0 != ":" } }
+  while host.hasSuffix(".") { host = host.dropLast() }
+  return host.trimmingCharacters(in: .whitespaces)
+}
+
+/// Whether a resolver takes `host` for an address and asks for no name: one of IPv6, or one of IPv4 in any form that the
+/// system takes, as 127.1 or 0x7f000001, whose last part is a number.
+private func isAnAddress(_ host: String) -> Bool {
+  if host.contains(":") { return true }
+  return host.split(separator: ".").last?.wholeMatch(of: /[0-9]+|0x[0-9a-f]*/) != nil
+}
+
+/// Whether `host` is a name that DNS can hold, in small letters: parts of 63 letters at the most, 253 in all.
+private func isAHostsName(_ host: String) -> Bool {
+  host.utf8.count <= 253
+    && host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy {
+      $0.utf8.count <= 63 && $0.wholeMatch(of: /[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?/) != nil
+    }
+}

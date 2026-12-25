@@ -30,6 +30,8 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
   case frozen
   case simulatorKeepers = "simulator-keepers"
   case notReviewed = "not-reviewed"
+  /// A wall of the sandbox of `one-gate review` alone, and none of the gate, its checks and its steps, which reach every host.
+  case hostsClosedToReviews = "hosts-closed-to-reviews"
   case parts
 
   case path
@@ -110,7 +112,8 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
 
   var places: Set<DescribedPlace> {
     switch self {
-    case .systems, .lock, .frozen, .simulatorKeepers, .notReviewed, .parts: [.file]
+    case .systems, .lock, .frozen, .simulatorKeepers, .notReviewed, .hostsClosedToReviews, .parts:
+      [.file]
     case .path: [.notReviewed]
     case .part, .checks, .steps: [.part]
     case .check: [.check]
@@ -151,6 +154,7 @@ package enum DescriptionKey: String, CaseIterable, Sendable {
     case .simulatorKeepers: #""simulator-keepers": ["scripts/simulators.sh"]"#
     case .notReviewed:
       #""not-reviewed": [{ "path": "Sources/Renderer/", "why": "the port stands still until the user opens it" }]"#
+    case .hostsClosedToReviews: #""hosts-closed-to-reviews": ["api.example.com"]"#
     case .parts: #""parts": [{ "part": "server", "steps": [ … ] }]"#
     case .path: #""path": "Sources/Renderer/""#
     case .part: #""part": "server""#

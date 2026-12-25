@@ -22,6 +22,8 @@
       try write(["plans/a.md": "# A plan\n\nBuild the kite.\n"], in: checkout)
       try commit("A plan", in: checkout)
       try git(["push", "--quiet", "origin", "main"], in: checkout)
+      // by which a review reads which hosts are closed to it
+      try git(["remote", "set-head", "origin", "main"], in: checkout)
       let commit = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
       let home = "\(folder)/home"
       let tell = "\(home)/tell.sh"

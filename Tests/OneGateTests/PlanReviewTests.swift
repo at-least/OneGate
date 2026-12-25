@@ -211,7 +211,8 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
 
 /// A reviewer is told what makes its answer a failed review.
 @Test func thePromptOfAPlanSaysHowItsPointsAreCounted() {
-  let prompt = planPrompt(own: "Review.", repository: "kite", commit: "a", plans: ["plans/a.md"])
+  let prompt = planPrompt(
+    own: "Review.", repository: "kite", commit: "a", plans: ["plans/a.md"], closed: nil)
   #expect(
     prompt.contains(
       " begin no other line with #s and a number: an answer with more or fewer points than its last line says is a "

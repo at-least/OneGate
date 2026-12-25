@@ -7,6 +7,7 @@ package struct Description: Equatable, Sendable {
   package var frozen: [String: String] = [:]
   package var simulatorKeepers: [String] = []
   package var notReviewed: [PathNotReviewed] = []
+  package var hostsClosedToReviews: [String] = []
   package var parts: [DescribedPart] = []
 }
 
@@ -78,12 +79,7 @@ package func description(reading text: Data, files: [String]) throws(Refused) ->
   }
   var reader = DescriptionReader(files: files)
   let description = reader.description(whole)
-  guard reader.refusals.isEmpty else {
-    throw Refused(
-      reader.refusals.sorted { $0.line < $1.line }.map {
-        "\(descriptionFile):\($0.line): \($0.why)"
-      }.joined(separator: "\n"))
-  }
+  guard reader.refusals.isEmpty else { throw reader.refused }
   return description
 }
 
@@ -107,6 +103,13 @@ struct DescriptionReader {
 
   mutating func refuse(_ line: Int, _ why: String) { refusals.append((line, why)) }
 
+  /// All that it refused, in the order of the lines.
+  var refused: Refused {
+    Refused(
+      refusals.sorted { $0.line < $1.line }.map { "\(descriptionFile):\($0.line): \($0.why)" }
+        .joined(separator: "\n"))
+  }
+
   mutating func description(_ whole: JSONWithLines) -> Description {
     var made = Description()
     guard let fields = fields(of: whole, what: "the file", in: .file) else { return made }
@@ -126,6 +129,7 @@ struct DescriptionReader {
     made.frozen = self.textsByName(.frozen, of: fields) ?? [:]
     made.simulatorKeepers = self.texts(.simulatorKeepers, of: fields) ?? []
     made.notReviewed = self.pathsNotReviewed(of: fields)
+    made.hostsClosedToReviews = self.hostsClosedToReviews(of: fields)
     guard let parts = self.list(.parts, of: fields) else {
       if fields.members[.parts] == nil {
         refuse(

@@ -209,7 +209,8 @@ and which goes with the run ("The temporary folder of a run", below).
   It is given the commit's tree read-only without the paths that may hold secrets or an agent's own rules
   (`leftOutOfAReview`), a copy of the reviewer's sign-in and instructions in a home of its own, and the variables of its
   `environment`, whose values are read from the environment the command is started with. Its network reaches no port
-  that the machine listens on at its loopback address alone. The review's end is appended to the commit's note on
+  that the machine listens on at its loopback address alone, and no host by a name that `"hosts-closed-to-reviews"` of the
+  repository's `one-gate.json` lists (below, with what that does not hold). The review's end is appended to the commit's note on
   origin's `refs/notes/commit-review/<reviewer>`, which the check of plans reads, taking a finished review by any
   reviewer, its points are told to the repository's session by the program the machine's file gives in `tell`, whose exit
   status says whether the session has them (`ToldASession` in Sources/OneGate/ToldASession.swift says which says what),
@@ -293,6 +294,7 @@ is `true` is left out where it is not so.
 | the file | `"frozen": { "server/migrations/0001.sql": "<its SHA-256>" }` |
 | the file | `"simulator-keepers": ["scripts/simulators.sh"]` |
 | the file | `"not-reviewed": [{ "path": "Sources/Renderer/", "why": "the port stands still until the user opens it" }]` |
+| the file | `"hosts-closed-to-reviews": ["api.example.com"]` |
 | the file | `"parts": [{ "part": "server", "steps": [ … ] }]` |
 | an entry of "not-reviewed" | `"path": "Sources/Renderer/"` |
 | a part | `"part": "server"` |
@@ -390,6 +392,28 @@ is `true` is left out where it is not so.
 - `"not-reviewed"` names each path that `one-gate review` asks no reviewer about, as of a part that stands still until
   its owner opens it, and why: a file, a folder with a / behind it, or `./`, the whole repository. A path that names no
   file git lists, one inside another entry's and `one-gate.json` itself, which is always reviewed, are refused.
+- `"hosts-closed-to-reviews"` names each host that no review of the repository may reach, as one of another's that allows few
+  calls: a reviewer proves its points by tests of the repository and by programs of its own, which have the
+  internet. It is a wall of the sandbox that `one-gate review` makes, for every reviewer, of a range, a plan and a part of a
+  path alike, and of nothing else: the gate, its checks and its steps reach each of these hosts. In that sandbox `/etc/hosts` is
+  a file of the review's own: the machine's lines as they are, without the names of these hosts, and after them each host at
+  `0.0.0.0` and at `::`, where nothing answers but what the review itself started. The reviewer is told the hosts, that nothing
+  answers there by intent, that it is to run nothing against them in another way, and to report a point that only such a
+  request could settle as not checked.
+  - It does not hold a request to an address; a program that asks DNS by itself; a third host in between, as a proxy; a host
+    whose name is not listed, one under a listed name too; a review of a repository with no list; and all that is no review, as
+    the gate, a session's work and a call by hand. OneGate makes that sandbox on Linux alone, and refuses to on macOS, so a review made
+    by other means, as on a Mac in a VM, has at the most the words that a reviewer is told, and no wall.
+  - Each entry is the name of one host, in small letters. An address, a port, a scheme, a path, a `*`, `localhost` and an
+    entry given twice are refused with what to write.
+  - The list is read at origin's default branch as it is when the review begins, not at the commit under review, which could
+    take a host out for its own review. A commit of that branch itself that takes one out opens it to every review from then on,
+    that commit's too. While that branch's `one-gate.json` is no JSON, or its list is written wrong, no review
+    of the repository begins: it ends as one for which no reviewer was started, is noted nowhere, as what was to be reviewed
+    has no fault, and is made once the branch is mended. Nor does one begin on a machine whose `/etc/nsswitch.conf` does not
+    ask `files` for hosts first, and end there, as that file would hold nothing (`whyTheHostsFileIsNotAskedFirst` in
+    Sources/OneGate/HostsClosedToReviews.swift). A sandbox that cannot be given the file does not start, and the review is one
+    that failed.
 - A check or a step runs one thing. `"run"` is a program and its words, in the folder `"in"`: a step names in its
   `"reads"` the file that pins the version of a tool it starts, as nobody else knows which that is ("The two runs",
   below). The others know a tool's tests, and refuse a run that passed with fewer than there are:

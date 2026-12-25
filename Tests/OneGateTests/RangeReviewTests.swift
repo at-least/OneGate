@@ -648,7 +648,7 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
         behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
-      form: .history, notReviewed: [])
+      form: .history, notReviewed: [], closed: nil)
     #expect(
       prompt.contains(
         " A repository with a \(program).json runs its tests by `\(program) test --step <part>/<step> --filter <text>`, and "
@@ -666,7 +666,7 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
         behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
-      form: .history, notReviewed: [])
+      form: .history, notReviewed: [], closed: nil)
     #expect(
       prompt.contains(
         " It is pushed as it is, so a made-up key in it (an API key, a token, a private key) is put together from two "
