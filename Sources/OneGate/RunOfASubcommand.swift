@@ -138,6 +138,8 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
   var leftByTheMove: Bool?
   // as they were before one-gate format wrote anything, by the move or by the layout
   var pins: PinsBeforeALayout?
+  // a move that was stopped lays out nothing
+  var hasBegunTheLayout = false
   let status = ending {
     let root = try Repository(holding: folder).root
     guard FileManager.default.changeCurrentDirectoryPath(root) else {
@@ -162,8 +164,11 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     let described = try looking(at: .description) {
       try descriptionOfTheGate(in: root, asked: words)
     }
-    if words == ["format"], pins == nil {
-      pins = try PinsBeforeALayout(in: root, frozen: Set(described.frozen.keys))
+    if words == ["format"] {
+      if pins == nil {
+        pins = try PinsBeforeALayout(in: root, frozen: Set(described.frozen.keys))
+      }
+      hasBegunTheLayout = true
     }
     if words.first == "test" {
       say(.passed("gate: one-gate \(oneGateVersion) runs what \(root)/\(descriptionFile) says"))
@@ -210,7 +215,12 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
   if let leftByTheMove {
     say(
       whatIsNextAfterTheMove(
-        isLaidOut: status == 0, leftAnything: leftByTheMove, arePinsStale: arePinsStale))
+        isFormatPassed: status == 0, leftAnything: leftByTheMove, arePinsStale: arePinsStale))
+  } else if hasBegunTheLayout, !isInterrupted {
+    say(
+      .passed(
+        "gate: one-gate format asks the formatters and the linters of the layout alone, and the rest of the standard was "
+          + "not looked at: \(whatLooksAtTheStandard)"))
   }
   return status == 0 ? ofThePins : status
 }

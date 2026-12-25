@@ -321,7 +321,7 @@ private func root(of folder: String) throws -> String {
     #expect(again.end == .exited(0), "\(again.text.asOneLog)")
     #expect(
       again.text.asOneLog
-        == "gate: the layout changed no file, as every one was laid out as the standard has it already"
+        == "gate: the layout changed no file, as every one was laid out as the standard has it already\n\(lastOfAFormat)"
     )
     #expect(try tree(of: folder) == moved(before).merging(["later.md": "onegate\n"]) { $1 })
   }
@@ -408,7 +408,7 @@ func aMoveThatIsNotLaidOutSaysWhatIsNextAllTheSame(
     #expect(ran.text.asOneLog.contains(said), "\(ran.text.asOneLog)")
     #expect(
       ran.text.asOneLog.hasSuffix(
-        "\ngate: the repository has moved to one-gate, and is not laid out: \(next), then one-gate test, then git add "
+        "\ngate: the repository has moved to one-gate, and one-gate format refused something: \(next), then one-gate test, then git add "
           + "-A and one commit of it all"), "\(ran.text.asOneLog)")
   }
 }

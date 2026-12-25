@@ -32,6 +32,16 @@ func refuseShellOffTheStandard(repository: String, frozen: Set<String>) throws {
   if written.isEmpty { return }
   let shell = try written.filter { try textInUTF8(ofFile: "\(repository)/\($0)") != nil }
   try refuseTogether([
+    { try refuseShellThatGoesOnAfterAFailure(shell, repository: repository) },
+    { try refuseExceptionsInShell(shell, repository: repository) },
+    { try refuseWhatTheLintersOfShellReport(written, repository: repository) },
+  ])
+}
+
+/// What shellcheck and shfmt report of `written`, and each file they are not asked of, as it is no text in UTF-8.
+func refuseWhatTheLintersOfShellReport(_ written: [String], repository: String) throws {
+  let shell = try written.filter { try textInUTF8(ofFile: "\(repository)/\($0)") != nil }
+  try refuseTogether([
     {
       let unread = written.filter { !shell.contains($0) }
       if !unread.isEmpty {
@@ -40,8 +50,6 @@ func refuseShellOffTheStandard(repository: String, frozen: Set<String>) throws {
         )
       }
     },
-    { try refuseShellThatGoesOnAfterAFailure(shell, repository: repository) },
-    { try refuseExceptionsInShell(shell, repository: repository) },
     { try refuseWhatShellcheckReports(shell, repository: repository) },
     {
       if shell.isEmpty { return }

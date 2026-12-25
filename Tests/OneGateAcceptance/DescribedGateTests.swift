@@ -271,7 +271,8 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     )
     #expect(
       try oneGate("format", in: folder).text.asOneLog
-        == "gate: changed during this run, by the layout or by another's save: one-gate.json")
+        == "gate: changed during this run, by the layout or by another's save: one-gate.json\n\(lastOfAFormat)"
+    )
     #expect(try String(contentsOfFile: "\(folder)/one-gate.json", encoding: .utf8) == right)
     #expect(try oneGate("standard", in: folder).end == .exited(0))
     #expect(!FileManager.default.fileExists(atPath: "\(folder)/ran"))
@@ -502,6 +503,7 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
         what was found broken: read each, and reword one that says what holds, as "a bitmap context makes its image" \
         becomes "Core Graphics made no image of a bitmap context"
         gate: changed during this run, by the layout or by another's save: src/a.swift src/b.swift
+        \(lastOfAFormat)
         """)
     let left = try String(contentsOfFile: "\(folder)/src/a.swift", encoding: .utf8)
       .split(separator: "\n", omittingEmptySubsequences: false)
@@ -512,13 +514,13 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
     let again = try oneGate("format", in: folder)
     #expect(
       again.text.asOneLog
-        == "gate: changed during this run, by the layout or by another's save: src/b.swift"
+        == "gate: changed during this run, by the layout or by another's save: src/b.swift\n\(lastOfAFormat)"
     )
   }
 }
 
 /// A repository of `src/a.swift` and `src/b.swift`, each with a stop in lines swift-format would lay out, and a PATH on
-/// which swift-format is `script`.
+/// which swift-format is `script` as it lays them out, and finds nothing as a linter.
 private func withStopsToLayOut<Result>(
   bySwiftFormat script: String,
   _ work: (_ folder: String, _ environment: [String: String]) throws -> Result
@@ -528,7 +530,8 @@ private func withStopsToLayOut<Result>(
     "one-gate.json": describedGate(describedStep("unit", "true")),
   ]) { folder in
     let programs = "\(folder)/../programs"
-    try write(["swift": "#!/bin/sh\n\(script)\n"], in: programs)
+    let asALinter = "case \"$*\" in 'format lint '*) exit ;; esac"
+    try write(["swift": "#!/bin/sh\n\(asALinter)\n\(script)\n"], in: programs)
     try makeExecutable("\(programs)/swift")
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
     return try work(folder, ["PATH": "\(programs):\(path)"])

@@ -162,7 +162,7 @@ struct RunByHand {
   }
 }
 
-private let whatLooksAtTheStandard = "one-gate standard looks at it"
+let whatLooksAtTheStandard = "one-gate standard looks at it"
 
 /// `one-gate passed --here`: 0 where this machine recorded a pass of every part for the files as they are.
 func refuseUnlessPassedHere(

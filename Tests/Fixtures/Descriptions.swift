@@ -83,3 +83,8 @@ public func folderOfOneGate() throws -> String {
 public func onThisMachine(_ environment: [String: String] = [:]) -> [String] {
   environment["ONE_GATE_CONTAINER"] == nil ? ["-u", "ONE_GATE_CONTAINER"] : []
 }
+
+/// The last line of a `one-gate format` in a repository that has moved to one-gate.
+public let lastOfAFormat =
+  "gate: one-gate format asks the formatters and the linters of the layout alone, and the rest of the standard was not "
+  + "looked at: one-gate standard looks at it"

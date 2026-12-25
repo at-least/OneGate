@@ -123,8 +123,12 @@ and which goes with the run ("The temporary folder of a run", below).
   is given copies, or prints what it makes of a file, and OneGate writes a file only where that changed it and it still
   holds what was read, whole or not at all, as a new file put in its place (`writeWhole` in
   Sources/OneGate/FilesWritten.swift says what that changes of it). One saved or taken away meanwhile is left so and
-  refused. One language's refusal leaves the others laid out. A run says at its end, before what it refuses, which files
-  changed during it, by the layout or by another's save. Where a manifest is among them, or the move wrote one, it
+  refused. One language's refusal leaves the others laid out. Once a language is laid out, the linters of its layout look
+  at it as the standard has them do, and what they report that no formatter mends (a rule of swift-format's or of ruff's,
+  a finding of shellcheck's) is said with its place and rule, for you to mend by hand: the run then ends with 1, and what
+  it wrote stays written. Where a language's layout is refused, its linters are not asked, and the run says so. It looks
+  at nothing else of the standard, which its last line says, with the command that does. A run
+  says at its end, before what it refuses, which files changed during it, by the layout or by another's save. Where a manifest is among them, or the move wrote one, it
   then says which `Package.resolved` is stale for that, as SwiftPM goes by one only while it is of the manifest beside
   it, and which was stale before, each with the command that mends it. It runs none of them, as SwiftPM may ask the
   packages' addresses then. One that is killed may leave its new file beside a file, under

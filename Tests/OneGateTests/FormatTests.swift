@@ -10,28 +10,42 @@ import Testing
 /// Runs `one-gate format` in a repository of `files` and a gate's description, with a stand-in for each program that
 /// `standIns` names: OneGate's own tool of that name, by its path under a home of the run's own, or one looked for on the
 /// PATH (`swift`, `java`). Each runs its script, `$repository` the repository. Biome's reports no finding, unless the
-/// script writes one of its own to `$report`. `first` is a command of the shell that starts the run, run before it in the
+/// script writes one of its own to `$report`. A program asked as a linter, once the files are laid out, runs none of its
+/// script: it answers as `asLinters` has it, or that it finds nothing. `first` is a command of the shell that starts the run, run before it in the
 /// repository.
 private func format<Seen>(
-  _ files: [String: String], by standIns: [String: String], first: String? = nil,
-  adding variables: [String: String] = [:],
+  _ files: [String: String], by standIns: [String: String], asLinters: [String: String] = [:],
+  first: String? = nil, adding variables: [String: String] = [:],
   _ look: (_ folder: String, _ ended: (end: End, text: OutputAndErrors)) throws -> Seen
 ) throws -> Seen {
   let gate = ["src/a": "", "one-gate.json": describedGate(describedStep("unit", "true"))]
   return try inRepository(gate.merging(files) { $1 }) { folder in
-    let environment = try standingIn(standIns, for: folder).merging(variables) { $1 }
+    let environment = try standingIn(standIns, asLinters: asLinters, for: folder)
+      .merging(variables) { $1 }
     return try look(
       folder, try oneGate("format", in: folder, environment: environment, first: first))
   }
 }
 
+/// How the words of a run as a linter begin or what they hold, as a pattern of the shell's, and what the program prints
+/// where it finds nothing.
+private let runsAsALinter = [
+  "swift": (words: "'format lint '*", findsNothing: ":"),
+  "biome": (words: "'check --max-diagnostics'*", findsNothing: ":"),
+  "ruff": (words: "*' --ignore-noqa '*|'format --check '*", findsNothing: "echo '[]'"),
+  "shfmt": (words: "'--list '*", findsNothing: ":"),
+]
+
 /// Writes each stand-in, and answers the environment in which they are found.
-private func standingIn(_ standIns: [String: String], for repository: String) throws -> [String:
-  String]
-{
+private func standingIn(
+  _ standIns: [String: String], asLinters: [String: String] = [:], for repository: String
+) throws -> [String: String] {
   let (home, programs) = ("\(repository)/../home", "\(repository)/../programs")
-  let tools = [PinnedTool.biome, .shfmt, .ruff].reduce(into: [:]) { $0[$1.name] = $1 }
+  let tools = [PinnedTool.biome, .shfmt, .ruff, .shellcheck].reduce(into: [:]) { $0[$1.name] = $1 }
   var environment: [String: String] = [:]
+  var standIns = standIns
+  // it reads what shfmt laid out, and under a home of the run's own it would be fetched
+  if standIns["shfmt"] != nil { standIns["shellcheck"] = "echo '{\"comments\": []}'" }
   for (name, script) in standIns {
     var program = "\(programs)/\(name)"
     if let tool = tools[name] {
@@ -47,10 +61,13 @@ private func standingIn(_ standIns: [String: String], for repository: String) th
       echo '{"diagnostics": []}' >"$report"
 
       """
+    let asALinter = runsAsALinter[name].map {
+      "case \"$*\" in \($0.words)) \(asLinters[name] ?? $0.findsNothing); exit ;; esac\n"
+    }
     let text = """
       #!/bin/sh
       repository=\(quotedForTheShell(repository))
-      \(name == PinnedTool.biome.name ? report : "")\(script)
+      \(name == PinnedTool.biome.name ? report : "")\(asALinter ?? "")\(script)
 
       """
     try write([program: text], in: "")
@@ -962,6 +979,75 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
   }
 }
 
+// MARK: what the layout leaves to be mended by hand
+
+/// By the tools themselves: whoever runs `one-gate format` alone would else meet each finding in the whole `one-gate test`.
+@Test(arguments: [
+  (
+    "swift", "func f(a: () -> Void, b: () -> Void) {}\nf(a: { }) { }\n",
+    "func f(a: () -> Void, b: () -> Void) {}\nf(a: {}) {}\n",
+    "src/a.swift:2:1: error: [OnlyOneTrailingClosureArgument]"
+  ),
+  (
+    "py", "def f() -> int:\n    l  = 1\n    return l\n",
+    "def f() -> int:\n    l = 1\n    return l\n",
+    "src/a.py:2: Ambiguous variable name: `l` [E741]"
+  ),
+  (
+    "sh", "#!/bin/sh\nset -eu\necho  $1\n", "#!/bin/sh\nset -eu\necho $1\n",
+    "src/a.sh:3: Double quote to prevent globbing and word splitting. [SC2086]"
+  ),
+])
+func whatNoFormatterMendsIsToldWithItsPlaceAndRuleAndTheFileStaysLaidOut(
+  suffix: String, before: String, laidOut: String, finding: String
+) throws {
+  let file = "src/a.\(suffix)"
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository([file: before, "one-gate.json": gate]) { folder in
+    let ended = try oneGate("format", in: folder)
+    #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+    #expect(ended.text.asOneLog.contains(finding), "\(ended.text.asOneLog)")
+    #expect(ended.text.asOneLog.hasSuffix("\n\(lastOfAFormat)"), "\(ended.text.asOneLog)")
+    #expect(try texts([file], in: folder) == [laidOut])
+  }
+}
+
+/// Each finds nothing of its own to leave once it laid a file out, but where a second run of it would lay the file out
+/// another way, which the standard would refuse.
+@Test(arguments: [
+  (
+    "biome", "css",
+    #"echo '{"diagnostics": [{"category": "format", "message": "", "location": "#
+      + #"{"path": "a.css", "start": {"line": 1}}}]}' >"$report"; exit 1"#,
+    "a.css:1: not laid out as Biome does [format]"
+  ),
+  ("shfmt", "sh", "echo a.sh", "a.sh\nshfmt would change the files above"),
+])
+func aFormatterThatWouldChangeItsOwnLayoutIsTold(
+  program: String, suffix: String, asALinter: String, finding: String
+) throws {
+  let ended = try format(
+    ["a.\(suffix)": "\n"], by: [program: ":"], asLinters: [program: asALinter]
+  ) { $1 }
+  #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+  #expect(ended.text.asOneLog.contains(finding), "\(ended.text.asOneLog)")
+}
+
+/// The linter of a language whose layout is refused would say the same of the same files once more; the others are asked.
+@Test func aLayoutThatIsRefusedLeavesTheLintersOfTheOtherLanguagesAsked() throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository([
+    "src/a.py": "l = 1\n", "src/b.swift": "let b = (\n", "one-gate.json": gate,
+  ]) { folder in
+    let text = try oneGate("format", in: folder).text.asOneLog
+    #expect(text.contains("src/a.py:1: Ambiguous variable name: `l` [E741]"), "\(text)")
+    let says =
+      "gate: not asked what the layout leaves to be mended by hand, as the layout before it was refused: swift-format's "
+      + "linter: run one-gate format again once that is mended\n"
+    #expect(text.contains(says), "\(text)")
+  }
+}
+
 // MARK: what a run did
 
 /// Another may save a file once it is laid out, so a run that passes does not say of the files it names how they are laid
@@ -971,7 +1057,8 @@ func whatAKilledRunLeftIsRemovedAndSaid(ignored: String) throws {
   #expect(ended.end == .exited(0), "\(ended.text.asOneLog)")
   #expect(
     ended.text.asOneLog
-      == "gate: changed during this run, by the layout or by another's save: a.css")
+      == "gate: changed during this run, by the layout or by another's save: a.css\n\(lastOfAFormat)"
+  )
 }
 
 /// The files of the other languages are laid out then, which nothing else of the run says.

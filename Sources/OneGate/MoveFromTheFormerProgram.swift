@@ -165,11 +165,11 @@ private let renamed = [
 /// repository that has moved, and says nothing of it. The commit's command is named, as `git mv` staged the renames alone
 /// and a plain `git commit` would leave out each line that was written. `arePinsStale` says that a `Package.resolved` is
 /// told above with its command (`PinsBeforeALayout`).
-func whatIsNextAfterTheMove(isLaidOut: Bool, leftAnything: Bool, arePinsStale: Bool) -> Line {
+func whatIsNextAfterTheMove(isFormatPassed: Bool, leftAnything: Bool, arePinsStale: Bool) -> Line {
   let left = "what is left above where it is to say one-gate"
   let last = "one-gate test, then git add -A and one commit of it all"
   let ofThePins = "the command above of each Package.resolved"
-  if isLaidOut {
+  if isFormatPassed {
     let mends =
       (leftAnything ? ["mend \(left)"] : []) + (arePinsStale ? ["run \(ofThePins)"] : [])
     return .passed(
@@ -179,7 +179,7 @@ func whatIsNextAfterTheMove(isLaidOut: Bool, leftAnything: Bool, arePinsStale: B
           : ": \(mends.joined(separator: ", ")), then run \(last)"))
   }
   return .failed(
-    "gate: the repository has moved to one-gate, and is not laid out: mend what is said above"
+    "gate: the repository has moved to one-gate, and one-gate format refused something: mend what is said above"
       + (leftAnything ? ", and \(left)" : arePinsStale ? "" : " (nothing was left)")
       // the layout that is still to come may write the manifest once more
       + ", run one-gate format again, then " + (arePinsStale ? "\(ofThePins), then " : "") + last)

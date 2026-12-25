@@ -64,16 +64,7 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
             + "not read, so no other file names one: move what is used to another file")
       }
     },
-    {
-      let findings = try withCopies(of: all, in: repository, for: "Biome") { copies, _ in
-        try findingsOfBiome(in: all, copies: copies, words: ["check", "--max-diagnostics=none"])
-      }
-      if !findings.isEmpty {
-        throw Refused(
-          "\(findings.map(\.said).joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
-        )
-      }
-    },
+    { try refuseWhatBiomeReports(all, repository: repository) },
     {
       try installPackages(for: all, repository: repository)
       try refuseTogether([
@@ -100,6 +91,17 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
       ])
     },
   ])
+}
+
+func refuseWhatBiomeReports(_ files: [String], repository: String) throws {
+  let findings = try withCopies(of: files, in: repository, for: "Biome") { copies, _ in
+    try findingsOfBiome(in: files, copies: copies, words: ["check", "--max-diagnostics=none"])
+  }
+  if !findings.isEmpty {
+    throw Refused(
+      "\(findings.map(\.said).joined(separator: "\n"))\none-gate format rewrites the layout and sorts the imports"
+    )
+  }
 }
 
 /// Each finding as `file:line: message [rule]` with what mends it on a line of its own.

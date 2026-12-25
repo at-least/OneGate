@@ -660,9 +660,15 @@ private func refuseXcodeProjectsOffTheStandard(repository: String, frozen: Set<S
 /// `one-gate format`: what is written by hand laid out as the standard has it, Swift by swift-format, Kotlin by ktfmt,
 /// TypeScript, JavaScript and CSS by Biome, Python by ruff and shell by shfmt; before that, a Swift stop that prints no
 /// message in a release build is written as one that does (`withStopsThatSayWhy`).
+/// Then the linters of each language's layout look at it by the functions `refuseWhatIsNotTheStandard` calls, and what they
+/// report, which no formatter mends, is refused: the files stay as they were written. ktfmt has no more to report, as its
+/// layout ends with a pass that changed nothing, which is the standard's look, or is refused. The rest of the standard, as
+/// the tools that read types and the rules on syntax, is not looked at.
+///
 /// Answers the files that changed, as their bytes before and after tell; `say` is told of each stop it wrote, as that
 /// changes the code and not its layout alone, and once of what to do with them. A run that ends in an error tells `say`
-/// of the files that changed before it throws, as one language's error leaves the others laid out.
+/// of the files that changed before it throws, as one language's error leaves the others laid out, and of the linters that
+/// did not look, as the layout before them was refused.
 package func rewriteToTheStandard(
   repository: String, frozen: Set<String> = [], say: @escaping (Line) -> Void = { _ in }
 ) throws -> [String] {
@@ -681,11 +687,27 @@ package func rewriteToTheStandard(
   func changed() -> [String] {
     all.filter { before[$0] != held($0) } + (describedAnew ? [descriptionFile] : [])
   }
+  var notAsked: [String] = []
+  /// A layout that was refused is told by its formatter, whose linter would say the same of the same files once more.
+  func layingOut(
+    _ files: [String], _ layOut: () throws -> Void, thenAsking linters: String,
+    _ look: () throws -> Void
+  ) throws {
+    if files.isEmpty { return }
+    do { try layOut() } catch {
+      notAsked.append(linters)
+      throw error
+    }
+    try look()
+  }
   // a file one tool cannot parse leaves the other languages laid out
   do {
     try refuseTogether([
       {
-        if !swift.isEmpty { try layOutSwift(swift, repository: repository, say: say) }
+        try layingOut(
+          swift, { try layOutSwift(swift, repository: repository, say: say) },
+          thenAsking: "swift-format's linter",
+          { try refuseWhatSwiftFormatReports(swift, repository: repository) })
       },
       {
         if !kotlin.isEmpty {
@@ -695,14 +717,33 @@ package func rewriteToTheStandard(
           }
         }
       },
-      { try layOut(web, repository: repository) },
-      { try layOutPython(python, repository: repository) },
-      { try layOutShell(shell, repository: repository) },
+      {
+        try layingOut(
+          web, { try layOut(web, repository: repository) }, thenAsking: "Biome's check",
+          { try refuseWhatBiomeReports(web, repository: repository) })
+      },
+      {
+        try layingOut(
+          python, { try layOutPython(python, repository: repository) }, thenAsking: "ruff's linter",
+          { try refuseWhatRuffReports(python, repository: repository) })
+      },
+      {
+        try layingOut(
+          shell, { try layOutShell(shell, repository: repository) },
+          thenAsking: "shfmt's list and shellcheck",
+          { try refuseWhatTheLintersOfShellReport(shell, repository: repository) })
+      },
       { describedAnew = try layOutTheDescription(repository: repository) },
     ])
   } catch {
     let files = changed()
     if !files.isEmpty { say(.passed(whatChanged(files))) }
+    if !notAsked.isEmpty, !isInterrupted {
+      say(
+        .passed(
+          "gate: not asked what the layout leaves to be mended by hand, as the layout before it was refused: "
+            + "\(notAsked.joined(separator: ", ")): run one-gate format again once that is mended"))
+    }
     throw error
   }
   return changed()

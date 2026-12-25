@@ -121,7 +121,7 @@ private let program = #"""
   if n == 9 {
     precondition(false, "whatever")
   }
-  [n].map { m in precondition({ m != 10 }(), "in a closure") }.forEach { _ in }
+  _ = [n].map { m in precondition({ m != 10 }(), "in a closure") }
   _ = value(n == 11 ? 11 : 0)
   if n == 12 { Swift.preconditionFailure("of the library") }
   if n == 13 { fatalError("as before") }
@@ -189,7 +189,7 @@ private let programWritten = #"""
   if n == 9 {
     fatalError("whatever")
   }
-  [n].map { m in guard ({ m != 10 }()) else { fatalError("in a closure") } }.forEach { _ in }
+  _ = [n].map { m in guard ({ m != 10 }()) else { fatalError("in a closure") } }
   _ = value(n == 11 ? 11 : 0)
   if n == 12 { Swift.fatalError("of the library") }
   if n == 13 { fatalError("as before") }
@@ -305,18 +305,23 @@ func aStopWithStatementsAfterItIsLeftToItsWriter(text: String) {
     })
 }
 
-/// The lines `one-gate format` says for the stops of `files`, and each file as it leaves it.
-private func saidOfStops(in files: [String: String]) throws -> (
-  lines: [String], left: [String: String]
-) {
+/// The lines `one-gate format` says for the stops of `files`, and each file as it leaves it: with a finding of `rule`,
+/// where one is given, which swift-format leaves to be mended by hand.
+private func saidOfStops(
+  in files: [String: String], leavingAFindingOf rule: String? = nil
+) throws -> (lines: [String], left: [String: String]) {
   try inRepository(files) { folder in
     var said: [String] = []
-    _ = try rewriteToTheStandard(repository: folder) { line in
-      guard case .passed(let text) = line else {
-        Issue.record("wanted no line of a failure, found \(line)")
-        return
+    do {
+      _ = try rewriteToTheStandard(repository: folder) { line in
+        guard case .passed(let text) = line else {
+          Issue.record("wanted no line of a failure, found \(line)")
+          return
+        }
+        said.append(text)
       }
-      said.append(text)
+    } catch let refused as Refused {
+      guard let rule, refused.description.contains("error: [\(rule)]") else { throw refused }
     }
     return (
       said,
@@ -397,9 +402,9 @@ private func place(_ place: String, _ message: String) -> String {
     }
 
     """#
-  let said = try saidOfStops(in: ["a.swift": source])
+  let said = try saidOfStops(in: ["a.swift": source], leavingAFindingOf: "NoBlockComments")
   #expect(
-    said.lines.dropLast() == [
+    said.lines.prefix(5) == [
       place("a.swift:2", #""of \(n)""#), place("a.swift:3", #""a" + why"#),
       place("a.swift:4", "String(describing: n)"), place("a.swift:5", "why"),
       place("a.swift:9", "\"\"\"\n    of two lines,\n      \\(n)\n    \"\"\""),
@@ -441,6 +446,10 @@ private func place(_ place: String, _ message: String) -> String {
   #expect(said.contains("the stop whose message is \"x\""), "\(said)")
 }
 
+private let swiftFormatsLinterIsNotAsked = Line.passed(
+  "gate: not asked what the layout leaves to be mended by hand, as the layout before it was refused: swift-format's "
+    + "linter: run one-gate format again once that is mended")
+
 /// The files before and after it are written and named, and it is whole and as it was.
 @Test func aFileThatCannotBeWrittenLeavesNoStopWrittenAndNotNamed() throws {
   let source = "precondition(a, \"x\")\n"
@@ -454,11 +463,12 @@ private func place(_ place: String, _ message: String) -> String {
     }
     let written = ["a/a.swift:1", "c/c.swift:1"].map { Line.passed(place($0, "\"x\"")) }
     #expect(Array(said.prefix(2)) == written)
-    #expect(said.count == 4)
     #expect(
-      said.last
-        == .passed(
-          "gate: changed during this run, by the layout or by another's save: a/a.swift c/c.swift"))
+      said.dropFirst(3) == [
+        .passed(
+          "gate: changed during this run, by the layout or by another's save: a/a.swift c/c.swift"),
+        swiftFormatsLinterIsNotAsked,
+      ])
     let description = try #require(refused?.description)
     #expect(
       description.hasPrefix("b/b.swift cannot be written: Permission denied: "), "\(description)")
@@ -497,7 +507,7 @@ private func place(_ place: String, _ message: String) -> String {
       "\na.swift: left as before, not laid out and with no precondition or preconditionFailure written, "
     #expect(refused?.description.contains("b.swift:") == true, "\(refused?.description ?? "")")
     #expect(refused?.description.contains(left) == true, "\(refused?.description ?? "")")
-    #expect(said == [])
+    #expect(said == [swiftFormatsLinterIsNotAsked])
     let after = try String(contentsOfFile: "\(folder)/a.swift", encoding: .utf8)
     #expect(after == source)
   }
