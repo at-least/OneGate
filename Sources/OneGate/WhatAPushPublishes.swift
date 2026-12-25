@@ -219,6 +219,9 @@ struct LookAtWhatIsPublished {
               "-c", "core.looseCompression=0", "-c", "pack.compression=0",
               // a line's end that a checkout would not give back is the commit's to refuse
               "-c", "core.safecrlf=false", "--literal-pathspecs", "add",
+              // a file outside a sparse checkout's cone that is on the disk is changed, new or in conflict as any other,
+              // and git passes one over that is to be updated without a word, while one that is not there is not deleted
+              "--sparse",
             ] + words, index: index), in: repository, environment: environment)
       }
       try add(["--update"])

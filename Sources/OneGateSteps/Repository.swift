@@ -21,7 +21,8 @@ package struct Repository {
     try inFolder { scratch in
       let index = "\(scratch)/index"
       try copyTheIndex(of: root, to: index)
-      // every file git can add is added, so the tree is written of the rest
+      // every file git can add is added, so the tree is written of the rest; one outside a sparse checkout's cone that is
+      // on the disk too, whose change git passes over without a word else
       let (end, said) = try attempt(
         git(
           ["-c", "advice.addEmbeddedRepo=false", "add", "--all", "--ignore-errors"], index: index),

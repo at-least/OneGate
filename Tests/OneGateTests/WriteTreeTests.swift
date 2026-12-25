@@ -16,6 +16,21 @@ import Testing
   #expect(id.count == 40)
 }
 
+/// A file outside a sparse checkout's cone that is on the disk is of the tree as it stands there, so no pass is noted of
+/// files that were not those tested. One that is not on the disk makes the tree one that is not trusted.
+@Test func theTreeHoldsWhatIsOnTheDiskOutsideASparseCheckoutsCone() throws {
+  try inRepository(["in/a": "1", "out/b": "1"]) { folder in
+    let repository = try Repository(holding: folder)
+    try git(["sparse-checkout", "set", "--cone", "in"], in: folder)
+    #expect(try repository.writeTree().untrustedBecause?.description.contains("out/b") == true)
+    try write(["out/b": "2", "out/c": "3"], in: folder)
+    let (id, untrusted) = try repository.writeTree()
+    #expect(untrusted == nil)
+    #expect(try gitAnswer(["show", "\(id):out/b"], in: folder) == "2")
+    #expect(try gitAnswer(["show", "\(id):out/c"], in: folder) == "3")
+  }
+}
+
 /// One that git lists and the checkout lacks is none of the files. One in a folder that this user may not look into is there,
 /// so the list is refused and is not one without it, by which a step that reads it would be skipped.
 @Test func aFileThatIsThereAndIsNotReadIsNotLeftOutOfTheRepositorysFiles() throws {

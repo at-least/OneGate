@@ -723,6 +723,45 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
   }
 }
 
+/// In a sparse checkout what is on the disk outside its cone is read as what is inside: a file git tracks, one it does not
+/// track, and one that a merge left in conflict. One that is not on the disk is as it was committed, and no deleted one.
+@Test func whatIsOnTheDiskOutsideASparseCheckoutsConeIsRead() throws {
+  let files = ["in/a.md": "a\n", "out/tracked.md": "a\n", "out/absent.md": "a\n"]
+  try inAClone(files) { folder in
+    try git(["checkout", "--quiet", "-b", "other"], in: folder)
+    try write(["out/tracked.md": "theirs\n"], in: folder)
+    try commit("Theirs", in: folder)
+    try git(["update-ref", "refs/remotes/origin/other", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try write(["out/tracked.md": "ours\n"], in: folder)
+    try commit("Ours", in: folder)
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try git(["sparse-checkout", "set", "--cone", "in"], in: folder)
+    #expect(!FileManager.default.fileExists(atPath: "\(folder)/out/absent.md"))
+    #expect(try looked(in: folder).refused == nil, "nothing changed")
+
+    try write(["out/untracked.md": "a\n"], in: folder)
+    #expect(try looked(in: folder).refused == nil, "an untracked file that holds no key")
+    let key = "\(anthropic.whole)\n"
+    try write(["out/untracked.md": key, "out/tracked.md": key], in: folder)
+    let refused = try #require(try looked(in: folder).refused)
+    #expect(refused.contains("out/tracked.md:1, not committed: an Anthropic key\n"), "\(refused)")
+    #expect(refused.contains("out/untracked.md:1, not committed: an Anthropic key\n"), "\(refused)")
+    #expect(!refused.contains("absent"), "\(refused)")
+
+    try FileManager.default.removeItem(atPath: "\(folder)/out")
+    try git(["checkout", "--quiet", "HEAD", "--", "."], in: folder)
+    #expect(throws: (any Error).self, "it ends in a conflict") {
+      try git(["merge", "--quiet", "--no-edit", "other"], in: folder)
+    }
+    #expect(try gitAnswer(["ls-files", "--unmerged"], in: folder).contains("out/tracked.md"))
+    #expect(try looked(in: folder).refused == nil, "a conflict of lines that origin holds")
+    try write(["out/tracked.md": key], in: folder)
+    let inConflict = try #require(try looked(in: folder).refused)
+    #expect(inConflict.contains("out/tracked.md:1, not committed: an Anthropic key\n"))
+  }
+}
+
 /// The .gitattributes that a commit holds says which of that commit's files are binary, and no other commit's does: not one
 /// before it, one behind it, or that of the files checked out. A commit's own goes on to decide, and how many files it
 /// makes binary is told. A link is none, as git reads no attributes through one.
