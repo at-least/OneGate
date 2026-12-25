@@ -4,21 +4,46 @@ import Foundation
 /// template's, and the variables that keep the user's and the machine's config and attributes out too (`noConfigOfTheUser`):
 /// what git writes from it is each file as committed, but for a line's end, an encoding or an $Id$ that the commit's own
 /// .gitattributes asks for in a checkout. A clone's config may name programs git runs on a file as it writes it (a filter's
-/// smudge, a diff's textconv), and where `git-crypt unlock` was run those give a secret in plain text.
+/// smudge, a diff's textconv), and where `git-crypt unlock` was run those give a secret in plain text. It asks nobody for an
+/// object that a partial clone lacks.
 func withCommittedBytes<Made>(
   of clone: String, _ work: (_ repository: String, _ environment: [String: String]) throws -> Made
 ) throws -> Made {
-  let common = try answer(
-    git(["rev-parse", "--path-format=absolute", "--git-common-dir"]), in: clone)
-  return try inFolder { folder in
+  try inFolder { folder in
     let borrowed = "\(folder)/borrowed"
-    _ = try answer(
-      gitThatMakesARepository(.initialized, [borrowed]),
-      environment: .ofThisProcess(adding: noConfigOfTheUser))
-    try Data("\(common)/objects\n".utf8).write(
-      to: URL(fileURLWithPath: "\(borrowed)/.git/objects/info/alternates"))
+    try makeARepository(borrowed, borrowingTheObjectsOf: clone)
     return try work(borrowed, noConfigOfTheUser)
   }
+}
+
+/// The repository of `withCommittedBytes`, made at `folder`, which is not there yet. Its ids are of the clone's kind, as it
+/// reads no object of another. Of a shallow clone it has the list of the commits whose parents the clone lacks, without
+/// which git reads none of those commits; that list hides nothing, as each of them is then one that adds all it holds.
+func makeARepository(_ folder: String, borrowingTheObjectsOf clone: String) throws {
+  let places = try answer(
+    git([
+      "rev-parse", "--path-format=absolute", "--git-path", "objects", "--git-path", "shallow",
+    ]), in: clone
+  ).split(separator: "\n").map(String.init)
+  guard places.count == 2 else {
+    throw Refused(
+      "the objects of \(clone) cannot be borrowed, as the path of its git folder holds a line's end: move the clone to "
+        + "another folder")
+  }
+  _ = try answer(
+    gitThatMakesARepository(
+      .initialized, ["--object-format=\(try kindOfIds(in: clone))", folder]),
+    environment: .ofThisProcess(adding: noConfigOfTheUser))
+  try Data("\(places[0])\n".utf8).write(
+    to: URL(fileURLWithPath: "\(folder)/.git/objects/info/alternates"))
+  if FileManager.default.fileExists(atPath: places[1]) {
+    try FileManager.default.copyItem(atPath: places[1], toPath: "\(folder)/.git/shallow")
+  }
+}
+
+/// What the ids of a repository are made by, sha1 or sha256, as git's --object-format takes it.
+func kindOfIds(in repository: String) throws -> String {
+  try answer(git(["rev-parse", "--show-object-format"]), in: repository)
 }
 
 /// git's variables by which nothing of the user's or the machine's changes what it writes: neither's config is read, nor a

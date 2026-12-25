@@ -1928,8 +1928,9 @@ while read -r _ commit _; do
   if [ "$commit" != "$none" ]; then pushed+=("$commit"); fi
 done
 if [ ${#pushed[@]} -eq 0 ]; then exit 0; fi
-# a command of its own, so that its failure ends the hook
-commits=$(git rev-list "${pushed[@]}" --not --remotes="$1")
+# a command of its own, so that its failure ends the hook; by the parents that each commit names, as a push sends them, and
+# not those that git replace or .git/info/grafts gives it in this clone, which may leave a commit out
+commits=$(GIT_GRAFT_FILE=/dev/null/no-grafts git --no-replace-objects rev-list "${pushed[@]}" --not --remotes="$1")
 # the remote has each commit already
 if [ -z "$commits" ]; then exit 0; fi
 printf '%s\n' "$commits" | one-gate private-names --commit --stdin
@@ -1950,20 +1951,22 @@ machines keeps as an artifact.
 A file that a commit's own `.gitattributes` gives to git-crypt, by the filter `git-crypt` or `git-crypt-<key>`, and that
 stands in the commit in plaintext, as one committed where git-crypt was not unlocked, is refused by its path, before any
 name too, with how it is mended (`filesOfGitCrypt` in Sources/OneGate/PlaintextOfGitCrypt.swift says of which files that
-is asked); it needs git 2.40 or later in a repository whose `.gitattributes` names git-crypt. What is not committed yet
-is not asked, as an unlocked checkout holds its secrets in plaintext.
+is asked). What is not committed yet is not asked, as an unlocked checkout holds its secrets in plaintext.
 
 `one-gate test` reads what a push would publish: a line that origin holds already is not read. It reads the commits as
 `--commit` reads several, in one pass. `--commit <commit>` reads all that a commit adds, whether origin holds the commit
 or not, and says of a key in one that origin holds that it is revoked with its maker, as no rewording of the commit
 takes it back. Both read a file that git encrypts by a filter as git publishes it, encrypted, and of a file that git
-takes for binary its path alone: the line that says that nothing was found tells how many such files there were, or past
-`mostBinaryFilesKept` in Sources/OneGate/WhatAPushPublishes.swift that there were at least so many. A line, a file and a
-commit may be of any length, as what is read is not kept: of what begins as a key does, `mostHeldOfAKey` bytes are held
-(Sources/OneGateSteps/KeysOfServices.swift). A private key that has not ended by then is refused by its first line and
-body, and any other by its place and what it begins as, so none passes for its length. A known limit: a private key is
-known by its first line (`-----BEGIN …`) with the body after it, so a commit that adds a body alone, under a first line
-that origin holds already, passes.
+takes for binary its path alone. Which files those are is the repository's own word alone: a file's bytes, and the
+`.gitattributes` that the commit holds, or that is about to be committed. No setting of the user's, the machine's or the
+clone's makes a file binary there, nor an attributes file of theirs or the clone's `.git/info/attributes`, and no
+`.git/info/grafts` gives a commit other parents; it needs git 2.41 or later. The line that says that nothing was found
+tells how many such files there were, or past `mostBinaryFilesKept` in Sources/OneGate/WhatAPushPublishes.swift that
+there were at least so many. A line, a file and a commit may be of any length, as what is read is not kept: of what
+begins as a key does, `mostHeldOfAKey` bytes are held (Sources/OneGateSteps/KeysOfServices.swift). A private key that
+has not ended by then is refused by its first line and body, and any other by its place and what it begins as, so none
+passes for its length. A known limit: a private key is known by its first line (`-----BEGIN …`) with the body after it,
+so a commit that adds a body alone, under a first line that origin holds already, passes.
 
 A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `one-gate
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to

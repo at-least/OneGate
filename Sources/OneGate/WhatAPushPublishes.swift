@@ -92,15 +92,24 @@ enum PlaceOfAFind {
 /// it adds, then the lines it adds, a merge's to every parent, and the same of what is not committed. All of it is read as
 /// git prints it and nothing of it is kept but the first places of what is found (`mostPlacesKept`), so that memory
 /// follows neither a file's size nor a commit's, nor how much is found in it: held is what may still be of a key (`KeysInAText`) and the word a line stands in (`NamesInALine`), and of
-/// each commit its id. The lines added to one file are looked at for keys as one text, as the body of a private key
+/// each commit its id and its tree's, and of the .gitattributes files of each tree that has others than the one before it
+/// the paths and ids. The lines added to one file are looked at for keys as one text, as the body of a private key
 /// stands on the line after its first.
+///
+/// What a commit adds, and which of its files are text, is the repository's own word alone: each file's bytes, and the
+/// .gitattributes that the commit holds. So git prints it in a repository that borrows the objects of this one and has none
+/// of its config, its info/attributes and its info/grafts, nor any setting of the user's or the machine's
+/// (`withCommittedBytes`), and is told which tree to take the attributes from, as it reads those of the files checked out
+/// else, whatever commit it prints.
 struct LookAtWhatIsPublished {
   private let repository: String
   private let names: Set<String>
   /// Whether a name in a commit's message is told at each of its lines, and once for the message else.
   private let tellsLinesOfAMessage: Bool
-  /// Of the commits read, by their place among them: those in which something was found, or a binary file.
-  private var ofCommits: [Int: FoundToBePublished] = [:]
+  /// Each commit read, in the order they were given.
+  private var commitsRead: [String] = []
+  /// Of the commits read, by their id: those in which something was found, or a binary file.
+  private var ofCommits: [String: FoundToBePublished] = [:]
   private var notCommitted = FoundToBePublished(commit: nil)
   /// How many binary files are kept, of all commits.
   private var binaryKept = 0
@@ -112,53 +121,107 @@ struct LookAtWhatIsPublished {
 
   /// Of each commit that has something to tell, in the order they were given, and of what is not committed last.
   var found: [FoundToBePublished] {
-    ofCommits.sorted { $0.key < $1.key }.map(\.value) + [notCommitted]
+    commitsRead.compactMap { ofCommits[$0] } + [notCommitted]
   }
 
-  /// What the commits publish, each given by its whole id and once: by three programs of git's, however many they are.
+  /// What the commits publish, each given by its whole id and once: by as many programs of git's however many they are, but
+  /// for one more for each other set of .gitattributes that they hold (`eachSetOfAttributes`).
   mutating func read(commits: [String]) throws {
     if commits.isEmpty { return }
-    try inFolder { scratch in
-      let given = "\(scratch)/commits"
-      try Data(commits.map { "\($0)\n" }.joined().utf8).write(to: URL(fileURLWithPath: given))
-      let messages = git(eachCommitWords + ["--format=%H %h%x00%B%x00"])
-      try reading(whatIsPrintedBy: messages, in: repository, reading: given) {
-        try read(messages: &$0, of: commits)
-      }
-      // a path never begins with a slash
-      let paths = git(eachCommitWords + ["--format=/%H %h"] + addedPathsWords + mergeWords)
-      try reading(whatIsPrintedBy: paths, in: repository, reading: given) {
-        try read(paths: &$0, of: commits)
-      }
-      let patches = git(
-        eachCommitWords + ["--format=\(beginningOfACommit)%H %h"] + patchWords + mergeWords)
-      try reading(whatIsPrintedBy: patches, in: repository, reading: given) {
-        try read(patch: &$0, of: commits)
+    commitsRead += commits
+    try withCommittedBytes(of: repository) { borrowed, environment in
+      try inFolder { scratch in
+        let (all, some) = ("\(scratch)/commits", "\(scratch)/some")
+        func list(_ commits: [String], in file: String) throws {
+          try Data(commits.map { "\($0)\n" }.joined().utf8).write(to: URL(fileURLWithPath: file))
+        }
+        func reading(
+          _ words: [String], of given: String, _ read: (inout BytesRead) throws -> Void
+        ) throws {
+          try OneGate.reading(
+            whatIsPrintedBy: git(words), in: borrowed,
+            environment: .ofThisProcess(adding: environment), reading: given, read)
+        }
+        try list(commits, in: all)
+        var trees: [String] = []
+        try reading(eachCommitWords + ["--format=%T %H %h%x00%B%x00"], of: all) {
+          trees = try read(messages: &$0, of: commits)
+        }
+        let patches =
+          eachCommitWords + ["--format=\(beginningOfACommit)%H %h"] + patchWords + mergeWords
+        let held = try attributesHeld(by: trees, in: repository)
+        try bringWhatAPartialCloneLacks(attributes: held, printedBy: patches, reading: all)
+        // a path never begins with a slash
+        let paths = eachCommitWords + ["--format=/%H %h"] + addedPathsWords + mergeWords
+        try reading(paths, of: all) { try read(paths: &$0, of: commits) }
+        for (attributes, places) in eachSetOfAttributes(of: trees, holding: held) {
+          let source = try attributes.source(
+            of: trees[places[0]], in: repository, writingInto: "\(borrowed)/.git/objects")
+          let these = places.map { commits[$0] }
+          try list(these, in: some)
+          try toldOfAnOlderGit {
+            try reading([takingAttributes(from: source)] + patches, of: some) {
+              try read(patch: &$0, of: these)
+            }
+          }
+        }
       }
     }
   }
 
-  /// What is not committed, held against `head`: of the files git tracks, then of those it does not track yet.
+  /// What is not committed, held against `head`: of the files git tracks and of those it does not track yet. It is read as
+  /// a commit of all of it would be, by the tree that this would have (`treeOfWhatIsNotCommitted`), so a file is text or
+  /// binary by the .gitattributes that are about to be committed: one that git ignores is none of them.
   mutating func readWhatIsNotCommitted(since head: String) throws {
-    let paths = git(["diff"] + addedPathsWords + [head])
-    try reading(whatIsPrintedBy: paths, in: repository) {
-      while let path = try $0.part(endedBy: 0) { read(path: path, of: nil) }
+    try withCommittedBytes(of: repository) { borrowed, environment in
+      let objects = "\(borrowed)/.git/objects"
+      let before = try answer(git(["rev-parse", "\(head)^{tree}"]), in: repository)
+      let now = try treeOfWhatIsNotCommitted(writingInto: objects)
+      if now == before { return }
+      func reading(_ words: [String], _ read: (inout BytesRead) throws -> Void) throws {
+        try OneGate.reading(
+          whatIsPrintedBy: git(words + [before, now]), in: borrowed,
+          environment: .ofThisProcess(adding: environment), read)
+      }
+      let held = try attributesHeld(by: [now], in: borrowed)
+      let patch = ["diff"] + patchWords
+      try bringWhatAPartialCloneLacks(
+        attributes: held, printedBy: patch + [before, now], knowing: objects)
+      try reading(["diff"] + addedPathsWords) {
+        while let path = try $0.part(endedBy: 0) { read(path: path, of: nil) }
+      }
+      let source = try (held[now] ?? AttributesHeld()).source(
+        of: now, in: repository, writingInto: objects)
+      try toldOfAnOlderGit {
+        try reading([takingAttributes(from: source)] + patch) { try read(patch: &$0, of: []) }
+      }
     }
-    let patch = git(["diff"] + patchWords + [head])
-    try reading(whatIsPrintedBy: patch, in: repository) { try read(patch: &$0, of: []) }
-    try readWhatIsUntracked()
   }
 
-  /// What a push would publish of the files git does not track yet: each one's path, and the lines a patch gives of
-  /// them, read as a commit's are. git itself shows them, as new files of a scratch index of their own (`git add
-  /// --intent-to-add`), so each is text or binary by `gitJudgesWhatIsText`, read through its attributes
-  /// (working-tree-encoding) as git would commit it, and found by its path's bytes, which may be no UTF-8. A folder git
-  /// lists with a / at its end is a repository of its own, whose path alone is read: git adds none that has no commit.
-  /// A file removed between git's listing and its adding (an editor's swap file) ends the check with git's error naming
-  /// it, and the check is run again.
-  private mutating func readWhatIsUntracked() throws {
+  /// The tree that a commit of all that is not committed would have, of the files git tracks and of those it does not track
+  /// yet, written into the folder `objects` where the repository does not hold it. The repository's own git makes it, by an
+  /// index of its own, with the user's settings and the clone's, as those are what the commit would be made by: a file that
+  /// a filter encrypts is held encrypted, and one of another encoding (working-tree-encoding) as git would commit it. An
+  /// untracked file is found by its path's bytes, which may be no UTF-8.
+  /// A folder git lists with a / at its end is a repository of its own, whose path alone is read, here: git adds none that
+  /// has no commit. A file removed between git's listing and its adding (an editor's swap file) ends the check with git's
+  /// error naming it, and the check is run again.
+  private mutating func treeOfWhatIsNotCommitted(writingInto objects: String) throws -> String {
     try inFolder { scratch in
       let (pathspecs, index) = ("\(scratch)/pathspecs", "\(scratch)/index")
+      try copyTheIndex(of: repository, to: index)
+      let environment = ProgramEnvironment.ofThisProcess(adding: ["GIT_OBJECT_DIRECTORY": objects])
+      func add(_ words: [String]) throws {
+        _ = try answer(
+          git(
+            [
+              // they are deleted once they are read, so none is made small
+              "-c", "core.looseCompression=0", "-c", "pack.compression=0",
+              // a line's end that a checkout would not give back is the commit's to refuse
+              "-c", "core.safecrlf=false", "--literal-pathspecs", "add",
+            ] + words, index: index), in: repository, environment: environment)
+      }
+      try add(["--update"])
       try Data().write(to: URL(fileURLWithPath: pathspecs))
       let files = try FileHandle(forWritingTo: URL(fileURLWithPath: pathspecs))
       defer { try? files.close() }
@@ -166,28 +229,47 @@ struct LookAtWhatIsPublished {
       let listed = git(["ls-files", "-z", "--others", "--exclude-standard"])
       try reading(whatIsPrintedBy: listed, in: repository) { bytes in
         while let path = try bytes.part(endedBy: 0) {
-          read(path: path, of: nil)
-          if path.last == UInt8(ascii: "/") { continue }
+          if path.last == UInt8(ascii: "/") {
+            read(path: path, of: nil)
+            continue
+          }
           try files.write(contentsOf: Data(path + [0]))
           areFiles = true
         }
       }
-      if !areFiles { return }
       // each path is the file's name, never a pattern (*.md, :x)
-      _ = try answer(
-        git(
-          [
-            "--literal-pathspecs", "add", "--intent-to-add", "--pathspec-from-file=\(pathspecs)",
-            "--pathspec-file-nul",
-          ], index: index), in: repository)
-      let patch = git(["diff"] + patchWords, index: index)
-      try reading(whatIsPrintedBy: patch, in: repository) { try read(patch: &$0, of: []) }
+      if areFiles { try add(["--pathspec-from-file=\(pathspecs)", "--pathspec-file-nul"]) }
+      return try answer(
+        git(["write-tree"], index: index), in: repository, environment: environment)
+    }
+  }
+
+  /// Has the repository's own git print the patches that `words` ask for, of which nothing is read, where it is a partial
+  /// clone: it asks origin for each file that they show and the clone lacks, as no git does in the repository that borrows
+  /// its objects; and before them for each of the .gitattributes, as git takes one that is not there for none. `objects` is
+  /// a folder of more objects that the patches are of.
+  private func bringWhatAPartialCloneLacks(
+    attributes: [String: AttributesHeld], printedBy words: [String],
+    reading input: String = "/dev/null", knowing objects: String? = nil
+  ) throws {
+    guard try isAPartialClone(repository) else { return }
+    try inFolder { scratch in
+      let (ids, printed) = ("\(scratch)/ids", "\(scratch)/printed")
+      try Data(Set(attributes.values.flatMap(\.files.values)).map { "\($0)\n" }.joined().utf8)
+        .write(to: URL(fileURLWithPath: ids))
+      let environment = ProgramEnvironment.ofThisProcess(
+        adding: objects.map { ["GIT_OBJECT_DIRECTORY": $0] } ?? [:])
+      for (words, input) in [(["cat-file", "--batch-check"], ids), (words, input)] {
+        try write(
+          whatIsPrintedBy: git(words), to: printed, in: repository, environment: environment,
+          reading: input)
+      }
     }
   }
 
   // MARK: What each place holds
 
-  /// A commit whose part of what git prints is being read, by its place among those given.
+  /// A commit whose part of what git prints is being read, by its place among those git was given.
   private struct Commit {
     let at: Int
     let id: String
@@ -229,17 +311,22 @@ struct LookAtWhatIsPublished {
 
   private mutating func note(of commit: Commit?, _ change: (inout FoundToBePublished) -> Void) {
     guard let commit else { return change(&notCommitted) }
-    change(&ofCommits[commit.at, default: FoundToBePublished(commit: (commit.id, commit.short))])
+    change(&ofCommits[commit.id, default: FoundToBePublished(commit: (commit.id, commit.short))])
   }
 
-  /// The ids, then the message, each ended by a zero, which no message holds.
-  private mutating func read(messages: inout BytesRead, of commits: [String]) throws {
+  /// The tree's id and the commit's two, then the message, each ended by a zero, which no message holds. Answers the trees,
+  /// in the order of the commits.
+  private mutating func read(messages: inout BytesRead, of commits: [String]) throws -> [String] {
+    var trees: [String] = []
     var last: Commit?
     while let named = try messages.part(endedBy: 0) {
       // behind each commit git ends the line
       let named = named.drop { $0 == UInt8(ascii: "\n") }
       if named.isEmpty { break }
-      let commit = try commit(namedBy: named, among: commits, behind: last)
+      let tree = named.prefix { $0 != UInt8(ascii: " ") }
+      let commit = try commit(
+        namedBy: named.dropFirst(tree.count + 1), among: commits, behind: last)
+      trees.append(String(decoding: tree, as: UTF8.self))
       last = commit
       var message = MessageRead(names: names)
       var told: Set<String> = []
@@ -264,6 +351,7 @@ struct LookAtWhatIsPublished {
       noteWhatIsFound()
     }
     try requireAll(commits, readUpTo: last)
+    return trees
   }
 
   /// Each path ended by a zero, behind a slash and its commit, of which git names none that adds no file.
@@ -475,6 +563,28 @@ struct NamesInALine {
   }
 }
 
+/// The places among `trees`, in their order, of those that hold the same .gitattributes, as `held` tells them, each set of
+/// them once: git takes the attributes of one tree for all that one program of it prints, and nearly all commits of a push
+/// hold the same.
+private func eachSetOfAttributes(
+  of trees: [String], holding held: [String: AttributesHeld]
+) -> [(attributes: AttributesHeld, places: [Int])] {
+  Dictionary(grouping: trees.indices) { held[trees[$0]] ?? AttributesHeld() }
+    .sorted { $0.value[0] < $1.value[0] }.map { ($0.key, $0.value) }
+}
+
+private func takingAttributes(from tree: String) -> String { "--attr-source=\(tree)" }
+
+/// `work`, whose git is told by `takingAttributes(from:)` where the attributes are: an older one ends as for any wrong word.
+private func toldOfAnOlderGit(_ work: () throws -> Void) throws {
+  do { try work() } catch let refused as Refused where refused.end == .exited(129) {
+    throw Refused(
+      "which files of a commit are text is not known, as git --attr-source is of git 2.41 or later, and "
+        + "\(try answer(git(["--version"]))) answered: install git 2.41 or later here",
+      end: refused.end)
+  }
+}
+
 /// Each commit that git reads the id of on its standard input, in that order and with none of its parents, whatever the
 /// user's settings: a first commit as all it holds (`log.showRoot`), and no line of a signature (`log.showSignature`).
 private let eachCommitWords = [
@@ -493,13 +603,17 @@ private let patchWords =
   ] + gitJudgesWhatIsText
 
 /// gitJudgesWhatIsText: a file is text or binary as git diff judges it, in each state alike (committed, staged,
-/// untracked): binary where `.gitattributes` says so (`binary`, `-diff`) or, with no attribute, where its first 8000
-/// bytes hold a zero; text where they hold none or `.gitattributes` says `diff`. A text file's added lines are read; a
-/// binary file's are not, as a chance word in compressed bytes would be refused with no fix to give, but its path is
-/// read all the same. A file is judged by git itself, in its patch ("Binary files … differ" and no line), and so are
-/// the words origin's tree holds (`git grep -I`), so a binary file origin holds and a change edits is read on neither
-/// side. The words keep git's judgment whatever the user's settings: no textconv driver shows a binary file as text;
-/// and no `--text` is ever given.
+/// untracked): binary where the commit's own `.gitattributes` says so (`binary`, `-diff`), or that which is about to be
+/// committed, or, with no attribute, where its first 8000 bytes hold a zero or it is of 512 MB or more; text where they
+/// hold none or `.gitattributes` says `diff`. A text file's added lines are read; a binary file's are not, as a chance word
+/// in compressed bytes would be refused with no fix to give, but its path is read all the same. A file is judged by git
+/// itself, in its patch ("Binary files … differ" and no line), of which no setting and no attribute that the repository
+/// does not hold has a say (`LookAtWhatIsPublished`). The words keep a textconv driver from showing a binary file as text
+/// where the repository's own git prints the patch, for a partial clone; and no `--text` is ever given.
+///
+/// The words that origin's tree holds are searched by the repository's own git (`git grep -I`, `wordsStanding` in
+/// PrivateNames.swift), by the attributes of the files checked out and the user's settings: where one of those calls a
+/// binary file text, a name that stands in it by chance is taken as a word of the repository's own and not looked for.
 private let gitJudgesWhatIsText = ["--no-textconv"]
 
 /// The paths of the files a commit or a diff adds, each ended by a zero and never quoted: a renamed file as one added,

@@ -56,12 +56,12 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "87740935b1fc1d681ebe0e44eb190f94efa1a5b2259d120df42d6de488f10d20"
+package let hashOfWhatRunsAStep = "b9967f593c8c0b053f0a86d2e8a8bb8a181f4a02866469eebed7423658f67683"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "87740935: more of git's variables are left out of what each step is given and of what each git of OneGate's own is "
-  + "started with, for which the count of every step is raised, and a repository of OneGate's own is made with no template; "
-  + "no kind's words and nothing of how what it printed is judged changed, so no kind's own count is raised beside it"
+  "b9967f59: each git of OneGate's own, and no program of a step, is started with GIT_GRAFT_FILE, by which it reads none of the "
+  + "clone's info/grafts; what a program prints is read as it comes with variables of its own where a caller gives them; and "
+  + "the copy of git's index that the tree of the files is written by is made by a function of its own, by the same words"

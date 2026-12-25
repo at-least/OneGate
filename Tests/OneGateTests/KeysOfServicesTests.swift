@@ -723,6 +723,88 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
   }
 }
 
+/// The .gitattributes that a commit holds says which of that commit's files are binary, and no other commit's does: not one
+/// before it, one behind it, or that of the files checked out. A commit's own goes on to decide, and how many files it
+/// makes binary is told. A link is none, as git reads no attributes through one.
+@Test func eachCommitsOwnAttributesSayWhichOfItsFilesAreText() throws {
+  try inAClone { folder in
+    func id(_ files: [String: String], _ message: String) throws -> String {
+      try write(files, in: folder)
+      try commit(message, in: folder)
+      return try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    }
+    let key = "\(anthropic.whole)\n"
+    let before = try id(["a.txt": key], "Before")
+    let itsOwn = try id([".gitattributes": "*.txt -diff\n", "b.txt": key], "Its own")
+    let after = try id([".gitattributes": "c -diff\n", "c.txt": key, "c": key], "After")
+    try git(["rm", "--quiet", ".gitattributes"], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/.gitattributes", withDestinationPath: "* -diff")
+    let ofALink = try id(["d.txt": key], "A link")
+    try git(["rm", "--quiet", ".gitattributes"], in: folder)
+    // by which each is binary, were it asked
+    _ = try id([".gitattributes": "* -diff\n"], "The files checked out")
+    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    try look.read(commits: [before, itsOwn, after, ofALink])
+    let short = { try gitAnswer(["rev-parse", "--short", $0], in: folder) }
+    #expect(
+      look.found.flatMap(\.keysTold) == [
+        "commit \(try short(before)), a.txt:1: an Anthropic key",
+        "commit \(try short(after)), c.txt:1: an Anthropic key",
+        "commit \(try short(ofALink)), d.txt:1: an Anthropic key",
+      ])
+    #expect(saidOfBinary(in: look.found).contains("the lines of 2 files,"), "b.txt and c")
+    #expect(ended(["--commit", itsOwn], in: folder).status == 0)
+  }
+}
+
+/// How a clone holds its commits: with ids of SHA-256, from a folder whose objects it borrows, as a worktree of another, and
+/// with none of the commits before the last or of the files that are not checked out, which it asks origin for.
+enum KindOfAClone: String, CaseIterable {
+  case sha256, borrowing, worktree, shallow, partial
+}
+
+@Test(arguments: KindOfAClone.allCases)
+func aKeyIsFoundInACloneOfEachKind(_ kind: KindOfAClone) throws {
+  let key = "\(anthropic.whole)\n"
+  try inRepository(["README.md": "a\n"], ids: kind == .sha256 ? "sha256" : "sha1") { origin in
+    try write(["old.txt": key], in: origin)
+    try commit("A key", in: origin)
+    let first = try gitAnswer(["rev-parse", "HEAD"], in: origin)
+    try write(["old.txt": "none\n"], in: origin)
+    try commit("None", in: origin)
+    try git(["config", "uploadpack.allowFilter", "true"], in: origin)
+    try git(["config", "uploadpack.allowAnySHA1InWant", "true"], in: origin)
+    let clone = "\(origin)/../clone"
+    let words =
+      switch kind {
+      case .sha256: ["clone", "--quiet", origin, clone]
+      case .borrowing: ["clone", "--quiet", "--shared", origin, clone]
+      case .worktree: ["worktree", "add", "--quiet", "-b", "other", clone]
+      case .shallow: ["clone", "--quiet", "--depth=1", "file://\(origin)", clone]
+      case .partial: ["clone", "--quiet", "--filter=blob:none", "file://\(origin)", clone]
+      }
+    if kind == .worktree {
+      try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: origin)
+    }
+    try git(words, in: origin)
+    if kind != .shallow {
+      let read = ended(["--commit", first], in: clone)
+      #expect(read.said.contains(", old.txt:1: an Anthropic key"), "\(read)")
+    } else {
+      // the one commit it holds adds all that stands in it
+      #expect(ended(["--commit", "HEAD"], in: clone).status == 0)
+    }
+    try write(["new.txt": key], in: clone)
+    try commit("Another key", in: clone)
+    try write(["README.md": key, "more.txt": key], in: clone)
+    let refused = try #require(try looked(in: clone).refused)
+    #expect(refused.contains(", new.txt:1: an Anthropic key\n"), "\(refused)")
+    #expect(refused.contains("README.md:1, not committed: an Anthropic key\n"), "\(refused)")
+    #expect(refused.contains("more.txt:1, not committed: an Anthropic key\n"), "\(refused)")
+  }
+}
+
 /// Past so many files as are kept, which nothing bounds, there are at least so many.
 @Test func ofManyBinaryFilesItIsSaidThatThereAreAtLeastSoMany() throws {
   try inAClone { folder in

@@ -245,13 +245,16 @@ func linesNoted(by reviewer: String, in clone: String) throws -> [String] {
 /// What mends a clone that lacks a thing git was asked of, a sentence of its own on the last line of a refusal. A partial
 /// clone lacks what it did not fetch yet, in which git fsck finds no fault: it asks origin for each thing as it is read.
 func mendOfWhatIsLacking(in clone: String) throws -> String {
-  let partial = try answerWhereItPasses(
-    git(["config", "--get-regexp", #"^(remote\..*\.promisor|extensions\.partialclone)$"#]),
-    in: clone)
-  return partial == nil
-    ? "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
-    : "this is a partial clone, which asks origin for what it lacks as it is read, and origin did not give this: git "
+  try isAPartialClone(clone)
+    ? "this is a partial clone, which asks origin for what it lacks as it is read, and origin did not give this: git "
       + "fetch origin there says whether it answers: mend that, then run the command again"
+    : "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
+}
+
+func isAPartialClone(_ clone: String) throws -> Bool {
+  try answerWhereItPasses(
+    git(["config", "--get-regexp", #"^(remote\..*\.promisor|extensions\.partialclone)$"#]),
+    in: clone) != nil
 }
 
 /// The commit `name` names, whole, nil where it names none that `clone` holds: the one way a commit is looked up, for a

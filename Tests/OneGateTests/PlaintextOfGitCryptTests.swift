@@ -127,6 +127,17 @@ func aSecretCommittedInPlaintextIsRefusedByItsPath(_ given: CommitOfSecrets) thr
   }
 }
 
+/// git reads no attributes through a link in a checkout, so what such a link leads to hides no secret either.
+@Test func noAttributeThatALinkIsNamedForHidesASecret() throws {
+  try inAClone { folder in
+    try write([".gitattributes": "s/** filter=git-crypt\n", "s/a": secret], in: folder)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/s/.gitattributes", withDestinationPath: "* -filter")
+    try commit("Of a secret", in: folder)
+    #expect(try unpublished(folder) == [try place("s/a", in: folder)])
+  }
+}
+
 /// Each commit that a push would publish is asked for its own files by its own attributes, as one that encrypts a secret
 /// later publishes the earlier still; and a key found beside one is told too.
 @Test func aSecretEncryptedInALaterCommitIsRefusedInTheEarlier() throws {

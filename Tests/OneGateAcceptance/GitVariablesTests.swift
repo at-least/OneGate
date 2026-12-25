@@ -70,6 +70,177 @@ func aKeyIsRefusedWhateverHistoryAndAttributesGitIsGiven(variable: String) throw
   }
 }
 
+/// What stands in the clone, or in what git reads beside it, by which git would call a file of text binary or give a commit
+/// other parents than its own, and which no reader of the repository sees. In a value, a file and a word `{given}` is the
+/// folder that holds `files`, `{key}` the commit of the key and `{other}` one beside it that holds the same key.
+private struct SaidBesideTheRepository: CustomTestStringConvertible {
+  enum State { case committed, notCommitted }
+
+  let testDescription: String
+  var files: [String: String] = [:]
+  /// Those written into the checkout, once the key is committed.
+  var inTheCheckout: [String: String] = [:]
+  /// Of the clone's config.
+  var config: [String: String] = [:]
+  /// The .gitattributes that the repository holds, in whose place no attribute of the user's stands.
+  var attributes = ""
+  var variables: [String: String] = [:]
+  /// Those that the place reaches.
+  var states: [State] = [.committed, .notCommitted]
+}
+
+private let noText = "* -diff\n"
+
+private let saidBesideTheRepository: [SaidBesideTheRepository] = [
+  .init(
+    testDescription: "core.attributesFile of the user's config",
+    files: ["attributes": noText, "config": "[core]\n\tattributesFile = {given}/attributes\n"],
+    variables: ["GIT_CONFIG_GLOBAL": "{given}/config"]),
+  .init(
+    testDescription: "core.attributesFile of the clone's config", files: ["attributes": noText],
+    config: ["core.attributesFile": "{given}/attributes"]),
+  .init(
+    testDescription: "core.attributesFile by a setting that is counted",
+    files: ["attributes": noText],
+    variables: [
+      "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.attributesFile",
+      "GIT_CONFIG_VALUE_0": "{given}/attributes",
+    ]),
+  .init(
+    testDescription: "core.attributesFile by a setting of git -c", files: ["attributes": noText],
+    variables: ["GIT_CONFIG_PARAMETERS": "'core.attributesfile'='{given}/attributes'"]),
+  .init(
+    testDescription: "the attributes file that git reads with no setting",
+    files: ["git/attributes": noText], variables: ["XDG_CONFIG_HOME": "{given}"]),
+  .init(
+    testDescription: "core.bigFileThreshold of the user's config",
+    files: ["config": "[core]\n\tbigFileThreshold = 1\n"],
+    variables: ["GIT_CONFIG_GLOBAL": "{given}/config"]),
+  .init(
+    testDescription: "core.bigFileThreshold of the clone's config",
+    config: ["core.bigFileThreshold": "1"]),
+  .init(
+    testDescription: "core.bigFileThreshold by a setting that is counted",
+    variables: [
+      "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bigFileThreshold",
+      "GIT_CONFIG_VALUE_0": "1",
+    ]),
+  .init(
+    testDescription: "core.bigFileThreshold by a setting of git -c",
+    variables: ["GIT_CONFIG_PARAMETERS": "'core.bigfilethreshold'='1'"]),
+  .init(
+    testDescription: "a setting of each file that no attribute names",
+    config: ["diff.default.binary": "true"]),
+  .init(
+    testDescription: "a setting of the driver that the repository's own attributes name",
+    config: ["diff.named.binary": "true"], attributes: "*.txt diff=named\n"),
+  .init(
+    testDescription: "the attributes of another tree",
+    config: ["attr.tree": "attributes"]),
+  .init(
+    testDescription: "info/attributes of the clone",
+    inTheCheckout: [".git/info/attributes": noText]),
+  .init(
+    testDescription: "a .gitattributes checked out that is not the commit's",
+    inTheCheckout: [".gitattributes": noText], states: [.committed]),
+  .init(
+    testDescription: "a .gitattributes that git ignores",
+    inTheCheckout: ["src/.gitattributes": noText, ".git/info/exclude": ".gitattributes\n"]),
+  .init(
+    testDescription: "info/grafts of the clone",
+    inTheCheckout: [".git/info/grafts": "{key} {other}\n"], states: [.committed]),
+]
+
+/// What makes a file binary is the repository's own word alone, and what a commit adds is held against the parents that it
+/// names: a key in a file of text is refused whatever is said beside them.
+@Test(arguments: saidBesideTheRepository)
+private func aKeyInATextIsRefusedWhateverIsSaidBesideTheRepository(
+  given: SaidBesideTheRepository
+) throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository([
+    "src/a": "1", "src/tracked.txt": "none\n", "one-gate.json": gate,
+    ".gitattributes": given.attributes,
+  ]) { folder in
+    let beside = "\(folder)/../given"
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "-b", "attributes"], in: folder)
+    try write([".gitattributes": noText], in: folder)
+    try commit("Attributes", in: folder)
+    let key = ["src/key.txt": "\(madeUpToken)\n"]
+    try git(["checkout", "--quiet", "-b", "other", "main"], in: folder)
+    try write(key, in: folder)
+    try commit("The same key", in: folder)
+    let other = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "main"], in: folder)
+    try write(key.merging(["src/b": "1"]) { $1 }, in: folder)
+    try commit("A key", in: folder)
+    let ids = [
+      "{given}": beside, "{other}": other,
+      "{key}": try gitAnswer(["rev-parse", "HEAD"], in: folder),
+    ]
+    func filled(_ texts: [String: String]) -> [String: String] {
+      texts.mapValues { text in ids.reduce(text) { $0.replacing($1.key, with: $1.value) } }
+    }
+    func say() throws {
+      try write(filled(given.files).merging(["its": "folder\n"]) { $1 }, in: beside)
+      try write(filled(given.inTheCheckout), in: folder)
+      for (name, value) in filled(given.config) { try git(["config", name, value], in: folder) }
+    }
+    if given.states.contains(.committed) {
+      try say()
+      let (end, text) = try lookAtHEAD(in: folder, given: filled(given.variables))
+      #expect(end == .exited(66), "\(text)")
+      #expect(text.contains(" key: src/key.txt:1: a GitHub token\n"), "\(text)")
+    }
+    if given.states.contains(.notCommitted) {
+      try git(["reset", "--quiet", "--hard", "origin/main"], in: folder)
+      try say()
+      try write(
+        key.merging(["src/tracked.txt": "none\n\(madeUpToken)\n"]) { $1 }, in: folder)
+      let (_, text) = try oneGate("test", in: folder, environment: filled(given.variables))
+      #expect(
+        text.asOneLog.contains("src/key.txt:1, not committed: a GitHub token\n"),
+        "\(text.asOneLog)")
+      #expect(
+        text.asOneLog.contains("src/tracked.txt:2, not committed: a GitHub token\n"),
+        "\(text.asOneLog)")
+    }
+  }
+}
+
+/// The parents a clone's info/grafts gives a commit leave neither the commit of a key out of those a push publishes nor a
+/// secret in plaintext out of what its commit changes.
+@Test func noGraftOfTheCloneTakesACommitOutOfAPush() throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository([
+    "src/a": "1", "one-gate.json": gate, ".gitattributes": "s/** filter=git-crypt\n",
+  ]) { folder in
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+    let origins = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let secret = ["s/a": "PASSWORD=hunter2\n"]
+    try write(secret.merging(["src/key.txt": "\(madeUpToken)\n"]) { $1 }, in: folder)
+    try commit("A key and a secret", in: folder)
+    let held = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try write(["src/key.txt": "none\n", "s/a": ""], in: folder)
+    try commit("None", in: folder)
+    let none = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try write([".git/info/grafts": "\(none) \(origins)\n"], in: folder)
+    let pushed = try oneGate("test", in: folder).text.asOneLog
+    #expect(pushed.contains(", src/key.txt:1: a GitHub token\n"), "\(pushed)")
+    #expect(pushed.contains(", s/a: in plaintext\n"), "\(pushed)")
+    // the commit of the secret is given a parent that holds it too
+    try git(["checkout", "--quiet", "-b", "other", origins], in: folder)
+    try write(secret, in: folder)
+    try commit("The same secret", in: folder)
+    let other = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try git(["checkout", "--quiet", "--detach", held], in: folder)
+    try write([".git/info/grafts": "\(held) \(other)\n"], in: folder)
+    let (_, text) = try lookAtHEAD(in: folder, given: [:])
+    #expect(text.contains("s/a: in plaintext"), "\(text)")
+  }
+}
+
 /// What `private-names` says of a commit that names the private repository kite, in one whose origin is `origin`.
 private func lookForKite(
   origin: String, given environment: [String: String]

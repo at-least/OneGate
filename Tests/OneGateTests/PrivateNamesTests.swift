@@ -121,7 +121,7 @@ private func namesRead(of line: String, inPiecesOf size: Int, among names: Set<S
       try keysAndPrivateNamesUnpublished(repository: folder, names: names)?.found == [
         "commit \(tip)'s message: reed", "commit \(tip), reed/B.swift, its path: reed",
         "commit \(tip), Tests/A.swift:2: kite",
-        "README.md:2, not committed: pond", "kite/x.txt, not committed, its path: kite",
+        "kite/x.txt, not committed, its path: kite", "README.md:2, not committed: pond",
       ])
 
     try commit("Written", in: folder)

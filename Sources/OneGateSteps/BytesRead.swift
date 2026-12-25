@@ -193,7 +193,8 @@ func pipeToRead(in scratch: String, whatIsPrintedBy words: [String]) throws -> (
 /// too: past them it is ended and refused as any other. Once a signal asks this process to end it is asked too, and is killed
 /// `grace` seconds later. `clock` is what `seconds` go by.
 package func reading<Made>(
-  whatIsPrintedBy words: [String], in folder: String, reading input: String = "/dev/null",
+  whatIsPrintedBy words: [String], in folder: String,
+  environment: ProgramEnvironment = .ofThisProcess(), reading input: String = "/dev/null",
   stoppingAfter seconds: Int = programBound,
   endingWithin grace: Int = Running.secondsToEnd,
   clock: @escaping ClockOfBounds = { .now },
@@ -206,8 +207,8 @@ package func reading<Made>(
     let program: Running
     do {
       program = try Running(
-        words, in: folder, input: input, output: .file(pipe), errors: .file(errors),
-        endingWithin: grace)
+        words, in: folder, environment: environment, input: input, output: .file(pipe),
+        errors: .file(errors), endingWithin: grace)
     } catch {
       close(descriptor)
       throw error
