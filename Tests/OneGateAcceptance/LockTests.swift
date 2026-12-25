@@ -127,6 +127,14 @@ func noPartOfAKeyIsToldWhereTheCommandOfWhatHoldsALockIsCut(
   }
 }
 
+/// The path is opened by whoever waits, and told to nobody: cut, or with a key in it told by its kind, it would name no
+/// file, and the step that the gate inside is in would not be told.
+@Test func theFileOfAGateInsideTheHolderIsNamedWhole() throws {
+  let file = "/\(madeUpToken)" + String(repeating: "/a-long-name", count: 100)
+  #expect(
+    try answer([try besideTheTests("interrupted-gate"), "tells-of-a-gate-inside", file]) == file)
+}
+
 /// The first holder is killed as it is waited for, by what says the first line.
 @Test func theLockOfAHolderThatWasKilledGoesToTheOneThatWaits() throws {
   let name = "test-\(UUID().uuidString)"

@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "37201c35ff0d9d2e35609f686d5374ea6c73c968f60c7352f2beeb446b958f06"
+package let hashOfWhatRunsAStep = "e8cad7f9a7555fe6264dc7afa48fc038af2b5718fbee3d5d0e60562e738f35ff"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "37201c35: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "e8cad7f9: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -99,4 +99,5 @@ package let whyNoOtherCountIsRaised =
   + "whether a run records the passes of steps is said by each that makes their record, which no step's work asks; "
   + "the second try of a whole gate on Linux runs the steps that failed in a new container, where a step with reads that is not named is skipped, and it records no pass there nor here, so no pass that stood is of a step that runs otherwise, and each step that runs is started, bounded and judged as in the first try; "
   + "the folder of a swift build that failed in the first try is deleted before a second in the checkout: no step that passed could fail for it; "
-  + "how much a holder of a lock tells of its command, and a signal's last line of each thing, has a name now, at the lengths it had, so what is told is as before"
+  + "how much a holder of a lock tells of its command, and a signal's last line of each thing, has a name now, at the lengths it had, so what is told is as before; "
+  + "the path of the file by which a gate inside another says where it is stands whole for who waits and for a signal's lines, which no step's work asks"

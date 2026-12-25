@@ -73,7 +73,8 @@ private let toldByTheGate: Void = {
   init(text: String, since: Int64, isOver: Bool, inside file: String?) {
     self.since = since
     self.isOver = isOver
-    unsafe self.text = copy(text)
+    unsafe self.text = copy(onOneLine(text))
+    // a path is opened and never told, so it stands whole, whatever its length and whatever it holds
     unsafe inside = file.map { unsafe copy($0) }
     unsafe furtherIn = file.map { unsafe copy(placeFurtherIn(than: $0)) }
   }
@@ -106,7 +107,7 @@ package func saidOfAnEnd(by error: any Error, in place: String? = placeNow()?.sa
 }
 
 private func copy(_ text: String) -> UnsafePointer<CChar> {
-  let bytes = onOneLine(text).utf8CString
+  let bytes = text.utf8CString
   let made = UnsafeMutablePointer<CChar>.allocate(capacity: bytes.count)
   for (at, byte) in bytes.enumerated() { unsafe made[at] = byte }
   return unsafe UnsafePointer(made)
