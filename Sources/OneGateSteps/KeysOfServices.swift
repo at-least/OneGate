@@ -192,6 +192,7 @@ package let mostHeldOfAKey = 256 * 1024
 /// last line not waited for, and what stands behind them is looked at as any text; any other is told as what begins as
 /// its kind does (`LookForKeys.goOn`).
 package struct KeysInAText {
+  /// Those not taken yet.
   package private(set) var found: [(line: Int, kind: String)] = []
   private var look = LookForKeys()
   private var held: [UInt8] = []
@@ -214,6 +215,12 @@ package struct KeysInAText {
   package mutating func read(_ bytes: some Collection<UInt8>) {
     held += bytes
     if held.count - isLookedAt >= bytesBetweenLooks { goOn(rest: .toCome) }
+  }
+
+  /// Those found since they were last taken, for a caller that keeps no list of them, as nothing bounds how many there are.
+  package mutating func takeFound() -> [(line: Int, kind: String)] {
+    defer { found = [] }
+    return found
   }
 
   /// Once all of the text is read.

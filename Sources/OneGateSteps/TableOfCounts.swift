@@ -54,13 +54,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "2636d3e4aaa6c85169f7c4069aba263c9b2067b5930deb321ffc72e713ce9de3"
+package let hashOfWhatRunsAStep = "bf56e57ad61f475c79dcf21ac12b3c16c9041bcbb0ceed1e835bea5e40394a88"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "2636d3e4: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "bf56e57a: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -100,4 +100,5 @@ package let whyNoOtherCountIsRaised =
   + "the second try of a whole gate on Linux runs the steps that failed in a new container, where a step with reads that is not named is skipped, and it records no pass there nor here, so no pass that stood is of a step that runs otherwise, and each step that runs is started, bounded and judged as in the first try; "
   + "the folder of a swift build that failed in the first try is deleted before a second in the checkout: no step that passed could fail for it; "
   + "a file, and a text that is searched for keys, may be read piece by piece, which only the checks of the standard and the look at what a push would publish do: a text that is held whole, as what a step printed is, has the same keys masked in it as before; "
-  + "the threads that the steps running at once are on are given the run's folder, the step's time and the place that a signal names for each work they take, where they were given them once for all their works, and each work has them as before"
+  + "the threads that the steps running at once are on are given the run's folder, the step's time and the place that a signal names for each work they take, where they were given them once for all their works, and each work has them as before; "
+  + "what is found of the keys in a text that is read piece by piece may be taken as it is found, which only the look at what a push would publish does"

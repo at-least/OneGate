@@ -99,6 +99,71 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
   }
 }
 
+/// A commit is told by its first places, and past them by how many more there are of each kind of key, each name and the
+/// files in plaintext: whatever is left out, its kinds and the status are those of all it holds.
+@Test func whatACommitHoldsPastItsFirstPlacesIsCounted() throws {
+  try inAClone { folder in
+    let kept = mostPlacesKept
+    let names = Array(repeating: "kite", count: kept + 3) + ["reed"]
+    let keys = Array(repeating: madeUpToken, count: kept + 1)
+    let secrets = (1...(kept + 2)).map { ("s/\(100 + $0)", "PASSWORD=hunter2\n") }
+    try write([".gitattributes": "s/* filter=git-crypt\n"], in: folder)
+    try write(Dictionary(uniqueKeysWithValues: secrets), in: folder)
+    try write(["a.txt": (names + keys).joined(separator: "\n") + "\n"], in: folder)
+    try commit("Of much", in: folder)
+    let commit = try short(in: folder)
+    let first = (1...kept)
+    let places =
+      first.map { "a.txt:\(names.count + $0): a GitHub token" }
+      + first.map { "s/\(100 + $0): in plaintext" } + first.map { "a.txt:\($0): kite" }
+    let read = try Ended(["--commit", "--stdin"], given: "HEAD\n", in: folder)
+    #expect(read.status == keyFound)
+    #expect(
+      read.output == [
+        "\(commit) key,plaintext,name: "
+          + (places + [
+            "1 place more: a GitHub token", "2 places more: in plaintext", "3 places more: kite",
+            "1 place more: reed",
+          ]).joined(separator: "; ")
+      ])
+
+    // alone, and by the gate, whose places are lines of their own
+    let alone = try Ended(["--commit", "HEAD"], in: folder)
+    #expect(alone.status == keyFound)
+    var refused = ""
+    do {
+      try refuseKeysAndPrivateNames(
+        repository: folder, say: { _ in }, privateRepositories: { ["owner/kite", "owner/reed"] })
+    } catch { refused = "\(error)" }
+    for told in [refused, alone.errors.joined()] {
+      #expect(told.contains("\ncommit \(commit), 2 places more: in plaintext\n"), "\(told)")
+      #expect(told.contains("\ncommit \(commit), 1 place more: a GitHub token\n"), "\(told)")
+      #expect(
+        told.split(separator: "\n").filter { $0.hasSuffix("a GitHub token") }.count == kept + 1)
+    }
+
+    // names in a message of many lines, and in what is not committed
+    try git(["update-ref", "refs/remotes/origin/main", "HEAD~1"], in: folder)
+    try git(["reset", "--quiet", "--hard", "HEAD~1"], in: folder)
+    try git(
+      ["commit", "--quiet", "--allow-empty", "-m", names.joined(separator: "\n")], in: folder)
+    let message = try Ended(["--commit", "HEAD"], in: folder)
+    #expect(message.status == privateNameFound)
+    #expect(
+      message.errors.first?.contains(
+        "\ncommit \(try short(in: folder)), 3 places more: kite\n") == true, "\(message)")
+    try write(["b.txt": names.joined(separator: "\n") + "\n"], in: folder)
+    do {
+      try refuseKeysAndPrivateNames(
+        repository: folder, say: { _ in }, privateRepositories: { ["owner/kite", "owner/reed"] })
+      Issue.record("the names passed")
+    } catch {
+      #expect("\(error)".contains("\n3 places more, not committed: kite\n"), "\(error)")
+      #expect("\(error)".contains("'s message: reed\n"), "\(error)")
+    }
+  }
+}
+
 /// What nobody could look for is told apart from what was found, and hides none of it.
 @Test func aCommitThatWasFoundIsNotHiddenBehindNamesThatAreNotKnown() throws {
   try inAClone { folder in

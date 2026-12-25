@@ -29,7 +29,8 @@ private let longestNameOfACommit = 4096
 /// the commits, and git prints what each publishes in one pass (`LookAtWhatIsPublished`).
 ///
 /// Each commit that is refused has one line, on standard output: `<short id> <kinds>: <place>: <what>; <place>: <what>…`,
-/// the kinds those of `KindOfFind` with a comma between them. Those that hold nothing share one more, there too, which
+/// the kinds those of `KindOfFind` with a comma between them; past `mostPlacesKept` of its keys, its names or its files the
+/// line ends with how many more places there are of each. Those that hold nothing share one more, there too, which
 /// says once what was looked for and what was left out; where the names could not be looked for it is on standard error.
 /// Below them, on standard error, stands the mend of each kind that was found. The status is as `privateNamesMain` says.
 func judge(
@@ -57,27 +58,27 @@ func judge(
   let ofGitCrypt = try filesOfGitCrypt(committedBy: commits, repository: repository)
   let found = Dictionary(
     uniqueKeysWithValues: look.found.compactMap { one in one.commit.map { ($0.id, one) } })
-  let inPlaintext = Dictionary(grouping: ofGitCrypt.files, by: \.commit)
+  let inPlaintext = Dictionary(
+    uniqueKeysWithValues: ofGitCrypt.ofCommits.map { ($0.commit, $0) })
   let pushed = try originHolds(
     among: commits.filter { found[$0]?.keys.isEmpty == false }, in: repository)
 
   var kindsFound: Set<KindOfFind> = []
   var refused: Set<String> = []
   for commit in commits {
-    let (itsOwn, files) = (found[commit], inPlaintext[commit] ?? [])
-    guard let short = itsOwn?.commit?.short ?? files.first?.short,
+    let (itsOwn, files) = (found[commit], inPlaintext[commit]?.files ?? PlacesOfFinds())
+    guard let short = itsOwn?.commit?.short ?? inPlaintext[commit]?.short,
       itsOwn?.holdsNothing == false || !files.isEmpty
     else { continue }
-    let keys = itsOwn?.keys ?? []
-    let names = itsOwn?.names ?? []
+    let keys = itsOwn?.keys ?? PlacesOfFinds()
+    let names = itsOwn?.names ?? PlacesOfFinds()
     var kinds: [KindOfFind] = []
     if !keys.isEmpty { kinds.append(pushed.contains(commit) ? .pushedKey : .key) }
     if !files.isEmpty { kinds.append(.plaintext) }
     if !names.isEmpty { kinds.append(.name) }
-    let places =
-      keys.map { "\($0.place.inItsCommit): \($0.what)" }
-      + files.map { "\($0.path): in plaintext" }
-      + names.map { "\($0.place.inItsCommit): \($0.what)" }
+    let all = [keys, files, names]
+    let places = (all.flatMap(\.first) + all.flatMap(\.counted))
+      .map { "\($0.place.inItsCommit): \($0.what)" }
     let line =
       "\(short) \(kinds.map(\.rawValue).joined(separator: ",")): \(places.joined(separator: "; "))"
     // a path may hold a line's end, and a commit has one line
@@ -91,7 +92,7 @@ func judge(
   let read = found.values.filter { one in one.commit.map { !refused.contains($0.id) } == true }
   let holdNoKey =
     (left == 1 ? "the one commit \(these)" : "each of the \(left) commits \(these)")
-    + saidOfBinary(filesTakenForBinary(in: Array(read))) + ofGitCrypt.said(butOf: refused)
+    + saidOfBinary(in: Array(read)) + ofGitCrypt.said(butOf: refused)
     + " \(saidThatNoKeyIsHeld)"
   var (repositorysName, former) = ("", "")
   var status: Int32 = 0

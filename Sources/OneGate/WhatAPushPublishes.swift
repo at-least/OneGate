@@ -5,16 +5,54 @@ struct FoundToBePublished {
   /// The commit's id and its short one, nil for what is not committed.
   let commit: (id: String, short: String)?
   /// Each key, by the words of `KindOfKey`.
-  fileprivate(set) var keys: [(place: PlaceOfAFind, what: String)] = []
-  fileprivate(set) var names: [(place: PlaceOfAFind, what: String)] = []
+  fileprivate(set) var keys = PlacesOfFinds()
+  fileprivate(set) var names = PlacesOfFinds()
   /// The files that git takes for binary, whose lines are not read: each by the line git begins its patch with.
   fileprivate(set) var binary: Set<String> = []
+  /// Whether it has more of them, which stood behind `mostBinaryFilesKept`.
+  fileprivate(set) var hasMoreBinary = false
 
   var holdsNothing: Bool { keys.isEmpty && names.isEmpty }
   /// Each as `<place>: <kind>`, the place with its commit.
-  var keysTold: [String] { keys.map { "\($0.place.told(of: commit?.short)): \($0.what)" } }
+  var keysTold: [String] { keys.told(of: commit?.short) }
   /// Each as `<place>: <name>`.
-  var namesTold: [String] { names.map { "\($0.place.told(of: commit?.short)): \($0.what)" } }
+  var namesTold: [String] { names.told(of: commit?.short) }
+}
+
+/// How many places are kept of the keys of one commit, or of what is not committed, how many of its names and how many of
+/// its files in plaintext. Nothing bounds how many it holds, so what stands behind the first is counted and its place let
+/// go: what is told of the commit ends with `<n> places more: <what>` for each kind of key, each name and the files, and
+/// it is refused as it is for the first.
+let mostPlacesKept = 20
+
+/// How many files that git takes for binary are told apart in one look, a file that several commits change being one: past
+/// them it is said that there are at least so many.
+let mostBinaryFilesKept = 1000
+
+/// The places of what was found of one kind in a commit, the first `mostPlacesKept` of them and the count of the rest.
+struct PlacesOfFinds {
+  private(set) var first: [(place: PlaceOfAFind, what: String)] = []
+  /// By what stands there, one of the names looked for or of the kinds of key, which are few.
+  private var more: [String: Int] = [:]
+
+  var isEmpty: Bool { first.isEmpty }
+  /// The rest, as places of their own: none where all are kept.
+  var counted: [(place: PlaceOfAFind, what: String)] {
+    more.sorted { $0.key < $1.key }.map { (.more($0.value), $0.key) }
+  }
+
+  mutating func add(_ place: PlaceOfAFind, _ what: String) {
+    if first.count < mostPlacesKept {
+      first.append((place, what))
+    } else {
+      more[what, default: 0] += 1
+    }
+  }
+
+  /// Each as `<place>: <what>`, the place with its commit, by the short id, or as what is not committed.
+  func told(of commit: String?) -> [String] {
+    (first + counted).map { "\($0.place.told(of: commit)): \($0.what)" }
+  }
 }
 
 /// Where in a commit, or in what is not committed, something was found.
@@ -23,6 +61,10 @@ enum PlaceOfAFind {
   case message(line: Int?)
   case path(String)
   case line(file: String, Int)
+  /// A file as a whole.
+  case file(String)
+  /// So many places that were not kept.
+  case more(Int)
 
   /// For a line that names the commit once, before all its places.
   var inItsCommit: String {
@@ -30,6 +72,8 @@ enum PlaceOfAFind {
     case .message(let line): "its message" + (line.map { ":\($0)" } ?? "")
     case .path(let path): "\(path), its path"
     case .line(let file, let line): "\(file):\(line)"
+    case .file(let path): path
+    case .more(let count): "\(count) place\(count == 1 ? "" : "s") more"
     }
   }
 
@@ -46,8 +90,8 @@ enum PlaceOfAFind {
 
 /// The look for keys and private names in what a push would publish: of each commit its message, the paths of the files
 /// it adds, then the lines it adds, a merge's to every parent, and the same of what is not committed. All of it is read as
-/// git prints it and nothing of it is kept but what is found, so that memory follows neither a file's size nor a
-/// commit's: held is what may still be of a key (`KeysInAText`) and the word a line stands in (`NamesInALine`), and of
+/// git prints it and nothing of it is kept but the first places of what is found (`mostPlacesKept`), so that memory
+/// follows neither a file's size nor a commit's, nor how much is found in it: held is what may still be of a key (`KeysInAText`) and the word a line stands in (`NamesInALine`), and of
 /// each commit its id. The lines added to one file are looked at for keys as one text, as the body of a private key
 /// stands on the line after its first.
 struct LookAtWhatIsPublished {
@@ -58,6 +102,8 @@ struct LookAtWhatIsPublished {
   /// Of the commits read, by their place among them: those in which something was found, or a binary file.
   private var ofCommits: [Int: FoundToBePublished] = [:]
   private var notCommitted = FoundToBePublished(commit: nil)
+  /// How many binary files are kept, of all commits.
+  private var binaryKept = 0
 
   init(repository: String, names: Set<String>, tellsLinesOfAMessage: Bool) {
     (self.repository, self.names) = (repository, names)
@@ -196,20 +242,26 @@ struct LookAtWhatIsPublished {
       let commit = try commit(namedBy: named, among: commits, behind: last)
       last = commit
       var message = MessageRead(names: names)
+      var told: Set<String> = []
+      func noteWhatIsFound() {
+        let (keys, all) = message.takeFound()
+        let names = all.filter { tellsLinesOfAMessage || told.insert($0.name).inserted }
+        if keys.isEmpty, names.isEmpty { return }
+        let tellsLines = tellsLinesOfAMessage
+        note(of: commit) {
+          for key in keys { $0.keys.add(.message(line: key.line), key.kind) }
+          for name in names {
+            $0.names.add(.message(line: tellsLines ? name.line : nil), name.name)
+          }
+        }
+      }
       while let (bytes, isTheLast) = try messages.piece(endedBy: 0) {
         message.read(bytes)
+        noteWhatIsFound()
         if isTheLast { break }
       }
       message.ends()
-      let keys = message.keys.map { (PlaceOfAFind.message(line: $0.line), $0.kind) }
-      var told: Set<String> = []
-      let names = message.found.filter { tellsLinesOfAMessage || told.insert($0.name).inserted }
-        .map { (PlaceOfAFind.message(line: tellsLinesOfAMessage ? $0.line : nil), $0.name) }
-      if keys.isEmpty, names.isEmpty { continue }
-      note(of: commit) {
-        $0.keys += keys
-        $0.names += names
-      }
+      noteWhatIsFound()
     }
     try requireAll(commits, readUpTo: last)
   }
@@ -236,12 +288,12 @@ struct LookAtWhatIsPublished {
   /// The path of a file that is added, by a commit or, where none is given, by what is not committed yet.
   private mutating func read(path bytes: [UInt8], of commit: Commit?) {
     let path = String(decoding: bytes, as: UTF8.self)
-    let keys = keysOfServices(in: path.utf8).map { (PlaceOfAFind.path(path), $0.kind) }
-    let names = privateNamesIn(path, among: names).map { (PlaceOfAFind.path(path), $0) }
+    let keys = keysOfServices(in: path.utf8)
+    let names = privateNamesIn(path, among: names)
     if keys.isEmpty, names.isEmpty { return }
     note(of: commit) {
-      $0.keys += keys
-      $0.names += names
+      for key in keys { $0.keys.add(.path(path), key.kind) }
+      for name in names { $0.names.add(.path(path), name) }
     }
   }
 
@@ -253,11 +305,17 @@ struct LookAtWhatIsPublished {
     var characters = WholeCharacters()
     var file: String?
     var commit: Commit?
+    func noteKeys(of file: String) {
+      let keys = keysOfTheFile.takeFound()
+      if keys.isEmpty { return }
+      note(of: commit) {
+        for key in keys { $0.keys.add(.line(file: file, key.line), key.kind) }
+      }
+    }
     func endTheFile() {
       guard let ended = file else { return }
       keysOfTheFile.textEnds()
-      let keys = keysOfTheFile.found.map { (PlaceOfAFind.line(file: ended, $0.line), $0.kind) }
-      if !keys.isEmpty { note(of: commit) { $0.keys += keys } }
+      noteKeys(of: ended)
       keysOfTheFile = KeysInAText()
       file = nil
     }
@@ -265,18 +323,29 @@ struct LookAtWhatIsPublished {
       endTheFile()
       commit = try self.commit(namedBy: named, among: commits, behind: commit)
     }
-    func noteBinary(_ header: String) { note(of: commit) { $0.binary.insert(header) } }
+    func noteBinary(_ header: String) {
+      let isKept = binaryKept < mostBinaryFilesKept
+      if isKept { binaryKept += 1 }
+      note(of: commit) {
+        if isKept { $0.binary.insert(header) } else { $0.hasMoreBinary = true }
+      }
+    }
     try eachPieceAdded(in: &patch, commitBegins: beginTheCommit, isBinary: noteBinary) { piece in
       if file != piece.file { endTheFile() }
       file = piece.file
       if piece.beginsTheLine { keysOfTheFile.lineBegins(piece.line) }
       keysOfTheFile.read(piece.bytes)
+      noteKeys(of: piece.file)
       let whole = characters.with(piece.bytes, isTheLast: piece.endsTheLine)
       line.read(String(decoding: whole, as: UTF8.self))
       if piece.endsTheLine {
         keysOfTheFile.read([UInt8(ascii: "\n")])
-        let names = line.ends().map { (PlaceOfAFind.line(file: piece.file, piece.line), $0) }
-        if !names.isEmpty { note(of: commit) { $0.names += names } }
+        let names = line.ends()
+        if !names.isEmpty {
+          note(of: commit) {
+            for name in names { $0.names.add(.line(file: piece.file, piece.line), name) }
+          }
+        }
       }
     }
     endTheFile()
@@ -286,8 +355,7 @@ struct LookAtWhatIsPublished {
 
 /// A commit's message, whose lines are counted as an editor counts them (`privateNamesByLine`), of LF, CRLF and CR.
 private struct MessageRead {
-  private(set) var found: [(line: Int, name: String)] = []
-  var keys: [(line: Int, kind: String)] { keysRead.found }
+  private var found: [(line: Int, name: String)] = []
   private var keysRead = KeysInAText()
   private var names: NamesInALine
   private var characters = WholeCharacters()
@@ -304,6 +372,14 @@ private struct MessageRead {
     var come = held + bytes
     held = come.last == UInt8(ascii: "\r") ? [come.removeLast()] : []
     take(String(decoding: characters.with(come), as: UTF8.self))
+  }
+
+  /// What was found since it was last taken.
+  mutating func takeFound() -> (
+    keys: [(line: Int, kind: String)], names: [(line: Int, name: String)]
+  ) {
+    defer { found = [] }
+    return (keysRead.takeFound(), found)
   }
 
   private mutating func take(_ text: String) {

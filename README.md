@@ -1748,14 +1748,17 @@ the commits in one pass, and each is read to the end, whatever another holds. Ea
 on standard output, `<short id> <kinds>: <place>: <what>; <place>: <what>…`, so that a hook prints the mend of its own
 for each. The kinds, with a comma between them, are those of `KindOfFind` in Sources/OneGate/CommitsOfAPush.swift:
 `key`; `pushed-key`, in a commit that origin holds already; `plaintext`, a file that git-crypt was to encrypt; and
-`name`. Those that hold nothing share one line more, which begins with `one-gate private-names: ` and says once what was
-looked for and what was left out. Standard error has the mend of each kind that was found. The status is that of one
-commit, and of several that differ the first of these: a key or a file in plaintext, a name, not judged, nothing. So a
-hook refuses the push by the status alone, and a commit that was found is not hidden behind names that could not be
-looked for, which are told of on standard error all the same. A word that names no commit is refused before anything is
-read. A list that may have been cut short is refused so too: standard input with no commit, as a `git rev-list` that
-failed leaves it, or with no line feed at its end. So a hook does not run it where a push publishes no commit, and ends
-each line, the last too. This is one, `.git/hooks/pre-push`:
+`name`. Of its keys, its names and its files in plaintext each the first places are told, as many as `mostPlacesKept` in
+Sources/OneGate/WhatAPushPublishes.swift says, and the line ends with how many more there are of each kind of key and
+each name (`480 places more: a GitHub token`), which `one-gate test` says of a commit too. Those that hold nothing share
+one line more, which begins with `one-gate private-names: ` and says once what was looked for and what was left out.
+Standard error has the mend of each kind that was found. The status is that of one commit, and of several that differ
+the first of these: a key or a file in plaintext, a name, not judged, nothing. So a hook refuses the push by the status
+alone, and a commit that was found is not hidden behind names that could not be looked for, which are told of on
+standard error all the same. A word that names no commit is refused before anything is read. A list that may have been
+cut short is refused so too: standard input with no commit, as a `git rev-list` that failed leaves it, or with no line
+feed at its end. So a hook does not run it where a push publishes no commit, and ends each line, the last too. This is
+one, `.git/hooks/pre-push`:
 
 ```bash
 #!/bin/bash
@@ -1797,12 +1800,13 @@ is not asked, as an unlocked checkout holds its secrets in plaintext.
 `--commit` reads several, in one pass. `--commit <commit>` reads all that a commit adds, whether origin holds the commit
 or not, and says of a key in one that origin holds that it is revoked with its maker, as no rewording of the commit
 takes it back. Both read a file that git encrypts by a filter as git publishes it, encrypted, and of a file that git
-takes for binary its path alone: the line that says that nothing was found tells how many such files there were. A line,
-a file and a commit may be of any length, as what is read is not kept: of what begins as a key does, `mostHeldOfAKey`
-bytes are held (Sources/OneGateSteps/KeysOfServices.swift). A private key that has not ended by then is refused by its
-first line and body, and any other by its place and what it begins as, so none passes for its length. A known limit: a
-private key is known by its first line (`-----BEGIN …`) with the body after it, so a commit that adds a body alone,
-under a first line that origin holds already, passes.
+takes for binary its path alone: the line that says that nothing was found tells how many such files there were, or past
+`mostBinaryFilesKept` in Sources/OneGate/WhatAPushPublishes.swift that there were at least so many. A line, a file and a
+commit may be of any length, as what is read is not kept: of what begins as a key does, `mostHeldOfAKey` bytes are held
+(Sources/OneGateSteps/KeysOfServices.swift). A private key that has not ended by then is refused by its first line and
+body, and any other by its place and what it begins as, so none passes for its length. A known limit: a private key is
+known by its first line (`-----BEGIN …`) with the body after it, so a commit that adds a body alone, under a first line
+that origin holds already, passes.
 
 A private repository whose name may be said in public ones has the topic `name-may-be-said` on GitHub, which `one-gate
 test` and both commands above read with the list of the repositories, and name in what they say. It is for the owner to

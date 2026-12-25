@@ -135,41 +135,103 @@ private func looked(
   #expect(try gitCalls(40) == gitCalls(2))
 }
 
-/// The most memory held, in bytes, by a look at `count` commits, whose last adds a text of `megabytes`.
-private func memoryHeld(by count: Int, endingInATextOf megabytes: Int) throws -> Int {
+/// What the last commit of a look adds, `times` over, and then its end. With `names`, origin is on GitHub, so that private
+/// names are looked for, which a stand-in for gh gives.
+private struct LastText {
+  var block = String(
+    repeating: String(repeating: "one two ", count: 127) + "a, b, c\n", count: 1024)
+  var times = 1
+  var end = "\(madeUpToken)\n"
+  var names = false
+}
+
+/// The most memory held, in bytes, by a look at `count` commits and one that adds `text`, which ends with `status`, the
+/// commit's line being `<short id> <told>`.
+private func memoryHeld(
+  by count: Int, endingIn text: LastText, status: Int32, told: String
+) throws -> Int {
   try inRepository(["README.md": "a tool\n"]) { folder in
     var commits = try addCommits(count, in: folder)
-    let block = String(
-      repeating: String(repeating: "one two ", count: 127) + "a, b, c\n", count: 1024)
     let path = "\(folder)/data.txt"
     try Data().write(to: URL(fileURLWithPath: path))
     let file = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
-    for _ in 0..<megabytes { try file.write(contentsOf: Data(block.utf8)) }
-    try file.write(contentsOf: Data("\(madeUpToken)\n".utf8))
+    for _ in 0..<text.times { try file.write(contentsOf: Data(text.block.utf8)) }
+    try file.write(contentsOf: Data(text.end.utf8))
     try file.close()
     try commit("Data", in: folder)
     commits.append(try gitAnswer(["rev-parse", "HEAD"], in: folder))
-    try write(["../ids": commits.map { "\($0)\n" }.joined()], in: folder)
+    try write(
+      [
+        "../ids": commits.map { "\($0)\n" }.joined(),
+        "../bin/gh": "#!/bin/sh\nprintf 'owner/kite\\t\\nowner/reed\\t\\n'\n",
+      ], in: folder)
+    try makeExecutable("\(folder)/../bin/gh")
+    if text.names {
+      try git(["remote", "add", "origin", "git@github.com:owner/tool.git"], in: folder)
+      try git(["update-ref", "refs/remotes/origin/main", "HEAD~1"], in: folder)
+    }
+    let programs = ProcessInfo.processInfo.environment["PATH"] ?? ""
     let ran = try attempt(
       [
-        "sh", "-c", "exec \"$@\" <../ids", "sh", try besideTheTests("interrupted-gate"),
-        "memory-of-one-gate", "private-names", "--commit", "--stdin",
+        "sh", "-c", "exec \"$@\" <../ids", "sh", "env", "PATH=\(folder)/../bin:\(programs)",
+        try besideTheTests("interrupted-gate"), "memory-of-one-gate", "private-names", "--commit",
+        "--stdin",
       ], in: folder)
-    let text = ran.text.asOneLog
-    try #require(ran.end == .exited(66), "\(text)")
-    try #require(
-      text.contains(" key: data.txt:\(megabytes * 1024 + 1): a GitHub token\n"), "\(text)")
-    let held = try #require(text.components(separatedBy: "held at most ").last)
-    return try #require(Int(held.trimmingCharacters(in: .newlines)), "\(text)")
+    let said = ran.text.asOneLog
+    try #require(ran.end == .exited(status), "\(said.prefix(5000))")
+    let short = try gitAnswer(["rev-parse", "--short", "HEAD"], in: folder)
+    try #require(said.contains("\(short) \(told)\n"), "\(said.prefix(5000))")
+    let held = try #require(said.components(separatedBy: "held at most ").last)
+    return try #require(Int(held.trimmingCharacters(in: .newlines)), "\(said.suffix(500))")
   }
 }
 
 /// Of each commit its id is held, and of what it adds nothing: 40 MB more in one, or 9000 commits more, cost less than a
 /// quarter of 40 MB.
 @Test func theMemoryOfALookAtManyCommitsFollowsNeitherTheirNumberNorTheirSize() throws {
-  let few = try memoryHeld(by: 1000, endingInATextOf: 1)
-  let long = try memoryHeld(by: 1000, endingInATextOf: 41)
-  let many = try memoryHeld(by: 10_000, endingInATextOf: 1)
+  func held(by count: Int, megabytes: Int) throws -> Int {
+    try memoryHeld(
+      by: count, endingIn: LastText(times: megabytes), status: 66,
+      told: "key: data.txt:\(megabytes * 1024 + 1): a GitHub token")
+  }
+  let few = try held(by: 1000, megabytes: 1)
+  let long = try held(by: 1000, megabytes: 41)
+  let many = try held(by: 10_000, megabytes: 1)
   #expect(long - few < 10_000_000, "\(few) bytes, then \(long)")
+  #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
+}
+
+/// The look for names holds no more of a line than that for keys: of one of 41 MB, at whose end a name stands, no more
+/// than of one of 1 MB.
+@Test func theMemoryOfTheLookForNamesDoesNotFollowALine() throws {
+  func held(megabytes: Int) throws -> Int {
+    let block = String(
+      repeating: String(repeating: "one two ", count: 127) + "a, b, c;", count: 1024)
+    return try memoryHeld(
+      by: 1, endingIn: LastText(block: block, times: megabytes, end: " kite\n", names: true),
+      status: 65, told: "name: data.txt:1: kite")
+  }
+  let (short, long) = (try held(megabytes: 1), try held(megabytes: 41))
+  #expect(long - short < 10_000_000, "\(short) bytes, then \(long)")
+}
+
+/// Of what a commit holds its first places are held, and the rest counted: 300 times as many names and keys, which as
+/// places of their own would be some 60 MB, cost less than 10 MB.
+@Test func theMemoryOfALookDoesNotFollowHowMuchIsFound() throws {
+  func held(thousands: Int) throws -> Int {
+    let (count, kept) = (thousands * 1000, 20)
+    let places =
+      (1...kept).map { "data.txt:\(2 * $0): a GitHub token" }
+      + (1...kept).map { "data.txt:\(2 * $0 - 1): kite" }
+    return try memoryHeld(
+      by: 1,
+      endingIn: LastText(
+        block: String(repeating: "kite\n\(madeUpToken)\n", count: 1000), times: thousands, end: "",
+        names: true),
+      status: 66,
+      told: "key,name: " + places.joined(separator: "; ")
+        + "; \(count - kept) places more: a GitHub token; \(count - kept) places more: kite")
+  }
+  let (few, many) = (try held(thousands: 1), try held(thousands: 300))
   #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
 }

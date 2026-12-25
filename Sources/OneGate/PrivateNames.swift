@@ -38,7 +38,7 @@ package func refuseKeysAndPrivateNames(
       refusal(ofKeysAt: read.keys, inPlaintext: read.ofGitCrypt.inPlaintext, mended: commitMended))
   }
   let holdsNoKey =
-    "gate: what a push would publish\(saidOfBinary(read.binaryFiles))\(read.ofGitCrypt.said) \(saidThatNoKeyIsHeld)"
+    "gate: what a push would publish\(read.saidOfBinary)\(read.ofGitCrypt.said) \(saidThatNoKeyIsHeld)"
   func skipped(_ why: String) {
     say(.passed("\(holdsNoKey); no private repository's name was looked for, as \(why)"))
   }
@@ -219,7 +219,7 @@ func refuseKeysAndPrivateNamesInTheCommit(
   let isPublished = try !keys.isEmpty && originHolds(among: [full], in: repository).contains(full)
   // a commit read in a repository off GitHub is published nowhere a public repository on GitHub is
   return try refuseKeysAndPrivateNames(
-    at: "commit \(short)", read: saidOfBinary(filesTakenForBinary(in: read)) + ofGitCrypt.said,
+    at: "commit \(short)", read: saidOfBinary(in: read) + ofGitCrypt.said,
     goesTo: commitsRepository,
     mended: commitMended, offGitHub: nil, repository: repository, privateRepositories: listed,
     placesOfKeys: keys, inPlaintext: ofGitCrypt.inPlaintext,
@@ -248,16 +248,15 @@ func originHolds(among commits: [String], in repository: String) throws -> Set<S
   }
 }
 
-func filesTakenForBinary(in found: [FoundToBePublished]) -> Int {
-  found.reduce(into: Set<String>()) { $0.formUnion($1.binary) }.count
-}
-
 /// How many files were read by their path alone, said behind what was read, and nothing where none was.
-func saidOfBinary(_ files: Int) -> String {
-  files == 0
-    ? ""
-    : " (but for the lines of \(files) file\(files == 1 ? "" : "s"), not read as git takes "
-      + "\(files == 1 ? "it" : "them") for binary)"
+func saidOfBinary(in found: [FoundToBePublished]) -> String {
+  let files = found.reduce(into: Set<String>()) { $0.formUnion($1.binary) }.count
+  let hasMore = found.contains(where: \.hasMoreBinary)
+  if files == 0, !hasMore { return "" }
+  let isOne = files == 1 && !hasMore
+  return
+    " (but for the lines of \(hasMore ? "at least " : "")\(max(files, 1)) file\(isOne ? "" : "s"), not read as "
+    + "git takes \(isOne ? "it" : "them") for binary)"
 }
 
 /// The repository commits are read in, as the words that name a place to run it in call it.
@@ -587,16 +586,16 @@ func privateRepository(listedAs line: Substring) -> PrivateRepository {
 
 /// What `keysAndPrivateNamesUnpublished` found.
 struct FoundUnpublished {
-  /// Each place of a key, as `<place>: <kind>`.
+  /// Each place of a key, as `<place>: <kind>`, of each commit the first `mostPlacesKept`, and how many more there are.
   var keys: [String] = []
   /// The files that the commits give to git-crypt.
   var ofGitCrypt = FilesOfGitCrypt()
-  /// Each place of a name, as `<place>: <name>`.
+  /// Each place of a name, as `<place>: <name>`, as the keys'.
   var found: [String] = []
   /// Those of the names that origin's tree holds, which are not looked for.
   let ordinary: [String]
-  /// How many files were read by their path alone, as git takes them for binary; one that several commits change is one.
-  var binaryFiles = 0
+  /// How many files were read by their path alone, as git takes them for binary (`saidOfBinary(in:)`).
+  var saidOfBinary = ""
 }
 
 /// The keys, and each of `names`, in what a push to origin would publish: in each commit origin lacks, its message, the
@@ -618,7 +617,7 @@ func keysAndPrivateNamesUnpublished(repository: String, names: Set<String>) thro
   try look.readWhatIsNotCommitted(since: headOrNoFile(of: repository))
   let read = look.found
   (all.keys, all.found) = (read.flatMap(\.keysTold), read.flatMap(\.namesTold))
-  all.binaryFiles = filesTakenForBinary(in: read)
+  all.saidOfBinary = saidOfBinary(in: read)
   return all
 }
 

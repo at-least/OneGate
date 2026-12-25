@@ -44,3 +44,36 @@ func theMemoryOfAGateDoesNotFollowATextThatIsNotPushed(isCommitted: Bool, isOnOn
   let long = try memoryHeld(ofATextOf: 41, isCommitted: isCommitted, isOnOneLine: isOnOneLine)
   #expect(long - short < 10_000_000, "\(short) bytes, then \(long)")
 }
+
+/// Nor does it follow how many keys such a text holds: past the first places of a commit, or of what is not committed, they
+/// are counted, and the refusal says how many there are.
+@Test(arguments: [false, true])
+func theMemoryOfAGateDoesNotFollowHowManyKeysAreNotPushed(isCommitted: Bool) throws {
+  func held(thousands: Int) throws -> Int {
+    let gate = describedGate(describedStep("unit", "true"))
+    return try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+      try git(["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+      let block = String(repeating: "\(madeUpToken)\n", count: 1000)
+      try write(["data.txt": String(repeating: block, count: thousands)], in: folder)
+      if isCommitted { try commit("Data\n\nGate: none\nUntested: none", in: folder) }
+      let ran = try attempt(
+        ["env"] + onThisMachine() + [
+          try besideTheTests("interrupted-gate"), "memory-of-one-gate", "test",
+        ], in: folder)
+      let text = ran.text.asOneLog
+      try #require(ran.end == .exited(1), "\(text.prefix(5000))")
+      let more = "\(thousands * 1000 - 20) places more"
+      try #require(
+        text.contains(
+          isCommitted ? ", \(more): a GitHub token\n" : "\n\(more), not committed: a GitHub token\n"
+        ),
+        "\(text.prefix(5000))")
+      #expect(
+        text.components(separatedBy: ": a GitHub token\n").count == 22, "the first 20, and that")
+      let held = try #require(text.components(separatedBy: "held at most ").last)
+      return try #require(Int(held.trimmingCharacters(in: .newlines)), "\(text.suffix(500))")
+    }
+  }
+  let (few, many) = (try held(thousands: 1), try held(thousands: 300))
+  #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
+}

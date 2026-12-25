@@ -32,13 +32,13 @@ func filesOfGitCrypt(committedBy commits: [String], repository: String) throws -
 }
 
 struct FilesOfGitCrypt {
-  /// Each that is in plaintext, by its commit's id and short id, and its path.
-  fileprivate(set) var files: [(commit: String, short: String, path: String)] = []
+  /// Of each commit that holds one in plaintext, by its id and its short id, which those are.
+  fileprivate(set) var ofCommits: [(commit: String, short: String, files: PlacesOfFinds)] = []
   /// How many were asked for of each commit by its id, one that several commits hold as often.
   fileprivate(set) var askedOf: [String: Int] = [:]
 
   /// Each that is in plaintext, as it is told with its commit.
-  var inPlaintext: [String] { files.map { "commit \($0.short), \($0.path): in plaintext" } }
+  var inPlaintext: [String] { ofCommits.flatMap { $0.files.told(of: $0.short) } }
 
   var asked: Int { askedOf.values.reduce(0, +) }
 
@@ -113,9 +113,15 @@ private struct LookForPlaintext {
         let inPlaintext = try inPlaintext(among: given)
         if inPlaintext.isEmpty { return }
         let publishedByAParent = try publishedSo(inPlaintext, byAParentAmong: parents)
-        let short = try answer(git(["rev-parse", "--short", commit]), in: repository)
-        found.files += inPlaintext.filter { !publishedByAParent.contains($0.path) }
-          .map { (commit, short, $0.name) }
+        let itsOwn = inPlaintext.filter { !publishedByAParent.contains($0.path) }
+        if itsOwn.isEmpty { return }
+        if found.ofCommits.last?.commit != commit {
+          let short = try answer(git(["rev-parse", "--short", commit]), in: repository)
+          found.ofCommits.append((commit, short, PlacesOfFinds()))
+        }
+        for file in itsOwn {
+          found.ofCommits[found.ofCommits.count - 1].files.add(.file(file.name), "in plaintext")
+        }
       }
     }
   }

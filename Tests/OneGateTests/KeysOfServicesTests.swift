@@ -271,20 +271,25 @@ private func shortOfHead(in folder: String) throws -> String {
 @Test func eachKindOfKeyIsRefusedInTheLinesACommitAdds() throws {
   #expect(Set(madeUpKeys.map(\.kind) + [inPEM]) == Set(kindsOfKeys.map(\.name)))
   try inAClone { folder in
-    let lines = madeUpKeys.map { "let key = \"\($0.whole)\"" } + [line("BEGIN"), body(40)]
-    try write(["src/a.swift": lines.joined(separator: "\n") + "\n"], in: folder)
-    try commit("Of nothing", in: folder)
-    let short = try shortOfHead(in: folder)
-    let read = ended(["--commit", "HEAD"], in: folder)
-    #expect(read.status == keyFound)
-    let places = read.said.split(separator: "\n").prefix { $0.contains("commit \(short), ") }
-    #expect(
-      places.map { $0.replacing("one-gate private-names: ", with: "") }
-        == (madeUpKeys.map(\.kind) + [inPEM]).enumerated().map {
-          "commit \(short), src/a.swift:\($0.offset + 1): \($0.element)"
-        })
-    let pem = MadeUpKey(kind: inPEM, beginning: line("BEGIN"), body: body(40))
-    #expect((madeUpKeys + [pem]).filter { tells(read.said, of: $0) }.map(\.beginning) == [])
+    let pem = MadeUpKey(kind: inPEM, beginning: line("BEGIN"), body: "\n\(body(40))")
+    let all = madeUpKeys + [pem]
+    // so many to a commit as it is told by their places
+    for start in stride(from: 0, to: all.count, by: mostPlacesKept) {
+      let some = all[start..<min(start + mostPlacesKept, all.count)]
+      let lines = some.map { "let key = \"\n\($0.whole)" }
+      try write(["src/a\(start).swift": lines.joined(separator: "\n") + "\n"], in: folder)
+      try commit("Of nothing", in: folder)
+      let short = try shortOfHead(in: folder)
+      let read = ended(["--commit", "HEAD"], in: folder)
+      #expect(read.status == keyFound)
+      let places = read.said.split(separator: "\n").prefix { $0.contains("commit \(short), ") }
+      #expect(
+        places.map { $0.replacing("one-gate private-names: ", with: "") }
+          == some.enumerated().map {
+            "commit \(short), src/a\(start).swift:\(2 * $0.offset + 2): \($0.element.kind)"
+          })
+      #expect(some.filter { tells(read.said, of: $0) }.map(\.beginning) == [])
+    }
   }
 }
 
@@ -715,6 +720,19 @@ func aKeyIsRefusedWhereverAPushPublishesItInEveryRepository(origin: String, isSi
     #expect("\(try looked(in: folder).said)".contains("a push would publish\(two)"))
     try commit("Again", in: folder)
     #expect(ended(["--commit", "HEAD"], in: folder).said.contains(two))
+  }
+}
+
+/// Past so many files as are kept, which nothing bounds, there are at least so many.
+@Test func ofManyBinaryFilesItIsSaidThatThereAreAtLeastSoMany() throws {
+  try inAClone { folder in
+    let names = (0...mostBinaryFilesKept).map { "b/\($0).bin" }
+    try write(Dictionary(uniqueKeysWithValues: names.map { ($0, "\u{0}") }), in: folder)
+    let said =
+      " (but for the lines of at least \(mostBinaryFilesKept) files, not read as git takes them for binary) holds none"
+    #expect("\(try looked(in: folder).said)".contains(said))
+    try commit("Written", in: folder)
+    #expect(ended(["--commit", "HEAD"], in: folder).said.contains(said))
   }
 }
 
