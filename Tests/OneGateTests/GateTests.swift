@@ -914,11 +914,11 @@ private final class Asked: Sendable {
   }
 }
 
+/// By the folder that a gate makes them in, TMPDIR's: on macOS Foundation answers the system's, which is another where
+/// TMPDIR names one of its own, as in a sandbox that gives its programs folders.
 private func folders(of part: String) -> [String] {
   let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
-  let all =
-    (try? FileManager.default.contentsOfDirectory(
-      atPath: FileManager.default.temporaryDirectory.path)) ?? []
+  let all = (try? FileManager.default.contentsOfDirectory(atPath: temporaryFolder())) ?? []
   return all.filter { $0.hasPrefix("gate-\(here)-\(getpid())-\(part)-") }
 }
 
@@ -956,9 +956,7 @@ func aFoldersNameHoldsNoSlashAndIsNeverEmpty(path: String, word: String) {
     let (status, said) = gateIn([part], in: folder, .all)
     #expect(status == 1)
     let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
-    let prefix = FileManager.default.temporaryDirectory.appending(
-      path: "gate-\(here)-\(getpid())-\(longerThanAFileNameMayBe)-"
-    ).path
+    let prefix = "\(temporaryFolder())/gate-\(here)-\(getpid())-\(longerThanAFileNameMayBe)-"
     guard case .failed(let stopped) = said.dropLast().last else {
       Issue.record("no failed line before the last: \(said)")
       return

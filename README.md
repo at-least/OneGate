@@ -682,6 +682,23 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     it (`answers.withLock` with no call) to a call or another name: nothing in the syntax tells whether any of these
     outlives the call. One in a closure, in an `async` function, which has a task group for it, or in a function that
     calls another that calls `concurrentPerform` is reported.
+  - `warning-stays-an-error`, which is coming, as `one-owner` is: Swift's attribute `@diagnose(<group>, as: ignored)` or
+    `as: warning` (Swift 6.4), in a test too, which gives no reason. It takes the warnings of the group, in the
+    declaration it stands before, back from being the errors that `.treatAllWarnings(as: .error)` and
+    `SWIFT_TREAT_WARNINGS_AS_ERRORS` make of them, `StrictMemorySafety`'s among them. It is taken before any declaration,
+    an `import`, a `case`, a getter and a whole type or extension too, and before no statement, parameter or closure. What
+    warns is mended, and the attribute goes: an API that is deprecated has another that its message names, and what is
+    unsafe is marked `unsafe`. Where no code does the job without the warning, as with a deprecated API that has nothing
+    in its place, the attribute stands with why, in the argument that the compiler has for it, before the smallest
+    declaration that holds the place:
+
+    ```swift
+    @diagnose(DeprecatedDeclaration, as: ignored, reason: "the oldest kites answer this call alone")
+    func land(_ kite: Kite) { kite.descend() }
+    ```
+
+    A reason with no letter in it is none, and `as: error` stands without one. The compiler has no form for a whole file:
+    `using @diagnose(…)` is refused as an experimental feature. Not seen: an attribute that a macro writes.
   - `escape-by-scalars`, which is coming, as `one-owner` is: a `'`, a `"`, a `\` or a backtick that is looked for by
     Characters, to be escaped or taken out. A `'` with a combining mark after it (U+0301) is one Character with the
     mark, and no `'`, so it is not found and not escaped, while a shell or a database, which reads bytes, ends the

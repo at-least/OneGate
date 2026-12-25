@@ -493,10 +493,41 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
 #endif
 
 #if os(macOS)
+  /// The temporary folder that the system answers these tests with. Foundation asks the system before it reads TMPDIR.
+  private func systemsTemporaryFolder() -> String {
+    FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
+  }
+
+  /// Whether these tests have the system's temporary folder for theirs. A run that is given another by TMPDIR makes no
+  /// folder in the system's, which then answers with the user's own.
+  private func haveTheSystemsTemporaryFolder() -> Bool {
+    guard let given = ProcessInfo.processInfo.environment["TMPDIR"], !given.isEmpty else {
+      return true
+    }
+    return URL(fileURLWithPath: given).resolvingSymlinksInPath().path == systemsTemporaryFolder()
+  }
+
+  /// A gate gives its steps the system's folders by this variable, so there the test after this one runs: a skip in every
+  /// gate would pass unseen.
+  @Test(
+    .enabled(
+      if: ProcessInfo.processInfo.environment["DIRHELPER_USER_DIR_SUFFIX"] != nil,
+      "no run of one-gate gave these tests folders of the system's, as each gate that is in no sandbox does"
+    ))
+  func theTestsOfAGateHaveTheSystemsTemporaryFolder() {
+    #expect(haveTheSystemsTemporaryFolder())
+  }
+
   /// The system answers a program of a step with the run's folder in the user's temporary folder and with one of the same
   /// name in the user's cache folder, each made before it can ask, as root alone could remove one that the system made. Both
   /// go as the run ends, and with the next run where it was killed. The run these tests are in has its own beside them.
-  @Test(arguments: ["true", "kill -KILL $PPID"])
+  @Test(
+    .enabled(
+      if: haveTheSystemsTemporaryFolder(),
+      """
+      TMPDIR gives these tests another temporary folder than the system's, \(systemsTemporaryFolder()), as a sandbox with \
+      folders of its own does, so a run makes none in the system's: a run outside such a sandbox runs this test
+      """), arguments: ["true", "kill -KILL $PPID"])
   func aRunHasBothFoldersOfTheSystemsByOneName(ends: String) throws {
     let program = quotedForTheShell(try besideTheTests("interrupted-gate"))
     let step = describedStep(
