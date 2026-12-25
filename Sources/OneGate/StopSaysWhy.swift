@@ -1,7 +1,8 @@
 import SwiftParser
 import SwiftSyntax
 
-/// A call that stops the program: `fatalError`, `precondition` or `preconditionFailure`, with `Swift.` before it or not.
+/// A call that stops the program: `fatalError`, `precondition` or `preconditionFailure`, with `Swift.` before it or not, by
+/// the arguments that Swift's own takes (`isGivenAsSwifts`): a function of the repository's own may have the name.
 ///
 /// The rule `stop-says-why` wants each to be a `fatalError` with its reason, as a release build prints the message of no
 /// other: with Swift 6.4.3 on Linux, a program built by `swiftc -O stop.swift -o stop` printed `Fatal error: said` for
@@ -11,8 +12,11 @@ import SwiftSyntax
 struct Stop {
   /// The function, without `Swift.`.
   let function: String
-  /// Whether the call is a statement of its own, whose place a `guard` can take.
+  /// Whether what it is written as can take its place: a `guard`, where it holds something, only that of a statement that is
+  /// no value (`isTheValueOfABranch`), and a `fatalError` that of any statement.
   let isAStatement: Bool
+  /// Whether it is the value of a branch of an `if` or a `switch` that gives one, where a `guard` does not compile.
+  let isTheValueOfABranch: Bool
   private let call: FunctionCallExprSyntax
   /// `Swift.` where it is written.
   private let module: String
@@ -30,29 +34,78 @@ struct Stop {
       name = call.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text ?? ""
       module = ""
     }
-    guard functions.contains(name), call.leftParen != nil, call.trailingClosure == nil else {
-      return nil
-    }
+    guard functions.contains(name), call.leftParen != nil, call.trailingClosure == nil,
+      Self.isGivenAsSwifts(call.arguments, of: name)
+    else { return nil }
     self.call = call
     function = name
-    isAStatement = call.parent?.is(CodeBlockItemSyntax.self) == true
     let given = Array(call.arguments)
-    condition = ["precondition", "assert"].contains(name) ? given.first : nil
+    condition = Self.holdACondition.contains(name) ? given.first : nil
     rest = given.dropFirst(condition == nil ? 0 : 1)
+    let statement = call.parent?.as(CodeBlockItemSyntax.self)
+    isTheValueOfABranch = statement.map(Self.isTheValueOfABranch) ?? false
+    isAStatement =
+      statement != nil && (!isTheValueOfABranch || condition == nil || Self.isFalse(condition))
+  }
+
+  private static let holdACondition: Set = ["precondition", "assert"]
+
+  /// Whether the arguments are those Swift's own function of the name takes: a condition with no label where it holds one,
+  /// a message with none, then `file:` and `line:`, each but the condition left out or given, in that order.
+  static func isGivenAsSwifts(_ given: LabeledExprListSyntax, of function: String) -> Bool {
+    var labels = given.map { $0.label?.text }[...]
+    if holdACondition.contains(function) {
+      guard let first = labels.popFirst(), first == nil else { return false }
+    }
+    for taken in [nil, "file", "line"] where !labels.isEmpty && labels.first == .some(taken) {
+      labels.removeFirst()
+    }
+    return labels.isEmpty
+  }
+
+  /// Whether the statement is all of a branch of an `if` or a `switch` that gives a value: one that is given to something
+  /// (`let a = if …`), or that is itself all of such a branch.
+  private static func isTheValueOfABranch(_ statement: CodeBlockItemSyntax) -> Bool {
+    guard let block = statement.parent?.as(CodeBlockItemListSyntax.self), block.count == 1,
+      let holder = block.parent
+    else { return false }
+    // the clause's list and its #if
+    if holder.is(IfConfigClauseSyntax.self) {
+      return holder.parent?.parent?.parent?.as(CodeBlockItemSyntax.self).map(isTheValueOfABranch)
+        ?? false
+    }
+    var whole: Syntax
+    if let ofAnIf = holder.parent?.as(IfExprSyntax.self) {
+      whole = Syntax(ofAnIf)
+      // an else if stands in the if before it
+      while let before = whole.parent?.as(IfExprSyntax.self) { whole = Syntax(before) }
+    } else if holder.is(SwitchCaseSyntax.self) {
+      var above = holder.parent
+      while let here = above, !here.is(SwitchExprSyntax.self) { above = here.parent }
+      guard let found = above else { return false }
+      whole = found
+    } else {
+      return false
+    }
+    guard let itself = whole.parent?.as(ExpressionStmtSyntax.self) else { return true }
+    return itself.parent?.as(CodeBlockItemSyntax.self).map(isTheValueOfABranch) ?? false
+  }
+
+  private static func isFalse(_ condition: LabeledExprSyntax?) -> Bool {
+    condition?.expression.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.false)
   }
 
   /// Whether it is a `precondition(false, …)` or an `assertionFailure` with statements after it, as one the compiler wants
   /// for a value to return: it warns of each that stands after a `fatalError`, which it knows never returns.
   var stopsWhatFollows: Bool {
-    (holdsNothing || function == "assertionFailure") && Self.isFollowed(call.parent)
+    (holdsNothing || function == "assertionFailure") && Self.follower(of: call.parent) != nil
   }
 
   /// Whether its condition is `false`.
-  private var holdsNothing: Bool {
-    condition?.expression.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.false)
-  }
+  private var holdsNothing: Bool { Self.isFalse(condition) }
 
-  /// The condition whose failure it tells of, nil where it is reached only once something failed.
+  /// The condition whose failure it tells of, nil where it is reached only once something failed: it is then written as a
+  /// `fatalError` alone, and else in a `guard`.
   var held: String? { holdsNothing ? nil : condition?.expression.trimmedDescription }
 
   /// Whether `one-gate format` writes it: the rest are the refusal's to tell.
@@ -60,17 +113,40 @@ struct Stop {
     function != "fatalError" && isAStatement && saysWhy && !stopsWhatFollows
   }
 
-  /// Whether a statement stands after this one that runs only once this one has: in its block, and where the block is an
-  /// `#if`'s or a `do`'s, after that.
-  private static func isFollowed(_ statement: Syntax?) -> Bool {
+  /// Where a statement stands that runs only once the one before it has.
+  private enum Follower {
+    case inItsBlock
+    /// After the `#if` that the one before stands in a clause of, whose other clauses it runs after too.
+    case afterItsClause
+  }
+
+  /// The place of a statement after this one that runs only once this one has: in its block, and where the block is an
+  /// `#if`'s or a `do`'s, after that; nil where there is none. What stands after a `do` with a `catch` runs once that
+  /// took an error too.
+  private static func follower(of statement: Syntax?) -> Follower? {
     guard let statement = statement?.as(CodeBlockItemSyntax.self),
       let block = statement.parent?.as(CodeBlockItemListSyntax.self)
-    else { return false }
-    if block.last?.id != statement.id { return true }
+    else { return nil }
+    if block.last?.id != statement.id { return .inItsBlock }
     if let clause = block.parent?.as(IfConfigClauseSyntax.self) {
-      return isFollowed(clause.parent?.parent?.parent)
+      return follower(of: clause.parent?.parent?.parent).map { _ in .afterItsClause }
     }
-    return isFollowed(block.parent?.parent?.as(DoStmtSyntax.self)?.parent)
+    guard let done = block.parent?.parent?.as(DoStmtSyntax.self), done.catchClauses.isEmpty else {
+      return nil
+    }
+    return follower(of: done.parent)
+  }
+
+  /// What is said to do with the statements after it, once it is written as what never returns: "" where none stands there.
+  var mendOfWhatFollows: String {
+    guard stopsWhatFollows, let follower = Self.follower(of: call.parent) else { return "" }
+    return switch follower {
+    case .inItsBlock:
+      ", and delete the statements after it, which never run and which the compiler then warns of"
+    case .afterItsClause:
+      ", and move the statements after its #if into the clauses that hold no stop, an #else where there is none, as they "
+        + "never run where this one is built and the compiler then warns of them"
+    }
   }
 
   static let functions: Set = ["fatalError", "precondition", "preconditionFailure"]
@@ -91,6 +167,14 @@ struct Stop {
     written(saying: saysWhy ? rest : rest.drop { $0.label == nil }) { "\(module)\(name)(\($0))" }
   }
 
+  /// What is said of it where it is no statement whose place that takes, "" where it is one.
+  var toBeAStatement: String {
+    if isAStatement { return "" }
+    return isTheValueOfABranch
+      ? "a statement of its own, so the if or switch whose value it is here is written as one that gives none first"
+      : "a statement of its own, so the expression that holds this one is written as an if first"
+  }
+
   /// The throw that says the same, written as above: an error is given the message alone, as `file:` and `line:` are a
   /// stop's to print. `error` is the type, whose `init(description:)` takes it.
   func thrown(as error: String) -> String {
@@ -101,7 +185,11 @@ struct Stop {
     saying given: ArraySlice<LabeledExprSyntax>, by ending: (String) -> String
   ) -> String {
     var why = Written()
-    if condition == nil { why.add(commentsOf: call.leftParen?.trailingTrivia) }
+    // the compiler warns of what stands after a guard of false, so the comments of one stand before the message
+    if held == nil {
+      why.add(commentsOf: call.leftParen?.trailingTrivia)
+      if let condition { why.add(commentsAround: condition) }
+    }
     if !saysWhy { why.add(given.isEmpty ? "\"…\"" : "\"…\", ") }
     if let first = given.first, let last = given.last {
       why.add(commentsOf: first.leadingTrivia)
@@ -115,17 +203,14 @@ struct Stop {
     }
     why.add(commentsOf: call.rightParen?.leadingTrivia)
     let stop = ending(why.closed)
-    guard let condition else { return stop }
+    guard let condition, held != nil else { return stop }
 
     var holds = Written()
     holds.add(commentsOf: call.leftParen?.trailingTrivia)
     holds.add(commentsOf: condition.leadingTrivia)
     holds.add(conditionOfAGuard(condition.expression))
-    holds.add(commentsOf: condition.expression.trailingTrivia)
-    holds.add(commentsOf: condition.trailingComma?.leadingTrivia)
-    holds.add(commentsOf: condition.trailingComma?.trailingTrivia)
-    // the compiler warns of what stands after a guard of false
-    return holds.closed == "false" ? stop : "guard \(holds.closed) else { \(stop) }"
+    holds.add(commentsAfter: condition)
+    return "guard \(holds.closed) else { \(stop) }"
   }
 
   private func text(from start: AbsolutePosition, to end: AbsolutePosition) -> String {
@@ -191,6 +276,17 @@ private struct Written {
   mutating func add(_ code: String) {
     text = closed + code
     isInALineComment = false
+  }
+
+  mutating func add(commentsAround given: LabeledExprSyntax) {
+    add(commentsOf: given.leadingTrivia)
+    add(commentsAfter: given)
+  }
+
+  mutating func add(commentsAfter given: LabeledExprSyntax) {
+    add(commentsOf: given.expression.trailingTrivia)
+    add(commentsOf: given.trailingComma?.leadingTrivia)
+    add(commentsOf: given.trailingComma?.trailingTrivia)
   }
 
   mutating func add(commentsOf trivia: Trivia?) {

@@ -56,10 +56,9 @@ private final class Asserts: SyntaxVisitor {
   }
 
   override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-    // the standard library's gives its condition and its message no label
-    guard let stop = Stop(node, among: ["assert", "assertionFailure"]),
-      node.arguments.allSatisfy({ ["file", "line", nil].contains($0.label?.text) })
-    else { return .visitChildren }
+    guard let stop = Stop(node, among: ["assert", "assertionFailure"]) else {
+      return .visitChildren
+    }
     found.append(
       (
         stop.function,
@@ -95,16 +94,12 @@ private final class Asserts: SyntaxVisitor {
     }
     return
       "where the program cannot go on, write \(ends)"
-      + (stop.stopsWhatFollows
-        ? ", and delete the statements after it, which never run and which the compiler then warns of"
-        : "")
+      + stop.mendOfWhatFollows
       + "; where it can, write \(goesOn), with import Foundation, or tell the program's own log the same"
       + (stop.held == nil
         ? ", and leave the statements after it"
         : ", and return or throw there where what follows needs what was asserted")
-      + (stop.isAStatement
-        ? ""
-        : "; each is a statement of its own, so the expression that holds this one is written as an if first")
+      + (stop.isAStatement ? "" : "; each is \(stop.toBeAStatement)")
       + (isCut ? "; each … is what stands there now, in its order" : "")
       + (stop.saysWhy
         ? ""

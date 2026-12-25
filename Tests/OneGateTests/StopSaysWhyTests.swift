@@ -32,6 +32,22 @@ private func fixes(_ line: String, of file: String = "Sources/A/A.swift") -> [St
     "write guard a else { fatalError(\"x\") }, a statement of its own"
   ),
   (
+    "let b: Void = if a { precondition(c, \"x\") } else { () }",
+    "write guard c else { fatalError(\"x\") }, a statement of its own"
+  ),
+  (
+    "precondition(/* why */ false, \"x\")",
+    "write fatalError( /* why */ \"x\"), which one-gate format writes too"
+  ),
+  (
+    "precondition(false, \"\"\"\n  x\n  y\n  \"\"\")",
+    "write fatalError(…) of the same arguments, which one-gate format writes too"
+  ),
+  (
+    "precondition(a, \"\"\"\n  x\n  y\n  \"\"\")",
+    "write guard … else { fatalError(…) } of the same arguments, which one-gate format writes too"
+  ),
+  (
     "fatalError()",
     "write fatalError(\"…\") with why the program stops there in place of …, which nothing here says"
   ),
@@ -59,9 +75,18 @@ func aStopIsRefusedWithTheTextThatSaysWhy(line: String, fix: String) {
   "fatalError(\"x\")", "fatalError(reason)", "Swift.fatalError(\"x\", file: f, line: l)",
   "assert(a)", "assertionFailure(\"x\")", "queue.precondition(a)",
   "dispatchPrecondition(condition: .onQueue(q))",
+  // a function of the repository's own
+  "precondition()", "precondition(that: a, \"x\")", "fatalError(code: 3)",
+  "preconditionFailure(of: a)",
 ])
 func whatSaysWhyOrIsNoStopOfAReleaseBuildStands(line: String) {
   #expect(fixes(line) == [])
+}
+
+/// Nor is it a crash of a test.
+@Test func aFunctionOfTheRepositorysOwnNamedAsAStopIsNoCrashInATest() {
+  let source = "import Testing\nprecondition(that: a, \"x\")\nfatalError(code: 3)\n"
+  #expect(swiftFindings(in: source, of: "Tests/ATests/A.swift", builtOnMacOS: true) == [])
 }
 
 /// In a test `no-crash-in-tests` refuses each, whatever it says.
@@ -213,6 +238,39 @@ private let programWritten = #"""
   ),
   ("precondition(a /* b */, \"x\")", "guard a /* b */  else { fatalError(\"x\") }"),
   ("precondition(é, \"字\")", "guard é else { fatalError(\"字\") }"),
+  // what is false whatever stands beside it, whose comments stay
+  ("precondition(/* why */ false, \"x\")", "fatalError( /* why */ \"x\")"),
+  // a guard is no value: such a stop is written where it has a value to give, a fatalError's, or is no value itself
+  (
+    "let b: Void = if a { precondition(c, \"x\") } else { () }",
+    "let b: Void = if a { precondition(c, \"x\") } else { () }"
+  ),
+  (
+    "b = switch a { case 1: precondition(c, \"x\")\ndefault: precondition(false, \"y\") }",
+    "b = switch a { case 1: precondition(c, \"x\")\ndefault: fatalError(\"y\") }"
+  ),
+  (
+    "b = if a { () } else if d { if e { precondition(c, \"x\") } else { () } } else { () }",
+    "b = if a { () } else if d { if e { precondition(c, \"x\") } else { () } } else { () }"
+  ),
+  (
+    "let b: Void = if a { precondition(c, \"x\"); throw E() } else { () }",
+    "let b: Void = if a { guard c else { fatalError(\"x\") }; throw E() } else { () }"
+  ),
+  (
+    "if a { precondition(c, \"x\") } else { () }",
+    "if a { guard c else { fatalError(\"x\") } } else { () }"
+  ),
+  // a function of the repository's own
+  ("precondition(that: a, \"x\")", "precondition(that: a, \"x\")"),
+  ("preconditionFailure(\"x\", code: 3)", "preconditionFailure(\"x\", code: 3)"),
+  ("precondition(a, \"x\", \"y\")", "precondition(a, \"x\", \"y\")"),
+  ("precondition(a, \"x\", line: 1, file: f)", "precondition(a, \"x\", line: 1, file: f)"),
+  (
+    "precondition(a, \"x\", file: f, line: 1)",
+    "guard a else { fatalError(\"x\", file: f, line: 1) }"
+  ),
+  ("precondition(a, \"x\", line: 1)", "guard a else { fatalError(\"x\", line: 1) }"),
   // what does not parse is the compiler's to refuse
   ("precondition(a, \"x\"", "precondition(a, \"x\""),
 ])
@@ -293,7 +351,6 @@ private let endsAtTheSignalOfAStop = """
 /// written by the format would not build in the standard's settings.
 @Test(arguments: [
   "func f() -> Int {\n  precondition(false, \"x\")\n  return 0\n}\n",
-  "func f() -> Int {\n  #if DEBUG\n    precondition(false, \"x\")\n  #endif\n  return 0\n}\n",
   "func f() -> Int {\n  do {\n    precondition(false, \"x\")\n  }\n  return 0\n}\n",
 ])
 func aStopWithStatementsAfterItIsLeftToItsWriter(text: String) {
@@ -303,6 +360,38 @@ func aStopWithStatementsAfterItIsLeftToItsWriter(text: String) {
       $0.contains("write fatalError(\"x\"), and delete the statements after it")
         && !$0.contains("one-gate format")
     })
+}
+
+/// A build that leaves the clause out runs what stands after its `#if`.
+@Test func whatStandsAfterTheIfOfAStopIsNotToBeDeleted() {
+  let text =
+    "func f() -> Int {\n  #if DEBUG\n    precondition(false, \"x\")\n  #endif\n  return 0\n}\n"
+  #expect(textWithStops(text) == text)
+  let found = swiftFindings(in: text, of: "Sources/a.swift", builtOnMacOS: true)
+  #expect(
+    found.contains {
+      $0.contains("write fatalError(\"x\"), and move the statements after its #if into the clauses")
+        && !$0.contains("delete")
+    }, "\(found)")
+}
+
+/// What stands after a `do` with a `catch` runs once that took an error.
+@Test func whatStandsAfterADoThatCatchesIsNotToBeDeleted() {
+  let text = """
+    func f() -> Int {
+      do {
+        try g()
+        precondition(false, "x")
+      } catch { h() }
+      return 0
+    }
+
+    """
+  #expect(textWithStops(text) == text.replacing("precondition(false, ", with: "fatalError("))
+  let found = swiftFindings(in: text, of: "Sources/a.swift", builtOnMacOS: true)
+  #expect(
+    found.contains { $0.contains("write fatalError(\"x\"), which one-gate format") }, "\(found)")
+  #expect(!found.contains { $0.contains("delete") }, "\(found)")
 }
 
 /// The lines `one-gate format` says for the stops of `files`, and each file as it leaves it: with a finding of `rule`,
