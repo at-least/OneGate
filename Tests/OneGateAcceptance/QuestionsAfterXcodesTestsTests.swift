@@ -1420,32 +1420,38 @@ private func whereMacOSsLogCannotBeReadItsReportsAloneDecide(
         + "of an exit test that crashes as it is to\n"), "\(ran.text)")
 }
 
-/// The answer is the entry point's to read, as the gate asks for it: 60 MB, of which no line tells of a crash but the last.
+/// The answer is the entry point's to read, as the gate asks for it: 60 MB, of which no line tells of a crash but the last. It
+/// is held to what the same program takes for that last line alone, as the program itself takes another size on each system.
 @Test func macOSsLogIsReadInLittleMemoryHoweverLongItsAnswerIs() throws {
-  let ran = try inTheKitesRepository(
-    programs: ["log": log, "pgrep": pgrep],
-    planted: [
-      "asked": "", "log-asked": "", "reports/.keep": "",
-      "line":
-        #"{"eventMessage":"\#(String(repeating: "a", count: 60_000))","processID":7,"userID":501}"#
-        + "\n",
-      "log-does": #"""
-      n=0; while [ $n -lt 10 ]; do cat "$state/line"; n=$((n + 1)); done >"$state/lines"
-      n=0; while [ $n -lt 100 ]; do cat "$state/lines"; n=$((n + 1)); done
-      """#,
-    ].merging(tells(411)) { $1 }
-  ) { folder, state in
-    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-    return try answer(
-      [
-        try besideTheTests("interrupted-gate"), "crashes-in-the-log", "0", "\(state)/reports",
-        "600", "600", "600", "0", state, "501",
-      ], in: folder, environment: .ofThisProcess(adding: ["PATH": "\(state):\(path)"]))
+  func held(readingBefore planted: [String: String]) throws -> Int {
+    let ran = try inTheKitesRepository(
+      programs: ["log": log, "pgrep": pgrep],
+      planted: ["asked": "", "log-asked": "", "reports/.keep": ""].merging(planted) { $1 }
+        .merging(tells(411)) { $1 }
+    ) { folder, state in
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+      return try answer(
+        [
+          try besideTheTests("interrupted-gate"), "crashes-in-the-log", "0", "\(state)/reports",
+          "600", "600", "600", "0", state, "501",
+        ], in: folder, environment: .ofThisProcess(adding: ["PATH": "\(state):\(path)"]))
+    }
+    return try #require(
+      ran.wholeMatch(of: /411 xctest no report\nheld at most (\d+)\n?/)
+        .flatMap { Int($0.output.1) }, "\(ran)")
   }
-  let held = try #require(
-    ran.wholeMatch(of: /411 xctest no report\nheld at most (\d+)\n?/).flatMap { Int($0.output.1) },
-    "\(ran)")
-  #expect(held < 30 << 20, "\(held) bytes, of an answer of 60 MB")
+  let short = try held(readingBefore: [:])
+  let long = try held(readingBefore: [
+    "line":
+      #"{"eventMessage":"\#(String(repeating: "a", count: 60_000))","processID":7,"userID":501}"#
+      + "\n",
+    "log-does": #"""
+    n=0; while [ $n -lt 10 ]; do cat "$state/line"; n=$((n + 1)); done >"$state/lines"
+    n=0; while [ $n -lt 100 ]; do cat "$state/lines"; n=$((n + 1)); done
+    """#,
+  ])
+  #expect(
+    long - short < 10 << 20, "\(long) bytes, of an answer of 60 MB, and \(short) of one line's")
 }
 
 /// Exit status 78 rests on a report alone: nobody has seen what the record of a run of UI tests names, so the log tells of a
