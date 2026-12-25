@@ -274,7 +274,7 @@ func aStepThatRemovesTheRunsFolderFailsAndIsNamedByEachAfterIt(and: String) thro
     let killed = try oneGate("test", "src", in: repository, environment: machine.environment)
     #expect(killed.end == .signaled(SIGKILL), "\(killed.text.asOneLog)")
     let left = try machine.runs()
-    #expect(left.count == 1, "\(left)")
+    try #require(left.count == 1, "\(left)")
     try machine.plant(["a": "a"], inTheRun: "og-aliveA")
     let others = ["gate-kite-1-aaaaaa/a", "og-aaaaaa/a", "og-a/a"]
     try write(Dictionary(uniqueKeysWithValues: others.map { ($0, "a") }), in: machine.folder)

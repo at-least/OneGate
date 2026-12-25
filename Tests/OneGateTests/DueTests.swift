@@ -23,14 +23,9 @@ private struct App {
   func note(
     _ text: String, in ref: String, on commit: String = "main", at time: Date = Date()
   ) throws {
-    try run(
-      [
-        "env", "GIT_COMMITTER_DATE=\(Int(time.timeIntervalSince1970)) +0000", "git", "-C", origin,
-        "-c",
-        "user.name=gate", "-c", "user.email=gate@example.com", "notes", "--ref=\(ref)", "add",
-        "--force",
-        "-m", text, commit,
-      ], output: .ofThisProcess, errors: .ofThisProcess)
+    try git(
+      ["notes", "--ref=\(ref)", "add", "--force", "-m", text, commit], in: origin,
+      given: ["GIT_COMMITTER_DATE": "\(Int(time.timeIntervalSince1970)) +0000"])
   }
 
   func pass(on system: String, of commit: String = "main", at time: Date = passedAt) throws {
@@ -52,11 +47,9 @@ private struct App {
     try write(files, in: origin)
     try git(["add", "--all"], in: origin)
     let at = "\(Int(Date().timeIntervalSince1970 - ago)) +0000"
-    try run(
-      [
-        "env", "GIT_COMMITTER_DATE=\(at)", "git", "-C", origin, "-c", "user.name=gate", "-c",
-        "user.email=gate@example.com", "commit", "--quiet", "--allow-empty", "-m", "a commit",
-      ] + (amending ? ["--amend"] : []), output: .ofThisProcess, errors: .ofThisProcess)
+    try git(
+      ["commit", "--quiet", "--allow-empty", "-m", "a commit"] + (amending ? ["--amend"] : []),
+      in: origin, given: ["GIT_COMMITTER_DATE": at])
     return try tip()
   }
 

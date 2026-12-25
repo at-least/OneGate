@@ -349,11 +349,7 @@ private func time(ofDay day: Int) -> Date {
 /// git with the clock of `day`.
 private func git(_ words: [String], onDay day: Int, in folder: String) throws {
   let time = "@\(Int(time(ofDay: day).timeIntervalSince1970)) +0000"
-  _ = try answer(
-    [
-      "env", "GIT_COMMITTER_DATE=\(time)", "GIT_AUTHOR_DATE=\(time)", "git", "-c",
-      "user.name=gate", "-c", "user.email=gate@example.com",
-    ] + words, in: folder)
+  try git(words, in: folder, given: ["GIT_COMMITTER_DATE": time, "GIT_AUTHOR_DATE": time])
 }
 
 /// Two machines may each note the start, and a plan made between the two is after it all the same. A line that no commit of

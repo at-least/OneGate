@@ -71,7 +71,7 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
     let all = try Ended(words, in: folder)
     #expect(all.status == keyFound)
     #expect(all.timesAsked == 1)
-    #expect(
+    try #require(
       all.output.dropLast() == [
         "\(both) key,name: a.txt:2: a GitHub token; its message:1: kite; its message:3: reed",
         "\(secret) plaintext: s/a: in plaintext",
@@ -279,7 +279,9 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
     try git(["checkout", "--quiet", "main"], in: folder)
     try write(["both": "2\nkite\n", "a.bin": "reed\0"], in: folder)
     try commit("of kite\r\nand\rreed\r\n", in: folder)
-    _ = try attempt(["git", "merge", "--quiet", "--no-commit", "side"], in: folder)
+    let merged = try gitAttempt(["merge", "--quiet", "--no-commit", "side"], in: folder)
+    // the conflict's status
+    try #require(merged.end == .exited(1), "\(merged.text.asOneLog)")
     try write(["both": "1\n2\nof reed and kite\n", "reed.md": "kite\n"], in: folder)
     try commit("merge", in: folder)
     try git(["rm", "--quiet", "kite.md"], in: folder)
@@ -292,7 +294,7 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
     try commit("\u{1}kite\n/reed", in: folder)
     let commits = try gitAnswer(["rev-list", "HEAD"], in: folder).split(separator: "\n")
       .map(String.init)
-    #expect(commits.count == 8)
+    try #require(commits.count == 8, "\(commits)")
     let alone = try each(commits, together: false, in: folder)
     #expect(try each(commits, together: true, in: folder) == alone)
     let root = try short(commits[7], in: folder)

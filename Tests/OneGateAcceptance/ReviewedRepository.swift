@@ -94,12 +94,9 @@ struct ReviewedRepository {
     try write(files, in: checkout)
     try git(["add", "--all"], in: checkout)
     let when = Int(Date().timeIntervalSince1970) - daysAgo * 86400
-    _ = try answer(
-      [
-        "git", "-c", "user.name=gate", "-c", "user.email=gate@example.com", "-c",
-        "commit.gpgsign=false", "commit", "--quiet", "--message", message,
-      ], in: checkout,
-      environment: .ofThisProcess(adding: ["GIT_COMMITTER_DATE": "@\(when) +0000"]))
+    try git(
+      ["commit", "--quiet", "--message", message], in: checkout,
+      given: ["GIT_COMMITTER_DATE": "@\(when) +0000"])
     return try gitAnswer(["rev-parse", "HEAD"], in: checkout)
   }
 

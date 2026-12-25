@@ -216,11 +216,12 @@ func theMakefileAddsSwiftlysFolderOnlyWhereNoSwiftIs(swiftFound: Bool) throws {
     let path = "\(folder)/bin"
     let text = try answer(
       ["/usr/bin/make", "-p", "-n", "format"], in: folder,
-      environment: .ofThisProcess(adding: outsideAnyMake.merging(["PATH": path]) { $1 }))
+      environment: .ofThisProcess(
+        adding: outsideAnyMake.merging(["PATH": path, "HOME": "\(folder)/home"]) { $1 }))
     let line = text.split(separator: "\n").first { $0.hasPrefix("PATH := ") }
     #expect(
       line.map(String.init)
-        == "PATH := \(swiftFound ? "" : "\(NSHomeDirectory())/.local/share/swiftly/bin:")\(path)")
+        == "PATH := \(swiftFound ? "" : "\(folder)/home/.local/share/swiftly/bin:")\(path)")
   }
 }
 

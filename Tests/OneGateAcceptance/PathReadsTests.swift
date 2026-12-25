@@ -166,7 +166,9 @@ import Testing
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
       _ = try reviewed.opened()
       for _ in 1...3 {
-        _ = try reviewed.review("range", by: "echo 'Not read: port/a.txt'; echo 'Points raised: 0'")
+        let turn = try reviewed.review(
+          "range", by: "echo 'Not read: port/a.txt'; echo 'Points raised: 0'")
+        try #require(turn.end == .exited(1), "\(turn.text)")
       }
       let told = try reviewed.kept("told")
       #expect(told.contains("- port/a.txt"), "\(told)")
@@ -287,7 +289,7 @@ import Testing
       _ = try reviewed.opened()
       _ = try reviewed.pushed(
         ["one-gate.json": describedGate(notReviewing: [("port/deep/", "it is made")])], "A half")
-      _ = try reviewed.review("range", by: findsNothing)
+      try #require(try reviewed.review("range", by: findsNothing).end == .exited(0))
       let half = try reviewed.review("range", by: "\(readsItsPart); exit 1")
       #expect(try reviewed.kept("files") == ["port/a.txt"], "\(half.text)")
       let prompt = try #require(try reviewed.promptGiven())
@@ -444,7 +446,10 @@ import Testing
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
       let (opened, _) = try reviewed.opened()
       let cut = "echo 'Not read: port/a.txt'; echo 'Points raised: 0'"
-      for _ in 1...2 { _ = try reviewed.review("range", by: cut) }
+      for _ in 1...2 {
+        let turn = try reviewed.review("range", by: cut)
+        try #require(turn.end == .exited(1), "\(turn.text)")
+      }
       let hook = "hooks/pre-receive"
       let origin = "\(reviewed.folder)/kite.git"
       try write([hook: "#!/bin/sh\nexit 1\n"], in: origin)

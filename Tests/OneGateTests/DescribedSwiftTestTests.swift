@@ -237,7 +237,7 @@ private func twoSteps() throws -> Description {
       ], on: .linux)
   }
   let lines = try #require(refused).description.split(separator: "\n")
-  #expect(lines.count == 3)
+  try #require(lines.count == 3, "\(lines)")
   #expect(
     lines[0].hasPrefix(
       "CTests that stand in no suite: 1 tests of the package . that no \"swift-test\" of one-gate.json runs: put each in a "

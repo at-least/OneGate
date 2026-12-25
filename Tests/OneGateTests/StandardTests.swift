@@ -78,9 +78,7 @@ func aSecretOfGitCryptsIsReadByNoRule(filter: String) throws {
     #expect(throws: Refused.self) { try refuseWhatIsNotTheStandard(repository: folder) }
     // tracked ones too, and one whose name only starts alike is no secret
     try write(["secrets-notes.py": secret], in: folder)
-    try run(
-      ["git", "-c", "filter.\(filter).clean=cat", "add", "."], in: folder, output: .ofThisProcess,
-      errors: .ofThisProcess)
+    try git(["-c", "filter.\(filter).clean=cat", "add", "."], in: folder)
     #expect(
       try filesWrittenByHand(endingIn: [".py"], repository: folder, frozen: []) == [
         "open.py", "secrets-notes.py",

@@ -266,6 +266,8 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
   var gate = ["one-gate.json": describedGate(describedStep("unit", "true"))]
   /// The runs of one-gate, no signal in them, before the one that is signalled, and what is written after them.
   var before: [[String]] = []
+  /// How each of them ends.
+  var endOfThoseBefore = End.exited(0)
   var written: [String: String] = [:]
   let words: [String]
   var isInside = true
@@ -290,7 +292,8 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
         "one-gate.json": describedGate(
           describedStep("unit", "exit 1").replacingOccurrences(
             of: #""fix""#, with: "\"only-in-all\": true,\n          \"fix\""))
-      ], before: [["test", "--all"]], written: ["src/a": "2"], words: ["test"],
+      ], before: [["test", "--all"]], endOfThoseBefore: .exited(1), written: ["src/a": "2"],
+      words: ["test"],
       question: "* rev-parse --verify --quiet HEAD^{commit}^{tree}",
       untrue: "it runs in one-gate test --all alone"),
     QuestionAtASignal(
@@ -322,9 +325,10 @@ private struct QuestionAtASignal: CustomTestStringConvertible, Sendable {
 private func whatASignalKeptGitFromAnsweringIsNotToldAsNone(_ asked: QuestionAtASignal) throws {
   try withAGate("true", files: asked.gate) { sent in
     for words in asked.before {
-      _ = try attempt(
+      let ran = try attempt(
         ["\(try folderOfOneGate())/one-gate"] + words, in: sent.clone,
         environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
+      try #require(ran.end == asked.endOfThoseBefore, "\(ran.text.asOneLog)")
     }
     try write(asked.written, in: sent.clone)
     var time = 0

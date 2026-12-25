@@ -425,11 +425,9 @@ func aReviewersAnswerIsItsStandardOutputAlone(script: String, read: String) thro
       let start = try gitAnswer(["rev-parse", "HEAD^"], in: checkout)
       // a range is due once its commit is a day old
       let twoDaysAgo = Int(Date().timeIntervalSince1970) - 2 * 24 * 60 * 60
-      _ = try answer([
-        "env", "GIT_COMMITTER_DATE=@\(twoDaysAgo) +0000", "git", "-C", checkout, "-c",
-        "user.name=gate", "-c", "user.email=gate@example.com", "-c", "commit.gpgsign=false",
-        "commit", "--quiet", "--amend", "--no-edit",
-      ])
+      try git(
+        ["commit", "--quiet", "--amend", "--no-edit"], in: checkout,
+        given: ["GIT_COMMITTER_DATE": "@\(twoDaysAgo) +0000"])
       try git(["push", "--quiet", "--force", "origin", "main"], in: checkout)
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
       func onOrigins() throws -> [String] {

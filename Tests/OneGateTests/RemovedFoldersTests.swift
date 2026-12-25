@@ -83,14 +83,14 @@ private func rights(of path: String) throws -> Int? {
 }
 
 /// The command that removes the rest at once would remove what is mounted there too.
-@Test func theMountsThatAreLeftAreNamedBeforeAllElse() {
+@Test func theMountsThatAreLeftAreNamedBeforeAllElse() throws {
   var left = LeftByARemoval()
   for at in 1...12 {
     left.add("/a/\(at)", because: Refused("busy"), of: geteuid())
     if at > 10 { left.add(mount: "/a/mount\(at)") }
   }
   let said = left.said(of: "/a").components(separatedBy: "; ")
-  #expect(said.count == LeftByARemoval.named + 1, "\(said)")
+  try #require(said.count == LeftByARemoval.named + 1, "\(said)")
   #expect(said[0].hasPrefix("/a/mount11: a mount, "), "\(said)")
   #expect(said[1].hasPrefix("/a/mount12: a mount, "), "\(said)")
   #expect(said[2] == "/a/1: busy", "\(said)")

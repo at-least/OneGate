@@ -42,7 +42,7 @@ import Testing
   var lines: [Line] = []
   try waitForMemory(free: { free.removeFirst() }, pause: 0, say: { lines.append($0) })
   #expect(free.isEmpty)
-  #expect(lines.count == 2)
+  try #require(lines.count == 2, "\(lines)")
   let first = "\(lines[0])"
   #expect(first.contains("waits, as 3.9 GB of the machine"))
   #expect(first.contains("memory is free and a run begins with 4.0 GB"))

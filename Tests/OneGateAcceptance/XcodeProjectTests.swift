@@ -62,7 +62,7 @@
     ]) {
       folder in
       try refuseWhatIsNotTheStandard(repository: folder)
-      #expect(try answer(["git", "status", "--porcelain"], in: folder) == "")
+      #expect(try gitAnswer(["status", "--porcelain"], in: folder) == "")
     }
   }
 
@@ -131,7 +131,7 @@
     ]) { folder in
       try refuseWhatIsNotTheStandard(repository: folder)
       #expect(try String(contentsOfFile: "\(folder)/Package.resolved", encoding: .utf8) == pins)
-      let status = try answer(["git", "status", "--porcelain"], in: folder)
+      let status = try gitAnswer(["status", "--porcelain"], in: folder)
       #expect(status == "")
       try write(
         [
