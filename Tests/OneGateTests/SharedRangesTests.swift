@@ -72,11 +72,11 @@ private func setTheBranch(to commit: String, in clone: String) throws {
     try noted("fake m \(gap) it broke", on: commits[2], in: clone)
     try noted("other m \(gap) other's quota is spent", on: commits[2], in: clone)
     try noted(atTheBound(commits[0], commits[2], at: days.first), on: commits[2], in: clone)
-    // the one that came to its bound has the half of it, and another the whole
-    #expect(try begins(clone).after == [commits[0]])
-    #expect(try begins(clone).commits == [commits[1]])
-    #expect(try begins(clone, by: "other").after == [commits[0]])
-    #expect(try begins(clone, by: "other").commits == Array(commits[1...]))
+    // each has the half of the one that came to its bound
+    for reviewer in ["fake", "other"] {
+      #expect(try begins(clone, by: reviewer).after == [commits[0]], "\(reviewer)")
+      #expect(try begins(clone, by: reviewer).commits == [commits[1]], "\(reviewer)")
+    }
   }
 }
 
@@ -251,24 +251,32 @@ private func setTheBranch(to commit: String, in clone: String) throws {
   }
 }
 
-/// An end at the bound halves the ranges of the reviewer that came to it, and leaves another its own number. Two such ends of
-/// one range of many commits, of two reviewers or of one on two machines, pass nothing over, as smaller ones are left.
+/// An end at the bound halves the ranges of every reviewer, whoever came to it. Two such ends of one range of many commits, of
+/// two reviewers or of one on two machines, halve them no further and pass nothing over, as smaller ones are left; an end of
+/// the half halves it for each again.
 @Test func endsAtTheBoundOfARangeThatCanBeCutPassNothingOver() throws {
   try cloneWithCommits((1...8).map { "c\($0)" }) { clone, commits in
     try noted("fake m start \(commits[0])", on: commits[0], in: clone)
     try noted(atTheBound(commits[0], commits[8], at: days.first), on: commits[8], in: clone)
-    #expect(try theRange(foundIn: clone).tip == commits[4])
-    #expect(try theRange(foundIn: clone, by: "other").tip == commits[8])
+    func eachEndsAt(_ tip: String, _ comment: Comment) throws {
+      for reviewer in ["fake", "other", "third"] {
+        guard try theRange(foundIn: clone, by: reviewer).tip == tip else {
+          throw Refused("\(comment): the range of \(reviewer) does not end at \(tip)")
+        }
+      }
+    }
+    try eachEndsAt(commits[4], "once with fake")
     let named = NamedRange(excluded: [commits[0]], tip: commits[8])
     #expect(try WhereRangesBegin(in: clone).whatFollowsTheBound(of: named) == .smallerRanges)
     try noted(atTheBound(commits[0], commits[8], at: days.second), on: commits[8], in: clone)
-    #expect(try theRange(foundIn: clone).tip == commits[4])
-    #expect(try theRange(foundIn: clone, by: "other").tip == commits[8])
+    try eachEndsAt(commits[4], "twice with fake")
     try noted(
       atTheBound(commits[0], commits[8], by: "other", at: days.second), on: commits[8], in: clone)
-    for (reviewer, tip) in [("fake", commits[4]), ("other", commits[4]), ("third", commits[8])] {
-      #expect(try theRange(foundIn: clone, by: reviewer).tip == tip, "\(reviewer)")
-    }
+    try eachEndsAt(commits[4], "with other too")
+    #expect(try WhereRangesBegin(in: clone).passedOver == [])
+    try noted(
+      atTheBound(commits[0], commits[4], by: "other", at: days.second), on: commits[4], in: clone)
+    try eachEndsAt(commits[2], "the half with other")
     #expect(try WhereRangesBegin(in: clone).passedOver == [])
   }
 }
@@ -318,8 +326,8 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
   }
 }
 
-/// A range that is named again after its reviewer came to the bound with it is to be made no longer, as a smaller one is due in
-/// its place. Another reviewer has it all the same, and a review of it that is made already is written.
+/// A range that is named again after a reviewer came to the bound with it is to be made no longer, by none, as a smaller one is
+/// due in its place. A review of it that is made already is written.
 @Test func aNamedRangeThatIsToBeHalvedIsToBeMadeNoLonger() throws {
   try cloneWithCommits(["two", "three", "four"]) { clone, commits in
     try noted("fake m start \(commits[0])", on: commits[0], in: clone)
@@ -328,20 +336,21 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
       try rangeNamed(
         NamedRange(excluded: [commits[0]], tip: commits[last]), in: clone, by: reviewer)
     }
-    for last in [2, 3] {
-      guard case .noLonger(let why) = try named(last, by: "fake") else {
-        throw Refused("the range of \(last) commits is to be made as it is")
+    for (last, reviewer) in [(2, "fake"), (3, "fake"), (3, "other")] {
+      guard case .noLonger(let why) = try named(last, by: reviewer) else {
+        throw Refused("the range of \(last) commits is to be made as it is by \(reviewer)")
       }
       #expect(why.hasPrefix("it holds \(last) commits, and a range of 3 commits up to "), "\(why)")
-      #expect(why.hasSuffix("each range of fake holds 1 at the most"), "\(why)")
+      #expect(why.contains(" minutes with fake, "), "\(why)")
+      #expect(why.hasSuffix("each range holds 1 at the most, whoever reviews it"), "\(why)")
       let range = NamedRange(excluded: [commits[0]], tip: commits[last])
       #expect(
         try whyNoLongerWritten(
-          range, in: clone, by: "fake", since: Set(linesNoted(in: clone))) == nil)
+          range, in: clone, by: reviewer, since: Set(linesNoted(in: clone))) == nil)
     }
-    for (last, reviewer) in [(1, "fake"), (3, "other")] {
-      guard case .toBeMade = try named(last, by: reviewer) else {
-        throw Refused("the range of \(last) commits is not to be made by \(reviewer)")
+    for reviewer in ["fake", "other"] {
+      guard case .toBeMade = try named(1, by: reviewer) else {
+        throw Refused("the range of one commit is not to be made by \(reviewer)")
       }
     }
   }

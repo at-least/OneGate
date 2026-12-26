@@ -799,7 +799,7 @@ private func numbered(_ count: Int) -> [String] { (1...count).map { "c\($0)" } }
     #expect(
       try rangeToReview(in: clone, by: "fake", commitsAtMost: 15).said.first
         == "a range of 15 commits up to \(commits[15].prefix(12)) came to its bound of 90 minutes with fake, so until "
-        + "that commit is reviewed each range of fake holds 7 at the most")
+        + "that commit is reviewed each range holds 7 at the most, whoever reviews it")
     // a reviewer whose own number is less is given that
     #expect(try theRange(foundIn: clone, commitsAtMost: 3).tip == commits[3])
     try noted("fake m range \(commits[0])..\(commits[7]) 0", on: commits[7], in: clone)

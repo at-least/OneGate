@@ -582,7 +582,7 @@ func canBeCut(_ range: NamedRange, of branch: String, endingAt tip: String, in c
 
 /// What becomes of the commits of a range whose review came to its bound now.
 enum WhatFollowsTheBound: Equatable {
-  /// The reviewer that came to it has smaller ranges of them (`WhereRangesBegin.mostCommits`).
+  /// Every reviewer has smaller ranges of them (`WhereRangesBegin.mostCommits`).
   case smallerRanges
   /// The same range is given to a reviewer once more, as it cannot be cut smaller.
   case theSameRange
@@ -623,25 +623,31 @@ struct WhereRangesBegin {
     ).split(separator: "\n").map(String.init)
   }
 
-  /// How many commits the next range holds at the most for `reviewer`, where `bound` is its own number: no more than half of
-  /// each range with which it came to its bound itself, as that is its own slowness, and whose last commit is not reviewed
-  /// since, and why, where that is less.
-  func mostCommits(for reviewer: String, atMost bound: Int) throws -> (count: Int, why: String?) {
+  /// How many commits the next range holds at the most, whoever has it, where `bound` is that reviewer's own number: no more
+  /// than half of each range with which a reviewer came to its bound and whose last commit is not reviewed since, and why,
+  /// where that is less. It is the same for the one that came to it and for another, which would spend as long on the same
+  /// range to come to the bound with it too.
+  func mostCommits(atMost bound: Int) throws -> (count: Int, why: String?) {
     var (most, why): (Int, String?) = (bound, nil)
-    var seen: [NamedRange] = []
-    for line in lines.compactMap({ RangeLine($0) }) where line.reviewer == reviewer {
-      guard case .atTheBound(_, let minutes) = line.end, !seen.contains(where: line.range.isTheSame)
+    var ended: [(line: RangeLine, minutes: Int)] = []
+    for line in lines.compactMap({ RangeLine($0) }) {
+      guard case .atTheBound(_, let minutes) = line.end,
+        !ended.contains(where: { line.range.isTheSame(as: $0.line.range) })
       else { continue }
-      seen.append(line.range)
-      guard let held = try commits(of: line.range, reachedBy: last, called: branch, in: clone),
-        try !waiting(upTo: line.tip).isEmpty
+      ended.append((line, minutes))
+    }
+    guard !ended.isEmpty else { return (bound, nil) }
+    // asked once for all, so that a range that was reviewed since costs no git at each look
+    let waiting = try waiting(upTo: last)
+    for (line, minutes) in ended where waiting.contains(where: { $0.hasPrefix(line.tip) }) {
+      guard let held = try commits(of: line.range, reachedBy: last, called: branch, in: clone)
       else { continue }
       let half = max(1, held.count / 2)
       guard half < most else { continue }
       most = half
       why =
         "a range of \(held.count) commits up to \(line.tip.prefix(12)) came to its bound of \(minutes) minutes with "
-        + "\(reviewer), so until that commit is reviewed each range of \(reviewer) holds \(half) at the most"
+        + "\(line.reviewer), so until that commit is reviewed each range holds \(half) at the most, whoever reviews it"
     }
     return (most, why)
   }
@@ -696,7 +702,7 @@ struct WhereRangesBegin {
   func named(_ named: NamedRange, for reviewer: String) throws -> RangeNamed {
     let found = try stillWaiting(named, for: reviewer)
     guard case .toBeMade(let range) = found else { return found }
-    let (most, why) = try mostCommits(for: reviewer, atMost: .max)
+    let (most, why) = try mostCommits(atMost: .max)
     if let why, range.commits.count > most,
       try canBeCut(range.named, of: branch, endingAt: last, in: clone)
     {
@@ -705,7 +711,7 @@ struct WhereRangesBegin {
     return found
   }
 
-  /// `rangeNamed`, whatever number of commits a range of the reviewer is to hold now.
+  /// `rangeNamed`, whatever number of commits a range is to hold now.
   func stillWaiting(_ named: NamedRange, for reviewer: String) throws -> RangeNamed {
     let short = named.tip.prefix(12)
     let asked = "whether \(short), the last commit of the range, is a commit"
@@ -735,7 +741,7 @@ struct WhereRangesBegin {
     guard !excluded.isEmpty else { return (.start(tip: last), []) }
     var tip = last
     var said: [String] = []
-    let (bound, whyFewer) = try mostCommits(for: reviewer, atMost: own)
+    let (bound, whyFewer) = try mostCommits(atMost: own)
     var commits = try waiting(upTo: tip)
     let all = commits.count
     if all > bound {
@@ -775,7 +781,7 @@ struct WhereRangesBegin {
 /// The range `named` of `clone`, by the notes fetched into `reviewNotesFetched`, where it is still to be reviewed: the ranges
 /// begin after exactly those commits, by the lines of every reviewer, and the default branch, which may have moved on past it,
 /// holds its last commit, which nobody has reviewed. Else why it is to be made no longer. Nor is it where it holds more
-/// commits than a range of `reviewer` does since that one came to its bound (`WhereRangesBegin.mostCommits`) and can be cut:
+/// commits than a range does since one came to its bound, whoever had that (`WhereRangesBegin.mostCommits`), and can be cut:
 /// the smaller one is due in its place. How many commits it holds is not asked else: it was cut by the machine that names it.
 func rangeNamed(_ named: NamedRange, in clone: String, by reviewer: String) throws -> RangeNamed {
   try WhereRangesBegin(in: clone).named(named, for: reviewer)
@@ -783,8 +789,8 @@ func rangeNamed(_ named: NamedRange, in clone: String, by reviewer: String) thro
 
 /// Why nothing that came of a review of the range `named` is to be written any more, by the notes fetched into
 /// `reviewNotesFetched`: another machine noted that review, whichever reviewer it had make it, a failed one too, since
-/// `before` were all the lines, or its commits wait no longer after those it begins after. nil where they do. How many the
-/// reviewer's ranges are to hold by now is not asked, as the review is made.
+/// `before` were all the lines, or its commits wait no longer after those it begins after. nil where they do. How many a
+/// range is to hold by now is not asked, as the review is made.
 func whyNoLongerWritten(
   _ named: NamedRange, in clone: String, by reviewer: String, since before: Set<String>
 ) throws -> String? {
@@ -800,8 +806,8 @@ func whyNoLongerWritten(
 /// The range of origin's default branch in `clone` that nobody has reviewed, from the notes fetched into
 /// `reviewNotesFetched` (the caller fetches origin and its notes first), as `reviewer` has it, and what was passed over, each
 /// said as a line. It holds `own` commits at the most, the reviewer's own number (`Reviewer.rangeCommits`), which has no
-/// default, so that nobody who looks for a range leaves it out, and fewer after a range with which it came to its bound
-/// (`mostCommits`).
+/// default, so that nobody who looks for a range leaves it out, and fewer after a range with which any reviewer came to its
+/// bound (`mostCommits`).
 func rangeToReview(
   in clone: String, by reviewer: String, commitsAtMost own: Int
 ) throws -> (found: RangeFound, said: [String]) {

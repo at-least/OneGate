@@ -265,10 +265,10 @@ below).
   is read before its sandbox's unit is known to be stopped: where `systemctl --user stop` does not say so, the review ends as
   it did, at the bound or as a failure, with no point kept, of a part too. What it wrote is then looked at and read by one descriptor, with no link
   followed (`OpenedFolder` in Sources/OneGateSteps/OpenedInPlace.swift). The range is not covered by
-  it, and is not made again as it was by the reviewer that came to the bound: until its last commit is reviewed, each range of
-  that reviewer holds no more than half of its commits, one at the least, by the smallest such range where several stand
-  (`mostCommits` in Sources/OneGate/RangeReview.swift), each look says so and why, and the first of them is due at once. It
-  is that one's slowness, so another has the range by its own number. Its prompt names the
+  it, and is not made again as it was by any reviewer: until its last commit is reviewed, each range holds no more than half
+  of its commits, whoever has it and whoever came to the bound, one at the least, by the smallest such range where several stand
+  (`mostCommits` in Sources/OneGate/RangeReview.swift), each look says so and why, and the first of them is due at once. Its
+  prompt names the
   titles of the points kept, not to be raised again. A range that cannot be smaller, as one commit, or one that merges many, is
   made again a day later, as after any failure. Such a range alone (`canBeCut` there), once it came to its bound
   `triesAtTheBound` times, whoever had it, is
@@ -307,7 +307,7 @@ below).
   the plans that nobody finished a review of, for the entries that have no line on them (`plansToReview` in
   Sources/OneGate/PlanReview.swift), then the range due longest, cut by the number of the entry that gets it (`rangeDue` in
   Sources/OneGate/RangeReview.swift says when one is, which is at once where more commits wait than one range of that
-  reviewer holds, fewer after one that came to its bound). One whose review failed is due at once for each entry that has
+  reviewer holds, fewer after one that came to its bound with any reviewer). One whose review failed is due at once for each entry that has
   not failed on its last commit, and for one that has a day after: where each has, the repository waits for that, which the
   line on how far the reviews are behind says. Then come, where no due range could have the place, the part of a path due longest, a day after the commit it is read at
   (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift says each case). Each line of a review names its
@@ -1880,7 +1880,7 @@ its place, and judges no time: whoever names a review has seen that it is due.
   the notes of every reviewer, and origin's default branch holds the last commit, which nobody has reviewed. That the branch moved on past it
   changes nothing. It is made as it is named, whatever `range-commits` the file of the machine that makes it gives: the
   machine that looks for what is due cut it, and that one's number is the one that counts. One of more commits than a range
-  of that reviewer holds since it came to its bound is to be made no longer, unless it cannot be cut. One that comes to its bound ends
+  holds since one came to its bound, whoever had it, is to be made no longer, unless it cannot be cut. One that comes to its bound ends
   as any failed one does, with 81, and the line on origin says which it was: by that the machine that looks finds a smaller
   range due, and names it next.
 - A plan is, while no finished review of it by anybody stands on the commit, nor a line of the reviewer for a plan, and a

@@ -99,7 +99,7 @@ import Testing
       #expect(line.hasPrefix(words), "\(line)")
       #expect(line.hasSuffix(ofTheBound), "\(line)")
       #expect(last.last == "fake a-model range \(commits[3])..\(commits[4]) 0")
-      #expect(text.contains(" so until that commit is reviewed each range of fake holds 2 at"))
+      #expect(text.contains(" so until that commit is reviewed each range holds 2 at"))
 
       let tip = commits[4].prefix(12)
       let failed = "kite/failed-range-\(tip)-fake"
@@ -335,11 +335,11 @@ import Testing
       let second = try reviewed.rangeWithTheBound(named, by: writesTwoPointsAndWaits)
       #expect(second.end == .exited(79), "\(second.text)")
       #expect(
-        second.text.contains("each range of fake holds 2 at the most"), "\(second.text)")
+        second.text.contains("each range holds 2 at the most"), "\(second.text)")
       #expect(try reviewed.lines(of: "order").count == 1, "\(second.text)")
       let failed = "kite/failed-range-\(commits[3].prefix(12))-fake"
       #expect(
-        try reviewed.finding(failed).contains("each range of fake holds 2 at the most"),
+        try reviewed.finding(failed).contains("each range holds 2 at the most"),
         "\(second.text)")
       let next = try reviewed.review("range", by: findsNothingNew)
       #expect(next.end == .exited(0), "\(next.text)")

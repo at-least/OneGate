@@ -242,7 +242,7 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   let cut = try findingsOfARange(
     aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], followsTheBound: .smallerRanges), end: end,
     why: "", given: given, standing: [])
-  #expect(cut[2].file.contains("each range of fake holds 1 at the most"), "\(cut[2])")
+  #expect(cut[2].file.contains("each range holds 1 at the most, whoever reviews it"), "\(cut[2])")
   #expect(!cut[2].file.contains("given to nobody"), "\(cut[2].file)")
 
   let second = try findingsOfARange(

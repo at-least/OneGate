@@ -532,7 +532,7 @@ func rangeAtTheBoundFinding(
   case .theSameRange:
     follows = """
       the range, \(commits), is not counted as reviewed, and none that begins where it does is smaller: \(name) is given it \
-      once more, a day after \(review.raised). Another reviewer may have it before that, with what came on top of it. Once it \
+      once more, a day after \(review.raised). Another reviewer may have it before that. Once it \
       came to its bound \(triesAtTheBound) times, whoever had it, it is given to nobody any more, and the ranges begin after \
       \(tip). It holds, newest first:
 
@@ -544,9 +544,9 @@ func rangeAtTheBoundFinding(
       + "same commands."
   case .smallerRanges:
     follows = """
-      the range, \(commits), is not counted as reviewed. Until \(tip) is reviewed, each range of \(name) holds \
-      \(max(1, count / 2)) at the most, or its first commit alone with what that merges, and the next is due at once. Another \
-      reviewer may have the same range before that, by its own number of commits.
+      the range, \(commits), is not counted as reviewed. Until \(tip) is reviewed, each range holds \
+      \(max(1, count / 2)) at the most, whoever reviews it, or its first commit alone with what that merges, and the next is \
+      due at once.
       """
     handling = "- Nothing here is to mend: \(closing)"
   }
