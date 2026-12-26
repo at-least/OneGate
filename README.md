@@ -1320,7 +1320,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   for its Swift, and a pass of that one alone counts. Whether the file fixes the Swift is read from the `FROM` that
   the last stage begins with alone, through the names of earlier stages: a `RUN` or a `COPY --from` that puts another
   Swift over that of a `FROM swift:6.4.3-trixie` is not seen, and a pass of any Swift counts there too. A `FROM swift:`
-  whose tag names no full version (`swift:6.4`) is refused, as it moves to another Swift while the files stay (`refuseASwiftImageThatMoves`, in that file too). A pass
+  whose tag names no full version (`swift:6.4`), or whose digest an `ARG` gives, is refused, as it moves to another Swift while the files stay (`refuseASwiftImageThatMoves`, in that file too). A pass
   while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files
   (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one it cannot add) has
   no record read or written; on Linux `one-gate test --all` refuses it, as
