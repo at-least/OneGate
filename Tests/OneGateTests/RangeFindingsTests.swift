@@ -143,6 +143,17 @@ func whatCannotBeReadOfOnePointLeavesTheOthers() throws {
   #expect(big.leftOut == [pastTheBytes])
 }
 
+/// The blank lines around a point's text are no part of it, and to leave them out takes no longer for each other one: a file
+/// within its bound that is blank but for two lines is read in a moment, where each blank line moved all behind it.
+@Test func aPointsFileOfBlankLinesIsReadInAMoment() throws {
+  let blank = String(repeating: "\n", count: 200_000)
+  let clock = ContinuousClock()
+  let began = clock.now
+  let answer = try read(["1.md": "# One\n\(blank)  the text\n\nand more\(blank)"], raised: 1).get()
+  #expect(answer.points.map(\.text) == ["  the text\n\nand more"])
+  #expect(clock.now - began < .seconds(2))
+}
+
 private let pastTheBytes =
   "found/1/, which holds more than the 1048576 bytes that a point's proofs may, so none of it is taken"
 

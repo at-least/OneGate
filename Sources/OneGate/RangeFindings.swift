@@ -160,9 +160,10 @@ func foundAnswer(
         }
       }
     }
-    var text = Array(body)
-    while text.first?.allSatisfy(\.isWhitespace) == true { text.removeFirst() }
-    while text.last?.allSatisfy(\.isWhitespace) == true { text.removeLast() }
+    func isBlank(_ line: String) -> Bool { line.allSatisfy(\.isWhitespace) }
+    // by where they stand, as a file may hold a million blank lines, each of which a removal would move
+    let begun = body.drop(while: isBlank)
+    let text = begun.prefix(upTo: begun.lastIndex { !isBlank($0) }.map { $0 + 1 } ?? begun.startIndex)
     points.append(
       FoundPoint(
         number: number, title: title, text: text.joined(separator: "\n"),
