@@ -187,3 +187,71 @@ private func withFindings(
     }
   }
 #endif
+
+#if os(Linux)
+  /// The points of a branch that has not landed are its writer's: they stand after the daily ones, under words of their own, no
+  /// line begun or counted as those are. Where the branch is gone, whether what was reviewed landed stands beside them.
+  @Test func theFindingsOfBranchesAreListedApart() throws {
+    try withAReviewedRepository(files, findings: ["kite/daily.md": finding("Where: app/c.txt.")]) {
+      reviewed in
+      let start = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+      var given: [String: String] = [:]
+      for name in ["stands", "landed", "gone"] {
+        let tip = try reviewed.pushed(["\(name).txt": "x\n"], onTheBranch: name)
+        given["kite/of-\(name).md"] = finding("Where: app/c.txt.")
+          .replacing(
+            "reviewer: fake", with: "reviewer: fake\nreviewed: \(start)..\(tip)\nbranch: \(name)")
+      }
+      let findings = "\(reviewed.folder)/findings"
+      try write(given, in: findings)
+      try commit("of branches", in: findings)
+      try git(["push", "--quiet", "origin", "main"], in: findings)
+      try git(["merge", "--quiet", "--ff-only", "landed"], in: reviewed.checkout)
+      try git(["push", "--quiet", "origin", "main", ":landed", ":gone"], in: reviewed.checkout)
+      let (end, text) = try reviewed.review("findings")
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("one-gate review: 1 open finding of kite, all shown here"), "\(text)")
+      #expect(listed(text) == ["daily"], "\(text)")
+      #expect(
+        text.contains("\nOf branches that were reviewed before they landed, 3 open findings: "),
+        "\(text)")
+      func line(_ name: String) throws -> String {
+        let begins = "- of the branch \(name): kite/of-\(name) (range, raised "
+        return String(
+          try #require(
+            text.split(separator: "\n").first { $0.hasPrefix(begins) }, "\(name)\n\(text)"))
+      }
+      #expect(try line("stands").hasSuffix(": A title"), "\(text)")
+      #expect(try line("landed").hasSuffix("[what was reviewed has landed]"), "\(text)")
+      #expect(
+        try line("gone").contains(
+          "[the branch is gone from origin, and its default branch does not hold "),
+        "\(text)")
+      // so many of each are shown, as the newest daily one is hidden by none of a branch
+      let newest = try reviewed.review("findings", "--newest", "1").text
+      #expect(listed(newest) == ["daily"], "\(newest)")
+      #expect(newest.contains("\nNot shown: 2 more of branches."), "\(newest)")
+      // the words that a session is told where no daily one is open
+      let closed = try reviewed.review(
+        "close", "kite/daily", "kite/of-landed", "no-fault", "It holds.")
+      #expect(closed.end == .exited(0), "\(closed.text)")
+      try git(
+        ["remote", "set-url", "origin", "\(reviewed.folder)/no/kite.git"], in: reviewed.checkout)
+      let none = try reviewed.review("findings").text
+      #expect(none.contains("one-gate review: no open finding of kite "), "\(none)")
+      #expect(none.contains("which of them origin still has is not known, as "), "\(none)")
+      #expect(none.contains("\n- of the branch stands: kite/of-stands ("), "\(none)")
+    }
+  }
+
+  /// A session mends a point on the branch before it lands, so a commit that only the branch holds closes it.
+  @Test func aFindingOfABranchIsClosedByACommitOfTheBranch() throws {
+    try withAReviewedRepository(files, findings: ["kite/one.md": finding("Where: app/c.txt.")]) {
+      reviewed in
+      let mend = try reviewed.pushed(["app/c.txt": "mended\n"], onTheBranch: "side")
+      let (end, text) = try reviewed.review("close", "kite/one", "mended", mend)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.ofTheFindings("show", "main:kite/one.md").contains("mended \(mend)"))
+    }
+  }
+#endif

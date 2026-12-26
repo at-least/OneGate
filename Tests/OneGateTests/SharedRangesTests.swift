@@ -177,6 +177,28 @@ private func setTheBranch(to commit: String, in clone: String) throws {
   }
 }
 
+/// A commit that the branch does not reach, as of a branch that never landed as it was, has the look at the history go no
+/// further back than the oldest that it reaches: with none of those nothing is looked at.
+@Test func aCommitThatTheBranchDoesNotReachIsLookedForNoFurther() throws {
+  try cloneWithCommits((1...30).map { "c\($0)" }) { clone, commits in
+    try git(["switch", "--quiet", "--create", "side", commits[26]], in: clone)
+    try write(["side.txt": "side\n"], in: clone)
+    try commit("side", in: clone)
+    let side = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    func ancestry(of names: [String]) throws -> Ancestry {
+      try Ancestry(of: names, reachedBy: commits[30], called: "main", in: clone)
+    }
+    let both = try ancestry(of: [commits[28], side])
+    #expect(both.looked == 3)
+    #expect(both.commitOnTheBranch(commits[28]) == commits[28])
+    #expect(both.commit(side) == side)
+    #expect(both.commitOnTheBranch(side) == nil)
+    let alone = try ancestry(of: [side])
+    #expect(alone.looked == 0)
+    #expect(alone.commit(side) == side)
+  }
+}
+
 /// An old range of a side branch that was merged after the first start says nothing of the commits before it, whatever reviewer
 /// starts after the merge: that one's start reaches the range's end, and the first does not.
 @Test func theStartOfALaterReviewerHidesNothingOfASideBranch() throws {
@@ -381,5 +403,74 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
     #expect(
       try rangeNamed(named, in: clone, by: "other")
         == .noLonger(why: "the ranges begin after \(commits[1].prefix(12)) now"))
+  }
+}
+
+/// A shorter range of the same commits that ended while a review was made, as that of a branch that landed, leaves the rest
+/// waiting: the review is written, and its line counts. Its last commit once reviewed, or what stands before it no more
+/// counted, nothing of it is.
+@Test func aReviewIsWrittenThoughTheRangesBeginLaterMeanwhile() throws {
+  try cloneWithCommits(["two", "three", "four"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    let named = NamedRange(excluded: [commits[0]], tip: commits[2])
+    let before = Set(try linesNoted(in: clone))
+    try noted("other m range \(commits[0])..\(commits[1]) 0", on: commits[1], in: clone)
+    #expect(try whyNoLongerWritten(named, in: clone, by: "fake", since: before) == nil)
+    // as one that is not begun yet it is another by now
+    #expect(
+      try rangeNamed(named, in: clone, by: "fake")
+        == .noLonger(why: "the ranges begin after \(commits[1].prefix(12)) now"))
+    let behindAGap = NamedRange(excluded: [commits[2]], tip: commits[3])
+    #expect(
+      try whyNoLongerWritten(behindAGap, in: clone, by: "fake", since: before)
+        == "the ranges begin after \(commits[1].prefix(12)) now")
+    try noted("fake m range \(named.words) 0", on: commits[2], in: clone)
+    #expect(try theRange(foundIn: clone).excluded == [commits[2]])
+    #expect(
+      try whyNoLongerWritten(named, in: clone, by: "other", since: before)
+        == "its last commit, \(commits[2].prefix(12)), is reviewed")
+  }
+}
+
+/// Where an old program's ranges alone count, two of them on two sides of a merge that nobody read, a branch's review notes a
+/// start on the end of each: what counts, and what stands for the first of all, is what it was, and it is noted once.
+@Test func theStartsNotedBeforeABranchsLineChangeNothingOfOldRanges() throws {
+  try cloneWithCommits(["two", "three"]) { clone, commits in
+    try git(["switch", "--quiet", "--create", "side", commits[0]], in: clone)
+    try write(["side.txt": "side\n"], in: clone)
+    try commit("side", in: clone)
+    let side = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try git(["switch", "--quiet", "main"], in: clone)
+    try git(["merge", "--quiet", "--no-ff", "--message", "merge", "side"], in: clone)
+    try git(["push", "--quiet", "origin", "main"], in: clone)
+    let gone = "1234567890abcdef1234567890abcdef12345678"
+    let ref = "refs/notes/commit-review/fake"
+    for (line, commit) in [
+      ("fake m range \(gone)..\(commits[1]) 0", commits[1]),
+      ("fake m range \(commits[1])..\(commits[2]) 0", commits[2]),
+      ("fake m range \(gone)..\(side) 0", side),
+    ] {
+      try git(["notes", "--ref", ref, "append", "--message", line, commit], in: clone)
+    }
+    try git(["push", "--quiet", "origin", ref], in: clone)
+    func begins() throws -> WhereRangesBegin {
+      try fetchReviewNotes(repository: clone, bound: 60) { _ in }
+      return try WhereRangesBegin(in: clone)
+    }
+    let before = try begins()
+    try #require(Set(before.excluded) == [commits[2], side])
+    let reviewer = Reviewer(
+      name: "fake", model: "m", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
+      environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null",
+      quotaSpent: "QUOTA SPENT", tell: ["true"], atOnce: 1)
+    for _ in 1...2 {
+      try noteAStartWhereNoneStands(in: clone, by: reviewer, again: "this") { _ in }
+      let after = try begins()
+      #expect(Set(after.counted.starts) == [commits[2], side])
+      #expect(after.lines.count == 5)
+      #expect(after.excluded == before.excluded)
+      #expect(Set(after.counted.first) == Set(before.counted.first))
+      #expect(Set(after.counted.all) == Set(before.counted.all))
+    }
   }
 }

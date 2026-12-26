@@ -241,7 +241,8 @@ let rangeCommitsBound = 50
 
 /// The range of a clone that nobody has reviewed, as `rangeToReview` cuts it for one reviewer.
 struct ReviewRange: Equatable {
-  /// Origin's default branch, `refs/remotes/origin/<name>`.
+  /// What holds its commits: origin's default branch, `refs/remotes/origin/<name>`, and of a range of another branch its own
+  /// last commit, as that branch may be gone before the review ends.
   let branch: String
   /// The range's last commit, B, whole: the branch's tip, or where more commits wait than its reviewer has in one range, the last
   /// commit of the branch's own line (its first parents) that no more than those lead to.
@@ -280,6 +281,15 @@ struct NamedRange: Equatable, Sendable {
   /// In whatever order the commits before it are given.
   func isTheSame(as other: NamedRange) -> Bool {
     tip == other.tip && Set(excluded) == Set(other.excluded)
+  }
+}
+
+extension NamedRange {
+  /// `words` read back, as the header of a finding has them: nil where they name no range.
+  init?(words: String) {
+    // as a line of a review that finished, whose reviewer and model say nothing of the range
+    guard !words.contains(" "), let line = RangeLine("- - range \(words) 0") else { return nil }
+    self = line.range
   }
 }
 
@@ -472,11 +482,13 @@ func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
 struct CountedCommits: Equatable {
   /// Those that the first of all lines are of: what was reviewed before them the notes do not say.
   let first: [String]
+  /// Those of the start lines on the branch, whole, whether they count or not.
+  let starts: [String]
   /// Every one, whole.
   let all: [String]
-  /// The lines that count for nothing, each said: one of a commit that the clone lacks or `tip` does not reach, as the old
-  /// program noted every branch and a branch rebased or deleted since holds commits the default branch does not, and one
-  /// before which commits stand that nobody read.
+  /// What counts for nothing. How many commits of lines the clone lacks or `tip` does not reach is one line: the old program
+  /// noted every branch, and a branch that never lands as it was reviewed leaves such a line for good. Each range before which
+  /// commits stand that nobody read is a line of its own.
   let said: [String]
   /// The ranges that are given to nobody any more, whether they count or not.
   let passedOver: [RangePassedOver]
@@ -487,21 +499,12 @@ struct CountedCommits: Equatable {
     let read = lines.compactMap { RangeLine($0) }
     let ancestry = try Ancestry(
       of: read.flatMap { $0.range.excluded + [$0.tip] }, reachedBy: tip, called: branch, in: clone)
-    /// The commit, whole, where `tip` reaches it, and else why it is passed over.
-    func onTheBranch(_ given: String) -> (commit: String?, whyNone: String) {
-      let its = "\(given.prefix(12)), after which a line has the ranges begin,"
-      return (
-        ancestry.commitOnTheBranch(given),
-        ancestry.commit(given) == nil
-          ? "\(its) is no commit of this clone, so it is passed over"
-          : "\(its) is no commit that \(branch) reaches, so it is passed over"
-      )
-    }
-    /// The last commit of a line, whole, and nil, which is said, where it is passed over.
+    var (gone, apart): (Set<String>, Set<String>) = ([], [])
+    /// The last commit of a line, whole, and nil, which is counted, where it is passed over.
     func lastCommit(_ given: String) -> String? {
-      let (commit, whyNone) = onTheBranch(given)
-      if commit == nil, !said.contains(whyNone) { said.append(whyNone) }
-      return commit
+      if let commit = ancestry.commitOnTheBranch(given) { return commit }
+      if let commit = ancestry.commit(given) { apart.insert(commit) } else { gone.insert(given) }
+      return nil
     }
     var starts: [String] = []
     for line in read where line.end == .start {
@@ -520,10 +523,20 @@ struct CountedCommits: Equatable {
     }
     for range in rangesFinished(lines: lines, passedOver: passedOver) {
       guard let last = lastCommit(range.tip) else { continue }
-      let after = range.excluded.compactMap { onTheBranch($0).commit }
+      let after = range.excluded.compactMap { ancestry.commitOnTheBranch($0) }
       finished.append(
         Finished(
           range: range, after: after, isWhole: after.count == range.excluded.count, tip: last))
+    }
+    let passed = gone.count + apart.count
+    if passed > 0 {
+      said.append(
+        "\(passed) commit\(passed == 1 ? "" : "s") on which reviewers noted a start or a finished range count\(passed == 1 ? "s" : "") "
+          + "for nothing, as \(branch) does not reach \(passed == 1 ? "it" : "them"), as after a rebase or of a branch that did "
+          + "not land"
+          + (gone.isEmpty
+            ? ""
+            : ": \(gone.count) of them \(gone.count == 1 ? "is" : "are") in this clone no more"))
     }
     func reaches(_ one: String, _ other: String) -> Bool {
       one != other && ancestry.reaches(one, other)
@@ -578,7 +591,8 @@ struct CountedCommits: Equatable {
         "the range \(one.range.words) is finished and does not count, as commits before it stand that nobody finished: "
           + "they are in the next range")
     }
-    (self.first, self.all, self.said, self.passedOver) = (first, all, said, passedOver)
+    (self.first, self.starts, self.all) = (first, starts, all)
+    (self.said, self.passedOver) = (said, passedOver)
   }
 }
 
@@ -622,6 +636,26 @@ enum WhatFollowsTheBound: Equatable {
   case theSameRange
   /// Nobody is given the range any more (`rangesPassedOver`).
   case nobody
+}
+
+/// On what a range stands, by which it is told what becomes of its commits.
+enum WhereARangeStands: Equatable {
+  /// On origin's default branch, whose next ranges take what its review does not read.
+  case onTheDefaultBranch(followsTheBound: WhatFollowsTheBound)
+  /// On those branches of origin, by their names, which each end at its last commit and that the default branch does not hold.
+  case onBranches([String])
+
+  /// The names of those branches, a blank between two, as no branch's name holds one: nil on the default branch.
+  var branches: String? {
+    guard case .onBranches(let names) = self else { return nil }
+    return names.joined(separator: " ")
+  }
+
+  /// `branches` as a sentence names them.
+  var ofItsBranches: String? {
+    guard case .onBranches(let names) = self else { return nil }
+    return "the branch\(names.count == 1 ? "" : "es") \(names.joined(separator: " and "))"
+  }
 }
 
 /// Where the next range of a clone begins, whoever reviews it, and how far it can go.
@@ -745,14 +779,20 @@ struct WhereRangesBegin {
     return found
   }
 
-  /// `rangeNamed`, whatever number of commits a range is to hold now.
-  func stillWaiting(_ named: NamedRange, for reviewer: String) throws -> RangeNamed {
+  /// `rangeNamed`, whatever number of commits a range is to hold now. Of a range whose review `isMade` it is enough that the
+  /// ranges begin after no commit of those before it or a later one: a shorter range that ended meanwhile, as a branch's
+  /// that landed, leaves the rest of its commits waiting, and its own line counts all the same.
+  func stillWaiting(
+    _ named: NamedRange, for reviewer: String, whoseReviewIsMade isMade: Bool = false
+  )
+    throws -> RangeNamed
+  {
     let short = named.tip.prefix(12)
     let asked = "whether \(short), the last commit of the range, is a commit"
     guard let tip = try commitNamed(named.tip, whichTells: asked, in: clone),
       try isReached(tip, by: last, called: branch, in: clone)
     else { return .noLonger(why: "\(branch) does not hold its last commit, \(short)") }
-    guard Set(excluded) == Set(named.excluded) else {
+    guard try Set(excluded) == Set(named.excluded) || isMade && counts(named.excluded) else {
       let after = excluded.map { String($0.prefix(12)) }.joined(separator: ", ")
       return .noLonger(
         why: excluded.isEmpty
@@ -766,6 +806,17 @@ struct WhereRangesBegin {
       return .noLonger(why: "its last commit, \(short), is reviewed")
     }
     return .toBeMade(range)
+  }
+
+  /// Whether each of `commits` is one that the ranges begin after, or that one of those reaches.
+  private func counts(_ commits: [String]) throws -> Bool {
+    try commits.allSatisfy { given in
+      let asked = "whether \(given.prefix(12)), which a range begins after, is a commit"
+      guard let commit = try commitNamed(given, whichTells: asked, in: clone) else { return false }
+      return try excluded.contains {
+        try isReached(commit, by: $0, called: String($0.prefix(12)), in: clone)
+      }
+    }
   }
 
   /// `rangeToReview`, and what is to be said of how it was cut for that reviewer.
@@ -823,13 +874,18 @@ func rangeNamed(_ named: NamedRange, in clone: String, by reviewer: String) thro
 
 /// Why nothing that came of a review of the range `named` is to be written any more, by the notes fetched into
 /// `reviewNotesFetched`: another machine noted that review, whichever reviewer it had make it, a failed one too, since
-/// `before` were all the lines, or its commits wait no longer after those it begins after. nil where they do. How many a
-/// range is to hold by now is not asked, as the review is made.
+/// `before` were all the lines, or its last commit waits no longer, or not all before it counts any more. nil where neither
+/// is so. Where the ranges begin by now, as after a shorter one that ended meanwhile, and how many commits one is to hold is not
+/// asked, as the review is made.
 func whyNoLongerWritten(
   _ named: NamedRange, in clone: String, by reviewer: String, since before: Set<String>
 ) throws -> String? {
   let begin = try WhereRangesBegin(in: clone)
-  if case .noLonger(let why) = try begin.stillWaiting(named, for: reviewer) { return why }
+  if case .noLonger(let why) = try begin.stillWaiting(
+    named, for: reviewer, whoseReviewIsMade: true)
+  {
+    return why
+  }
   let new = begin.lines.first { line in
     guard !before.contains(line), let read = RangeLine(line) else { return false }
     return read.range.isTheSame(as: named)

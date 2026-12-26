@@ -10,7 +10,7 @@ import Testing
     /// The machine's file with the reviews of `name` given to `give`, whose `script` finds the words after its own as they
     /// are, the repository's name in `$of`, the reviewer's in `$who` and the home in `$home`. What it was given is in the file
     /// `given`, a line each time.
-    fileprivate func give(_ name: String = "fake", atOnce: Int = 1, to script: String) throws {
+    func give(_ name: String = "fake", atOnce: Int = 1, to script: String) throws {
       try change { machine in
         var reviewers = try #require(machine["reviewers"] as? [[String: Any]])
         reviewers.removeAll { $0["name"] as? String == name }
@@ -38,7 +38,7 @@ import Testing
       try makeExecutable("\(home)/give")
     }
 
-    fileprivate func change(theMachinesFile change: (inout [String: Any]) throws -> Void) throws {
+    func change(theMachinesFile change: (inout [String: Any]) throws -> Void) throws {
       let file = URL(fileURLWithPath: "\(home)/\(machineFile)")
       var machine = try #require(
         try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
@@ -66,7 +66,7 @@ import Testing
     }
 
     /// The file that a run of `one-gate review waiting` leaves the next one of kite.
-    fileprivate var pauses: String { "\(home)/.cache/one-gate/reviews/kite/pauses.json" }
+    var pauses: String { "\(home)/.cache/one-gate/reviews/kite/pauses.json" }
 
     /// Has each pause of it be over by now.
     fileprivate func endThePauses() throws {

@@ -483,6 +483,8 @@ enum ReviewsInTurn {
   case rangesAndParts
   /// One plan, which waits for no range.
   case plan(commit: String)
+  /// The range of a branch that ends at that commit, by that reviewer: it waits for no daily range and holds none up.
+  case branch(commit: String, reviewer: String)
 }
 
 /// `work` as the one review of its kind of `repository` at a time on this machine, so that a call by hand and the timer's run
@@ -500,6 +502,11 @@ func inTurn<Made>(
       (
         "review-plan-\(commit.prefix(12))",
         "the reviews of the plan \(commit.prefix(12)) of \(repository)"
+      )
+    case .branch(let commit, let reviewer):
+      (
+        "review-branch-\(commit.prefix(12))-\(reviewer)",
+        "the review of the branch at \(commit.prefix(12)) of \(repository) by \(reviewer)"
       )
     }
   return try whileHolding("\(locks)/\(lock)@\(repository).lock", what: what, say: say, work)
@@ -755,12 +762,14 @@ private func appendNoteWithTheRefsHeld(
   func written() throws -> String { try answer(git(["rev-parse", writing]), in: root) }
   /// The commit of origin's ref, which `writing` is made, nil where origin has no such ref.
   func takeOrigins() throws -> String? {
-    _ = try attempt(git(["update-ref", "-d", writing]), in: root)
+    _ = try attempt(gitThatWritesRefs(["update-ref", "-d", writing]), in: root)
     let there = try answer(
       git(["ls-remote", "origin", ref]), in: root, stoppingAfter: networkBound)
     if there.isEmpty { return nil }
     _ = try answer(
-      git(["fetch", "--quiet", "--no-tags", "--refmap=", "origin", "+\(ref):\(writing)"]),
+      gitThatWritesRefs([
+        "fetch", "--quiet", "--no-tags", "--refmap=", "origin", "+\(ref):\(writing)",
+      ]),
       in: root, stoppingAfter: networkBound)
     return try written()
   }
@@ -782,7 +791,7 @@ private func appendNoteWithTheRefsHeld(
       let words = "\(folder)/lines"
       try Data(lines.joined(separator: "\n").utf8).write(to: URL(fileURLWithPath: words))
       _ = try answer(
-        git([
+        gitThatWritesRefs([
           "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "notes", "--ref",
           writing, "append", "--file", words, commit,
         ]), in: root)
@@ -841,8 +850,13 @@ func fetchForReviews(_ clone: String, say: (Line) -> Void) throws {
 /// Origin's branches fetched into `clone`.
 private func fetchBranches(of clone: String, say: (Line) -> Void) throws {
   _ = try holdingTheRefsOfReviews(of: clone, say: say) {
-    try answer(
-      git(["fetch", "--quiet", "--prune", "origin"]), in: clone, stoppingAfter: networkBound)
+    do {
+      return try answer(
+        gitThatWritesRefs(["fetch", "--quiet", "--prune", "origin"]), in: clone,
+        stoppingAfter: networkBound)
+    } catch let refused as Refused where refused.end != nil {
+      throw FetchOfOriginFailed(refused)
+    }
   }
 }
 

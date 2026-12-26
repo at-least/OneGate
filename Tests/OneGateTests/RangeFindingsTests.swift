@@ -164,7 +164,8 @@ private let range = ReviewRange(
   failedOnTip: [:],
   behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
 private func aReview(
-  ofCommits commits: [String], followsTheBound: WhatFollowsTheBound = .theSameRange
+  ofCommits commits: [String],
+  stands: WhereARangeStands = .onTheDefaultBranch(followsTheBound: .theSameRange)
 )
   -> RangeReviewed
 {
@@ -177,7 +178,8 @@ private func aReview(
       tell: ["t", "{repository}", "{message}"], atOnce: 1),
     form: .history, commits: commits, machine: "a-machine",
     answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
-    raised: "2026-12-22T07:00:00+0800", followsTheBound: followsTheBound)
+    raised: "2026-12-22T07:00:00+0800",
+    stands: stands)
 }
 private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 
@@ -208,7 +210,8 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
       FoundPoint(number: 3, title: "Another", text: "Where: b.swift", proofs: []),
     ], leftOut: ["found/2.md begins with no title line # <title>"])
   let end = RangeReviewEnd.atTheBound(at: "2026-12-22T07:00:00+0800", minutes: 90)
-  let first = try findingsOfARange(reviewed, end: end, why: "", given: given, standing: [])
+  let first = try findingsOfARange(
+    reviewed, end: end, why: "", given: given, isOnTheDefaultBranch: true, standing: [])
   let ids = [1, 2, 3, 4].map { "tool/bound-range-3ed36bb0bf64-fake-\($0)" }
   let failed = "tool/failed-range-3ed36bb0bf64-fake"
   #expect(first.map(\.id) == [ids[0], ids[1], failed])
@@ -240,14 +243,18 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
     #expect(first[2].file.contains(told), "\(first[2].file)")
   }
   let cut = try findingsOfARange(
-    aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], followsTheBound: .smallerRanges), end: end,
-    why: "", given: given, standing: [])
+    aReview(
+      ofCommits: ["3ed36bb0bf64 Add a thing"],
+      stands: .onTheDefaultBranch(followsTheBound: .smallerRanges)), end: end,
+    why: "", given: given, isOnTheDefaultBranch: true, standing: [])
   #expect(cut[2].file.contains("each range holds 1 at the most, whoever reviews it"), "\(cut[2])")
   #expect(!cut[2].file.contains("given to nobody"), "\(cut[2].file)")
 
   let second = try findingsOfARange(
-    aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], followsTheBound: .nobody), end: end, why: "",
-    given: given, standing: first)
+    aReview(
+      ofCommits: ["3ed36bb0bf64 Add a thing"], stands: .onTheDefaultBranch(followsTheBound: .nobody)
+    ), end: end, why: "",
+    given: given, isOnTheDefaultBranch: true, standing: first)
   #expect(second.map(\.id) == [ids[2], ids[3], failed])
   #expect(second[2]["failures"] == "2")
   for told in [
@@ -311,26 +318,33 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   let point = FoundPoint(number: 1, title: "A fault", text: "It is.", proofs: [])
   let finished = try findingsOfARange(
     reviewed, end: .points(1), why: "", given: FoundAnswer(points: [point], leftOut: []),
-    standing: standing)
+    isOnTheDefaultBranch: true, standing: standing)
   #expect(
     finished.map(\.id) == [
       "tool/range-3ed36bb0bf64-fake-1", "tool/failed-range-3ed36bb0bf64-fake",
       "tool/failed-range-3ed36bb0bf64-other",
     ])
   #expect(finished.map(\.isOpen) == [true, false, false])
+  // of a branch that did not land yet, whose commits the daily ranges are still to read
+  let ofABranch = try findingsOfARange(
+    aReview(ofCommits: [], stands: .onBranches(["kites"])), end: .points(1), why: "",
+    given: FoundAnswer(points: [point], leftOut: []), isOnTheDefaultBranch: false,
+    standing: standing)
+  #expect(ofABranch.map(\.id) == ["tool/range-3ed36bb0bf64-fake-1"])
   let closedAlready = try findingsOfARange(
     reviewed, end: .points(0), why: "", given: FoundAnswer(points: [], leftOut: []),
+    isOnTheDefaultBranch: true,
     standing: [try failure(tip: "3ed36bb0bf64", by: "fake", state: "closed")])
   #expect(closedAlready == [])
   let failed = try findingsOfARange(
     reviewed, end: .failed(at: "t", why: "of the note"), why: "in full",
-    given: FoundAnswer(points: [], leftOut: []), standing: standing)
+    given: FoundAnswer(points: [], leftOut: []), isOnTheDefaultBranch: true, standing: standing)
   #expect(failed.map(\.id) == ["tool/failed-range-3ed36bb0bf64-fake"])
   #expect(failed.first?["failures"] == "3")
   #expect(failed.first?.file.contains("**Why:** in full") == true)
   let spent = try findingsOfARange(
     reviewed, end: .quotaSpent, why: "", given: FoundAnswer(points: [], leftOut: []),
-    standing: standing)
+    isOnTheDefaultBranch: true, standing: standing)
   #expect(spent == [])
 }
 
@@ -340,11 +354,12 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   let point = FoundPoint(number: 1, title: "A fault", text: "It is.", proofs: [])
   let given = FoundAnswer(points: [point], leftOut: [])
   let own = try findingsOfARange(
-    reviewed, end: .points(1), why: "", given: given, standing: [])
+    reviewed, end: .points(1), why: "", given: given, isOnTheDefaultBranch: true, standing: [])
   let file = own[0].file.replacing(range.words, with: "\(range.tip)..\(range.tip)")
   let standing = [try #require(Finding(id: own[0].id, file: file))]
   let after = try findingsOfARange(
-    reviewed, end: .points(1), why: "", given: given, standing: standing)
+    reviewed, end: .points(1), why: "", given: given, isOnTheDefaultBranch: true, standing: standing
+  )
   #expect(after.map(\.id) == ["tool/range-3ed36bb0bf64-fake-2"])
 }
 
@@ -397,7 +412,7 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
       "found/1/lib/run.sh, which holds a GitHub token, \(why)",
     ])
   let findings = try findingsOfARange(
-    reviewed, end: .points(2), why: "", given: answer, standing: [])
+    reviewed, end: .points(2), why: "", given: answer, isOnTheDefaultBranch: true, standing: [])
   #expect(findings.map(\.title) == ["A kite", "A string"])
   let first = try #require(findings.first?.file)
   #expect(first.contains("- `tool/range-3ed36bb0bf64-fake-1/a.sh`\n"), "\(first)")
@@ -420,4 +435,21 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   let failed = try failedRangeFinding(review, why: "it said \(madeUpToken)", failures: 1)
   let closed = finding.closed(.noFault(why: "\(madeUpToken) is made up"), at: "2026-12-24")
   #expect(!showsAnyOfTheToken(failed.file + closed.file))
+}
+
+/// What a reviewer said of its quota is told once it was looked through for what the reviewer was given, as a failure's words
+/// are, the whole line and not what is left of it after the cut.
+@Test func whatAReviewerSaidOfItsQuotaIsToldWithoutItsValues() {
+  let values = ["A_KEY": "a-value-of-its-own"]
+  func said(_ answer: String) -> String {
+    saidOfTheQuota(in: answer, by: "QUOTA SPENT", withoutValuesOf: values)
+  }
+  #expect(said("QUOTA SPENT\nQUOTA SPENT until noon\nbye") == "QUOTA SPENT until noon")
+  #expect(said("the QUOTA\nSPENT") == "")
+  #expect(said("QUOTA SPENT " + String(repeating: "x", count: 900)).count == 400)
+  let held =
+    "the reviewer's words on its quota held the value of A_KEY, which the reviewer was given, so they are kept nowhere"
+  #expect(said("QUOTA SPENT for a-value-of-its-own") == held)
+  let atTheCut = "QUOTA SPENT " + String(repeating: "x", count: 380) + "a-value-of-its-own"
+  #expect(said(atTheCut) == held)
 }
