@@ -153,7 +153,7 @@ private final class WaysOut: SyntaxVisitor {
   }
 
   override func visit(_ node: TryExprSyntax) -> SyntaxVisitorContinueKind {
-    if node.questionOrExclamationMark == nil { isThereOne = true }
+    if node.questionOrExclamationMark == nil, !isTakenByAMarkedTry(node) { isThereOne = true }
     return .visitChildren
   }
 

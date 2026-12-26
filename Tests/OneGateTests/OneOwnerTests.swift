@@ -614,6 +614,8 @@ private func threads(
     ),
     threads(thread: "Thread { [answers] in\n answers.withLock { $0[at] = at }\n running.leave() }"),
     threads(between: "print(try? read(), names.map { name in return name })"),
+    // a try? takes what a try in it throws
+    threads(between: "print(try? read(try open()))"),
     threads(group: "let running = Dispatch\n    .DispatchGroup()"),
     threads(
       thread:
