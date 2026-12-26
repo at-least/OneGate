@@ -181,7 +181,10 @@ below).
   `"not-reviewed"` of `one-gate.json` names at origin's default branch is no session's to handle: the list leaves it out
   and says how many those are, and `one-gate review findings --not-reviewed` lists them. One that names a file outside
   too, or none that is there, stays in the list (`FilesOfATree` in Sources/OneGate/FilesNamed.swift says how a point's words are read).
-  `one-gate review findings --not-taken-up` lists the findings closed so (below).
+  `one-gate review findings --not-taken-up` lists the findings closed so (below). The open findings of branches that were
+  reviewed before they landed stand after all those, under words of their own, each line begun `- of the branch <branch>: `:
+  the first line does not count them, and `--newest <n>` shows the newest n of them too. Origin is asked which of the branches
+  it still has: beside a finding whose branch is gone stands whether the default branch holds what was reviewed.
 - `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
   `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
   closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody

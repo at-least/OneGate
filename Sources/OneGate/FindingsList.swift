@@ -103,7 +103,7 @@ private func notReviewed(among open: [Finding], in clone: String) throws -> (
 
 /// `one-gate review findings [--not-reviewed|--not-taken-up] [--newest <n>]`, given the words after findings: the open
 /// findings of the checkout's repository but those that lie in paths that are not reviewed, which are counted, or those
-/// alone, or those closed as not taken up.
+/// alone, or those closed as not taken up. The first of the three has those of branches apart (`linesOfTheBranches`).
 func listFindings(
   _ words: [String], of checkout: ReviewedCheckout, home: String, say: (Line) -> Void
 ) throws {
@@ -128,7 +128,7 @@ func listFindings(
   let ids = Set(lying.findings.map(\.id))
   let found =
     switch asked.which {
-    case .toHandle: open.filter { !ids.contains($0.id) }
+    case .toHandle: open.filter { !ids.contains($0.id) && $0.branches == nil }
     case .notReviewed: lying.findings
     case .notTakenUp: all.filter { !$0.isOpen && $0["outcome"] == notTakenUp }
     }
@@ -136,12 +136,18 @@ func listFindings(
     "\(count) \(kind)finding\(count == 1 ? "" : "s")"
   }
   let paths = named(lying.entries)
+  var ofBranches: [String] = []
   // each begun as no finding's line is, as the lines of findings are counted
   var after = lying.said.map { "Of the paths that are not reviewed: \($0)" }
   if asked.which == .toHandle, !ids.isEmpty {
     after.append(
       "\(counted(ids.count, "more open ")) lie\(ids.count == 1 ? "s" : "") in paths that are not reviewed, \(paths): "
         + "one-gate review findings \(listsNotReviewed) lists \(ids.count == 1 ? "it" : "them")")
+  }
+  if asked.which == .toHandle {
+    ofBranches = try linesOfTheBranches(
+      open.filter { !ids.contains($0.id) && $0.branches != nil }, newest: asked.newest,
+      in: checkout.root, ofFolder: clone)
   }
   let kind =
     switch asked.which {
@@ -153,7 +159,7 @@ func listFindings(
   guard !found.isEmpty else {
     let toHandle = asked.which == .toHandle && !ids.isEmpty ? " to handle" : ""
     let none = "no \(kind) of \(checkout.name)\(toHandle) in \(from) \(time)"
-    say(.passed((["one-gate review: \(none)"] + after).joined(separator: "\n")))
+    say(.passed((["one-gate review: \(none)"] + after + ofBranches).joined(separator: "\n")))
     return
   }
   let shown = inTheOrderToHandle(
@@ -161,10 +167,7 @@ func listFindings(
     Array(newestFirst(found).prefix(asked.newest ?? found.count)))
   let left = found.count - shown.count
   let lines = shown.map { finding in
-    let of = [
-      finding["kind"], finding["system"], finding["raised"].map { "raised \($0)" },
-      finding.isOpen ? nil : finding["closed"].map { "closed \($0)" },
-    ].compactMap { $0 }.joined(separator: ", ")
+    let of = [saidOf(finding), finding.ofItsBranches].compactMap { $0 }.joined(separator: ", ")
     return "- \(finding.id) (\(of)): \(finding.title)"
   }
   let (first, what, more) =
@@ -200,5 +203,5 @@ func listFindings(
       ([
         "one-gate review: \(first), \(left > 0 ? "the newest \(shown.count)" : "all") shown here, in \(from) \(time): "
           + what
-      ] + lines + after).joined(separator: "\n")))
+      ] + lines + after + ofBranches).joined(separator: "\n")))
 }
