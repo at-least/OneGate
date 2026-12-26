@@ -2,18 +2,22 @@ import SwiftSyntax
 
 /// Each `assert` and `assertionFailure`, with `Swift.` before it or not, that a release build leaves out: the state it
 /// tells of goes on there, and nobody is told. One in the clause of an `#if DEBUG` says itself that it is of a debug build
-/// alone, and one in a file that declares something of its name may be that. In `isTestSupport`, a target that tests alone
-/// are built of, a stop would end the tests' process, so the way out there is an error, but where none can leave.
+/// alone, and one with no `Swift.` in a file that declares something of its name may be that. In `isTestSupport`, a target
+/// that tests alone are built of, a stop would end the tests' process, so the way out there is an error, but where none can
+/// leave.
 func assertsOfADebugBuild(
   in tree: SourceFileSyntax, isTestSupport: Bool, converter: SourceLocationConverter
 ) -> [FoundInSwift] {
   let reader = Asserts(isTestSupport: isTestSupport, converter: converter)
   reader.walk(tree)
-  return reader.found.filter { !reader.declared.contains($0.function) }.map(\.place)
+  let ofSwift = reader.found.filter {
+    $0.stop.namesItsModule || !reader.declared.contains($0.stop.function)
+  }
+  return ofSwift.map(\.place)
 }
 
 private final class Asserts: SyntaxVisitor {
-  private(set) var found: [(function: String, place: FoundInSwift)] = []
+  private(set) var found: [(stop: Stop, place: FoundInSwift)] = []
   /// The names of the file's own functions, parameters and variables.
   private(set) var declared: Set<String> = []
   private let isTestSupport: Bool
@@ -61,7 +65,7 @@ private final class Asserts: SyntaxVisitor {
     }
     found.append(
       (
-        stop.function,
+        stop,
         (
           converter.location(for: node.positionAfterSkippingLeadingTrivia).line,
           "a release build leaves \(stop.function) out, so what it tells of goes on there and nobody is told",

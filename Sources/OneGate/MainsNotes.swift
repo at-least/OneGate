@@ -31,7 +31,7 @@ func fetchedMain(in clone: String) throws -> String {
 }
 
 /// What origin's notes say of main's commits, as a look fetched them into `clone`.
-final class MainsNotes: ~Sendable {
+struct MainsNotes {
   let clone: String
   /// The commits a ref asked for has a note on, where those are no more than `commitsAtOnce`: one list of it holds for the
   /// whole look.
@@ -56,7 +56,7 @@ final class MainsNotes: ~Sendable {
   /// The commits origin's `ref` has a note on, those of `commits` among them at the least, none where origin has no such
   /// ref yet; and how many notes the ref has. Of a ref with more than `commitsAtOnce` git lists them all at each call, and
   /// those on `commits` alone are kept.
-  private func noted(
+  private mutating func noted(
     _ commits: [String], in ref: String
   ) throws -> (commits: Set<String>, ofNotes: Int) {
     if let known = listed[ref] { return (known, known.count) }
@@ -79,7 +79,7 @@ final class MainsNotes: ~Sendable {
   }
 
   /// Nil where the commit has none.
-  func note(of commit: String, in ref: String) throws -> String? {
+  mutating func note(of commit: String, in ref: String) throws -> String? {
     try noted([commit], in: ref).commits.contains(commit)
       ? contents(ofTheNoteOn: commit, in: ref) : nil
   }
@@ -95,32 +95,10 @@ final class MainsNotes: ~Sendable {
       ? FailureNote(try contents(ofTheNoteOn: commit, in: failuresRef)) : nil
   }
 
-  /// Gives `isAnswered` main's commits, the newest first, `commitsAtOnce` at a time, until it answers true, which it
-  /// does as a rule at the first; none is too far back, as a busy main has hundreds of commits a day. By every parent, as
-  /// main's tip from before is the second one of a merge main was fast-forwarded to; each tip of main descends from the one
-  /// before, and this order gives a commit before those it descends from whatever their clocks said.
-  ///
-  /// Git reads the whole history before it names the first commit in this order, but where the clone has a commit-graph,
-  /// so it is asked once: each page asked of it by itself (`--skip`) would cost that again.
-  private func walkMain(
-    from tip: String, _ isAnswered: (_ commits: [String]) throws -> Bool
-  ) throws {
-    var commits: [String] = []
-    var isOver = false
-    try eachLine(printedBy: git(["rev-list", "--date-order", tip]), in: clone) { commit in
-      commits.append(commit)
-      guard commits.count == commitsAtOnce else { return false }
-      isOver = try isAnswered(commits)
-      commits.removeAll(keepingCapacity: true)
-      return isOver
-    }
-    if !isOver, !commits.isEmpty { _ = try isAnswered(commits) }
-  }
-
   /// The newest commit of main with a pass noted on `system`, GitHub's or a machine's of one's own; nil where none has.
-  func newestPassed(on system: GateSystem, tip: String) throws -> String? {
+  mutating func newestPassed(on system: GateSystem, tip: String) throws -> String? {
     var newest: String?
-    try walkMain(from: tip) { commits in
+    try walkMain(from: tip, in: clone) { commits in
       let passes = try noted(commits, in: noteRef(of: system)).commits
       newest = commits.first(where: passes.contains)
       return newest != nil
@@ -129,10 +107,10 @@ final class MainsNotes: ~Sendable {
   }
 
   /// What the runs of `system`, which GitHub does not run, came to on main's commits.
-  func onOwnMachines(running system: GateSystem, tip: String) throws -> OnOwnMachines {
+  mutating func onOwnMachines(running system: GateSystem, tip: String) throws -> OnOwnMachines {
     var ends = OnOwnMachines()
     var newest: EndOfACommit?
-    try walkMain(from: tip) { commits in
+    try walkMain(from: tip, in: clone) { commits in
       let passes = try noted(commits, in: noteRef(of: system)).commits
       // once a page had the newest end, nothing more is asked of those after it than which commit passed last
       if newest == nil {
@@ -195,7 +173,7 @@ final class MainsNotes: ~Sendable {
   }
 
   /// What GitHub's runs of `systems` came to on main's last commits.
-  func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
+  mutating func onGitHub(running systems: [GateSystem], tip: String) throws -> OnGitHub {
     // by the first parent alone, as a branch's commits that were never main's tip would count as waiting for GitHub
     let commits = try answer(
       git(["rev-list", "--first-parent", "-n", "\(mainsCommitsRead)", tip]), in: clone
@@ -218,10 +196,10 @@ final class MainsNotes: ~Sendable {
   /// The last look of `one-gate reads --note` at main's commits, nil where none is noted. However many came after it, as
   /// the newest commit that passed, which it was at, may lie as far back. The last by its time, which need not be on the
   /// newest commit, so the walk ends once each commit with a look was met.
-  func lastLookAtTheReads(before tip: String) throws -> ReadsLook? {
+  mutating func lastLookAtTheReads(before tip: String) throws -> ReadsLook? {
     var last: ReadsLook?
     var met = 0
-    try walkMain(from: tip) { commits in
+    try walkMain(from: tip, in: clone) { commits in
       let (looked, ofNotes) = try noted(commits, in: readsRef)
       let toRead = commits.filter(looked.contains)
       met += toRead.count
@@ -236,6 +214,28 @@ final class MainsNotes: ~Sendable {
     }
     return last
   }
+}
+
+/// Gives `isAnswered` the commits of `clone`'s main, the newest first, `commitsAtOnce` at a time, until it answers true,
+/// which it does as a rule at the first; none is too far back, as a busy main has hundreds of commits a day. By every
+/// parent, as main's tip from before is the second one of a merge main was fast-forwarded to; each tip of main descends
+/// from the one before, and this order gives a commit before those it descends from whatever their clocks said.
+///
+/// Git reads the whole history before it names the first commit in this order, but where the clone has a commit-graph,
+/// so it is asked once: each page asked of it by itself (`--skip`) would cost that again.
+private func walkMain(
+  from tip: String, in clone: String, _ isAnswered: (_ commits: [String]) throws -> Bool
+) throws {
+  var commits: [String] = []
+  var isOver = false
+  try eachLine(printedBy: git(["rev-list", "--date-order", tip]), in: clone) { commit in
+    commits.append(commit)
+    guard commits.count == commitsAtOnce else { return false }
+    isOver = try isAnswered(commits)
+    commits.removeAll(keepingCapacity: true)
+    return isOver
+  }
+  if !isOver, !commits.isEmpty { _ = try isAnswered(commits) }
 }
 
 /// How many of main's commits are in memory at once, and how many of each ref's notes: past them the walk goes on over the

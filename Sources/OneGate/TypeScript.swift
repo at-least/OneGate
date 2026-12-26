@@ -312,10 +312,10 @@ private func findingsOfBiome(
       let output = log.asOneLog
       try refuseARunThatDidNotRead(
         "Biome", (end, output), files: files.count, openAtOnce: try openFilesAllowed())
-      guard let written = FileManager.default.contents(atPath: report),
+      guard let written = try bytesIfThere(ofFile: report),
         let read = try? JSONDecoder().decode(BiomeReport.self, from: written)
       else {
-        throw Refused("\(output)\nbiome ended with \(end) and wrote no report")
+        throw Refused("\(output)\nbiome ended with \(end) and no report of its findings as JSON")
       }
       let findings = read.diagnostics.map {
         (
@@ -581,7 +581,7 @@ private func installPackages(for checked: [String], repository: String) throws {
 
 /// Each package node_modules holds at another version than the lock's, holds beyond it or lacks, read from the lock
 /// npm keeps of what it installed. One for another system is not lacking.
-private func packagesOffTheLock(in folder: String) throws -> [String] {
+func packagesOffTheLock(in folder: String) throws -> [String] {
   struct Lock: Decodable {
     struct Package: Decodable {
       let version: String?
@@ -591,7 +591,7 @@ private func packagesOffTheLock(in folder: String) throws -> [String] {
     let packages: [String: Package]?
   }
   func packages(_ file: String) throws -> [String: Lock.Package]? {
-    guard let text = FileManager.default.contents(atPath: "\(folder)/\(file)") else { return nil }
+    guard let text = try bytesIfThere(ofFile: "\(folder)/\(file)") else { return nil }
     return try JSONDecoder().decode(Lock.self, from: text).packages?
       .filter { $0.key.hasPrefix("node_modules/") }
   }

@@ -20,10 +20,12 @@ package func failuresKept(ofContainer name: String?) -> String {
 private let failuresKeptDays = 14.0
 
 /// Keeps all a program printed that failed, as its refusal shows a part and a run that passes afterwards shows none, or
-/// whose tests recorded more warnings than are told, in a file of its own that only its owner reads, and answers the line
-/// that names it. One older than `failuresKeptDays` goes as another comes.
+/// whose tests recorded more warnings than are told, or the words of those that a result bundle holds, in a file of its own
+/// that only its owner reads, and answers the line that names it, by the words `what`. One older than `failuresKeptDays`
+/// goes as another comes.
 func kept(
-  _ output: String, of checkout: String = folderOfTheGate, in folder: String = failuresFolder,
+  _ output: String, as what: String = "all it printed", of checkout: String = folderOfTheGate,
+  in folder: String = failuresFolder,
   now: Date = Date()
 ) -> String {
   if output.isEmpty { return "" }
@@ -33,8 +35,8 @@ func kept(
     try files.createDirectory(atPath: folder, withIntermediateDirectories: true)
     for old in try files.contentsOfDirectory(atPath: folder) {
       let path = "\(folder)/\(old)"
-      // another gate may have deleted it meanwhile
-      guard let made = try? files.attributesOfItem(atPath: path)[.modificationDate] as? Date,
+      // another gate may have deleted it meanwhile; where the folder lets none of its files be looked at, it takes none either
+      guard let made = try attributesIfThere(at: path)?[.modificationDate] as? Date,
         now.timeIntervalSince(made) > failuresKeptDays * 24 * 3600
       else { continue }
       try? files.removeItem(atPath: path)
@@ -47,9 +49,28 @@ func kept(
     guard
       files.createFile(
         atPath: path, contents: Data(output.utf8), attributes: [.posixPermissions: 0o600])
-    else { return "all it printed is kept nowhere: \(path) cannot be written" }
-    return "all it printed: \(path)"
+    else { return "\(what) is kept nowhere: \(path) cannot be written" }
+    return "\(what): \(path)"
   } catch {
-    return "all it printed is kept nowhere: \(error)"
+    return "\(what) is kept nowhere: \(error)"
   }
+}
+
+/// Moves `bundle`, the record that a run which is refused wrote of itself, into `folder` as `name`, and answers what the
+/// refusal says of it, in brackets: where it is, or why it is kept nowhere. Nothing is said where the run wrote none.
+func keptRecord(_ bundle: String, as name: String, in folder: String) -> String {
+  do {
+    guard try attributesIfThere(at: bundle) != nil else { return "" }
+  } catch {
+    return " (the run's whole record is kept nowhere: \(error))"
+  }
+  let record = "\(folder)/\(name)"
+  do {
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    try FileManager.default.moveItem(atPath: bundle, toPath: record)
+  } catch {
+    return
+      " (the run's whole record is kept nowhere, as it cannot be moved to \(record): \(systemsWords(of: error)))"
+  }
+  return " (the run's whole record: \(record))"
 }

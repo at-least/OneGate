@@ -321,12 +321,24 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
 
 /// So may an old report be dated anew as the tests run already: the log tells of the crash it was for, and when that was.
 @Test func anOldReportThatIsDatedAnewLateForACrashBeforeTheTestsRefusesNoRun() throws {
-  let dated = ["reports/\(old)": ofTheTests, "run-does": #"touch "$state/reports/\#(old)""#]
+  let touch = "TZ=UTC-8 touch -t"
+  let dated = [
+    "reports/\(old)": ofTheTests,
+    "build-does": #"\#(touch) 202501010000 "$state/reports/\#(old)""#,
+    "run-does": #"\#(touch) 202512241401.02 "$state/reports/\#(old)""#,
+  ]
   let crashed = tells(411).mapValues { $0.replacing("2126-12-24", with: "2025-12-24") }
   let ran = try run(dated.merging(crashed) { $1 })
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(ran.says("and tells of 0\n"), "\(ran.text)")
   #expect(try run(dated).end == .exited(1))
+  // it accounts for no date long after it, which macOS gave for another
+  let later = dated.merging([
+    "run-does": #"\#(touch) 202512241421 "$state/reports/\#(old)""#
+  ]) { $1 }
+  let refused = try run(later.merging(crashed) { $1 })
+  #expect(refused.end == .exited(1), "\(refused.text)")
+  #expect(refused.says("as it dated an old one anew, which names KiteTests: "), "\(refused.text)")
 }
 
 @Test func aReportStillBeingWrittenIsToldAndFailsNoStep() throws {
@@ -503,6 +515,50 @@ private func runOfTestsThatFail(
         #"cp "$state/written/"* "$state/reports/" 2>&-; echo "** TEST EXECUTE FAILED **"; exit 65"#,
     ].merging(written) { $1 }.merging(more) { $1 }, seconds: seconds, and: moreSteps,
     inASandbox: inASandbox)
+}
+
+/// Before how the run ended, and whether it passed or failed; a run whose record is not read says that it tells none.
+@Test func theWarningsOfTheTestsAreToldFromTheRecordOfAStepOfXcodes() throws {
+  let test = "test://com.apple.xcode/Heron/HeronTests/two()"
+  let planted = [
+    "details.json": XcodesRecordOfWarnings.twoOfHeron,
+    "record.json": """
+    {"testNodes": [{"name": "KiteTests", "nodeType": "Unit test bundle", "children": [{"name": "flies()",
+      "nodeType": "Test Case", "nodeIdentifier": "flies()", "nodeIdentifierURL": "\(test)", "result": "Passed",
+      "children": [{"name": "Multiple Runtime Warnings", "nodeType": "Runtime Warning"}]}]}]}
+    """,
+    "xcresulttool-does": """
+    case "$4 $6" in
+      tests*) cat "$state/record.json" ;;
+      "test-details \(test)") cat "$state/details.json" ;;
+      *) echo "asked for $*" >&2; exit 64 ;;
+    esac
+    exit
+    """,
+  ]
+  let told = """
+    p: tests: the run's record holds 2 warnings of its tests (any that Xcode itself gave as they ran is among them, as the record does not tell them apart)
+    p: tests: warning: KiteTests/flies() at Heron.swift:8: the first of two
+    p: tests: warning: KiteTests/flies() at Heron.swift:9: the second of two
+
+    """
+  let passed = try run(planted)
+  #expect(passed.end == .exited(0), "\(passed.text)")
+  #expect(passed.text.contains(told), "\(passed.text)")
+  let failed = try run(planted.merging(["run-does": "exit 65"]) { $1 })
+  #expect(failed.end == .exited(1), "\(failed.text)")
+  #expect(failed.text.contains(told), "\(failed.text)")
+
+  let none = try run([:])
+  #expect(
+    none.text.contains("p: tests: the run's record holds no warning of its tests\n"), "\(none.text)"
+  )
+  let notRead = try run(["xcresulttool-does": "echo 'it is locked' >&2; exit 64"])
+  #expect(
+    notRead.text.contains(
+      "p: tests: whether its tests recorded warnings is not told, as the run's record was not read: it is locked "
+    ),
+    "\(notRead.text)")
 }
 
 /// Of tests in worker processes xcodebuild prints how each ended alone, and the bundle alone has the words.
@@ -1138,7 +1194,7 @@ private func ran(
   _ bundle: String = "KiteTests", in number: Int32?, on device: String = "My Mac", by run: Int = 1
 ) -> [String: String] {
   [
-    "diagnostics/0_Test/\(bundle)-409EFDAB-Configuration-Test Scheme Action-Iteration-\(run)/scheduling.log":
+    "diagnostics/0_Test/\(bundle)-409EFDAB-6CEB-4B2E-8C4D-0A1B2C3D4E5F-Configuration-Test Scheme Action-Iteration-\(run)/scheduling.log":
       "2126-12-24 06:00:59 +0000: 1 test to run\n"
       + (number.map {
         "2126-12-24 06:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: \($0), device: \(device) (4100)> finished bootstrapping\n"

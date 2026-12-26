@@ -38,6 +38,7 @@ private func split(_ quote: String, _ replacement: String) -> String {
   (#".replacing("'", with: "")"#, split(#""'""#, "")),
   (#".replacingOccurrences(of: "\"", with: "\"\"")"#, split(#""\"""#, #""\"\"""#)),
   (#".replacingOccurrences(of: "\"", with: "", options: [])"#, split(#""\"""#, "")),
+  (#".replacingOccurrences(of: "\"", with: "", options: [ ])"#, split(#""\"""#, "")),
   // each way a literal is written, and each quote
   (##".replacing(#"""#, with: x)"##, split(#""\"""#, "x")),
   (#".replacing("\u{27}", with: x)"#, split(#""'""#, "x")),
@@ -278,6 +279,43 @@ func aLoopThatEscapesAQuoteByCharactersIsFound(body: String, quotes: String) thr
   }
   #expect(found(in: function("let text = text.unicodeScalars; \(body)")) == [])
   #expect(found(in: "struct A {\n  let text: String\n  func f() { \(body) }\n}\n") == [])
+}
+
+private let loop = #"for c in scalars { if c == "'" { out += "'\\''" } }"#
+
+/// Each has the name declared as a String where the loop cannot see it, so that the name it goes over is of another file,
+/// and may be a view of scalars.
+@Test(arguments: [
+  "func f() { \(loop) }\nfunc g(scalars: String) {}",
+  "func f() { \(loop) }\nstruct A {\n  let scalars: String\n  func g(scalars: String) {}\n}",
+  "func f() { \(loop) }\nvar g: Int { let scalars = \"a\"; return scalars.count }",
+  "func f() {\n  func g(scalars: String) {}\n  \(loop)\n}",
+  "func f() {\n  let g = { (scalars: String) in 1 }\n  \(loop)\n}",
+  "func f() {\n  struct A { let scalars: String }\n  \(loop)\n}",
+  "func f() {\n  if a { let scalars: String = b; g(scalars) }\n  \(loop)\n}",
+  "func f() {\n  switch a { case 1: let scalars: String = b; default: \(loop) }\n}",
+  // Swift takes the name for another's up to where the function declares it
+  "func f() {\n  \(loop)\n  let scalars: String = b\n}",
+])
+func aNameDeclaredWhereTheLoopCannotSeeItIsNotTheLoops(text: String) {
+  #expect(found(in: "\(text)\n") == [], "\(text)")
+}
+
+@Test(arguments: [
+  "func f(scalars: String) { g { \(loop) } }",
+  "func f(scalars: Swift\n  .String) { \(loop) }",
+  "func f(scalars: String) {\n  func g(scalars: [Character]) {}\n  \(loop)\n}",
+  "func f() {\n  let scalars: String = b\n  if a { g() } else { \(loop) }\n}",
+  "func f(scalars: String) {\n  if let scalars = b { g(scalars) }\n  \(loop)\n}",
+  "func f(scalars: String) {\n  while let scalars = b { g(scalars) }\n  \(loop)\n}",
+  "func f(scalars: String) {\n  for scalars in b { g(scalars) }\n  \(loop)\n}",
+  "func f(scalars: String) {\n  do { try g() } catch let scalars { g(scalars) }\n  \(loop)\n}",
+  "func f() {\n  g { (scalars: String) in \(loop) }\n}",
+  "var g: Int {\n  let scalars = \"a\"\n  \(loop)\n}",
+  "func f() { \(loop) }\nlet scalars: String = b",
+])
+func aNameDeclaredWhereTheLoopSeesItIsTheLoops(text: String) {
+  #expect(found(in: "\(text)\n").count == 1, "\(text)")
 }
 
 /// The whole of it, as an agent goes by its words: what of a loop over Characters is not so of one over scalars too.

@@ -242,6 +242,7 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     "With \(notSurelyTheCommits) nothing is wrong with the commit for all that is known",
     "with \(notJudged) where it could not judge them all, and with \(doneWithNoNote) where it found nothing and origin "
       + "did not take its note.",
+    "and so with `--unattended`: it ends with \(couldNotRun), notes nothing",
     "A Linux machine with no `strace` ends it with \(notJudged) and nothing noted",
   ] {
     #expect(text.contains(sentence), "README.md is to say: \(sentence)")

@@ -45,11 +45,11 @@ package func findExecutable(_ name: String, on path: String, in currentDirectory
   return nil
 }
 
+/// Whether a file, past its links, is at the path. One that this process may not look at is none here: it could not start it
+/// either, and a shell passes over it as well.
 private func isRegularFile(_ path: String) -> Bool {
-  let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-  let kind =
-    try? FileManager.default.attributesOfItem(atPath: resolved)[.type] as? FileAttributeType
-  return kind == .typeRegular
+  var its = stat()
+  return unsafe stat(path, &its) == 0 && its.st_mode & S_IFMT == S_IFREG
 }
 
 private func isExecutableRegularFile(_ path: String) -> Bool {

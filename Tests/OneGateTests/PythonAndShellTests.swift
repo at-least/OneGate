@@ -192,6 +192,51 @@ func noFormOfAFaultIsPassedOver(name: String, text: String, says: String) throws
   #expect(said.contains("c.sh:3: "))
 }
 
+/// Its first line alone says that it is a script, so one whose lines are not read would be checked for nothing, unsaid. Of what
+/// a link names nothing is asked, as it is no file of the repository's.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func aScriptThatMayNotBeReadIsNotTakenForNoScript() throws {
+  try inRepository(["repo/tools/run": "#!/bin/sh\necho $1\n", "elsewhere": "#!/bin/sh\n"]) {
+    folder in
+    let repository = "\(folder)/repo"
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(repository)/tools/linked", withDestinationPath: "\(folder)/elsewhere")
+    func close(_ file: String) throws {
+      try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file)
+    }
+    try close("\(folder)/elsewhere")
+    #expect(try shellWrittenByHand(repository: repository, frozen: []) == ["tools/run"])
+    try close("\(repository)/tools/run")
+    let refused = #expect(throws: NotRead.self) {
+      try shellWrittenByHand(repository: repository, frozen: [])
+    }
+    #expect(refused?.path == "\(repository)/tools/run")
+    #expect(refused?.why == "Permission denied")
+  }
+}
+
+/// With no names each package whose types stand in `typings` would be told as one that lacks its source.
+@Test func theTypesAProjectWroteAreNamedOrAreNotRead() throws {
+  try inFolder { folder in
+    #expect(try packagesWithTypes(inTypingsOf: folder) == [])
+    try write(["typings/numpy/__init__.pyi": "", "typings/kite.pyi": ""], in: folder)
+    #expect(try packagesWithTypes(inTypingsOf: folder) == ["numpy", "kite"])
+    // a link to itself, which the system follows to no folder and calls none that is gone
+    try FileManager.default.createDirectory(
+      atPath: "\(folder)/other", withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(folder)/other/typings", withDestinationPath: "typings")
+    let refused = #expect(throws: NotRead.self) {
+      try packagesWithTypes(inTypingsOf: "\(folder)/other")
+    }
+    #expect(refused?.path == "\(folder)/other/typings")
+  }
+}
+
 @Test func aModuleGitIgnoresIsNoImport() throws {
   let refused = try inRepository([
     ".gitignore": "made.py\n", "a.py": "import made\n\nprint(made.X)\n",

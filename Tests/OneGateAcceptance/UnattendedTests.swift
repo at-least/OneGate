@@ -585,13 +585,17 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
   }
 }
 
-/// The first try fails and records that, and the second passes and records nothing: the next run of the changed steps would
-/// skip the step by a pass, and runs it.
-@Test func aStepThatPassedAtTheSecondTryAloneRunsInTheNextRunOfTheChangedSteps() throws {
-  try withAGate("echo ran >>\"$HOME\"/ran; [ -e ../again ] || { touch ../again; exit 1; }") {
+/// The first try fails at the step, and the second passes and records nothing: the next run of the changed steps would skip
+/// the step by a pass, and runs it. The second try is one of the step that the first named, or of every step where a signal
+/// ended the first and it named none.
+@Test(arguments: [("exit 1", Int32(76)), ("kill -KILL $PPID; sleep 5", 78)])
+func aStepThatPassedAtTheSecondTryAloneRunsInTheNextRunOfTheChangedSteps(
+  firstTryEndsBy end: String, status: Int32
+) throws {
+  try withAGate("echo ran >>\"$HOME\"/ran; [ -e ../again ] || { touch ../again; \(end); }") {
     sent in
     let ran = try sent.unattended()
-    #expect(ran.end == .exited(76), "\(ran.text)")
+    #expect(ran.end == .exited(status), "\(ran.text)")
     #expect(sent.timesRan() == 2, "one in each try: \(ran.text)")
     let next = try sent.oneGate("test")
     #expect(next.end == .exited(0), "\(next.text.asOneLog)")
@@ -1150,10 +1154,12 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
       ? "gate: whether owner/app, whose .github/workflows/gate.yml stands, is private is not known, as GitHub did not say: "
       : "gate: no .github/workflows/gate.yml stands, and whether owner/app is public, so that it is to have one, is not "
         + "known, as GitHub did not say: "
-    #expect(ran.text.asOneLog.contains("\(ofTheWorkflow)\(why)\n"), "\(ran.text.asOneLog)")
+    // the line's seconds stand after gh's last line
+    let after = status == 4 ? " (" : "\n"
+    #expect(ran.text.asOneLog.contains("\(ofTheWorkflow)\(why)\(after)"), "\(ran.text.asOneLog)")
     #expect(
       ran.text.asOneLog.contains(
-        " kinds of key OneGate knows; no private repository's name was looked for, as GitHub did not give them: \(why)\n"
+        " kinds of key OneGate knows; no private repository's name was looked for, as GitHub did not give them: \(why)\(after)"
       ),
       "\(ran.text.asOneLog)")
     #expect(ran.text.asOneLog.contains("GH_TOKEN") == (status != 4), "\(ran.text.asOneLog)")
@@ -1414,6 +1420,40 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     }
   }
 
+  /// The service that a step asks is away at both tries, and there again as a later whole run passes. The step passes in the
+  /// container alone, so its failure would else have each `one-gate test` here run it and fail.
+  @Test func aFailureInTheContainerIsOverHereOnceAWholeRunPassedThere() throws {
+    let step = describedStep(
+      "slow", "echo ran >>\"${RAN:-$HOME/ran}\"; \(inAContainer) && [ ! -e \"$RAN.away\" ]"
+    ).replacingOccurrences(of: #""fix""#, with: "\"only-in-all\": true,\n          \"fix\"")
+    try withAGate(
+      "true", files: ofAnImage.merging(["one-gate.json": describedGate(step)]) { $1 }
+    ) { sent in
+      try write(["ran.away": ""], in: sent.home)
+      let failed = try sent.unattendedInAContainer()
+      #expect(failed.end == .exited(1), "\(failed.text.asOneLog)")
+      let held = try sent.oneGate("test")
+      #expect(held.end == .exited(1), "\(held.text.asOneLog)")
+      #expect(sent.timesRan() == 3, "in each try, and here: \(held.text.asOneLog)")
+
+      try FileManager.default.removeItem(atPath: "\(sent.home)/ran.away")
+      try sent.push(["other": "1"])
+      let passed = try sent.unattendedInAContainer(passesInside: true)
+      let text = passed.text.asOneLog
+      #expect(passed.end == .exited(0), "\(text)")
+      #expect(sent.timesRan() == 4, "\(text)")
+      let record = try String(
+        contentsOfFile: "\(sent.clone)/.git/gate-records/steps/src/slow", encoding: .utf8)
+      #expect(record.split(separator: "\n").last?.hasPrefix("passed by ") == true, "\(record)")
+
+      // of other files than that run's, for which nothing at all would run
+      try sent.push(["other": "2"])
+      let next = try sent.oneGate("test")
+      #expect(next.end == .exited(0), "\(next.text.asOneLog)")
+      #expect(sent.timesRan() == 4, "\(next.text.asOneLog)")
+    }
+  }
+
   /// Where the first try could make no container the second asks docker the same way again, and no step runs on the
   /// machine.
   @Test(arguments: [("info", "docker does not answer"), ("build", "is not built from")])
@@ -1547,30 +1587,30 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     }
   }
 
-  /// The gate it starts is of the same checkout and traced with it, and is no test's, whose gate records its passes under
-  /// a tracer too.
-  @Test(.startsAStrace) func anUnattendedRunThatIsTracedRecordsNoPassOfAStep() throws {
-    // one that passes at the first run, which records each step's pass, beside one that fails there and has a second run
-    let gate = describedGate(
-      describedStep("counted", "echo ran >>\"$HOME\"/ran"),
-      describedStep("again", "[ -e ../again ] || { touch ../again; exit 1; }"))
-    try withAGate("true", files: ["one-gate.json": gate]) { sent in
-      let traced = try attempt(
-        [
-          "strace", "-f", "-o", "/dev/null", "\(try folderOfOneGate())/one-gate", "test", "--all",
-          "--note", "--unattended",
-        ], in: sent.clone,
-        environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
-      #expect(
-        traced.text.asOneLog.contains("gate: no record is read or written, as "),
-        "\(traced.text.asOneLog)")
-      #expect(sent.note("gate/linux") == nil, "\(traced.text.asOneLog)")
-      #expect(sent.note("gate-failed") == nil, "\(traced.text.asOneLog)")
-      #expect(traced.end == .exited(76), "\(traced.text.asOneLog)")
-      #expect(sent.timesRan() == 2, "\(traced.text.asOneLog)")
-      let untraced = try sent.oneGate("test")
-      #expect(untraced.end == .exited(0), "\(untraced.text.asOneLog)")
-      #expect(sent.timesRan() == 3, "\(untraced.text.asOneLog)")
+  /// Neither a pass nor times of a traced run may stand on the commit, nor an end that decides nothing of it: so no step
+  /// runs, and the pass that the clone holds of an untraced run is noted by none.
+  @Test(.startsAStrace, arguments: [["--note"], ["--note", "--unattended"]])
+  func aRunThatIsTracedIsAskedForNoNote(words: [String]) throws {
+    try withAGate("echo ran >>\"$HOME\"/ran") { sent in
+      for ran in 0...1 {
+        let traced = try attempt(
+          [
+            "strace", "-f", "-o", "/dev/null", "\(try folderOfOneGate())/one-gate", "test", "--all",
+          ] + words, in: sent.clone,
+          environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
+        let text = traced.text.asOneLog
+        #expect(traced.end == .exited(77), "\(text)")
+        #expect(
+          text.contains(
+            /ran nothing and noted nothing: this process is traced by process [0-9]+ \(strace\), [^\n]*: run it where nothing traces it/
+          ),
+          "\(text)")
+        #expect(sent.timesRan() == ran, "\(text)")
+        #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: sent.origin).isEmpty, "\(text)")
+        // a pass of the tree and its times stand in the clone at the second
+        let untraced = try sent.oneGate("test", "--all")
+        #expect(untraced.end == .exited(0), "\(untraced.text.asOneLog)")
+      }
     }
   }
 

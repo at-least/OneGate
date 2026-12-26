@@ -363,3 +363,129 @@ func aPassWithAToolOfNoKnownVersionServesNoLaterRunAndTheLineSaysWhy(
   #expect(here.notFound == ["p/lint's java", "p/web's node"])
   #expect(here.written == ["p/lint's java unknown", "p/web's node unknown"])
 }
+
+/// The container of a whole run has a Swift and a Java of its own, by whose versions no pass there serves a step here.
+@Test(arguments: [
+  ("Linux, Swift 6.4.4", "21.0.9"), ("Linux, Swift 6.4.3", "25.0.1"),
+  ("Linux, Swift 6.4.4", "25.0.1"),
+])
+func aStepThatFailedInTheContainerRunsHereWhateverSwiftAndJavaItHadThereUntilItPassed(
+  on: String, java: String
+) throws {
+  let step = StepOfARecord(
+    name: "p/unit", isACheck: false, kinds: [.gradleTest],
+    tools: [
+      ToolOfAStep(.java, for: "p/unit", askedBy: ["cat", "../java"], environment: [:], in: nil)
+    ], paths: ["a"], says: "its words")
+  func passes(in folder: String, on: String, java: String) throws -> StepPasses {
+    try write(["java": "openjdk version \"\(java)\"\n"], in: folderHolding(folder))
+    let repository = try Repository(holding: folder)
+    return try StepPasses(
+      of: try repository.writeTree().id, in: repository, on: on,
+      asking: VersionsOfTools(root: folder), program: "0123456789ab", recordingPasses: true)
+  }
+  func ends(passed: Bool, in folder: String, on: String, java: String) throws {
+    let its = try passes(in: folder, on: on, java: java)
+    try its.note(step, passed: passed)
+    _ = try its.record()
+  }
+  try inRepository(["a": "1"]) { here in
+    func lastEndHere() throws -> Bool? {
+      try passes(in: here, on: "Linux, Swift 6.4.3", java: "21.0.9").lastEnd(of: step)?.passed
+    }
+    try ends(passed: true, in: here, on: "Linux, Swift 6.4.3", java: "21.0.9")
+    #expect(try lastEndHere() == true)
+    try inRepository(["a": "1"]) { copy in
+      try ends(passed: false, in: copy, on: on, java: java)
+      let taken = try takeFailures(
+        from: try Repository(holding: copy), into: try Repository(holding: here))
+      #expect(taken == ["p/unit"])
+    }
+    #expect(try lastEndHere() == false)
+    // a pass with neither these nor those it failed with ends nothing
+    try ends(passed: true, in: here, on: "Linux, Swift 6.4.5", java: java)
+    try ends(passed: true, in: here, on: on, java: "26.0.1")
+    #expect(try lastEndHere() == false)
+    try ends(passed: true, in: here, on: "Linux, Swift 6.4.3", java: "21.0.9")
+    #expect(try lastEndHere() == true)
+  }
+}
+
+private typealias VersionsOfAMachine = (swift: String, java: String)
+
+/// A step that failed in the container for a service that was away would else run here for ever, where it passes in the
+/// container alone. `none` is a Java that is not found.
+@Test func aFailureIsEndedByALaterPassOfTheContainerWithTheToolsItCameWith() throws {
+  let step = StepOfARecord(
+    name: "p/unit", isACheck: false, kinds: [.gradleTest],
+    tools: [
+      ToolOfAStep(.java, for: "p/unit", askedBy: ["../java"], environment: [:], in: nil)
+    ], paths: ["a"], says: "its words")
+  func passes(in folder: String, with tools: VersionsOfAMachine) throws -> StepPasses {
+    let java = "\(folderHolding(folder))/java"
+    if tools.java == "none" {
+      try? FileManager.default.removeItem(atPath: java)
+    } else {
+      try write(
+        ["java": "#!/bin/sh\necho 'openjdk version \"\(tools.java)\"'\n"], in: folderHolding(folder)
+      )
+      try makeExecutable(java)
+    }
+    let repository = try Repository(holding: folder)
+    return try StepPasses(
+      of: try repository.writeTree().id, in: repository, on: "Linux, Swift \(tools.swift)",
+      asking: VersionsOfTools(root: folder), program: "0123456789ab", recordingPasses: true)
+  }
+  func ends(passed: Bool, in folder: String, with tools: VersionsOfAMachine) throws {
+    let its = try passes(in: folder, with: tools)
+    try its.note(step, passed: passed)
+    _ = try its.record()
+  }
+
+  func lastEnd(in here: String, with machine: VersionsOfAMachine) throws -> Bool? {
+    try passes(in: here, with: machine).lastEnd(of: step)?.passed
+  }
+
+  /// The steps taken from a container in which the step ended so.
+  func taken(passed: Bool, with tools: VersionsOfAMachine, into here: String) throws -> [String] {
+    try inRepository(["a": "1"]) { copy in
+      try ends(passed: passed, in: copy, with: tools)
+      let (from, into) = (try Repository(holding: copy), try Repository(holding: here))
+      return try passed
+        ? takePassesThatEndAFailure(from: from, into: into) : takeFailures(from: from, into: into)
+    }
+  }
+  let image = (swift: "6.4.4", java: "25.0.1")
+  for machine in [(swift: "6.4.3", java: "21.0.9"), (swift: "6.4.4", java: "none")] {
+    try inRepository(["a": "1"]) { here in
+      // of a step with no failure here nothing is kept, however many runs pass
+      #expect(try taken(passed: true, with: image, into: here) == [])
+      #expect(try taken(passed: false, with: image, into: here) == ["p/unit"])
+      #expect(try lastEnd(in: here, with: machine) == false)
+      // one with others ends nothing
+      #expect(try taken(passed: true, with: ("6.4.5", "25.0.1"), into: here) == [])
+      #expect(try taken(passed: true, with: ("6.4.4", "25.0.2"), into: here) == [])
+      #expect(try lastEnd(in: here, with: machine) == false)
+      #expect(try taken(passed: true, with: image, into: here) == ["p/unit"])
+      // the failure is over, and this machine has no pass
+      #expect(try lastEnd(in: here, with: machine) == nil)
+      #expect(try taken(passed: true, with: image, into: here) == [])
+      // a later failure is one again
+      #expect(try taken(passed: false, with: image, into: here) == ["p/unit"])
+      #expect(try lastEnd(in: here, with: machine) == false)
+      // what failed on this machine meanwhile is ended too where the tool was not found, and is this machine's where it was
+      try ends(passed: false, in: here, with: machine)
+      #expect(try taken(passed: true, with: image, into: here) == ["p/unit"])
+      #expect(try lastEnd(in: here, with: machine) == (machine.java == "none" ? nil : false))
+    }
+  }
+  // an older pass of this machine's for the same files counts again
+  try inRepository(["a": "1"]) { here in
+    let machine = (swift: "6.4.3", java: "21.0.9")
+    try ends(passed: true, in: here, with: machine)
+    #expect(try taken(passed: false, with: image, into: here) == ["p/unit"])
+    #expect(try lastEnd(in: here, with: machine) == false)
+    #expect(try taken(passed: true, with: image, into: here) == ["p/unit"])
+    #expect(try lastEnd(in: here, with: machine) == true)
+  }
+}

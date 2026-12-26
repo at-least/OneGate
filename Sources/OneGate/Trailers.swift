@@ -11,7 +11,6 @@ let trailersOfACommit = ["Gate", "Untested"]
 /// repository, as each of the owner's commits ends so, whatever else is checked of it. Where origin's branch is not
 /// fetched the check says so and passes.
 package func refuseMessagesWithoutTheirTrailers(repository: String, say: (Line) -> Void) throws {
-  let began = ContinuousClock.now
   guard let commits = try unpublishedCommits(repository: repository) else {
     say(
       .passed(
@@ -28,7 +27,7 @@ package func refuseMessagesWithoutTheirTrailers(repository: String, say: (Line) 
           + (commits.count == 1
             ? "message of the 1 commit a push would publish ends"
             : "messages of the \(commits.count) commits a push would publish end")
-          + " with \(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers (\(seconds(since: began))s)"
+          + " with \(trailersOfACommit.map { "\($0):" }.joined(separator: " and ")) trailers"
     ))
 }
 

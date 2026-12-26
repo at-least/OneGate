@@ -21,8 +21,9 @@ let passedAtTheSecondRunAlone: Int32 = 76
 let notSurelyTheCommits: Int32 = 78
 
 /// The exit status where a machine could not do what another program sent it, so that nothing is known of the commit and
-/// nothing is noted of it: of `one-gate test --all --note --unattended`, no run of which came to an end, and of `one-gate
-/// review one`, which started no reviewer (`EndOfOneReview`).
+/// nothing is noted of it: of `one-gate test --all --note --unattended`, no run of which came to an end, of `one-gate test
+/// --all --note` in a process that is traced (`refuseANoteWhereTraced`), and of `one-gate review one`, which started no
+/// reviewer (`EndOfOneReview`).
 package let couldNotRun: Int32 = 77
 
 /// What the command that notes a recorded pass (`typedToNoteThePass`) does, said after it as its subject: `noStep`, which

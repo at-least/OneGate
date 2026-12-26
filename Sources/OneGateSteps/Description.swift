@@ -95,6 +95,21 @@ struct Fields {
   func line(of key: DescriptionKey) -> Int { members[key]?.line ?? line }
 }
 
+/// The path from the root that a word names for a program run in `folder`, or for a file that is read from there on, ""
+/// for the root itself; nil where it is outside the repository.
+package func fromTheRoot(_ word: String, in folder: String?) -> String? {
+  if word.hasPrefix("/") { return nil }
+  var path: [Substring] = []
+  for name in "\(folder ?? "")/\(word)".split(separator: "/") where name != "." {
+    if name != ".." {
+      path.append(name)
+    } else if path.popLast() == nil {
+      return nil
+    }
+  }
+  return path.joined(separator: "/")
+}
+
 struct DescriptionReader {
   let files: [String]
   var refusals: [(line: Int, why: String)] = []
@@ -217,7 +232,7 @@ struct DescriptionReader {
     entry.why = text(.why, of: fields)
     // of a kind that does not take the key, the look at the kind says so, and here it says nothing
     let mayPrintItsFix = kindsWritten(in: fields).contains { $0.takes.contains(.printsItsFix) }
-    let printsItsFix = holds(.printsItsFix, of: fields) && mayPrintItsFix
+    let printsItsFix = mayPrintItsFix && holds(.printsItsFix, of: fields)
     if printsItsFix, fields.members[.fix] != nil {
       refuse(
         fields.line(of: .printsItsFix),
@@ -467,21 +482,6 @@ struct DescriptionReader {
       folder = folderHolding(folder)
     }
     return folder
-  }
-
-  /// The path from the root that a word names for a program run in `folder`, "" for the root itself; nil where it is
-  /// outside the repository.
-  func fromTheRoot(_ word: String, in folder: String?) -> String? {
-    if word.hasPrefix("/") { return nil }
-    var path: [Substring] = []
-    for name in "\(folder ?? "")/\(word)".split(separator: "/") where name != "." {
-      if name != ".." {
-        path.append(name)
-      } else if path.popLast() == nil {
-        return nil
-      }
-    }
-    return path.joined(separator: "/")
   }
 
   /// A step runs whenever one it needs does: else what that one leaves changes, and this one is skipped for its own files.

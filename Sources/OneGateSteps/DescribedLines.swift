@@ -141,14 +141,21 @@ extension Description {
 }
 
 /// What a file git lists holds, nil where it is deleted and the deletion not yet committed. One whose lines cannot be read
-/// is refused, as it would pass unseen, and so is one of which the system does not say whether it is there.
+/// is refused, as it would pass unseen, a link that leads nowhere among them, and so is one of which the system does not say
+/// whether it is there.
 func textOfATrackedFile(_ path: String) throws -> String? {
   if try attributesIfThere(at: path) == nil { return nil }
   if isFolder(path) {
     throw Refused("\(path) is a link to a folder, or a repository within this one")
   }
-  guard let text = try textInUTF8(ofFile: path) else {
-    throw Refused("\(path) is no text in UTF-8")
+  let text: String?
+  do throws(NotRead) { text = try textInUTF8(ofFile: path) } catch {
+    // the link stands there still, so nobody took a file away
+    guard error.isGone,
+      let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: path)
+    else { throw error }
+    throw Refused("\(path) is a link to \(destination), where nothing stands")
   }
+  guard let text else { throw Refused("\(path) is no text in UTF-8") }
   return text
 }

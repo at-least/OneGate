@@ -125,7 +125,8 @@ func holdEachCloneToTheStandard(
     } catch {
       try refuseIfInterrupted()
       found.append(name)
-      say(.failed("gate: \(name): not looked at: \(error)"))
+      let why = saidOfAnEnd(by: error, in: "the look at \(name)")
+      say(.failed("gate: \(name): not looked at: \(why)"))
     }
   }
   guard found.isEmpty else {
@@ -182,7 +183,7 @@ private func endOfTheStandard(
       repository: copy, say: say, privateRepositories: privateRepositories)
   } catch {
     try refuseIfInterrupted()
-    return .refused(tip: tip, "\(error)")
+    return .refused(tip: tip, saidOfAnEnd(by: error, in: "the look for \(gateWorkflow)"))
   }
   let noWorkflow = try refusalOfNoWorkflow(
     in: copy, say: say, privateRepositories: privateRepositories)
@@ -196,7 +197,7 @@ private func endOfTheStandard(
 
 /// What `refuseAPublicRepositoryWithNoWorkflow` says of a repository, nil where it refuses nothing. One whose
 /// description does not read is refused for that by `one-gate standard`.
-private func refusalOfNoWorkflow(
+func refusalOfNoWorkflow(
   in copy: String, say: (Line) -> Void, privateRepositories: () throws -> [PrivateRepository]
 ) throws -> String? {
   let systems: [GateSystem]
@@ -216,6 +217,6 @@ private func refusalOfNoWorkflow(
     return nil
   } catch {
     try refuseIfInterrupted()
-    return "\(error)"
+    return saidOfAnEnd(by: error, in: "the look for \(gateWorkflow)")
   }
 }

@@ -37,6 +37,7 @@ func putOnThePath(_ program: String, _ script: String, in folder: String) throws
   ("ARG V=6.4.3\nFROM swift:$V", "2: FROM swift:$V"),
   ("ARG IMAGE=swift:6.4.3\nFROM $IMAGE", "2: FROM $IMAGE"),
   ("ARG D=sha256:00ff\nFROM swift@$D", "2: FROM swift@$D"),
+  ("ARG D=sha256:00ff\nFROM swift:6.4.3-trixie@$D", "2: FROM swift:6.4.3-trixie@$D"),
 ])
 func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open: String?) throws {
   try inRepository([containerFile: "\(text)\n"]) { folder in
@@ -217,10 +218,12 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
       let manifests = [
         "Package.swift": "// swift-tools-version: 6.2\n",
         "Package@swift-6.4.swift": "// swift-tools-version: 6.2\n// of the image\n",
+        containerFile: "FROM swift:6.4.3-trixie\n",
       ]
       try inRepository(manifests) { folder in
         let bin = "\(folder)/../bin"
         try putOnThePath("swift", "cat \"${0%/*}\"/version", in: bin)
+        try putOnThePath("docker", "exit 1", in: bin)
         func by(_ swift: String) throws {
           try write(["version": "Swift version \(swift) (swift-\(swift)-RELEASE)\n"], in: bin)
         }
@@ -229,7 +232,7 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
             ["Package.resolved": "{\"originHash\": \"\(hash)\", \"pins\": [], \"version\": 3}\n"],
             in: folder)
         }
-        /// The gate goes on to the Dockerfile, which is not there, where this look refuses nothing.
+        /// The gate goes on to docker, which does not answer, where this look refuses nothing.
         func outside() throws -> String {
           try by("6.5.0")
           var said: [Line] = []
@@ -250,7 +253,7 @@ func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open
         func isLeft(_ manifest: String) -> String {
           "gate: Package.resolved is of \(manifest): whether the container"
         }
-        let goesOn = "one-gate.Dockerfile is not there"
+        let goesOn = "docker does not answer"
 
         try pin(to: try sha256(of: "\(folder)/Package@swift-6.4.swift"))
         let ofTheImages = try outside()
