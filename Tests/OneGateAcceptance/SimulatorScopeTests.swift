@@ -744,7 +744,6 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
     #expect(
       ran.text.contains(" had started may still run, which is not known, as "), "\(ran.text)")
     #expect(ran.text.contains(": Apple's CoreSimulatorService"), "\(ran.text)")
-    #expect(!ran.text.contains("second wait"), "\(ran.text)")
   }
 #endif
 

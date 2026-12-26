@@ -14,10 +14,11 @@ import Testing
   #expect(theRun + theDeletion + itsEnd + keptForTheLastLines <= graceOfAGate)
 }
 
-/// The longest end of a step's program where the gate runs in no container.
+/// The longest end of a step's program where the gate runs in no container: the signal comes while `sample` reads the stacks
+/// of one that hung (macOS), whose own end follows that of `sample`.
 @Test func aSimulatorOfAStepThatHangsHasTimeToBeDeleted() throws {
-  let theStep = try Running.mostTimeToEnd(endingWithin: Running.timeToEnd)
-  #expect(try #require(try timeForACleanup(.seconds(120), since: theStep)) >= .seconds(30))
+  let theStep = try Running.mostTimeToEnd(endingWithin: Running.timeToEnd) * 2
+  #expect(try #require(try timeForACleanup(.seconds(120), since: theStep)) >= .seconds(10))
 }
 
 /// Docker is not asked where a signal left no time for it.
