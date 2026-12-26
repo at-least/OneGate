@@ -482,6 +482,20 @@ func aPlanThatACommandGaveNoTrueEndOfIsPausedInTheNextRunToo(end: EndOfATurn) th
   }
 }
 
+/// A command that had nothing started leaves no review that may go on. Its reviewer is waited for while the machine's file has
+/// it, as it is still to be asked, and once that has it no more the answers of the others are noted.
+@Test func aCommandThatStartedNothingHoldsNoNoteOfAPlanBackOnceItsReviewerIsGone() {
+  let plan = ReviewTurn.Kind.plan(commit: "a")
+  let (own, others) = (turn("x", plan), turn("x", plan, by: "other"))
+  var run = ReviewsUnderWay()
+  run.see([waits("x", for: bothOfThem, plans: ["a"])])
+  for one in [own, others] { run.begin(one) }
+  run.end(own, as: .answered(.quotaSpent), at: time(25))
+  run.end(others, as: .nothingStarted, at: time(26))
+  #expect(run.plansAnswered(by: bothOfThem) == [])
+  #expect(run.plansAnswered(by: ["fake"]).count == 1)
+}
+
 /// The review that asks whether the quota is back gave no end: the next one asks, and alone. One that did says that it is.
 @Test func aReviewOfNoKnownEndSaysNothingOfTheQuotaThatItTries() {
   let waiting = [waits("x", range: 10), waits("y", range: 20), waits("z", range: 30)]
