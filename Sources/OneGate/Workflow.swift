@@ -58,10 +58,16 @@ private func events(_ workflow: Node?) -> [String] {
   }
 }
 
+/// The repository's `gateWorkflow`, nil where it has none. One that is there and is not read, as in a folder that may not be
+/// looked into, is an error and not none.
+private func textOfTheGateWorkflow(in repository: String) throws(NotRead) -> String? {
+  try textIfThere(ofFile: "\(repository)/\(gateWorkflow)")
+}
+
 /// Refuses a `gateWorkflow` that does not call OneGate's of the branch `released` for Linux, that gives it what it
 /// does not take, or that a stranger's pull request starts, and one of a gate that names no Linux.
 func refuseAGateWorkflowOffTheStandard(repository: String, systems: [GateSystem]) throws {
-  guard let text = try textIfThere(ofFile: "\(repository)/\(gateWorkflow)") else { return }
+  guard let text = try textOfTheGateWorkflow(in: repository) else { return }
   guard systems.contains(.linux) else {
     throw Refused(
       "\(gateWorkflow) is of a gate that names no Linux, and GitHub's machines run Linux alone, as the full gate of "
@@ -172,7 +178,7 @@ package func refuseAWorkflowOfAPrivateRepository(
   repository: String, say: (Line) -> Void,
   privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
 ) throws {
-  guard FileManager.default.fileExists(atPath: "\(repository)/\(gateWorkflow)") else { return }
+  guard try textOfTheGateWorkflow(in: repository) != nil else { return }
   guard let name = try originOnGitHub(of: repository) else {
     return say(.passed("gate: \(gateWorkflow) stands, and origin is no repository on GitHub"))
   }
@@ -225,7 +231,7 @@ func refuseAPublicRepositoryWithNoWorkflow(
   repository: String, systems: [GateSystem], say: (Line) -> Void,
   privateRepositories listed: () throws -> [PrivateRepository]
 ) throws {
-  guard !FileManager.default.fileExists(atPath: "\(repository)/\(gateWorkflow)") else { return }
+  guard try textOfTheGateWorkflow(in: repository) == nil else { return }
   func passedOver(_ why: String) {
     say(.passed("gate: no \(gateWorkflow) stands, and none is asked for, as \(why)"))
   }

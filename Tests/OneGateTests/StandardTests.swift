@@ -485,6 +485,39 @@ private let renamedFromApp = PrivateRepository(
   }
 }
 
+/// A folder that may not be read is not one with no workflow, whose private repository would pass and whose public one would
+/// be told to write a file that it has. A link that leads nowhere is no workflow, as GitHub reads none there.
+@Test func aWorkflowThatMayNotBeLookedForIsNotTakenForNone() throws {
+  try inRepository([".github/workflows/gate.yml": gateWorkflow()]) { folder in
+    try setOriginOnGitHub("git@github.com:owner/app.git", in: folder)
+    func ofAPrivateOne() throws {
+      try refuseAWorkflowOfAPrivateRepository(
+        repository: folder, say: { _ in }, privateRepositories: { ["owner/app"] })
+    }
+    func ofAPublicOne() throws {
+      try refuseAPublicRepositoryWithNoWorkflow(
+        repository: folder, systems: [.linux], say: { _ in },
+        privateRepositories: { ["owner/other"] })
+    }
+    let workflows = "\(folder)/.github/workflows"
+    func setRights(_ rights: Int) throws {
+      try FileManager.default.setAttributes([.posixPermissions: rights], ofItemAtPath: workflows)
+    }
+    try setRights(0)
+    defer { try? setRights(0o755) }
+    #expect(throws: NotRead.self) { try ofAPrivateOne() }
+    #expect(throws: NotRead.self) { try ofAPublicOne() }
+    try setRights(0o755)
+    #expect(throws: Refused.self) { try ofAPrivateOne() }
+    try ofAPublicOne()
+    try FileManager.default.removeItem(atPath: "\(workflows)/gate.yml")
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(workflows)/gate.yml", withDestinationPath: "nowhere")
+    try ofAPrivateOne()
+    #expect(throws: Refused.self) { try ofAPublicOne() }
+  }
+}
+
 /// A public repository's full gate on Linux runs on GitHub's machines, by a workflow of its own: one that has none is
 /// refused with the file to write. What cannot or need not have it is passed over, and the line says why.
 @Test func aPublicRepositoryWithNoWorkflowIsRefusedWithTheFileToWrite() throws {
