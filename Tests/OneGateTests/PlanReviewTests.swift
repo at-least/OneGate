@@ -159,12 +159,40 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     ("has the at-once 1.5, which is no", { object in object["at-once"] = 1.5 }),
     ("has the at-once \"two\", which is no", { object in object["at-once"] = "two" }),
     ("has the at-once true, which is no", { object in object["at-once"] = true }),
+    (
+      "has the range-commits 0, which is no whole number from 1 on",
+      { object in object["range-commits"] = 0 }
+    ),
+    ("has the range-commits true, which is no", { object in object["range-commits"] = true }),
+    ("has the range-commits \"15\", which is no", { object in object["range-commits"] = "15" }),
   ] as [(String, (inout [String: Any]) -> Void)] {
     let refused = refusal(change)
     #expect(refused.contains(said), "\(refused)")
     if !said.contains("model") {
       #expect(refused.contains("write each of \"reviewers\" as {\"name\""), "\(refused)")
     }
+  }
+}
+
+/// The most commits of a range is a reviewer's own number, in an entry of either kind, and `rangeCommitsBound` where it gives
+/// none, so that no machine's file has to change.
+@Test func aReviewerMayHaveItsOwnMostCommitsOfARange() throws {
+  let ofAnAgent: [String: Any] = [
+    "name": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
+    "marks": [], "environment": [:], "plan-prompt": "/p", "range-prompt": "/r", "quota-spent": "q",
+    "tell": ["{repository}", "{message}"], "at-once": 2,
+  ]
+  let givenToACommand: [String: Any] = [
+    "name": "fake", "model": "a-model", "at-once": 2, "given-to": ["send", "{repository}"],
+  ]
+  for entry in [ofAnAgent, givenToACommand] {
+    func most(_ given: Int?) throws -> Int {
+      var entry = entry
+      entry["range-commits"] = given
+      return try Reviewer(entry, number: 1, in: "review.json").rangeCommits
+    }
+    #expect(try most(nil) == rangeCommitsBound)
+    #expect(try most(15) == 15)
   }
 }
 
@@ -513,7 +541,7 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
     try fetchForReviews(folder, say: { _ in })
     let plans = try plansToReview(in: folder, by: ["old", "new"]).plans
     #expect(plans.map(\.commit) == (hasBegun ? [built] : []))
-    let range = try rangeToReview(in: folder, by: "new").found
+    let range = try rangeToReview(in: folder, by: "new", commitsAtMost: rangeCommitsBound).found
     #expect(range == (hasBegun ? .reviewed(tip: built) : .start(tip: built)))
   }
 }
@@ -560,7 +588,7 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
       ], in: folder)
     for look in [
       { _ = try plansToReview(in: folder, by: ["one"]) },
-      { _ = try rangeToReview(in: folder, by: "one") },
+      { _ = try rangeToReview(in: folder, by: "one", commitsAtMost: rangeCommitsBound) },
     ] {
       let refused = #expect(throws: Refused.self) { try look() }
       let text = refused?.description ?? ""
@@ -601,7 +629,9 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
     let object = "\(folder)/.git/objects/\(tip.prefix(2))/\(tip.dropFirst(2))"
     try FileManager.default.removeItem(atPath: object)
     func saidOfTheLastCommit() -> String {
-      let refused = #expect(throws: Refused.self) { try rangeToReview(in: folder, by: "one") }
+      let refused = #expect(throws: Refused.self) {
+        try rangeToReview(in: folder, by: "one", commitsAtMost: rangeCommitsBound)
+      }
       return refused?.description ?? ""
     }
     let lacking = saidOfTheLastCommit()
@@ -679,8 +709,12 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
         "notes", "--ref", "\(reviewNotesFetched)one", "append", "-m", "one m start \(tip)", tip,
       ], in: folder)
     try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
-    #expect(try rangeToReview(in: folder, by: "one").found == .reviewed(tip: tip))
-    #expect(try rangeToReview(in: folder, by: "two").found == .start(tip: tip))
+    #expect(
+      try rangeToReview(in: folder, by: "one", commitsAtMost: rangeCommitsBound).found
+        == .reviewed(tip: tip))
+    #expect(
+      try rangeToReview(in: folder, by: "two", commitsAtMost: rangeCommitsBound).found
+        == .start(tip: tip))
   }
 }
 

@@ -18,6 +18,8 @@ struct Reviewer: Equatable {
   let model: String
   /// How many of its reviews of ranges and plans a run of `one-gate review waiting` has under way at the most.
   let atOnce: Int
+  /// The most commits that one range of it holds (`rangeToReview`): `rangeCommitsBound` where the file gives none.
+  let rangeCommits: Int
   let madeBy: MadeBy
 
   /// The agent of one that reviews on this machine, nil for one whose reviews are given to a command.
@@ -62,8 +64,10 @@ struct Agent: Equatable {
 extension Reviewer {
   /// The key of an entry whose reviews are given to a command.
   static let givenTo = "given-to"
-  /// The keys that every entry has.
-  private static let keysOfEach = ["name", "model", "at-once"]
+  /// The key of the most commits of a range, which an entry may leave out.
+  private static let mostCommitsOfARange = "range-commits"
+  /// The keys of an entry of either kind.
+  private static let keysOfEach = ["name", "model", "at-once", mostCommitsOfARange]
   /// Those of one that reviews on this machine.
   private static let keysOfAnAgent = [
     "program", "words", "copied", "marks", "environment", "plan-prompt", "range-prompt",
@@ -72,7 +76,8 @@ extension Reviewer {
 
   private static let wantedOfEach =
     "\"name\": \"<name>\", \"model\": \"<model>\", \"at-once\": <how many reviews of ranges and plans it has under way at "
-    + "the most, from 1 on>"
+    + "the most, from 1 on>, and, where it is to be another number than \(rangeCommitsBound), \"\(mostCommitsOfARange)\": <the "
+    + "most commits that one range of it holds, from 1 on>"
 
   static let wanted =
     "{\(wantedOfEach), \"program\": \"<absolute path>\", \"words\": [\"<word>\", …, "
@@ -170,17 +175,22 @@ extension Reviewer {
           environment: environment, marks: try texts("marks"), planPrompt: try text("plan-prompt"),
           rangePrompt: try text("range-prompt"), quotaSpent: try text("quota-spent"), tell: tell))
     }
-    guard let given = object["at-once"] else {
+    func count(_ key: String) throws -> Int? {
+      guard let given = object[key] else { return nil }
+      // by the text JSON writes it as, since its true passes for the number 1
+      let written = String(
+        decoding: try JSONSerialization.data(withJSONObject: given, options: .fragmentsAllowed),
+        as: UTF8.self)
+      guard written.wholeMatch(of: /[1-9][0-9]*/) != nil, let count = Int(written) else {
+        throw Refused(
+          "\(which) has the \(key) \(written), which is no whole number from 1 on: \(wanted)")
+      }
+      return count
+    }
+    guard let atOnce = try count("at-once") else {
       throw Refused("\(which) gives no at-once: \(wanted)")
     }
-    // by the text JSON writes it as, since its true passes for the number 1
-    let written = String(
-      decoding: try JSONSerialization.data(withJSONObject: given, options: .fragmentsAllowed),
-      as: UTF8.self)
-    guard written.wholeMatch(of: /[1-9][0-9]*/) != nil, let atOnce = Int(written) else {
-      throw Refused(
-        "\(which) has the at-once \(written), which is no whole number from 1 on: \(wanted)")
-    }
     self.atOnce = atOnce
+    rangeCommits = try count(Self.mostCommitsOfARange) ?? rangeCommitsBound
   }
 }

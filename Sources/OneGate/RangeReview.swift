@@ -161,14 +161,15 @@ func rangeDue(firstCommitted: Date, tipCommitted: Date, failedOnTipAt: Date?, is
 /// The time of a line R2 noted, nil where it is none.
 func rangeLineTime(_ given: String) -> Date? { reviewTimeFormat().date(from: given) }
 
-/// The most commits one review is given: a range too large for its turn would fail each day, and be larger each time.
+/// The most commits one review is given by a reviewer whose entry of the machine's file gives no number of its own
+/// (`Reviewer.rangeCommits`): a range too large for its turn would fail each day, and be larger each time.
 let rangeCommitsBound = 50
 
 /// The range of a clone that a reviewer has not reviewed, as `rangeToReview` finds it.
 struct ReviewRange: Equatable {
   /// Origin's default branch, `refs/remotes/origin/<name>`.
   let branch: String
-  /// The range's last commit, B, whole: the branch's tip, or where more than `rangeCommitsBound` commits wait, the last
+  /// The range's last commit, B, whole: the branch's tip, or where more commits wait than its reviewer has in one range, the last
   /// commit of the branch's own line (its first parents) that no more than those lead to.
   let tip: String
   /// The B of each finished line that no other of them reaches, whole: A, or the A's.
@@ -465,7 +466,8 @@ private struct WhereRangesBegin {
 
 /// The range `named` of `clone`, by the notes fetched into `reviewNotesFetched`, where `reviewer` is still to review it: its
 /// ranges begin after exactly those commits, and the default branch, which may have moved on past it, holds its last commit,
-/// which the reviewer has not reviewed. Else why it is to be made no longer.
+/// which the reviewer has not reviewed. Else why it is to be made no longer. How many commits it holds is not asked: it was
+/// cut by the machine that names it.
 func rangeNamed(_ named: NamedRange, in clone: String, by reviewer: String) throws -> RangeNamed {
   let begin = try WhereRangesBegin(by: reviewer, in: clone)
   let short = named.tip.prefix(12)
@@ -487,7 +489,7 @@ func rangeNamed(_ named: NamedRange, in clone: String, by reviewer: String) thro
   let all = try begin.waiting(upTo: begin.last).count
   return .toBeMade(
     try begin.range(
-      upTo: tip, of: commits, from: first, where: all, isFull: all > rangeCommitsBound))
+      upTo: tip, of: commits, from: first, where: all, isFull: all > commits.count))
 }
 
 /// Why nothing that came of a review of the range `named` is to be written any more, by the notes fetched into
@@ -507,9 +509,10 @@ func whyNoLongerWritten(
 
 /// The range of origin's default branch in `clone` that `reviewer` has not reviewed, from the notes fetched into
 /// `reviewNotesFetched` (the caller fetches origin and its notes first), and what was passed over, each said as a line
-/// (`beganAfter`).
+/// (`beganAfter`). It holds `bound` commits at the most, its reviewer's own number (`Reviewer.rangeCommits`), which has no
+/// default, so that nobody who looks for a range leaves it out.
 func rangeToReview(
-  in clone: String, by reviewer: String, commitsAtMost bound: Int = rangeCommitsBound
+  in clone: String, by reviewer: String, commitsAtMost bound: Int
 ) throws -> (found: RangeFound, said: [String]) {
   let begin = try WhereRangesBegin(by: reviewer, in: clone)
   var (tip, said) = (begin.last, begin.said)

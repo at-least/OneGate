@@ -200,7 +200,9 @@ below).
   with `given-to` has a command make its reviews elsewhere: "Reviews given to a command", below), one review of a
   repository by a reviewer at a time. An entry's `at-once` is how
   many reviews of plans, of ranges and of parts of a path that reviewer has under way at the most in a run of `one-gate
-  review waiting` (below); a command by hand is not counted in it. Each runs in a sandbox of its own, a unit of the
+  review waiting` (below); a command by hand is not counted in it. An entry may have `range-commits`, the most commits
+  that one range of that reviewer holds, as a slow one reads fewer in the time that a review has; without it that is
+  `rangeCommitsBound` (Sources/OneGate/RangeReview.swift). Each runs in a sandbox of its own, a unit of the
   user's systemd that holds of the machine the system's programs, the tools the file's `shown`
   lists, and nothing else (`ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift): it needs Linux, systemd 257 or later
   with a user manager, and Debian's packages catatonit, passt and util-linux, and is refused on a machine without them.
@@ -256,7 +258,7 @@ below).
   what comes first, waits until a review ends and looks again, until nothing is under way and nothing begins. First come the
   plans with no review by that reviewer noted (`plansToReview` in Sources/OneGate/PlanReview.swift says which are left to a
   reviewer that is new there), then the range due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is,
-  which is at once where more commits wait than one review takes), then, where no due range could have the place, the part
+  which is at once where more commits wait than one range of that reviewer holds), then, where no due range could have the place, the part
   of a path due longest, a day after the commit it is read at (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift
   says each case). Each line of a review names its repository and its reviewer. One that a command by hand
   has under way is waited for by another of the same reviewer and repository, and the other way round. What an error ended
@@ -1820,7 +1822,8 @@ its place, and judges no time: whoever names a review has seen that it is due.
 
 - A range is still to be made while the reviewer's ranges begin after exactly the commits before the `..`, by its notes,
   and origin's default branch holds the last commit, which the reviewer has not reviewed. That the branch moved on past it
-  changes nothing.
+  changes nothing. It is made as it is named, whatever `range-commits` the file of the machine that makes it gives: the
+  machine that looks for what is due cut it, and that one's number is the one that counts.
 - A plan is, while no line of the reviewer for a plan stands on the commit, which a branch of origin holds.
 - A part of a path that is read whole is, while it is open for the reviewer, one that waits until someone asks too.
 
@@ -1885,8 +1888,8 @@ prints is said with the review's repository and reviewer before it, one longer t
 (Sources/OneGateSteps/BytesRead.swift) in pieces.
 
 - The machine that gives reviews out needs its clones with git's sign-in to origin and to the repository of findings, the
-  command, and its file with `findings` and such entries. Of an entry with `given-to` the other keys but `name`, `model` and
-  `at-once` are refused, as they are of the machine that reviews. Where no entry reviews here the file needs no `shown` and
+  command, and its file with `findings` and such entries. Of an entry with `given-to` the other keys but `name`, `model`,
+  `at-once` and `range-commits` are refused, as they are of the machine that reviews. Where no entry reviews here the file needs no `shown` and
   no `memory`, and nothing is asked of systemd.
 - The machine that makes them needs all that `one-gate review one` does ("One review sent to a machine", above): a file with
   an entry of the same `name` and `model` that reviews there, its program, its sign-in and its prompts, `shown` and

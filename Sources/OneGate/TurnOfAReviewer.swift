@@ -107,7 +107,7 @@ extension TurnAsked {
     case .range(.named(let range), _, _): return named(.range(range))
     case .range(.next(let dueAt), let findings, _):
       try fetchForReviews(clone, say: say)
-      let next = try nextRange(of: clone, by: reviewer.name, dueAt: dueAt, say: say)
+      let next = try nextRange(of: clone, by: reviewer, dueAt: dueAt, say: say)
       guard let next else { return .none }
       if try asksNobody(next, of: clone) {
         return .asksNobody(.next(dueAt: dueAt), findings: findings)
@@ -139,7 +139,7 @@ extension TurnAsked {
     case (_, .range(let range)):
       try fetchForReviews(clone) { _ in }
       // others may have been pushed after it by now
-      return try nextRange(of: clone, by: reviewer.name, dueAt: now) { _ in }?.excluded
+      return try nextRange(of: clone, by: reviewer, dueAt: now) { _ in }?.excluded
         == range.excluded
     case (_, .part(let part)):
       try fetchForReviews(clone) { _ in }

@@ -108,7 +108,7 @@ func reviewRange(
       }
     case .next(let dueAt):
       again = "one-gate review range"
-      guard let found = try nextRange(of: clone, by: reviewer.name, dueAt: dueAt, say: say) else {
+      guard let found = try nextRange(of: clone, by: reviewer, dueAt: dueAt, say: say) else {
         return nil
       }
       range = found
@@ -264,17 +264,19 @@ func reviewRange(
 
 /// The range of `clone` that `reviewer` has next, by origin as it was fetched: nil, and said, where none is left, or where it
 /// is not due by `dueAt`, where that is given.
-func nextRange(of clone: String, by reviewer: String, dueAt: Date?, say: (Line) -> Void) throws
+func nextRange(of clone: String, by reviewer: Reviewer, dueAt: Date?, say: (Line) -> Void) throws
   -> ReviewRange?
 {
   func none(as why: String) -> ReviewRange? {
     sayNoRange(of: clone, as: why, say: say)
     return nil
   }
-  switch try rangeToReview(in: clone, by: reviewer).found {
+  switch try rangeToReview(
+    in: clone, by: reviewer.name, commitsAtMost: reviewer.rangeCommits
+  ).found {
   case .reviewed: return none(as: "another run reviewed it meanwhile")
   case .start(let tip):
-    return none(as: "no line of \(reviewer) is noted that \(tip.prefix(12)) reaches any more")
+    return none(as: "no line of \(reviewer.name) is noted that \(tip.prefix(12)) reaches any more")
   case .range(let range):
     guard let dueAt, range.due > dueAt else { return range }
     let due = reviewTimeFormat().string(from: range.due)
@@ -530,7 +532,8 @@ func reviewRangeOfACheckout(
       let had = try turnHad(turn, of: root, by: reviewer, shown: shown, home: home, say: say)
       if let why = had?.failure { throw Refused(why) }
     }
-    let (found, said) = try rangeToReview(in: root, by: reviewer.name)
+    let (found, said) = try rangeToReview(
+      in: root, by: reviewer.name, commitsAtMost: reviewer.rangeCommits)
     for line in said { say(.passed("one-gate review: \(line)")) }
     switch found {
     case .start(let tip): try noteStart(at: tip, in: root, by: reviewer, say: say)

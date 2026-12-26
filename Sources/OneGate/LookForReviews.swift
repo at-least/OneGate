@@ -105,7 +105,8 @@ func look(
 private func rangeThatWaits(in clone: String, for reviewer: Reviewer, at now: Date) throws -> (
   RangeThatWaits?, behind: CommitsBehind?, said: [String]
 ) {
-  let (found, told) = try rangeToReview(in: clone, by: reviewer.name)
+  let (found, told) = try rangeToReview(
+    in: clone, by: reviewer.name, commitsAtMost: reviewer.rangeCommits)
   let begins = "\(clone) by \(reviewer.name): "
   var said = told.map { begins + $0 }
   switch found {

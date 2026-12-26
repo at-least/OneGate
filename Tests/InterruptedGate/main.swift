@@ -482,7 +482,8 @@ let agent = Agent(
   program: "/bin/sh", words: ["{prompt}"], copied: [], environment: [:], marks: [],
   planPrompt: "/p",
   rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"])
-let reviewer = Reviewer(name: "fake", model: "a-model", atOnce: 1, madeBy: .agent(agent))
+let reviewer = Reviewer(
+  name: "fake", model: "a-model", atOnce: 1, rangeCommits: rangeCommitsBound, madeBy: .agent(agent))
 if place == "asks-docker" {
   // for its cgroup driver, as a run does before it makes its container, but gives it the seconds of the word after
   let word = CommandLine.arguments.dropFirst(2).first ?? ""

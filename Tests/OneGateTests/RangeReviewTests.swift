@@ -180,7 +180,9 @@ func aRefWithNoLineOfNotesHoldsNoLine(holdsABlankNote: Bool) throws {
     }
     try #require(!gitAnswer(["for-each-ref", ref], in: clone).isEmpty)
     #expect(try linesNoted(by: "fake", in: clone) == [])
-    #expect(try rangeToReview(in: clone, by: "fake").found == .start(tip: commits[1]))
+    #expect(
+      try rangeToReview(in: clone, by: "fake", commitsAtMost: rangeCommitsBound).found
+        == .start(tip: commits[1]))
   }
 }
 
@@ -219,7 +221,9 @@ func aReviewersLinesAreReadWhateverTheUserHasSet(setting: String) throws {
 /// and is reviewed once a finished line stands on the tip.
 @Test func aClonesRangeBeginsAtTheTipOrAfterTheFinishedLine() throws {
   try cloneWithCommits(["two", "three", "four"]) { clone, commits in
-    #expect(try rangeToReview(in: clone, by: "fake").found == .start(tip: commits[3]))
+    #expect(
+      try rangeToReview(in: clone, by: "fake", commitsAtMost: rangeCommitsBound).found
+        == .start(tip: commits[3]))
     try noted("fake m start \(commits[1])", on: commits[1], in: clone)
     let range = try theRange(foundIn: clone)
     #expect(range.branch == "refs/remotes/origin/main")
@@ -227,7 +231,9 @@ func aReviewersLinesAreReadWhateverTheUserHasSet(setting: String) throws {
     #expect(range.excluded == [commits[1]])
     #expect(range.commits == [commits[2], commits[3]])
     try noted("fake m range \(commits[1])..\(commits[3]) 2", on: commits[3], in: clone)
-    #expect(try rangeToReview(in: clone, by: "fake").found == .reviewed(tip: commits[3]))
+    #expect(
+      try rangeToReview(in: clone, by: "fake", commitsAtMost: rangeCommitsBound).found
+        == .reviewed(tip: commits[3]))
   }
 }
 
@@ -242,7 +248,7 @@ func aReviewersLinesAreReadWhateverTheUserHasSet(setting: String) throws {
     let gone = "1234567890abcdef1234567890abcdef12345678"
     try noted("fake m range \(commits[0])..\(gone) 0", on: commits[0], in: clone)
     try noted("fake m range \(commits[0])..\(side) 1", on: side, in: clone)
-    let (alone, said) = try rangeToReview(in: clone, by: "fake")
+    let (alone, said) = try rangeToReview(in: clone, by: "fake", commitsAtMost: rangeCommitsBound)
     #expect(alone == .start(tip: commits[2]))
     // in the order of the notes' files, which is the commits' hashes
     #expect(
@@ -615,7 +621,11 @@ private func copied(
     let merge = try gitAnswer(["rev-parse", "HEAD"], in: clone)
     try git(["update-ref", "refs/remotes/origin/main", merge], in: clone)
     func form(_ name: String) throws -> (ReviewRange?, RangeCopyForm?, [String]) {
-      guard case .range(let range) = try rangeToReview(in: clone, by: "fake").found else {
+      guard
+        case .range(let range) = try rangeToReview(
+          in: clone, by: "fake", commitsAtMost: rangeCommitsBound
+        ).found
+      else {
         return (nil, nil, [])
       }
       let beside = "\(clone)/../\(name)-range"
