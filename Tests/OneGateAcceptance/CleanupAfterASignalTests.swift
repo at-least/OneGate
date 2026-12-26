@@ -41,15 +41,15 @@ private func besideStandIns(
     }
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     try work(folder, home) { place in
-      let (end, text) = try attempt(
+      let (end, text) = try attemptInOneLog(
         under + [try besideTheTests("interrupted-gate"), place], in: folder,
         environment: .ofThisProcess(adding: [
           "PATH": "\(home)/bin:\(path)", "HOME": home,
           // by which Foundation finds the home, and by no HOME
           "CFFIXED_USER_HOME": home,
         ]),
-        stoppingAfter: secondsUntilATestGivesUp)
-      return Ended(end: end, text: text.asOneLog)
+        stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      return Ended(end: end, text: text)
     }
   }
 }
@@ -264,7 +264,7 @@ private func names(in folder: String) throws -> [String] {
       let ran = try run("whole-run-in-a-container")
       #expect(ran.end == .exited(1), "\(ran.text)")
       #expect(
-        ran.text.contains(" ended with signal 9, as its gate was in the step app/unit: "),
+        ran.text.contains(" ended with signal 9 (SIGKILL), as its gate was in the step app/unit: "),
         "\(ran.text)")
       #expect(ran.text.contains("\"stops-after\""), "\(ran.text)")
     }
@@ -288,7 +288,7 @@ private func names(in folder: String) throws -> [String] {
       #expect(ran.end == .exited(1), "\(ran.text)")
       #expect(
         ran.text.contains(
-          #/ ended with signal 9, and what its gate was doing is not known, as \S+/place cannot be read: Is a directory: /#
+          #/ ended with signal 9 \(SIGKILL\), and what its gate was doing is not known, as \S+/place cannot be read: Is a directory: /#
         ),
         "\(ran.text)")
       #expect(ran.text.contains("\"stops-after\""), "\(ran.text)")
@@ -499,7 +499,8 @@ private func names(in folder: String) throws -> [String] {
       let ran = try run("whole-run-in-a-container")
       #expect(ran.end == .exited(1), "\(ran.text)")
       #expect(
-        ran.last.hasSuffix("git --no-replace-objects remote get-url origin ended with signal 9"),
+        ran.last.hasSuffix(
+          "git --no-replace-objects remote get-url origin ended with signal 9 (SIGKILL)"),
         "\(ran.text)")
       #expect(!(try names(in: home).contains { $0.hasPrefix("container-") }), "\(ran.text)")
     }

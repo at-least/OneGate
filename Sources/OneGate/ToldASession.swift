@@ -16,7 +16,7 @@ enum ToldASession {
 
   /// Runs the program `words`. One that began and gave no status, as a signal or its bound ended it, may have sent the
   /// message before.
-  init(by words: [String], stoppingAfter seconds: Int) {
+  init(by words: [String], stoppingAfter bound: Duration) {
     var hasBegun = false
     var end: End?
     var why: String
@@ -25,10 +25,10 @@ enum ToldASession {
         let output = "\(scratch)/output"
         let program = try Running(words, output: .file(output), errors: .file(output))
         hasBegun = true
-        let itsEnd = try program.wait(stoppingAfter: seconds)
+        let itsEnd = try program.wait(stoppingAfter: bound)
         end = itsEnd
         let said = try printed(by: words, to: output, whichEndedWith: itsEnd)
-        return "\(words[0]) ended with \(itsEnd): \(OneGate.why(said))"
+        return "\(words[0]) ended with \(itsEnd.whatHappened): \(OneGate.why(said))"
       }
     } catch { why = "\(error)" }
     self =

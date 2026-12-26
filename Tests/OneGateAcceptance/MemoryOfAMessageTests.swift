@@ -18,9 +18,9 @@ private func memoryHeld(ofALogOf blocks: Int) throws -> Int {
     for _ in 0..<blocks { try file.write(contentsOf: block) }
     try file.write(contentsOf: Data("the cause\ngate: the last line\n".utf8))
     try file.close()
-    let ran = try attempt(
+    let ran = try attemptInOneLog(
       [try besideTheTests("interrupted-gate"), "output-told", log], in: folder)
-    let text = ran.text.asOneLog
+    let text = ran.log
     try #require(ran.end == .exited(0), "\(ran.end)")
     try #require(
       text.contains("\n\(early)\n(what it printed before this is left out)\n"), "\(text)")

@@ -64,13 +64,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "74a877deadb1e625331e59fb3686f3c410d99b66569388396c0025ff417501ef"
+package let hashOfWhatRunsAStep = "5c32a94dd4025d0f150f809aa71669ffc330368fbdcd36a76808fb25c9742b5e"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "74a877de: "
+  "5c32a94d: "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
   + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
@@ -108,4 +108,5 @@ package let whyNoOtherCountIsRaised =
   + "a place in the line for a lock is left where it cannot be held to the end, and of several stopped waits the first is named; "
   + "of the entries that a step left what is not known of them is said, in a line that fails nothing; "
   + "the place of a gate that ended is told as not read where its file cannot be, in a refusal that is thrown all the same; "
-  + "the command that a review is given to may be given a file as its standard input, which was always empty: no step is run by that function"
+  + "the command that a review is given to may be given a file as its standard input, which was always empty: no step is run by that function; "
+  + "the library that starts programs is of a later version, by whose words an end is told with no advice that names arguments of its calls, and a program whose processes cannot be looked for as it is ended keeps its end, where it had none: a step's program has the bounds it had, a step that is ended at one is refused as before, and no log of a step's own program is bounded in length; what a tool of a step prints (detekt, git, java) is refused past 64 MiB, which none comes near in a run that passes"

@@ -48,12 +48,14 @@ private let toldByTheGate: Void = {
       },
       ended: { program in
         let name = "\(program.words) (process \(program.pid)"
-        if program.stillRuns {
-          tellOfTheEnd(left: "\(name), which still runs \(program.seconds) s after it was killed)")
+        if program.mayStillRun != nil {
+          tellOfTheEnd(
+            left: "\(name), which still runs \(program.timeToEnd.inSeconds) after it was killed)")
         } else {
           tellOfTheEnd(
             ended: name
-              + (program.isKilled ? ", killed as it still ran \(program.seconds) s after)" : ")"))
+              + (program.isKilled
+                ? ", killed as it still ran \(program.timeToEnd.inSeconds) after)" : ")"))
         }
       }))
 }()
@@ -119,7 +121,7 @@ private func copy(_ text: String) -> UnsafePointer<CChar> {
 package func during<Made, Failure: Error>(
   _ what: String, inside file: String? = nil, _ work: () throws(Failure) -> Made
 ) throws(Failure) -> Made {
-  if isInterrupted || PlaceOfAThread.isSaidByAnother { return try work() }
+  if interruptingSignal != nil || PlaceOfAThread.isSaidByAnother { return try work() }
   let text = PlaceOfAThread.current.map { "\(what) in \($0)" } ?? what
   let its = kept(Place(text: text, since: milliseconds(), isOver: false, inside: file))
   placesUnderWay.withLock {
@@ -127,7 +129,7 @@ package func during<Made, Failure: Error>(
     stand(at: its)
   }
   defer {
-    if !isInterrupted {
+    if interruptingSignal == nil {
       placesUnderWay.withLock {
         $0.removeAll { $0 == its }
         stand(
@@ -432,7 +434,7 @@ private let told = Mutex(Told())
 
 /// Noted by what ends, deletes or leaves something, and said only when a signal ended the gate.
 package func tellOfTheEnd(ended: String? = nil, deleted: String? = nil, left: String? = nil) {
-  guard isInterrupted else { return }
+  guard interruptingSignal != nil else { return }
   told.withLock {
     if let ended { $0.ended.append(onOneLine(ended)) }
     if let deleted { $0.deleted.append(deleted) }
@@ -444,7 +446,7 @@ package func tellOfTheEnd(ended: String? = nil, deleted: String? = nil, left: St
 /// of its own, with what a later run does of it, `later`, where one does.
 package func tellOfWhatIsLeft(_ what: String, later: String = "", say: (Line) -> Void) {
   tellOfTheEnd(left: what)
-  if !isInterrupted { say(.failed("gate: left \(what)\(later)")) }
+  if interruptingSignal == nil { say(.failed("gate: left \(what)\(later)")) }
 }
 
 /// How much a signal's last line tells of each thing it names, counted once its keys are told by their kinds.
@@ -479,7 +481,12 @@ enum EndOfASignal {
 package func saidWhenSignalled(say: (Line) -> Void = say, _ work: () -> Int32) -> Int32 {
   if EndOfASignal.isSaidByACaller { return work() }
   reportSignalsByTheGate()
-  handleSignals()
+  do { try handleSignals() } catch {
+    say(
+      .failed("gate: a signal would end it with its cleanup undone, so it does not begin: \(error)")
+    )
+    return 1
+  }
   let status = EndOfASignal.$isSaidByACaller.withValue(true, operation: work)
   // a reader that went once it had what it wanted (one-gate times | head -1) ends no work that was done
   guard let signalled = interruptedStatus, signalled == status || signalled != 128 + SIGPIPE else {

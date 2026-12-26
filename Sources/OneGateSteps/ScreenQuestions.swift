@@ -46,7 +46,7 @@ private func permissionQuestionsWaiting(atASignal: AtASignal) throws -> [Permiss
   return permissionQuestionsWaiting(
     inLog: try answer(
       ["log", "show", "--last", "boot", "--style", "compact", "--predicate", asked],
-      stoppingAfter: logBound, atASignal: atASignal)
+      stoppingAfter: .seconds(logBound), atASignal: atASignal)
   ).filter { !isGone(process: $0.asker[...]) }
 }
 
@@ -85,7 +85,7 @@ private func causeOfTheHang(atASignal: AtASignal) -> (why: String, isCutOff: Boo
       "\(anew); whether macOS waits for an answer on this Mac's screen, behind which that service may stand still, is not "
       + "known, as its log was not read: \(error)"
     // one that ended by itself or at its bound has an end, and would end so again
-    return (why, isCutOff: isInterrupted && (error as? Refused)?.end == nil)
+    return (why, isCutOff: interruptingSignal != nil && (error as? Refused)?.end == nil)
   }
   if waiting.isEmpty {
     return ("\(anew); macOS's log tells of no question that waits on this Mac's screen", false)

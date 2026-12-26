@@ -3,7 +3,7 @@ import Foundation
 let ownerLabel = "one-gate.gate"
 
 /// How long a run in the container may take before it is ended as hung.
-private let containerBound = 6 * 3600
+private let containerBound: Duration = .seconds(6 * 3600)
 
 private var containersFolder: String { "\(NSHomeDirectory())/.cache/one-gate/containers" }
 /// Where the container has this program: a folder of the PATH docker gives, as a step may run a subcommand of it.
@@ -133,7 +133,7 @@ func runInAContainer(
       return (status, on, times)
     }
     throw Refused(
-      "the container \(name) ended with \(end)\(saidOfThePlace(in: inside.place)): where that is a step that ran for too "
+      "the container \(name) ended with \(end.whatHappened)\(saidOfThePlace(in: inside.place)): where that is a step that ran for too "
         + "long, give its entry in \(descriptionFile) a \"\(DescriptionKey.stopsAfter.rawValue)\", which ends its program "
         + "alone and tells what it printed; where it is not, look at docker events and at the kernel's log (journalctl -k) for what "
         + "ended it, as no fix is known")
@@ -200,7 +200,7 @@ private func recordFailures(
           + "\(failed.count == 1 ? "it" : "each") until it passed here, or in the container of a later one-gate test --all"
       ))
   } catch {
-    if isInterrupted { return }
+    if interruptingSignal != nil { return }
     say(
       .failed(
         "gate: which steps failed in the container is not recorded in this clone, so one-gate test may skip one by a pass "
@@ -221,7 +221,7 @@ private func recordPassesThatEndAFailure(
         "gate: recorded in this clone that \(passed.joined(separator: " ")) passed in the container, which ends the failure "
           + "recorded of \(passed.count == 1 ? "it" : "each") with the same tools"))
   } catch {
-    if isInterrupted { return }
+    if interruptingSignal != nil { return }
     say(
       .failed(
         "gate: which steps passed in the container is not recorded in this clone, so one-gate test may run one for a "
@@ -230,26 +230,26 @@ private func recordPassesThatEndAFailure(
 }
 
 /// Seconds that docker's service is given to answer a question, which one that works answers at once.
-private let dockerAnswersWithin = 60
+private let dockerAnswersWithin: Duration = .seconds(60)
 
 /// Seconds that docker is given to delete a run's container or its image: it deletes the files of what the steps built
 /// there, some gigabytes, which a busy disk takes minutes over.
-private let dockerDeletesWithin = 300
+private let dockerDeletesWithin: Duration = .seconds(300)
 
 /// `systemd`, `cgroupfs` or `none`, as docker's service answers it: refused where it does not answer. Some of docker's
 /// command lines (26.1 and 28.0) end with 0 then all the same, the service's error on standard error and nothing answered.
-/// One that works answers at once and one that hangs never does, so it is given `bound` seconds.
+/// One that works answers at once and one that hangs never does, so it is given `bound`.
 @discardableResult
-func dockersCgroupDriver(stoppingAfter bound: Int = dockerAnswersWithin) throws -> String {
+func dockersCgroupDriver(stoppingAfter bound: Duration = dockerAnswersWithin) throws -> String {
   let words = ["docker", "info", "--format", "{{.CgroupDriver}}"]
-  let (end, driver, errors) = try attemptWithErrorsApart(words, stoppingAfter: bound)
+  let (end, driver, errors) = try attempt(words, stoppingAfter: bound)
   guard end == .exited(0), !driver.isEmpty else {
     let said = errors.isEmpty ? driver : errors
     let how =
       switch end {
-      case .exited(0): "ended with \(end) and answered nothing"
-      case .stopped: "gave no answer in \(bound) s and was stopped"
-      case .exited, .signaled: "ended with \(end)"
+      case .exited(0): "ended with \(end.whatHappened) and answered nothing"
+      case .stoppedByThisProcess: "gave no answer in \(bound.inSeconds) and was stopped"
+      case .exited, .signaled: "ended with \(end.whatHappened)"
       }
     throw Refused(
       failure(
@@ -299,7 +299,7 @@ private func removeContainer(_ name: String, say: (Line) -> Void) {
       return
     }
     // after a signal, docker run may make it still
-    if !isInterrupted || ContinuousClock.now > limit { break }
+    if interruptingSignal == nil || ContinuousClock.now > limit { break }
     usleep(200_000)
   }
   // one that never came to be is none left
@@ -528,12 +528,13 @@ func linkReadsTheWorktreeLacks(repository folder: String, say: (Line) -> Void) t
         atPath: folderHolding(here), withIntermediateDirectories: true)
       try FileManager.default.createSymbolicLink(atPath: here, withDestinationPath: there)
       linked.append(here)
-      let (end, said) = try attempt(git(["check-ignore", "--quiet", path]), in: repository.root)
+      let (end, said) = try attemptInOneLog(
+        git(["check-ignore", "--quiet", path]), in: repository.root)
       guard end == .exited(0) else {
         throw Refused(
           "\(containerFile) has \(path) in LABEL \(labelOfReads), which this worktree lacks, and git does not ignore the "
             + "link to the main checkout's that a run here makes, as a folder's pattern (\(path)/) ignores a folder "
-            + "alone: write /\(path) in .gitignore, without the last slash\(said.asOneLog.isEmpty ? "" : " (\(said.asOneLog))")"
+            + "alone: write /\(path) in .gitignore, without the last slash\(said.isEmpty ? "" : " (\(said))")"
         )
       }
     }
@@ -650,7 +651,7 @@ private func started(
       starting: run + ["--init", "--user", user, "--workdir", repository.root]
         + variables.sorted { $0.key < $1.key }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
         + [image] + program,
-      output: .ofThisProcess, errors: .ofThisProcess, endingWithin: secondsAGateHasToEnd)
+      output: .ofThisProcess, errors: .ofThisProcess, endingWithin: timeAGateHasToEnd)
   }
   let booted =
     run + [
@@ -658,12 +659,13 @@ private func started(
       "--env", "container=docker",
     ] + rightsOfABootedContainer + [image, "/sbin/init"]
     + unitsOfAMachine.map { "systemd.mask=\($0)" }
-  let (started, start) = try attempt(booted)
+  let (started, start) = try attemptInOneLog(booted)
   switch started {
   case .exited(0): break
   // what docker ends with where the image has no program to begin with, and where it cannot be run
-  case .exited(127), .exited(126): throw refusedToBoot("docker did not start it: \(start.asOneLog)")
-  default: throw Refused("\(start.asOneLog)\n\(named(booted)) ended with \(started)", end: started)
+  case .exited(127), .exited(126): throw refusedToBoot("docker did not start it: \(start)")
+  default:
+    throw Refused("\(start)\n\(named(booted)) ended with \(started.whatHappened)", end: started)
   }
   let runtime = "/run/user/\(getuid())"
   let limit = ContinuousClock.now + .seconds(systemdStartsWithin)
@@ -671,11 +673,11 @@ private func started(
   // the user's own manager, with no login: what a step starts by systemd-run --user is its child
   let manager = ["docker", "exec", name, "systemctl", "start", "user@\(getuid()).service"]
   while true {
-    let (end, said) = try attempt(manager)
+    let (end, said) = try attemptInOneLog(manager)
     if end == .exited(0) { break }
     if ContinuousClock.now > limit {
       throw refusedToBoot(
-        "its systemd did not start the user's manager in \(systemdStartsWithin) s: \(said.asOneLog)"
+        "its systemd did not start the user's manager in \(systemdStartsWithin) s: \(said)"
       )
     }
     usleep(200_000)
@@ -689,7 +691,7 @@ private func started(
   // a program docker starts stands in the machine's init.scope, out of which the user's systemd may move nothing: so the
   // gate is a service of the user's manager. env finds the program on the PATH given here, as systemd-run goes by its own.
   // docker exec gives a signal to nothing in the container, so the run in there is not asked to end and needs no time for
-  // it (`secondsAGateHasToEnd`): it goes with the container
+  // it (`timeAGateHasToEnd`): it goes with the container
   return try Running(
     [
       "docker", "exec", "--user", user, "--env", "XDG_RUNTIME_DIR=\(runtime)", name, "systemd-run",
@@ -716,8 +718,8 @@ private func rootGivenItsControllers(of name: String, until limit: ContinuousClo
   let pid = try answer(["docker", "inspect", "--format", "{{.State.Pid}}", name])
   // docker names 0 for one that has ended
   guard pid != "0", let listed = try textIfThere(ofFile: "/proc/\(pid)/cgroup") else {
-    let (_, said) = try attempt(["docker", "logs", name])
-    throw refusedToBoot("its /sbin/init has ended: \(said.asOneLog)")
+    let (_, said) = try attemptInOneLog(["docker", "logs", name])
+    throw refusedToBoot("its /sbin/init has ended: \(said)")
   }
   guard let line = listed.split(separator: "\n").first(where: { $0.hasPrefix("0::/") }) else {
     throw Refused(
@@ -1263,12 +1265,14 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
         deletedBy: "docker rm --force --volumes \(words[0])", say: say)
     else { continue }
     // another run may have deleted it meanwhile
-    let (end, said) = try attempt(["docker", "rm", "--force", "--volumes", String(words[0])])
+    let (end, said) = try attemptInOneLog([
+      "docker", "rm", "--force", "--volumes", String(words[0]),
+    ])
     say(
       end == .exited(0)
         ? .passed("gate: deleted the container \(words[0]), whose run is gone")
         : .failed(
-          "gate: the container \(words[0]), whose run is gone, is not deleted: \(said.asOneLog)"))
+          "gate: the container \(words[0]), whose run is gone, is not deleted: \(said)"))
   }
   // a run's image has no tag, and docker names none such unless it is asked for all, since version 29. All are also those
   // that another image was made from, and an image made from a run's has its label and goes as that does
@@ -1276,7 +1280,7 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
     "docker", "images", "--all", "--quiet", "--no-trunc", "--filter", "label=\(ownerLabel)",
   ])
   for image in Set(images.split(separator: "\n").map(String.init)) {
-    let (asked, owner, errors) = try attemptWithErrorsApart([
+    let (asked, owner, errors) = try attempt([
       "docker", "image", "inspect", "--format", "{{index .Config.Labels \"\(ownerLabel)\"}}", image,
     ])
     guard asked == .exited(0) else {
@@ -1284,7 +1288,7 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
       if errors.localizedCaseInsensitiveContains("no such image") { continue }
       say(
         .failed(
-          "gate: the image \(image) stays, as docker did not say which run made it: \(errors.isEmpty ? "it ended with \(asked)" : errors): docker rmi "
+          "gate: the image \(image) stays, as docker did not say which run made it: \(errors.isEmpty ? "it ended with \(asked.whatHappened)" : errors): docker rmi "
             + "\(image) deletes it once no gate runs"))
       continue
     }
@@ -1292,25 +1296,25 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
       isLeft(
         "the image \(image)", byItsLabel: owner[...], deletedBy: "docker rmi \(image)", say: say)
     else { continue }
-    let (end, said) = try attempt(["docker", "rmi", image])
+    let (end, said) = try attemptInOneLog(["docker", "rmi", image])
     if end == .exited(0) {
       say(.passed("gate: deleted the image \(image), whose run is gone"))
-    } else if said.asOneLog.localizedCaseInsensitiveContains("no such image") {
+    } else if said.localizedCaseInsensitiveContains("no such image") {
       // another run deleted it meanwhile, or docker did, with the last image that was made from it
       continue
-    } else if said.asOneLog.contains("conflict: unable to delete") {
+    } else if said.contains("conflict: unable to delete") {
       say(
         .passed(
           "gate: the image \(image), whose run is gone, stays while a container or another image uses it, and there is "
-            + "nothing to mend: a run of one-gate test --all after that deletes it: \(said.asOneLog)"
+            + "nothing to mend: a run of one-gate test --all after that deletes it: \(said)"
         ))
     } else {
       say(
-        .failed("gate: the image \(image), whose run is gone, is not deleted: \(said.asOneLog)"))
+        .failed("gate: the image \(image), whose run is gone, is not deleted: \(said)"))
     }
   }
   for name in try namesIfThere(inFolder: containersFolder) ?? []
-  where !isInterrupted
+  where interruptingSignal == nil
     && isLeft(
       "\(containersFolder)/\(name)", by: name.split(separator: "-").dropFirst().first, say: say)
   {

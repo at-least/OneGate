@@ -83,7 +83,7 @@ private let reviewer = Reviewer(
   #expect(!isAPlanReviewWithNoQuota(line))
   #expect(!isOfAPlan(line))
   for ended in [
-    End.stopped(after: 5400), .signaled(SIGKILL), .signaled(SIGTERM), .exited(124), .exited(137),
+    End.pastItsBound(of: 5400), .signaled(SIGKILL), .signaled(SIGTERM), .exited(124), .exited(137),
     .exited(143), .exited(255),
   ] {
     let end = reviewEnd(
@@ -97,7 +97,7 @@ private let reviewer = Reviewer(
     #expect(RangeLine(noted)?.end == .failed(at: time, why: why), "\(noted)")
     let answer = ReviewersAnswer(
       ended, output: "", errors: "", quotaSpent: "q", pointsAre: .files)
-    #expect(answer.isAtTheBound == (ended == .stopped(after: 5400)), "\(ended)")
+    #expect(answer.isAtTheBound == (ended == .pastItsBound(of: 5400)), "\(ended)")
   }
 }
 
@@ -893,7 +893,7 @@ private func numbered(_ count: Int) -> [String] { (1...count).map { "c\($0)" } }
     for time in [days.first, days.second] {
       try noted(
         "fake m range \(commits[0])..\(commits[2]) failed at \(time): the reviewer ended with "
-          + "\(End.stopped(after: 5400))", on: commits[2], in: clone)
+          + "\(End.pastItsBound(of: 5400))", on: commits[2], in: clone)
     }
     let range = try theRange(foundIn: clone)
     #expect(range.commits.count == 2)

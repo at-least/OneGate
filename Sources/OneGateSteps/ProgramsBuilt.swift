@@ -13,8 +13,10 @@ struct BuildForTests {
   /// repository's build.
   func identifiersOfXcodesOwn() throws -> Set<String> {
     let words = ["xcode-select", "-p"]
-    let xcode = try answer(words, environment: environment, stoppingAfter: secondsForAnAnswer)
-      .trimmingCharacters(in: .newlines)
+    let xcode = try answer(
+      words, environment: environment, stoppingAfter: .seconds(secondsForAnAnswer)
+    )
+    .trimmingCharacters(in: .newlines)
     func foldersIn(_ folder: String, _ below: String) throws -> [String] {
       try FileManager.default.contentsOfDirectory(atPath: "\(xcode)/\(folder)")
         .map { "\(xcode)/\(folder)/\($0)/\(below)" }

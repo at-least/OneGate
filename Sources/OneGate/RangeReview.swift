@@ -339,7 +339,7 @@ private func lines(ofTheNotesIn ref: String, of clone: String) throws -> [String
     "grep", "--no-color", "--no-line-number", "--no-column", "--basic-regexp", "--text", "-h", "-e",
     ".", ref,
   ])
-  let (end, lines, errors) = try attemptWithErrorsApart(words, in: clone)
+  let (end, lines, errors) = try attempt(words, in: clone)
   // git grep ends with 1 where no line matches, and so it does, with an error said, where a note's object is not there
   if end == .exited(1), lines.isEmpty, errors.isEmpty { return [] }
   guard end == .exited(0) else {
@@ -403,7 +403,7 @@ func isAPartialClone(_ clone: String) throws -> Bool {
 func commitNamed(_ name: String, whichTells what: String, in clone: String) throws
   -> String?
 {
-  let (end, commit, errors) = try attemptWithErrorsApart(
+  let (end, commit, errors) = try attempt(
     git(["rev-parse", "--verify", "--quiet", "\(name)^{commit}"]), in: clone)
   if end == .exited(0) { return commit }
   let named = try answerWhereItPasses(
@@ -415,7 +415,7 @@ func commitNamed(_ name: String, whichTells what: String, in clone: String) thro
       "\(name) names a \(kind) in \(clone), and no commit: give the id of a commit, as git log names them"
     )
   }
-  var why = "git rev-parse ended with \(end): \(errors)"
+  var why = "git rev-parse ended with \(end.whatHappened): \(errors)"
   // of a name of nothing it ends with 1 and prints nothing, and so it does of a ref that stands and its commit does not
   if end == .exited(1), errors.isEmpty {
     let ref = try answerWhereItPasses(
@@ -431,14 +431,15 @@ func commitNamed(_ name: String, whichTells what: String, in clone: String) thro
 func isReached(_ commit: String, by tip: String, called name: String, in clone: String) throws
   -> Bool
 {
-  let (end, text) = try attempt(git(["merge-base", "--is-ancestor", commit, tip]), in: clone)
+  let (end, text) = try attemptInOneLog(
+    git(["merge-base", "--is-ancestor", commit, tip]), in: clone)
   switch end {
   case .exited(0): return true
   case .exited(1): return false
   default:
     throw Refused(
       "whether \(name) reaches \(commit.prefix(12)) is not known in \(clone), as git merge-base --is-ancestor ended with "
-        + "\(end): \(text.asOneLog)\n\(try mendOfWhatIsLacking(in: clone))")
+        + "\(end.whatHappened): \(text)\n\(try mendOfWhatIsLacking(in: clone))")
   }
 }
 

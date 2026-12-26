@@ -125,7 +125,7 @@ below).
 - `one-gate simulator "iPhone 17 Pro" newest -- make -C ios test SIM={udid}` gives a simulator of its own ("Simulators",
   below) to a program that is no step (a script, npm, a run by hand): `{udid}` in its words is the simulator's id, and
   words with none are refused, as is a program that does not run, before one is made. The program starts in the
-  repository's root, with no input, for `programBound` in the library ProcessRunner at most. Its output is the
+  repository's root, with no input, for `programTimeBound` in the library ProcessRunner at most. Its output is the
   command's, OneGate's lines go to the errors, and the command ends with its status, or 128 and the number of the signal
   that ended it.
 - `one-gate format`, in a repository that has not moved from `onegate`, moves it first ("Install `one-gate`", below). It
@@ -1417,7 +1417,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one it cannot add) has
   no record read or written; on Linux `one-gate test --all` refuses it, as
   its container is given the tree.
-- A program runs for `"stops-after"` seconds at most, `programBound` in the library ProcessRunner unless given, and
+- A program runs for `"stops-after"` seconds at most, `programTimeBound` in the library ProcessRunner unless given, and
   `"stops-when-silent"` ends one that printed nothing for so long: it is ended with every process it started, and what
   it printed is kept, as one waiting for a lock another process holds or for a thread blocked for good would hold the
   gate without end.
@@ -1428,9 +1428,9 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   beside `failed-<system>`, the end of what the run printed.
 - SIGINT, SIGTERM, SIGHUP and SIGPIPE (the reader of its lines is gone, as of `one-gate test | head`) end the gate.
   Every program of its work is asked to end, at a SIGINT by a SIGINT and at any other by a SIGTERM, as a program may
-  ignore a SIGPIPE, or read its settings anew at a SIGHUP, and run on. It is killed after `secondsToEnd` in the library
-  ProcessRunner, the run in a container after `secondsAGateHasToEnd` in Sources/OneGateSteps/Programs.swift, but one in a
-  container that systemd boots (`LABEL one-gate.boots=systemd`) after `secondsToEnd` too, as `docker exec`, by which it was
+  ignore a SIGPIPE, or read its settings anew at a SIGHUP, and run on. It is killed after `timeToEnd` in the library
+  ProcessRunner, the run in a container after `timeAGateHasToEnd` in Sources/OneGateSteps/Programs.swift, but one in a
+  container that systemd boots (`LABEL one-gate.boots=systemd`) after `timeToEnd` too, as `docker exec`, by which it was
   started, gives the signal to nothing in there: that run ends with its container, its own cleanup undone; what those started
   in groups of their own is asked and killed after them the same way, a server a step left running too. What the gate made
   (a folder, a simulator, a container) is deleted, no part runs after it, and it ends with 128 and the signal's number,

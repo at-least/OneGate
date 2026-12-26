@@ -13,16 +13,16 @@ enum RunEnd: Equatable {
 }
 
 /// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
-private let longestRun = 3 * 3600
-/// A gate that is ended gives the run in a container `secondsAGateHasToEnd`, the longest any program of its has, but
-/// `secondsToEnd` alone to one in a container that systemd boots (`started` in Container.swift says why), then ends what
+private let longestRun = programTimeBound * 3
+/// A gate that is ended gives the run in a container `timeAGateHasToEnd`, the longest any program of its has, but
+/// `timeToEnd` alone to one in a container that systemd boots (`started` in Container.swift says why), then ends what
 /// that left and cleans up. A cleanup's own bounds may be longer (`dockerDeletesWithin` is), so one that is not
 /// over by then is cut off as the gate is killed: it begins nothing more and says nothing of what it left, and the program
 /// it waited for, which leads a group of its own, runs on with no bound. The next run in a container deletes the
 /// container, the image and the folder of a run whose process is gone (`removeWhatEndedRunsLeft`), and the next on a
 /// simulator deletes the simulators of one (`deleteAbandoned`, `deleteHalfMade`), and the next of any
 /// subcommand that makes a temporary folder its own (`inAFolderOfItsOwn`). A ref that a note was built in (`pushNote`) stays, as no run looks for it.
-private let graceOfAGate = 120
+private let graceOfAGate: Duration = .seconds(120)
 private let logsKept: TimeInterval = 14 * 24 * 3600
 
 /// One run of a gate, a program of its own, that came to its end.
@@ -57,7 +57,7 @@ struct GateRun {
 /// process has no file left to open, and the run would be lost with that error.
 func runOfAGate(
   _ words: [String], of name: String, in folder: String, environment: [String: String] = [:],
-  logs: String, stoppingAfter bound: Int = longestRun,
+  logs: String, stoppingAfter bound: Duration = longestRun,
   began isTold: (_ log: String) -> Void = { _ in }, say: (Line) -> Void
 ) throws -> GateRun {
   let at = Date().formatted(.iso8601.timeSeparator(.omitted))
@@ -79,13 +79,10 @@ func runOfAGate(
       adding: environment.merging([whereItStoppedVariable: whereItStopped]) { $1 }),
     output: .file(path), errors: .file(path), endingWithin: graceOfAGate)
   isTold(path)
-  // one that hangs is judged by its bound where the processes cannot be read too, or it would be run again as one that
-  // told nothing
-  let (end, mayStillRun) = try running.waitTellingWhatMayStillRun(stoppingAfter: bound)
+  let end = try running.wait(stoppingAfter: bound)
   // at a signal to this program the gate was asked to end, so its end says nothing of the commit
   try refuseIfInterrupted()
-  say(.passed("\(name): it ended with \(end) after \(seconds(since: began))s"))
-  if let mayStillRun { say(.failed("\(name): \(mayStillRun)")) }
+  say(.passed("\(name): it ended after \(seconds(since: began))s with \(end.whatHappened)"))
   return GateRun(end: end, log: path, stopped: try WhereAGateStopped.read(from: whereItStopped))
 }
 
@@ -128,8 +125,8 @@ func wholeRun(
     return WholeRun(end: .passed, isNotNoted: isNotNoted, failures: [], logs: [first.log])
   }
   // ended at its bound, it is not given as long again
-  if case .stopped(let seconds) = first.end {
-    let bound = "its bound of \(seconds)s, where it was ended"
+  if case .stoppedByThisProcess(let stop) = first.end {
+    let bound = "its bound of \((stop.after ?? longestRun).inSeconds), where it was ended"
     let failure = Failure(
       key: bound, told: bound, isSaidByItsOutput: false, run: first)
     return WholeRun(
@@ -164,7 +161,7 @@ func wholeRun(
 /// or the bound ended it, what it printed last holds a time or a size, and the end alone is the same each time.
 func whatFailed(_ run: GateRun, saidIn: (_ log: String) -> String) -> String {
   run.ownStatus == nil
-    ? "\(noStepNamed), as it ended with \(run.end)" : saidIn(run.log)
+    ? "\(noStepNamed), as it ended with \(run.end.whatHappened)" : saidIn(run.log)
 }
 
 /// A run's failure, as it is kept and as its message tells it.
@@ -322,7 +319,7 @@ func commitsSaid(since passed: String?, to tip: String, in clone: String, none: 
     // nothing is thrown, as the failure that is told would be lost with it. A commit main left behind may be gone from the
     // clone
     list =
-      isInterrupted
+      interruptingSignal != nil
       ? "a signal ended one-gate before git had listed them: git log --oneline \(commits) in \(clone) lists them"
       : "git cannot list them: \(error)"
   }

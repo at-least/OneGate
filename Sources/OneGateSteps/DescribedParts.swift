@@ -374,14 +374,15 @@ private final class DescribedRun {
     }
 
     /// Runs `words` under the entry's own program, with its variables and its bounds.
-    func attempt(
+    func attemptInOneLog(
       _ words: [String], in place: String, fix: String,
       asItHangs: EndOfOneThatHangs? = nil
-    ) throws -> (end: End, text: OutputAndErrors) {
-      try OneGateSteps.attempt(
+    ) throws -> (end: End, log: String) {
+      try OneGateSteps.attemptInOneLog(
         entry.under.map(filled) + words, in: place,
         environment: entry.environment.mapValues(filled),
-        stoppingAfter: entry.stopsAfter ?? programBound, orSilentFor: entry.stopsWhenSilent,
+        stoppingAfter: entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
+        orSilentFor: entry.stopsWhenSilent,
         fix: entry.fix.isEmpty ? fix : entry.fix, asItHangs: asItHangs, clock: clock)
     }
 
@@ -429,13 +430,12 @@ private final class DescribedRun {
         "no test of \(part.name)/\(entry.name) has a name that holds \"\(filter)\": give a part of one that swift test "
           + "list prints")
     }
-    let (end, log) = try running.attempt(
+    let (end, output) = try running.attemptInOneLog(
       try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen),
       in: inPackage(root, tests.package), fix: "mend the test that hangs",
       asItHangs: { program, output in
         try endOfHungSwiftTests(program, printingTo: output, root: root)
       })
-    let output = log.asOneLog
     // before how they ended, as a run that failed recorded some too
     let warnings = saidOfWarnings(in: output)
     for said in warnings.isEmpty ? ["its output holds no warning of its tests"] : warnings {
@@ -467,9 +467,8 @@ private final class DescribedRun {
     if FileManager.default.fileExists(atPath: folder) {
       try FileManager.default.removeItem(atPath: folder)
     }
-    let (end, log) = try running.attempt(
+    let (end, output) = try running.attemptInOneLog(
       tests.words, in: inPackage(root, tests.project), fix: "mend the test that hangs")
-    let output = log.asOneLog
     let reports =
       FileManager.default.fileExists(atPath: folder)
       ? try FileManager.default.contentsOfDirectory(atPath: folder)
@@ -507,13 +506,12 @@ private final class DescribedRun {
     }
     let place = "\(try steps.folder)/\(UUID().uuidString)"
     try nodeReporter.write(toFile: "\(place).mjs", atomically: true, encoding: .utf8)
-    let (end, log) = try running.attempt(
+    let (end, output) = try running.attemptInOneLog(
       [
         "node", "--test", "--test-reporter=tap", "--test-reporter-destination=stdout",
         "--test-reporter=\(place).mjs", "--test-reporter-destination=\(place).events",
       ] + files.map(asNodePattern),
       in: running.entry.folder.map { "\(root)/\($0)" } ?? root, fix: "mend the test that hangs")
-    let output = log.asOneLog
     let ran = try NodeTestsRan(
       FileManager.default.fileExists(atPath: "\(place).events")
         ? try String(contentsOfFile: "\(place).events", encoding: .utf8) : "")
@@ -537,12 +535,12 @@ private final class DescribedRun {
     let environment = running.entry.environment.mapValues(running.filled)
     let bundle = "\(folder)/\(name).xcresult"
     func endWithStacksOfTheApps(_ program: consuming Running, _ output: FileHandle) throws -> (
-      text: String, seen: String
+      text: String, seen: String, stop: Stop
     ) {
       let seen = stacksOfTheApps(
         builtIn: "\(root)/\(tests.derivedData)", on: running.udid, folder: folder)
-      _ = consume program
-      return (try trimmedText(of: output), seen)
+      let stop = try program.stop()
+      return (try trimmedText(of: output), seen, stop)
     }
     let others = description.parts.flatMap { $0.checks + $0.steps }.compactMap { entry in
       if case .xcodebuildTest(let tests) = entry.kind { tests } else { nil }
@@ -551,20 +549,23 @@ private final class DescribedRun {
     // run is of that build, so its list is the run's
     let time = TimeOfAStep.current ?? TimeOfAStep(by: clock)
     let ((built, buildLog), secondsOfTheBuild) = try time.timed {
-      try OneGateSteps.attempt(
+      try OneGateSteps.attemptInOneLog(
         tests.words(["build-for-testing"], destination: destination), in: root,
-        environment: environment, stoppingAfter: running.entry.stopsAfter ?? programBound,
+        environment: environment,
+        stoppingAfter: running.entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
         orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
         asItHangs: nil, clock: clock)
     }
-    let buildOutput = buildLog.asOneLog
+    let buildOutput = buildLog
     var (listed, secondsOfTheList) = (XcodeTestsListed(), Int64(0))
     try running.withFix {
       guard built == .exited(0) else {
         throw Refused(
           failure(
             buildOutput, why: why(buildOutput, marks: xcodeMarks),
-            said: "xcodebuild build-for-testing ended with \(built): mend what the lines above say"),
+            said:
+              "xcodebuild build-for-testing ended with \(built.whatHappened): mend what the lines above say"
+          ),
           end: built)
       }
       do {
@@ -595,8 +596,8 @@ private final class DescribedRun {
       secondsForAnAnswer: questions.secondsForAnAnswer)
     // with no wait for one that macOS still writes, as it is told to be of a crash before these tests by its own time
     let reportsBefore = Result { try CrashReportsHeld(in: questions.reports) }
-    let ((end, log), secondsOfTheTests) = try time.timed {
-      try running.attempt(
+    let ((end, output), secondsOfTheTests) = try time.timed {
+      try running.attemptInOneLog(
         tests.words(
           ["test-without-building", "-resultBundlePath", bundle] + choice,
           destination: destination),
@@ -610,7 +611,6 @@ private final class DescribedRun {
       "\(running.entry.name): built in \(secondsOfTheBuild)s, its tests listed in \(secondsOfTheList)s and run in "
         + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)"
     )
-    let output = log.asOneLog
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
       let ofTheRecord = keptRecord(bundle, as: "\(name).xcresult", in: failuresFolder)
@@ -624,7 +624,7 @@ private final class DescribedRun {
             "--path", bundle, "--compact",
           ],
           environment: .ofThisProcess(adding: environment),
-          stoppingAfter: seconds
+          stoppingAfter: .seconds(seconds)
         ).utf8)
     }
     // before the tests that failed, which it may be the cause of
@@ -654,7 +654,7 @@ private final class DescribedRun {
             // those xcodebuild ends with where its tests failed, or passed by another try
             [0, 65].contains(status)
               ? nil
-              : "the run ended with \(end), and xcodebuild ends with 65 where tests fail: xcodebuild failed otherwise too, "
+              : "the run ended with \(end.whatHappened), and xcodebuild ends with 65 where tests fail: xcodebuild failed otherwise too, "
                 + "or what \"\(DescriptionKey.under.rawValue)\" puts before it did",
             output.contains(startedAgain)
               ? "xcodebuild started the tests' process again after it crashed or stood still" : nil,
@@ -673,7 +673,7 @@ private final class DescribedRun {
       ran = .failure(
         Refused(
           settings == nil
-            ? "xcodebuild ended with \(end)"
+            ? "xcodebuild ended with \(end.whatHappened)"
             : "\"under\" gave the run build settings, for which it is refused"))
     }
     if case .failure(let error) = ran {
@@ -687,7 +687,7 @@ private final class DescribedRun {
       steps.noteAnothersCrash(running.entry.name)
       throw refused(
         why(output, marks: xcodeMarks),
-        "xcodebuild ended with \(end), as \(whose): nothing in this repository is to be mended for it, run it again"
+        "xcodebuild ended with \(end.whatHappened), as \(whose): nothing in this repository is to be mended for it, run it again"
       )
     }
     func whyItFailed() -> String {
@@ -707,7 +707,7 @@ private final class DescribedRun {
           failed?.failedForExitTestsNotRunAlone == true ? nil : "mend what the lines above say"
         throw refused(
           whyItFailed(),
-          "xcodebuild ended with \(end): "
+          "xcodebuild ended with \(end.whatHappened): "
             + [toMend, exitTests].compactMap(\.self).joined(separator: "; ") + beside)
       }
       guard !output.contains(startedAgain) else {
@@ -744,7 +744,7 @@ private final class DescribedRun {
                   "xcrun", "xcresulttool", "export", "diagnostics", "--path", bundle,
                   "--output-path", diagnostics,
                 ], environment: .ofThisProcess(adding: environment),
-                stoppingAfter: questions.secondsForTheRecord)
+                stoppingAfter: .seconds(questions.secondsForTheRecord))
               return try numbersOfTheTestsProcesses(of: whatRan.bundles, toldIn: diagnostics)
             }
           }, asking: questions,
@@ -796,17 +796,17 @@ private final class DescribedRun {
     _ tests: DescribedXcodebuildTest, to list: String, at destination: String, _ running: EntryRun,
     environment: [String: String], asItHangs: @escaping EndOfOneThatHangs
   ) throws -> XcodeTestsListed {
-    let (end, said) = try attempt(
+    let (end, said) = try attemptInOneLog(
       tests.words(
         [
           "test-without-building", "-enumerate-tests", "-test-enumeration-style", "flat",
           "-test-enumeration-format", "json", "-test-enumeration-output-path", list,
         ], destination: destination), in: running.root, environment: environment,
-      stoppingAfter: running.entry.stopsAfter ?? programBound,
+      stoppingAfter: running.entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
       orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
       asItHangs: asItHangs, clock: clock)
     guard end == .exited(0) else {
-      throw Refused("\(why(said.asOneLog, marks: xcodeMarks))\nxcodebuild ended with \(end)")
+      throw Refused("\(why(said, marks: xcodeMarks))\nxcodebuild ended with \(end.whatHappened)")
     }
     return try xcodeTestsListed(Data(contentsOf: URL(fileURLWithPath: list)))
   }
@@ -818,12 +818,12 @@ private final class DescribedRun {
     let before = try entry.leavesUnchanged.map {
       (path: $0, held: try contents(of: "\(root)/\($0)"))
     }
-    let (end, log) = try attempt(
+    let (end, output) = try attemptInOneLog(
       words, in: entry.folder.map { "\(root)/\($0)" } ?? root,
       environment: entry.environment.mapValues(running.filled),
-      stoppingAfter: entry.stopsAfter ?? programBound, orSilentFor: entry.stopsWhenSilent,
+      stoppingAfter: entry.stopsAfter.map(Duration.seconds) ?? programTimeBound,
+      orSilentFor: entry.stopsWhenSilent,
       fix: entry.fix, asItHangs: nil, clock: clock)
-    let output = log.asOneLog
     // what it runs is its own to know, so of tests that recorded none nothing is said
     for said in saidOfWarnings(in: output) { steps.say("\(entry.name): \(said)") }
     try refuse(words, endedWith: end, output: output, of: entry)
@@ -859,9 +859,12 @@ private final class DescribedRun {
     let wrong: String?
     switch end {
     case .exited(0): wrong = entry.mustFail ? "passed, where it has to fail" : nil
-    case .exited: wrong = entry.mustFail ? nil : "ended with \(end)"
-    case .signaled: wrong = "ended with \(end)"
-    case .stopped: wrong = "ended with \(end) (\"\(DescriptionKey.stopsAfter.rawValue)\")"
+    case .exited: wrong = entry.mustFail ? nil : "ended with \(end.whatHappened)"
+    case .signaled: wrong = "ended with \(end.whatHappened)"
+    case .stoppedByThisProcess:
+      wrong =
+        "ended with \(end.whatHappened). End what it waited for (a test that hangs, a lock another process holds), or give "
+        + "it longer (\"\(DescriptionKey.stopsAfter.rawValue)\")"
     }
     let missing = entry.prints.filter { !output.contains($0) }
     guard wrong != nil || !missing.isEmpty else { return }
@@ -913,16 +916,17 @@ private func stacksOfTheApps(builtIn derivedData: String, on udid: String?, fold
     let built = URL(fileURLWithPath: derivedData).resolvingSymlinksInPath().path
     let places =
       ["\(built)/Build/Products/"] + (udid.map { ["/\($0)/data/Containers/Bundle/"] } ?? [])
-    let apps = try answer(["ps", "-axww", "-o", "pid=,comm="], stoppingAfter: 60)
+    let apps = try answer(["ps", "-axww", "-o", "pid=,comm="], stoppingAfter: .seconds(60))
       .split(separator: "\n").filter { line in places.contains { line.contains($0) } }
     if apps.isEmpty { return "no app of the run was running, so no stack was taken" }
     return try apps.map { line in
       let pid = String(line.drop { $0 == " " }.prefix { $0 != " " })
       let name = line.split(separator: "/").last ?? ""
       let file = "\(folder)/\(pid).sample"
-      let (end, said) = try attempt(["sample", pid, "2", "-file", file], stoppingAfter: 60)
+      let (end, said) = try attemptInOneLog(
+        ["sample", pid, "2", "-file", file], stoppingAfter: .seconds(60))
       guard end == .exited(0) else {
-        return "the stacks of \(name) (process \(pid)) were not taken: \(said.asOneLog)"
+        return "the stacks of \(name) (process \(pid)) were not taken: \(said)"
       }
       let stacks: String
       do { stacks = String(decoding: try bytes(ofFile: file), as: UTF8.self) } catch {
@@ -948,30 +952,35 @@ private func lastLine(of file: FileHandle) throws -> String {
 package typealias ClockOfBounds = @Sendable () -> ContinuousClock.Instant
 
 /// The log of a step's program, of both its streams, as each reader of one looks through it for what the program's
-/// tests did. As `attempt`, and with `silence` ended too once it printed nothing for that many seconds, its first line
+/// tests did. As the other `attemptInOneLog`, but with no bound of its length, with the times
+/// of its tests given to the run's timer, and with `silence` ended too once it printed nothing for that many seconds, its first line
 /// waited for as any other. One past a bound is ended by `asItHangs`, whose words are shown with the refusal, and let
 /// go of where that is nil. Both bounds go by `clock`, but where neither `silence` nor `asItHangs` is given: ProcessRunner
 /// waits then, by the system's.
-func attempt(
-  _ words: [String], in folder: String, environment: [String: String], stoppingAfter seconds: Int,
+func attemptInOneLog(
+  _ words: [String], in folder: String, environment: [String: String],
+  stoppingAfter bound: Duration,
   orSilentFor silence: Int?, fix: String, asItHangs: EndOfOneThatHangs?,
   clock: ClockOfBounds = { .now }
-) throws -> (end: End, text: OutputAndErrors) {
+) throws -> (end: End, log: String) {
   if silence == nil, asItHangs == nil {
-    return try attempt(
-      words, in: folder, environment: .ofThisProcess(adding: environment), stoppingAfter: seconds)
+    let (end, log) = try attemptInOneLog(
+      words, in: folder, environment: .ofThisProcess(adding: environment), outputUpTo: .max,
+      stoppingAfter: bound)
+    RunTimer.current?.tests(in: log)
+    return (end, log)
   }
   return try inFolder { scratch in
     let file = "\(scratch)/output"
     func endAsItHangs(
       _ program: consuming Running, printingTo output: FileHandle
-    ) throws -> (text: String, seen: String) {
+    ) throws -> (text: String, seen: String, stop: Stop) {
       if let asItHangs {
-        let (text, seen) = try asItHangs(program, output)
-        return (text, seen.isEmpty ? "" : "\n\(seen)")
+        let (text, seen, stop) = try asItHangs(program, output)
+        return (text, seen.isEmpty ? "" : "\n\(seen)", stop)
       }
-      _ = consume program
-      return (try trimmedText(of: output), "")
+      let stop = try program.stop()
+      return (try trimmedText(of: output), "", stop)
     }
     var program = try Running(
       words, in: folder, environment: .ofThisProcess(adding: environment), output: .file(file),
@@ -983,11 +992,13 @@ func attempt(
     var began = clock()
     var (size, grew, looked) = (UInt64(0), began, began)
     while true {
-      switch try program.wait(upTo: silence.map { min(1, Double($0) / 4) } ?? 1) {
+      switch try program.wait(
+        upTo: silence.map { min(.seconds(1), .seconds($0) / 4) } ?? .seconds(1))
+      {
       case .ended(let end):
         let text = try trimmedText(of: output)
         RunTimer.current?.tests(in: text)
-        return (end, OutputAndErrors(asOneLog: text))
+        return (end, text)
       case .running(let still): program = still
       }
       let now = clock()
@@ -1000,12 +1011,13 @@ func attempt(
         TimeOfAStep.current?.waited(now - looked, for: "the machine's screen")
       }
       looked = now
-      if now - began > .seconds(seconds) {
-        let (text, seen) = try endAsItHangs(program, printingTo: output)
-        return (.stopped(after: seconds), OutputAndErrors(asOneLog: text + seen))
+      if now - began > bound {
+        let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
+        return (stop.past(bound), text + seen)
       }
       guard let silence, now - grew > .seconds(silence) else { continue }
-      let (text, seen) = try endAsItHangs(program, printingTo: output)
+      let (text, seen, stop) = try endAsItHangs(program, printingTo: output)
+      let mayStillRun = stop.mayStillRun.map { "\n\($0)" } ?? ""
       throw Refused(
         failure(
           text, why: why(text) + seen,
@@ -1013,6 +1025,7 @@ func attempt(
             "\(named(words)) printed nothing for \(silence) s after these lines, so it was ended as hung (where what its "
             + "last line began takes longer, raise \"\(DescriptionKey.stopsWhenSilent.rawValue)\"): \(fix)"
             + saidOfTestsNotEnded(text) + saidOfWarnings(in: text).map { "\n\($0)" }.joined()
+            + mayStillRun
         ))
     }
   }
