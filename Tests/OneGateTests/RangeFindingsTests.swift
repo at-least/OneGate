@@ -20,7 +20,7 @@ private enum Read: Equatable {
 
 /// A found/ of points written as `files`, with a link to a file of the machine among the proofs: what is read of it.
 private func read(
-  _ files: [String: String], raised count: Int, more: (String) throws -> Void = { _ in }
+  _ files: [String: String], raised count: Int?, more: (String) throws -> Void = { _ in }
 ) throws -> Read {
   try inFolder { folder in
     let found = "\(folder)/found"
@@ -58,9 +58,9 @@ private func read(
     ])
   #expect(
     answer.leftOut == [
+      "found/3/, of no point",
       "found/notes.txt, which is no point's file <n>.md or folder <n>/",
       "found/1/passwd, which is no regular file, or a repository of its own",
-      "found/3/, of no point",
     ])
 }
 
@@ -101,7 +101,7 @@ func whatCannotBeReadOfOnePointLeavesTheOthers() throws {
       #expect(given.points.map(\.proofs) == [["a.sh"], [], ["d.sh"]])
       #expect(
         given.leftOut
-          == ["found/1/closed.sh, \(why)", "found/1/shut, \(why)", "found/2/, \(why)"])
+          == ["found/2/, \(why)", "found/1/closed.sh, \(why)", "found/1/shut, \(why)"])
     }
     try setRights(0, of: ["2.md"])
     let cutShort = try answer(raised: nil)
@@ -193,35 +193,126 @@ private let pastTheBytes =
       + ["50 things more of found/, which are not named here"])
 }
 
-/// How many names are looked at has a bound, for found/ and for the whole of a point's folder: at it all are taken in
-/// their order, and past it none is, which is said.
-@Test(arguments: [0, 1])
-func aFolderOfMoreNamesThanTheBoundIsNotTaken(more: Int) throws {
-  // half of them stand in a folder, which is a name itself
-  let names = (0..<(namesOfFoundBound - 1 + more)).map {
-    "\($0 % 2 == 0 ? "" : "deep/")p\(10_000 + $0)"
-  }
-  let proofs = Dictionary(uniqueKeysWithValues: names.map { ("1/\($0)", "") })
-  let ofAPoint = try read(proofs.merging(["1.md": "# One\n"]) { $1 }, raised: 1).get()
-  #expect(ofAPoint.points.map(\.proofs) == [more == 0 ? names.sorted() : []])
+/// What a point lost is told whatever stands beside it: before the strays and the single proofs, which share the hundred.
+@Test func whatAPointLostIsToldBeforeAHundredStrays() throws {
+  let strays = (100..<200).map { "a\($0)" }
+  var files = Dictionary(uniqueKeysWithValues: strays.map { ($0, "") })
+  files["1.md"] = "# One\n"
+  files["2.md"] = "no title\n"
+  files["3.md"] = "# Three\n"
+  files["3/big"] = String(repeating: "x", count: proofsBound + 1)
+  files["4/run.sh"] = "true\n"
+  let answer = try read(files, raised: nil) { found in
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(found)/5.md", withDestinationPath: "/etc/passwd")
+    try write(["1/.git": "a repository's\n"], in: found)
+  }.get()
+  #expect(answer.points.map(\.number) == [1, 3])
   #expect(
-    ofAPoint.leftOut
-      == (more == 0
-        ? []
-        : [
-          "found/1/, which holds more than the 1000 files and folders that a point's proofs may, so none of it is taken"
-        ]))
-  let points = (1...(namesOfFoundBound + more)).map { ("\($0).md", "# A point\n") }
-  let ofAll = try read(Dictionary(uniqueKeysWithValues: points), raised: points.count)
-  if more == 0 {
-    #expect(try ofAll.get().points.map(\.number) == Array(1...namesOfFoundBound))
-  } else {
+    answer.leftOut
+      == [
+        "found/2.md begins with no title line # <title>",
+        pastTheBytes.replacing("found/1/", with: "found/3/"), "found/4/, of no point",
+        "found/5.md, which is no regular file or folder",
+      ] + strays.map { "found/\($0), which is no point's file <n>.md or folder <n>/" }
+      + ["1 thing more of found/, which is not named here"])
+}
+
+/// No number of strays loses a point, of a finished review or of one that was cut short.
+@Test(arguments: [1, nil])
+func aPointBesideAnyNumberOfStraysIsKept(raised count: Int?) throws {
+  let strays = (0..<1500).map { "stray\(10_000 + $0)" }
+  let files = Dictionary(uniqueKeysWithValues: strays.map { ($0, "") })
+  let answer = try read(
+    files.merging(["1.md": "# One\n", "1/a.sh": "a\n"]) { $1 }, raised: count
+  ).get()
+  #expect(answer.points.map(\.proofs) == [["a.sh"]])
+  #expect(answer.leftOut.count == 101)
+  #expect(
+    answer.leftOut.first == "found/stray10000, which is no point's file <n>.md or folder <n>/")
+  #expect(answer.leftOut.last == "1400 things more of found/, which are not named here")
+}
+
+/// How many points are read has a bound, by the numbers that a file or a folder has: at it all are read, and past it nothing
+/// is.
+@Test func aFoundOfMorePointsThanTheBoundIsRefused() throws {
+  let points = (1...pointsOfFoundBound).map { ("\($0).md", "# A point\n") }
+  let files = Dictionary(uniqueKeysWithValues: points + [("1/a.sh", "a\n")])
+  #expect(
+    try read(files, raised: points.count).get().points.map(\.number)
+      == Array(1...pointsOfFoundBound))
+  for one in ["\(pointsOfFoundBound + 1).md", "\(pointsOfFoundBound + 1)/a.sh"] {
     #expect(
-      ofAll
+      try read(files.merging([one: "# One more\n"]) { $1 }, raised: nil)
         == .refused(
-          "found/ holds more than the 1000 files and folders that are looked at there, so nothing of it is read"
+          "found/ names more than the 100 points that are read of one review, so nothing of it is read"
         ))
   }
+}
+
+/// The files of all points share a bound: what came before one that is past it stands, as does a later one that fits, and
+/// each that is lost is named. A review that gave its number of points failed then, by the same words.
+@Test func thePointsPastTheBoundOfAllTextsAreLostAndNamed() throws {
+  let large = "# Large\n" + String(repeating: "x", count: textsOfPointsBound / 5)
+  var files = Dictionary(uniqueKeysWithValues: (1...6).map { ("\($0).md", large) })
+  files["7.md"] = "# Small\n"
+  let lost = [5, 6].map {
+    "found/\($0).md, with which the files of all points would be more than the 4194304 bytes that are read of them"
+  }
+  let cutShort = try read(files, raised: nil).get()
+  #expect(cutShort.points.map(\.number) == [1, 2, 3, 4, 7])
+  #expect(cutShort.leftOut == lost)
+  #expect(try read(files, raised: 7) == .refused(lost.joined(separator: "; ")))
+}
+
+/// The files and folders of all proofs share a bound, and their paths another: a point's folder past what is left of either is
+/// left out whole and named, whatever the review's end, and takes nothing from the next one.
+@Test(arguments: [7, nil])
+func theProofsPastTheBoundsOfAllPointsAreLeftOutAndNamed(raised count: Int?) throws {
+  var files = Dictionary(uniqueKeysWithValues: (1...7).map { ("\($0).md", "# A point\n") })
+  func add(_ count: Int, to point: Int, in folder: String = "") {
+    for number in 0..<count { files["\(point)/\(folder)p\(10_000 + number)"] = "" }
+  }
+  add(400, to: 1)
+  // with the folder itself one more than what is left
+  add(600, to: 2, in: "deep/")
+  add(1, to: 3)
+  // of 3 kB each, which come to 600 kB, and then to more than is left of a megabyte
+  let deep = Array(repeating: String(repeating: "d", count: 200), count: 15).joined(separator: "/")
+  add(200, to: 4, in: "\(deep)/")
+  add(200, to: 5, in: "\(deep)/")
+  add(200, to: 6)
+  add(1, to: 7)
+  let answer = try read(files, raised: count).get()
+  #expect(answer.points.map(\.proofs.count) == [400, 0, 1, 200, 0, 200, 1])
+  #expect(
+    answer.leftOut == [
+      "found/2/, with which the proofs of all points would be more than the 1000 files and folders that are taken, so none of it "
+        + "is taken",
+      "found/5/, with which the paths of all points' proofs would be more than the 1048576 bytes that are taken, so none of it is "
+        + "taken",
+    ])
+}
+
+/// Each finding repeats what is left out, so that is held to the bound of the paths by how many findings there are: the
+/// others are counted.
+@Test func whatTheFindingsRepeatOfWhatIsLeftOutIsWithinTheBoundOfThePaths() throws {
+  let folder = String(repeating: "d", count: 200) + "/" + String(repeating: "e", count: 200)
+  var files: [String: String] = [:]
+  for number in 1...pointsOfFoundBound {
+    files["\(number).md"] = "# A point\n"
+    // a repository of its own is no proof
+    files["\(number)/\(folder)/.git"] = ""
+  }
+  let answer = try read(files, raised: pointsOfFoundBound).get()
+  #expect(answer.points.count == pointsOfFoundBound)
+  let named = answer.leftOut.filter { $0.hasSuffix(", or a repository of its own") }
+  #expect(!named.isEmpty)
+  #expect(
+    named.reduce(0) { $0 + $1.utf8.count } * (pointsOfFoundBound + 1) <= pathsOfProofsBound)
+  #expect(
+    answer.leftOut.last
+      == "\(pointsOfFoundBound - named.count) things more of found/, which are not named here")
 }
 
 /// An answer that raised no point beside a file in found/ is refused with the file's name, as any other answer its files

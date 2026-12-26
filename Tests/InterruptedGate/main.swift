@@ -196,15 +196,18 @@ if place == "output-told" {
   exit(0)
 }
 if place == "found-by-a-reviewer" {
-  // what is left out of the folder given, whose reviewer says that it raised one point, or why it is refused, then the most
-  // memory
+  // how many points and proofs are read of the folder given, whose reviewer says that it raised so many, or was cut short
+  // where no number is given, and what is left out, or why it is refused, then the most memory
+  let words = Array(CommandLine.arguments.dropFirst(2))
   do {
     let answer = try inFolder {
       try foundAnswer(
-        in: CommandLine.arguments.dropFirst(2).first ?? "", takingProofsTo: "\($0)/proofs",
-        raised: 1,
+        in: words.first ?? "", takingProofsTo: "\($0)/proofs",
+        raised: words.dropFirst().first.flatMap(Int.init),
         withoutValuesOf: [:])
     }
+    print(
+      "\(answer.points.count) points, \(answer.points.reduce(0) { $0 + $1.proofs.count }) proofs")
     for left in answer.leftOut { print(left) }
   } catch { print(error) }
   print("held at most \(mostMemoryHeld())")

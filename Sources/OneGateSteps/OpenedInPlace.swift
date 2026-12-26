@@ -40,18 +40,23 @@ package struct OpenedFolder: ~Copyable {
     case another
   }
 
-  /// The names in it, in the order of their texts, nil where it holds more than `most`: no more than those are held, as nothing
-  /// bounds how many the other program makes.
+  /// Gives `look` each name in it, in the system's order, until it says to stop: none is held here, as nothing bounds how many
+  /// the other program makes.
+  package func eachName(until look: (Name) -> Bool) throws(NotRead) {
+    do { try OneGateSteps.eachName(inFolderOf: descriptor) { look(Name($0)) } } catch {
+      throw NotRead(path: path, why: "\(error)", isGone: false)
+    }
+  }
+
+  /// The names in it, in the order of their texts, nil where it holds more than `most`: no more than those are held.
   package func names(atMost most: Int) throws(NotRead) -> [Name]? {
     var names: [Name] = []
     var areMore = false
-    do {
-      try eachName(inFolderOf: descriptor) { name in
-        areMore = names.count >= most
-        if !areMore { names.append(Name(name)) }
-        return !areMore
-      }
-    } catch { throw NotRead(path: path, why: "\(error)", isGone: false) }
+    try eachName { name in
+      areMore = names.count >= most
+      if !areMore { names.append(name) }
+      return !areMore
+    }
     return areMore ? nil : names.sorted { $0.text < $1.text }
   }
 
