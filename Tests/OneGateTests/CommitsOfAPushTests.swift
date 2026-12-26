@@ -217,6 +217,8 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
       (["--commit", "HEAD", "HEAD^{tree}"], "", "names a tree"),
       (["--commit", "HEAD", "HEAD\nHEAD"], "", "names none here"),
       (["--commit", "--stdin"], "HEAD\nnowhere\n", "nowhere names none here"),
+      // git reads a name up to a zero byte, by which HEAD alone would be read
+      (["--commit", "--stdin"], "HEAD\nHEAD\0nowhere\n", "HEAD\\0nowhere names none here"),
       (["--commit", "--stdin"], "HEAD\n\nHEAD\n", "line 2 is empty"),
       (
         ["--commit", "--stdin"], "HEAD\n" + String(repeating: "a", count: 5000), "line 2 is longer"
