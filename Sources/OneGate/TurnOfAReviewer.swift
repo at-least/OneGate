@@ -143,7 +143,11 @@ extension TurnAsked {
     case (_, .plan): return false
     case (_, .range(let range)):
       try fetchForReviews(clone) { _ in }
-      // by its own line, as after an end at the bound a smaller range that begins where it did is due at once
+      // by its own line, as after an end at the bound a smaller range that begins where it did is due at once, and as the
+      // machine that was named it judges it, which makes none that is to be cut smaller by now
+      guard case .toBeMade = try rangeNamed(range, in: clone, by: reviewer.name) else {
+        return false
+      }
       return try whyNoLongerWritten(range, in: clone, by: reviewer.name, since: before) == nil
     case (_, .part(let part)):
       try fetchForReviews(clone) { _ in }

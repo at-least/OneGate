@@ -61,6 +61,14 @@ import Testing
         in: folder)
     }
 
+    /// A script by which another machine notes `line` on origin.
+    fileprivate func noting(_ line: String, on commit: String) -> String {
+      """
+      git --git-dir "\(folder)/kite.git" -c user.name=other -c user.email=other@example.com notes \\
+        --ref refs/notes/commit-review/fake append --message "\(line)" \(commit)
+      """
+    }
+
     /// Origin's notes of `fake` as they were at `commit`, as of a run that ended before its push of them.
     fileprivate func setTheNotes(to commit: String) throws {
       try git(
@@ -191,6 +199,83 @@ import Testing
         try reviewed.ranges(on: Array(commits[0...2]))
           == (isNamed ? [] : ["fake a-model range \(start)..\(commits[1]) 0"]), "\(next.text)")
       #expect(try reviewed.lines(of: "order").count == (isNamed ? 1 : 3), "\(next.text)")
+    }
+  }
+
+  /// A range that its reviewer is to have in halves is not made again by its name: it ends as one that is no longer to be made,
+  /// with no reviewer started, and its commits stay to be reviewed.
+  @Test func aRangeThatIsToBeHalvedIsNotMadeAgainByItsName() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      let commits = try reviewed.pushed(commits: 4, daysAgo: 3)
+      let named = "\(start)..\(commits[3])"
+      let first = try reviewed.rangeWithTheBound(named, by: writesTwoPointsAndWaits)
+      try #require(first.end == .exited(81), "\(first.text)")
+      let second = try reviewed.rangeWithTheBound(named, by: writesTwoPointsAndWaits)
+      #expect(second.end == .exited(79), "\(second.text)")
+      #expect(
+        second.text.contains("each range of fake holds 2 at the most"), "\(second.text)")
+      #expect(try reviewed.lines(of: "order").count == 1, "\(second.text)")
+      let failed = "kite/failed-range-\(commits[3].prefix(12))-fake"
+      #expect(
+        try reviewed.finding(failed).contains("each range of fake holds 2 at the most"),
+        "\(second.text)")
+      let next = try reviewed.review("range", by: findsNothingNew)
+      #expect(next.end == .exited(0), "\(next.text)")
+      #expect(
+        try reviewed.ranges(on: [commits[1]]) == ["fake a-model range \(start)..\(commits[1]) 0"],
+        "\(next.text)")
+    }
+  }
+
+  /// Another machine looked for the next range itself, had the same one and noted its end while the reviewer read here: nothing
+  /// of it is written, so no second line stands of it.
+  @Test func theNextRangeThatAnotherMachineNotedMeanwhileIsNotWritten() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      let commits = try reviewed.pushed(commits: 2, daysAgo: 3)
+      let line =
+        "fake a-model range \(start)..\(commits[1]) failed at 2026-12-22T07:00:00+0800\(ofTheBound)"
+      let (end, text) = try reviewed.rangeWithTheBound(
+        by: reviewed.noting(line, on: commits[1]) + "\n" + writesTwoPointsAndWaits)
+      #expect(text.contains("another machine noted it meanwhile: \(line)"), "\(text)")
+      #expect(end == .exited(79), "\(text)")
+      #expect(try reviewed.ranges(on: commits) == [line], "\(text)")
+      #expect(try reviewed.idsOfTheFindings() == [], "\(text)")
+    }
+  }
+
+  /// Another machine finished the range after it was chosen here, and before the notes were fetched again for the ends that
+  /// stand with no line: the range is chosen anew, and nobody is asked to read it a second time.
+  @Test func theRangeIsChosenAnewWhereTheNotesWereFetchedAnew() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      let commits = try reviewed.pushed(commits: 2, daysAgo: 3)
+      let before = try reviewed.commitOfTheNotes()
+      let first = try reviewed.rangeWithTheBound(by: writesTwoPointsAndWaits)
+      try #require(first.end == .exited(81), "\(first.text)")
+      try reviewed.setTheNotes(to: before)
+      // the first fetch of the notes is before the range is chosen
+      let git = try answer(["sh", "-c", "command -v git"], in: reviewed.home)
+        .trimmingCharacters(in: .newlines)
+      let line = "fake a-model range \(start)..\(commits[1]) 0"
+      try write(
+        [
+          "bin/git": """
+          #!/bin/sh
+          home=${0%/bin/*}
+          case " $* " in *" fetch "*commit-review*)
+            echo fetched >>"$home/fetches"
+            if [ "$(wc -l <"$home/fetches")" -eq 2 ]; then
+              (cd / && \(reviewed.noting(line, on: commits[1]).replacing("git ", with: "\(git) ")))
+            fi ;;
+          esac
+          exec "\(git)" "$@"
+
+          """
+        ], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/bin/git")
+      let next = try reviewed.rangeWithTheBound(by: findsNothingNew)
+      #expect(try reviewed.lines(of: "order").count == 1, "\(next.text)")
+      #expect(try reviewed.ranges(on: commits).contains(line), "\(next.text)")
+      #expect(try reviewed.ranges(on: commits).filter { $0.hasSuffix(" 0") } == [line])
     }
   }
 

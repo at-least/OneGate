@@ -61,7 +61,7 @@ private let reviewer = Reviewer(
     "fake m plan \(b)^..\(b) 3",
   ]
   #expect(
-    rangesFinished(lines: lines)
+    rangesFinished(lines: lines, passedOver: [])
       == [
         NamedRange(excluded: [a], tip: b), NamedRange(excluded: [a], tip: c),
         NamedRange(excluded: [b], tip: f),
@@ -112,21 +112,27 @@ func atTheBound(_ excluded: String, _ tip: String, by reviewer: String = "fake",
 let days = (first: "2026-12-22T07:00:00+0800", second: "2026-12-23T08:00:00+0800")
 
 /// A range that came to its bound once covers nothing, and twice its commits are passed over, by whichever reviewers: the same
-/// range alone, each end counted once, though two machines noted it.
-@Test func aRangeThatCameToItsBoundTwiceIsPassedOver() {
+/// range alone, each end counted once, though two machines noted it. One that can be cut is not, however often.
+@Test func aRangeThatCameToItsBoundTwiceAndCannotBeCutIsPassedOver() {
   let first = atTheBound(a, b, at: days.first)
+  func passedOver(_ lines: [String], canBeCut: Bool = false) -> [RangePassedOver] {
+    rangesPassedOver(lines: lines) { _ in canBeCut }
+  }
   for once in [
     [first], [first, first], [first, atTheBound(c, b, at: days.second)],
     [first, atTheBound(a, c, at: days.second)],
     [first, "fake m range \(a)..\(b) failed at \(days.second): it broke"],
   ] {
-    #expect(rangesFinished(lines: once) == [], "\(once)")
+    #expect(passedOver(once) == [], "\(once)")
+    #expect(rangesFinished(lines: once, passedOver: []) == [], "\(once)")
   }
   for (second, reviewers) in [("fake", ["fake"]), ("other", ["fake", "other"])] {
     let twice = [first, atTheBound(a, b, by: second, at: days.second)]
     let range = NamedRange(excluded: [a], tip: b)
-    #expect(rangesFinished(lines: twice) == [range])
-    #expect(rangesPassedOver(lines: twice) == [RangePassedOver(range: range, reviewers: reviewers)])
+    let given = [RangePassedOver(range: range, reviewers: reviewers)]
+    #expect(passedOver(twice) == given)
+    #expect(rangesFinished(lines: twice, passedOver: given) == [range])
+    #expect(passedOver(twice + twice, canBeCut: true) == [])
   }
 }
 
@@ -169,7 +175,8 @@ let days = (first: "2026-12-22T07:00:00+0800", second: "2026-12-23T08:00:00+0800
     #expect(!isOfAPlan(line), "\(line)")
   }
   let range = "fake m range \(a)..\(b) 0"
-  #expect(rangesFinished(lines: [range] + beside) == [NamedRange(excluded: [a], tip: b)])
+  #expect(
+    rangesFinished(lines: [range] + beside, passedOver: []) == [NamedRange(excluded: [a], tip: b)])
 }
 
 /// A range is due a day after the older of its first commit's and its tip's committer times, and one whose tip has a

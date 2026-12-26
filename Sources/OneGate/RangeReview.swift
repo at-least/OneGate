@@ -106,42 +106,55 @@ func isAHash(_ word: String) -> Bool {
 /// Whether it is one that is given whole, of either kind of ids.
 func isAWholeHash(_ word: String) -> Bool { [40, 64].contains(word.count) && isAHash(word) }
 
-/// How many times one range comes to the bound of its review before it is given to no reviewer any more.
+/// How many times one range that cannot be cut smaller comes to the bound of its review before it is given to no reviewer any
+/// more.
 let triesAtTheBound = 2
 
-/// A range that came to its bound `triesAtTheBound` times, and the reviewers that it did it with, in the order of the lines.
+/// A range that is given to nobody any more (`rangesPassedOver`), and the reviewers that it did it with, in the order of the lines.
 struct RangePassedOver: Equatable {
   let range: NamedRange
   let reviewers: [String]
 }
 
+/// The lines of `lines` by which `range` came to its bound, each once however often it stands, as two machines may both note
+/// the end of a review whose run ended before it did.
+private func ends(atTheBoundOf range: NamedRange, in lines: [String]) -> Set<String> {
+  Set(
+    lines.filter { line in
+      guard let read = RangeLine(line), read.part == nil, case .atTheBound = read.end else {
+        return false
+      }
+      return read.range.isTheSame(as: range)
+    })
+}
+
 /// The ranges that came to their bound `triesAtTheBound` times, the same commits before them and the same tip, by whichever
-/// reviewers: no smaller one can take their place, so the ranges go on after them, though nobody has read them whole at any
-/// time. A line counts once however often it stands, as two machines may both note the end of a review whose run ended before
-/// it did.
-func rangesPassedOver(lines: [String]) -> [RangePassedOver] {
-  var tries: [(range: NamedRange, lines: Set<String>, reviewers: [String])] = []
+/// reviewers, and that cannot be cut smaller, as `canBeCut` says of each that came to it so often: no smaller one can take the
+/// place of such a range, so the ranges go on after it, though nobody has read it whole at any time. The count says nothing
+/// alone, as two reviewers, or two machines at once, may each have come to the bound once with one that holds many commits.
+func rangesPassedOver(lines: [String], canBeCut: (NamedRange) throws -> Bool) rethrows
+  -> [RangePassedOver]
+{
+  var tried: [(range: NamedRange, reviewers: [String])] = []
   for line in lines {
     guard let read = RangeLine(line), read.part == nil, case .atTheBound = read.end else {
       continue
     }
-    let at = tries.firstIndex { $0.range.isTheSame(as: read.range) } ?? tries.endIndex
-    if at == tries.endIndex { tries.append((read.range, [], [])) }
-    tries[at].lines.insert(line)
-    if !tries[at].reviewers.contains(read.reviewer) { tries[at].reviewers.append(read.reviewer) }
+    let at = tried.firstIndex { $0.range.isTheSame(as: read.range) } ?? tried.endIndex
+    if at == tried.endIndex { tried.append((read.range, [])) }
+    if !tried[at].reviewers.contains(read.reviewer) { tried[at].reviewers.append(read.reviewer) }
   }
-  return tries.filter { $0.lines.count >= triesAtTheBound }.map {
-    RangePassedOver(range: $0.range, reviewers: $0.reviewers)
-  }
+  return try tried.filter {
+    try ends(atTheBoundOf: $0.range, in: lines).count >= triesAtTheBound && !canBeCut($0.range)
+  }.map { RangePassedOver(range: $0.range, reviewers: $0.reviewers) }
 }
 
 /// A range that nobody is to read again, as its lines give it, each once: one that a reviewer finished, one whose every part
-/// one reviewer finished, or one that is given to nobody any more (`rangesPassedOver`). Any other failed range is none, nor is
+/// one reviewer finished, or one of `passedOver`, which are given to nobody any more (`rangesPassedOver`). Any other failed range is none, nor is
 /// one whose reviewer's quota was spent, so its commits are in the next range. Whether it counts is told by the commits it
 /// begins after (`CountedCommits`).
-func rangesFinished(lines: [String]) -> [NamedRange] {
+func rangesFinished(lines: [String], passedOver: [RangePassedOver]) -> [NamedRange] {
   let read = lines.compactMap { RangeLine($0) }
-  let passedOver = rangesPassedOver(lines: lines).map(\.range)
   var finished: [NamedRange] = []
   for line in read {
     let isFinished =
@@ -156,7 +169,7 @@ func rangesFinished(lines: [String]) -> [NamedRange] {
             return other.part?.index
           }
         ).count == part.of
-      case (.atTheBound, _): passedOver.contains(where: line.range.isTheSame)
+      case (.atTheBound, _): passedOver.contains { line.range.isTheSame(as: $0.range) }
       case (.start, _), (.failed, _), (.quotaSpent, _): false
       }
     if isFinished, !finished.contains(where: line.range.isTheSame) { finished.append(line.range) }
@@ -430,6 +443,8 @@ struct CountedCommits: Equatable {
   /// program noted every branch and a branch rebased or deleted since holds commits the default branch does not, and one
   /// before which commits stand that nobody read.
   let said: [String]
+  /// The ranges that are given to nobody any more, whether they count or not.
+  let passedOver: [RangePassedOver]
 
   /// Of the clone that has `tip` as the last commit of `branch`.
   init(lines: [String], in clone: String, branch: String, tip: String) throws {
@@ -467,7 +482,10 @@ struct CountedCommits: Equatable {
       let tip: String
     }
     var finished: [Finished] = []
-    for range in rangesFinished(lines: lines) {
+    let passedOver = try rangesPassedOver(lines: lines) {
+      try canBeCut($0, of: branch, endingAt: tip, in: clone)
+    }
+    for range in rangesFinished(lines: lines, passedOver: passedOver) {
       guard let last = try lastCommit(range.tip) else { continue }
       let after = try range.excluded.compactMap { try onTheBranch($0).commit }
       finished.append(
@@ -526,7 +544,7 @@ struct CountedCommits: Equatable {
         "the range \(one.range.words) is finished and does not count, as commits before it stand that nobody finished: "
           + "they are in the next range")
     }
-    (self.first, self.all, self.said) = (first, all, said)
+    (self.first, self.all, self.said, self.passedOver) = (first, all, said, passedOver)
   }
 }
 
@@ -557,6 +575,33 @@ func commits(of range: NamedRange, reachedBy tip: String, called name: String, i
   }
   let words = git(["rev-list", range.tip] + range.excluded.map { "^\($0)" })
   return Set(try answer(words, in: clone).split(separator: "\n").map(String.init))
+}
+
+/// Whether a range that begins where `range` does can end before it, as `WhereRangesBegin.next` cuts them: its last commit's
+/// own line (its first parents) holds another commit after those it begins after. One of a single commit cannot, nor one whose
+/// first commit of that line merges all the others. Taken for one that can is a range that the clone does not hold whole on
+/// `branch`, whose last commit is `tip`: nothing says of it that it could not have been smaller.
+func canBeCut(_ range: NamedRange, of branch: String, endingAt tip: String, in clone: String) throws
+  -> Bool
+{
+  guard try commits(of: range, reachedBy: tip, called: branch, in: clone) != nil else {
+    return true
+  }
+  let line = try answer(
+    git(
+      ["rev-list", "--first-parent", "--max-count=2", range.tip] + range.excluded.map { "^\($0)" }),
+    in: clone)
+  return line.split(separator: "\n").count > 1
+}
+
+/// What becomes of the commits of a range whose review came to its bound now.
+enum WhatFollowsTheBound: Equatable {
+  /// The reviewer that came to it has smaller ranges of them (`WhereRangesBegin.mostCommits`).
+  case smallerRanges
+  /// The same range is given to a reviewer once more, as it cannot be cut smaller.
+  case theSameRange
+  /// Nobody is given the range any more (`rangesPassedOver`).
+  case nobody
 }
 
 /// Where the next range of a clone begins, whoever reviews it, and how far it can go.
@@ -634,7 +679,7 @@ struct WhereRangesBegin {
       lines.compactMap { RangeLine($0) }.compactMap { line in
         if case .points = line.end, line.part == nil { line.tip } else { nil }
       })
-    return rangesPassedOver(lines: lines).filter {
+    return counted.passedOver.filter {
       excluded.contains($0.range.tip) && !finished.contains($0.range.tip)
     }
   }
@@ -667,8 +712,28 @@ struct WhereRangesBegin {
       failedOnTip: failedAt, behind: CommitsBehind(commits: all, since: firstCommitted))
   }
 
+  /// What follows where `range` comes to its bound now, by the lines that stand before that.
+  func whatFollowsTheBound(of range: NamedRange) throws -> WhatFollowsTheBound {
+    if try canBeCut(range, of: branch, endingAt: last, in: clone) { return .smallerRanges }
+    return ends(atTheBoundOf: range, in: lines).count + 1 >= triesAtTheBound
+      ? .nobody : .theSameRange
+  }
+
   /// `rangeNamed`.
   func named(_ named: NamedRange, for reviewer: String) throws -> RangeNamed {
+    let found = try stillWaiting(named, for: reviewer)
+    guard case .toBeMade(let range) = found else { return found }
+    let (most, why) = try mostCommits(for: reviewer, atMost: .max)
+    if let why, range.commits.count > most,
+      try canBeCut(range.named, of: branch, endingAt: last, in: clone)
+    {
+      return .noLonger(why: "it holds \(range.commits.count) commits, and \(why)")
+    }
+    return found
+  }
+
+  /// `rangeNamed`, whatever number of commits a range of the reviewer is to hold now.
+  func stillWaiting(_ named: NamedRange, for reviewer: String) throws -> RangeNamed {
     let short = named.tip.prefix(12)
     let asked = "whether \(short), the last commit of the range, is a commit"
     guard let tip = try commitNamed(named.tip, whichTells: asked, in: clone),
@@ -736,20 +801,22 @@ struct WhereRangesBegin {
 
 /// The range `named` of `clone`, by the notes fetched into `reviewNotesFetched`, where it is still to be reviewed: the ranges
 /// begin after exactly those commits, by the lines of every reviewer, and the default branch, which may have moved on past it,
-/// holds its last commit, which nobody has reviewed. Else why it is to be made no longer. How many commits it holds is not
-/// asked: it was cut by the machine that names it.
+/// holds its last commit, which nobody has reviewed. Else why it is to be made no longer. Nor is it where it holds more
+/// commits than a range of `reviewer` does since that one came to its bound (`WhereRangesBegin.mostCommits`) and can be cut:
+/// the smaller one is due in its place. How many commits it holds is not asked else: it was cut by the machine that names it.
 func rangeNamed(_ named: NamedRange, in clone: String, by reviewer: String) throws -> RangeNamed {
   try WhereRangesBegin(in: clone).named(named, for: reviewer)
 }
 
 /// Why nothing that came of a review of the range `named` is to be written any more, by the notes fetched into
 /// `reviewNotesFetched`: another machine noted that review, whichever reviewer it had make it, a failed one too, since
-/// `before` were all the lines, or it is to be made no longer (`rangeNamed`). nil where it still is.
+/// `before` were all the lines, or its commits wait no longer after those it begins after. nil where they do. How many the
+/// reviewer's ranges are to hold by now is not asked, as the review is made.
 func whyNoLongerWritten(
   _ named: NamedRange, in clone: String, by reviewer: String, since before: Set<String>
 ) throws -> String? {
   let begin = try WhereRangesBegin(in: clone)
-  if case .noLonger(let why) = try begin.named(named, for: reviewer) { return why }
+  if case .noLonger(let why) = try begin.stillWaiting(named, for: reviewer) { return why }
   let new = begin.lines.first { line in
     guard !before.contains(line), let read = RangeLine(line) else { return false }
     return read.range.isTheSame(as: named)

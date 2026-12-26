@@ -36,9 +36,9 @@ private func newLines() throws -> [String] {
   }
   let range = "fake a-model range \(commit)..\(commit) 0"
   #expect(
-    rangesFinished(lines: try newLines() + [range])
+    rangesFinished(lines: try newLines() + [range], passedOver: [])
       == [NamedRange(excluded: [commit], tip: commit)])
-  #expect(rangesFinished(lines: try newLines()) == [])
+  #expect(rangesFinished(lines: try newLines(), passedOver: []) == [])
 }
 
 @Test func aPartsLineIsReadBackAsItWasWritten() throws {

@@ -113,7 +113,11 @@ private let range = ReviewRange(
   commits: ["3ed36bb0bf64470f4d70035c627361ee76b38ff2"], due: Date(timeIntervalSince1970: 0),
   failedOnTip: [:],
   behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
-private func aReview(ofCommits commits: [String], isTheLastTry: Bool = false) -> RangeReviewed {
+private func aReview(
+  ofCommits commits: [String], followsTheBound: WhatFollowsTheBound = .theSameRange
+)
+  -> RangeReviewed
+{
   RangeReviewed(
     repository: "tool", range: range,
     reviewer: Reviewer(
@@ -123,7 +127,7 @@ private func aReview(ofCommits commits: [String], isTheLastTry: Bool = false) ->
       tell: ["t", "{repository}", "{message}"], atOnce: 1),
     form: .history, commits: commits, machine: "a-machine",
     answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
-    raised: "2026-12-22T07:00:00+0800", isTheLastTry: isTheLastTry)
+    raised: "2026-12-22T07:00:00+0800", followsTheBound: followsTheBound)
 }
 private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 
@@ -179,10 +183,20 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
     point.file.contains("Left out of the answer: found/2.md begins with no title line # <title>."))
   #expect(
     first[2].file.contains("`\(ids[0])`, `\(ids[1])`. Left out of what it had"), "\(first[2])")
-  #expect(first[2].file.contains("each range of fake holds 1 at the most"), "\(first[2])")
+  for told in [
+    "none that begins where it does is smaller: fake is given it once more, a day after 2026-12-22T07:00:00+0800",
+    "It holds, newest first:\n\n- 3ed36bb0bf64 Add a thing\n",
+  ] {
+    #expect(first[2].file.contains(told), "\(first[2].file)")
+  }
+  let cut = try findingsOfARange(
+    aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], followsTheBound: .smallerRanges), end: end,
+    why: "", given: given, standing: [])
+  #expect(cut[2].file.contains("each range of fake holds 1 at the most"), "\(cut[2])")
+  #expect(!cut[2].file.contains("given to nobody"), "\(cut[2].file)")
 
   let second = try findingsOfARange(
-    aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], isTheLastTry: true), end: end, why: "",
+    aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], followsTheBound: .nobody), end: end, why: "",
     given: given, standing: first)
   #expect(second.map(\.id) == [ids[2], ids[3], failed])
   #expect(second[2]["failures"] == "2")

@@ -265,10 +265,12 @@ below).
   that reviewer holds no more than half of its commits, one at the least, by the smallest such range where several stand
   (`mostCommits` in Sources/OneGate/RangeReview.swift), each look says so and why, and the first of them is due at once. It
   is that one's slowness, so another has the range by its own number. Its prompt names the
-  titles of the points kept, not to be raised again. A range that cannot be smaller, as one commit that merges many, is made
-  again a day later, as after any failure. The same range that came to its bound `triesAtTheBound` times, whoever had it, is
+  titles of the points kept, not to be raised again. A range that cannot be smaller, as one commit, or one that merges many, is
+  made again a day later, as after any failure. Such a range alone (`canBeCut` there), once it came to its bound
+  `triesAtTheBound` times, whoever had it, is
   given to nobody any more: the next range begins after it, and it stays unreviewed, which its failed finding says with its
-  commits, for whoever handles the finding to read; no later review closes that one. A line of an end at the bound whose
+  commits, for whoever handles the finding to read; no later review closes that one. One of more commits is never passed
+  over, however often it came to the bound with two reviewers or on two machines. A line of an end at the bound whose
   commits the branch does not hold any more counts for nothing.
   The paths
   that `"not-reviewed"` of `one-gate.json` names where the range begins and at its end alike, as the commits have it, stay
@@ -1866,14 +1868,15 @@ its place, and judges no time: whoever names a review has seen that it is due.
 - A range is still to be made while the next range of the repository begins after exactly the commits before the `..`, by
   the notes of every reviewer, and origin's default branch holds the last commit, which nobody has reviewed. That the branch moved on past it
   changes nothing. It is made as it is named, whatever `range-commits` the file of the machine that makes it gives: the
-  machine that looks for what is due cut it, and that one's number is the one that counts. One that comes to its bound ends
+  machine that looks for what is due cut it, and that one's number is the one that counts. One of more commits than a range
+  of that reviewer holds since it came to its bound is to be made no longer, unless it cannot be cut. One that comes to its bound ends
   as any failed one does, with 81, and the line on origin says which it was: by that the machine that looks finds a smaller
   range due, and names it next.
 - A plan is, while no finished review of it by anybody stands on the commit, nor a line of the reviewer for a plan, and a
   branch of origin holds the commit.
 - A part of a path that is read whole is, while nobody has finished it, one that waits until someone asks too.
 
-The notes are fetched again just before anything of the review is written, and again before a push that another one came
+The notes are fetched again just before anything of the review is written, as of a range that any other command makes, and again before a push that another one came
 before. Where another machine noted a review of the same
 by then, by whichever reviewer and one that failed too, but of a plan another reviewer's failure, nothing is written, noted
 or told, and it ends as one that was no longer to be made. One review of the ranges and parts of a repository is made at a time on a machine, whoever

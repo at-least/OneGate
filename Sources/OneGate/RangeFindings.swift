@@ -214,8 +214,8 @@ struct RangeReviewed {
   let machine: String
   let answer: String
   let raised: String
-  /// Whether nobody is given the range any more once it came to its bound now (`rangesPassedOver`).
-  let isTheLastTry: Bool
+  /// What becomes of the range's commits where it came to its bound now.
+  let followsTheBound: WhatFollowsTheBound
 
   var given: String {
     switch form {
@@ -437,28 +437,41 @@ func rangeAtTheBoundFinding(
     : "the points that the reviewer had written by then, \(kept.map { "`\($0)`" }.joined(separator: ", "))"
   let left = leftOut.map { " Left out of what it had written: \($0)." }.joined()
   let (follows, handling): (String, String)
-  if review.isTheLastTry {
+  let closing =
+    "it is closed as reviewed once a range holding \(tip) is reviewed, or by \(closingCommands(id))."
+  let newestFirst = review.commits.map { "- \($0)" }.joined(separator: "\n")
+  switch review.followsTheBound {
+  case .nobody:
     follows = """
       this range was given to a reviewer \(triesAtTheBound) times and read whole neither time. It is not given to one \
       again: the ranges begin after \(tip). The range is not reviewed, and no later review closes this finding. It holds \
       \(commits), newest first, for whoever handles the finding to read:
 
-      \(review.commits.map { "- \($0)" }.joined(separator: "\n"))
+      \(newestFirst)
       """
     handling =
       "- Read those commits, as nobody else does, and mend what is wrong in them. Then close it, by "
       + "\(closingCommands(id))."
-  } else {
-    let half = max(1, count / 2)
+  case .theSameRange:
     follows = """
-      the range, \(commits), is not counted as reviewed. Until \(tip) is reviewed, each range of \(name) holds \(half) at the \
-      most, and the next is due at once. Where that is this same range, as its first commit cannot be parted from what it \
-      merges, \(name) is given it once more, a day after \(review.raised). Another reviewer may have the range before that. It \
-      is given to nobody any more once it came to its bound \(triesAtTheBound) times, whoever had it.
+      the range, \(commits), is not counted as reviewed, and none that begins where it does is smaller: \(name) is given it \
+      once more, a day after \(review.raised). Another reviewer may have it before that, with what came on top of it. Once it \
+      came to its bound \(triesAtTheBound) times, whoever had it, it is given to nobody any more, and the ranges begin after \
+      \(tip). It holds, newest first:
+
+      \(newestFirst)
       """
     handling =
-      "- Nothing here is to mend: it is closed as reviewed once a range holding \(tip) is reviewed, or by "
-      + "\(closingCommands(id))."
+      "- Nothing here is to mend while the range is given to a reviewer: \(closing) Where one-gate review says that it is "
+      + "given to nobody any more, read those commits, as nobody else does, mend what is wrong in them, and close it by the "
+      + "same commands."
+  case .smallerRanges:
+    follows = """
+      the range, \(commits), is not counted as reviewed. Until \(tip) is reviewed, each range of \(name) holds \
+      \(max(1, count / 2)) at the most, or its first commit alone with what that merges, and the next is due at once. Another \
+      reviewer may have the same range before that, by its own number of commits.
+      """
+    handling = "- Nothing here is to mend: \(closing)"
   }
   let file = """
     ---
