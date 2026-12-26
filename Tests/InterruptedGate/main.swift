@@ -464,10 +464,11 @@ if place == "deletes-simulator" {
   exit(left == nil ? 0 : 1)
 }
 if place == "asks-why-simctl-hangs" {
-  // as of a simctl of the work's that hung, and then as of one of the cleanup's
+  // as of a simctl of the work's that hung, and then as of two of the cleanup's
   reportSignalsByTheGate()
   print("the work's: \(whySimctlHangs(atASignal: .endsAsWork, say: say))")
   print("the cleanup's: \(whySimctlHangs(atASignal: .runsAsCleanup, say: say))")
+  print("the next of the cleanup's: \(whySimctlHangs(atASignal: .runsAsCleanup, say: say))")
   exit(interruptedStatus ?? 0)
 }
 #if os(Linux)

@@ -35,10 +35,27 @@ package func answerWhereItPasses(
     return try answer(words, in: folder, environment: environment)
   } catch let refused as Refused {
     try refuseIfInterrupted()
-    guard case .exited? = refused.end else { throw refused }
+    guard refused.isOfTheProgramItself else { throw refused }
     try told(refused)
     return nil
   }
+}
+
+extension Refused {
+  /// Whether it is the program's own no: it ended by itself, for which the call is refused, with another status than 0. Of a
+  /// start that is refused though its program ran, the end may be exit status 0: that program refused nothing, and what
+  /// it answered is lost.
+  package var isOfTheProgramItself: Bool {
+    if case .exited(let status)? = end { status != 0 } else { false }
+  }
+}
+
+/// How the program had ended whose answer `error` keeps from its caller, whether that end is why or not, as where the program printed more
+/// than is read. Nil where it is not known, as after a signal.
+func howTheProgramEnded(whichGaveNoAnswerFor error: any Error) -> End? {
+  if let tooMuch = error as? WroteTooMuch { return tooMuch.end }
+  guard let refused = error as? Refused else { return nil }
+  return refused.end ?? refused.endThatIsNotTheCause
 }
 
 /// Why OneGate starts no such words, or nil.

@@ -374,7 +374,7 @@ func sayingWhatMends<Made>(
     return try work()
   } catch let refused as Refused {
     try refuseIfInterrupted()
-    guard case .exited? = refused.end else { throw refused }
+    guard refused.isOfTheProgramItself else { throw refused }
     throw Refused(
       "\(what) is not known, as \(refused)\n\(try mendOfWhatIsLacking(in: clone))", end: refused.end
     )

@@ -113,7 +113,7 @@ private let standInForPs = """
   """
 
 /// A log that prints the file `macos-log`. A file `log-signals` has it signal the gate first, once: the work's is ended by
-/// that and prints nothing, and the cleanup's goes on a second later.
+/// that and prints nothing, and the cleanup's goes on a second later. A file `log-is-too-long` has it print a byte more than is read.
 private let standInForLog = """
   #!/bin/sh
   state=${0%/*}
@@ -122,6 +122,8 @@ private let standInForLog = """
     rm "$state/log-signals"
     kill -TERM $PPID
     sleep 1
+  elif [ -e "$state/log-is-too-long" ]; then
+    exec head -c 67108865 /dev/zero
   fi
   cat "$state/macos-log"
   """
@@ -712,6 +714,22 @@ func nothingIsMadeOrBootedAfterASignal(at: String) throws {
   let cleanups = try #require(lines.first { $0.hasPrefix("the cleanup's: ") }, "\(ran.text)")
   #expect(
     cleanups.contains("whether com.example.runner may have kTCCServiceCamera, "), "\(cleanups)")
+  #expect(ran.log.split(separator: "\n").count { $0.hasPrefix("log show ") } == 2, "\(ran.log)")
+}
+
+/// The log of which more is printed than is read, by a program that ended by itself, would be so again: the next that hangs in
+/// the cleanup is told what the one before was, and the log is not read for it.
+@Test func aCleanupsReadingOfALogThatIsTooLongIsDoneOnceThoughASignalCame() throws {
+  let ran = try onTheStandIn([], place: "asks-why-simctl-hangs") {
+    try write(["log-signals": "", "log-is-too-long": ""], in: $0)
+  }
+  let lines = ran.text.split(separator: "\n")
+  for whose in ["the cleanup's: ", "the next of the cleanup's: "] {
+    let told = try #require(lines.first { $0.hasPrefix(whose) }, "\(ran.text)")
+    #expect(
+      told.contains("is not known, as its log was not read: it ended with exit status 0"),
+      "\(told)")
+  }
   #expect(ran.log.split(separator: "\n").count { $0.hasPrefix("log show ") } == 2, "\(ran.log)")
 }
 

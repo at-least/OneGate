@@ -9,7 +9,7 @@ package struct Repository {
       root = try answer(git(["rev-parse", "--show-toplevel"]), in: folder)
     } catch let error as Refused {
       // git ran and said no; one that cannot start, or ran past its bound, says why itself
-      guard case .exited? = error.end else { throw error }
+      guard error.isOfTheProgramItself else { throw error }
       throw Refused(
         "no git repository holds \(folder): run the gate in the repository's checkout (git rev-parse: \(error))"
       )
