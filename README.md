@@ -678,15 +678,19 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     type given by another name, a flag set in the `catch`, and `XCTAssertThrowsError` with no closure.
   - `skip-says-why`, which is coming, as `one-owner` is (below): a test that is left out, or may be, and no words that
     say why, so that a run tells of it with "no reason was given" and nobody sees what no run held. Found are, in a file
-    that imports Testing or XCTest: `.enabled(if:)` and `.disabled(if:)` with no comment; `.disabled()`, and `.enabled {
-    … }` and `.disabled { … }` whose closure answers, with none, among the arguments of a `@Test` or a `@Suite`;
-    `Test.cancel()`; and `XCTSkip()`, `XCTSkipIf(…)` and `XCTSkipUnless(…)` with no message. An empty text is none. In
-    Kotlin, JUnit's and kotlin.test's `@Ignore` and Jupiter's `@Disabled`, each by its import, with no words; and in a
-    file that names `node:test`, `skip: true`, `skip: !hasPostgres` and `t.skip()`. The finding writes the call with a
-    place for the reason, which says why the test is left out and which run runs it, as `startsAStrace` in
-    Tests/Fixtures/Traced.swift does. Not seen: a comment given by a name that holds nothing, `.enabled(if:)` in a trait
-    of one's own whose file imports neither, a `skip:` given by a name (`skip: isAway`), as that may hold the reason,
-    node's `test.skip("…")`, whose text is the test's name, and JUnit's `assumeTrue(…)`.
+    that imports Testing or XCTest: `.enabled(if:)` and `.disabled(if:)` with no comment; `.disabled()`, and
+    `.enabled { … }` and `.disabled { … }` whose closure answers, with none, among the arguments of a `@Test` or a
+    `@Suite`; `Test.cancel()`; and `XCTSkip()`, `XCTSkipIf(…)` and `XCTSkipUnless(…)` with no message. An empty text is
+    none. In Kotlin, JUnit's and kotlin.test's `@Ignore` and Jupiter's `@Disabled`, each by its import, with no words;
+    and in a file that names `node:test`, `skip: true`, `skip: !hasPostgres` and `t.skip()`; an empty text is none there
+    too (`t.skip('')`, `skip: ' '`), but `skip: ''` leaves nothing out, as node takes it for no. What a string, a
+    template and a regular expression of JavaScript hold is no code, but what stands in the `${…}` of a template is: a
+    skip there is found. The finding writes the call with a place for the reason, which says why the test is left out
+    and which run runs it, as `startsAStrace` in Tests/Fixtures/Traced.swift does. Not seen: a comment given by a name
+    that holds nothing, `.enabled(if:)` in a trait of one's own whose file imports neither, a `skip:` given by a name
+    (`skip: isAway`), as that may hold the reason, node's `test.skip("…")`, whose text is the test's name, JUnit's
+    `assumeTrue(…)`, and in JavaScript what stands after an apostrophe, a backtick or a `//` in the text of a JSX tag,
+    or after one in a regular expression that begins a statement behind a `)` or a `}`.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
     release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
@@ -820,11 +824,14 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       return answers.withLock { $0 }
       ```
 
-      The group is a `let` of the function's body that makes it (`= DispatchGroup()`), and is named for nothing else than
-      these three calls. An `enter()` stands before each `Thread`, in the same block. `leave()` is the last thing the
-      thread does: the last statement of its closure, which has no `defer` then, or alone in a `defer` that is its first.
-      `wait()` has no limit, as after `wait(timeout:)` the function goes on while threads run, and is a statement of the
-      function's body itself, in no branch, with no `return`, `throw` or `try` between the first thread and it.
+      The group is a `let` of the function's body that makes it (`= DispatchGroup()`), and is named for nothing else
+      than these three calls. An `enter()` stands before each `Thread` that it holds, in the same block; that thread is
+      made in no `defer` of the function's, which may run after the `wait()`, and in no condition of a loop (`while`,
+      `repeat`, a `for`'s `where`), which makes one each time it is asked. A thread that the group does not hold may
+      stand anywhere, and may not use the lock. `leave()` is the last thing the thread does: the last statement of its
+      closure, which has no `defer` then, or alone in a `defer` that is its first. `wait()` has no limit, as after
+      `wait(timeout:)` the function goes on while threads run, and is a statement of the function's body itself, in no
+      branch, with no `return`, `throw` or `try` between the first thread and it.
 
     The `let` makes the lock itself (`= Mutex(0)`), and takes none that a call or another name gives it. No closure but
     those threads' names the lock, and no function or getter within it or beside it; and each use of the name, there and

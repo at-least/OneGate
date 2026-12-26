@@ -27,7 +27,7 @@ struct TracedEnd: Codable {
   }
 
   static func read(beside steps: String) throws -> TracedEnd? {
-    guard let data = FileManager.default.contents(atPath: file(beside: steps)) else { return nil }
+    guard let data = try bytesIfThere(ofFile: file(beside: steps)) else { return nil }
     return try JSONDecoder().decode(TracedEnd.self, from: data)
   }
 }
@@ -221,10 +221,8 @@ final class BuiltOf: ~Sendable {
     var paths: Set<String> = []
     var seen: Set<String> = []
     try follow(target, in: folder, paths: &paths, seen: &seen)
-    let inside = paths.compactMap { path in
-      path.hasPrefix("\(root)/") ? String(path.dropFirst(root.count + 1)) : nil
-    }
-    let found = files.filter { file in inside.contains { isInside(file, folder: $0) } }
+    // a target's folder may be its package's own, and that the repository's
+    let found = files.filter { file in paths.contains { isInside("\(root)/\(file)", folder: $0) } }
     answers[key] = found
     return found
   }
@@ -243,7 +241,7 @@ final class BuiltOf: ~Sendable {
     guard let target = package.targets.first(where: { $0.name == target || $0.c99name == target })
     else { return }
     paths.insert("\(package.path)/Package.swift")
-    paths.insert("\(package.path)/\(target.path)")
+    paths.insert("/\(pathAsGitListsIt(package.path, target.path))")
     for name in target.targetDependencies ?? [] {
       try follow(name, in: folder, paths: &paths, seen: &seen)
     }

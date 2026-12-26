@@ -16,10 +16,16 @@ private let shellcheckLeftOut = ["SC2016", "SC2029", "SC2329"]
 /// Two spaces, the cases of a `case` in by one more. Given as flags, so shfmt reads no `.editorconfig`.
 private let shfmtStyle = ["--indent=2", "--case-indent"]
 
-func shellWrittenByHand(repository: String, frozen: Set<String>) throws -> [String] {
+func shellWrittenByHand(
+  repository: String, frozen: Set<String>,
+  whereNotRead: (NotRead) throws -> Void = { throw $0 }
+) throws -> [String] {
   // Gradle writes gradlew and says so past its first line
-  try scripts(endingIn: [".sh", ".bash"], runBy: shells, repository: repository, frozen: frozen)
-    .filter { ($0 as NSString).lastPathComponent != "gradlew" }
+  try scripts(
+    endingIn: [".sh", ".bash"], runBy: shells, repository: repository, frozen: frozen,
+    whereNotRead: whereNotRead
+  )
+  .filter { ($0 as NSString).lastPathComponent != "gradlew" }
 }
 
 /// What a first line may name for a file to be read as shell; shellcheck reads all but zsh, which is refused.
@@ -194,15 +200,23 @@ func layOutShell(_ files: [String], repository: String) throws {
   }
 }
 
-/// The files written by hand that end in a suffix given, in capitals too, or whose first line names a program given.
+/// The files written by hand that end in a suffix given, in capitals too, or whose first line names a program given. One
+/// whose first line is not read may be such a script: it is in no list, and refused, unless `whereNotRead` takes it to tell
+/// it once the others are looked at.
 func scripts(
-  endingIn suffixes: [String], runBy programs: [String], repository: String, frozen: Set<String>
+  endingIn suffixes: [String], runBy programs: [String], repository: String, frozen: Set<String>,
+  whereNotRead: (NotRead) throws -> Void
 ) throws
   -> [String]
 {
   try filesWrittenByHand(endingIn: [""], repository: repository, frozen: frozen).filter { file in
     if suffixes.contains(where: file.lowercased().hasSuffix) { return true }
-    guard let first = firstLines(ofFile: "\(repository)/\(file)").first,
+    let lines: [Substring]
+    do throws(NotRead) { lines = try firstLines(ofFile: "\(repository)/\(file)") } catch {
+      try whereNotRead(error)
+      return false
+    }
+    guard let first = lines.first,
       let program = program(runningAFileThatStarts: first)
     else { return false }
     return programs.contains(program)

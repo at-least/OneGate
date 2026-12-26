@@ -84,8 +84,12 @@ func whatSaysWhyOrIsNoStopOfAReleaseBuildStands(line: String) {
 }
 
 /// Nor is it a crash of a test.
-@Test func aFunctionOfTheRepositorysOwnNamedAsAStopIsNoCrashInATest() {
-  let source = "import Testing\nprecondition(that: a, \"x\")\nfatalError(code: 3)\n"
+@Test(arguments: [
+  "precondition(that: a, \"x\")", "fatalError(code: 3)", "precondition(true) {}",
+  "precondition(a, \"x\") { b }", "fatalError { b }",
+])
+func aFunctionOfTheRepositorysOwnNamedAsAStopIsNoCrashInATest(line: String) {
+  let source = "import Testing\n\(line)\n"
   #expect(swiftFindings(in: source, of: "Tests/ATests/A.swift", builtOnMacOS: true) == [])
 }
 
