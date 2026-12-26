@@ -647,8 +647,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     its user reads `Fatal error: Error raised at top level` and a stack around what the error says, which is a refusal
     with its fix. The mend prints the error to the errors and ends with 1. The finding writes it: for a `main()` that
     throws, a second one that catches; for an expression, a function to copy once, as its value is still needed after
-    a `do`. What stands in a `do` with a `catch`, in a function, a type or a closure is passed over, and so is an
-    `async let`, whose error is thrown where it is awaited. Not seen: an error that no `catch` of its `do` takes
+    a `do`. What stands in a `do` with a `catch`, in a function, a type or a closure is passed over, and so are a `try`
+    that a `try?` or a `try!` takes (`try? f(try g())`), the first of which gives nil for its error and the second a
+    crash that says other words, and an `async let`, whose error is thrown where it is awaited. Not seen: an error that no `catch` of its `do` takes
     (`catch let error as KiteError`), as the syntax does not tell which errors there are; a `main()` that throws in
     another file than the `@main`; and a script of another name with no `#!` whose top level is declarations alone.
   - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside

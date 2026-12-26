@@ -19,6 +19,9 @@ private func lines(_ found: [String]) -> [String] {
   "guard let a = try f() else { exit(1) }", "for try await a in b { g() }",
   "#if os(Linux)\ntry f()\n#endif",
   "do { g() } catch { try f() }", "switch try f() { default: break }",
+  // a try? takes what stands to its right, but no argument beside it and no other value of a ? :
+  "let a = b ? (try? f()) : (try g())", "let a = b ? try? f() : (try g())",
+  "h(try f(), try? g())", "let a = (try f()) + ((try? g()) ?? 0)",
 ])
 func whatThrowsAtTheTopLevelIsFound(statement: String) {
   let one = statement.contains("#if") ? "\(statement)\n" : "// a comment\n\(statement)\n"
@@ -36,6 +39,12 @@ func whatThrowsAtTheTopLevelIsFound(statement: String) {
   "var a: Int { get throws { try f() } }", "async let a = try f()",
   "do { throw Kite.torn } catch {}",
   "let text = \"try f()\"",
+  // a try? gives nil for what a try in it throws, and a try! ends the program by words of its own
+  "let a = try? f(try g())", "let a = try! f(try g())", "a = try? f([try g()])",
+  "let a = try? f() + (try g())", "a = try? f() + h(try g())", "let a = try? b ? f() : (try g())",
+  "let a = unsafe try? f() + (try g())", "if let a = try? f(try g()) { h(a) }",
+  // what a closure in it throws is its caller's
+  "let a = try? later { try g() }", "let a = try? later(f(), { try g() })",
 ])
 func whatIsCaughtOrThrownElsewhereIsPassedOver(statement: String) {
   #expect(found(in: "\(statement)\n") == [])
