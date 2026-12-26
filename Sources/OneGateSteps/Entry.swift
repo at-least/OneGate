@@ -46,8 +46,8 @@ private func errorOfWriting(_ bytes: [UInt8], to descriptor: Int32) -> Int32? {
     }
     let error = errno
     if error == EAGAIN {
-      var room = pollfd(fd: descriptor, events: Int16(POLLOUT), revents: 0)
-      unsafe poll(&room, 1, -1)
+      // with no limit, as a reader may take its time; one that is gone ends the wait, and the next write tells it
+      if case .refused(let error) = wait(for: .room, at: descriptor) { return error }
     } else if error != EINTR {
       return error
     }

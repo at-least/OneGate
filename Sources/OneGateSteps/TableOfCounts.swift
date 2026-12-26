@@ -70,13 +70,14 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "6ee52eacfb50d1025188d8bc54a4560456e5298e5da2cad477b7fb81313994f8"
+package let hashOfWhatRunsAStep = "0a60a48ac61a640baca1e38712e4795a60c2a1755bac8b30d9d996114e02c8f4"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "6ee52eac: "
+  "0a60a48a: "
+  + "a line that waits for room at an output waits by select and not by poll, which on macOS tells nothing of the end of a pipe with a name: a run whose reader was gone waited there without end, and goes on as one with a pipe of no name does, so no step that passed is run or judged otherwise; "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
   + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
