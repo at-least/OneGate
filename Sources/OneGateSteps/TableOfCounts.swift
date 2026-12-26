@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "1e1ba534f77f52977568486c8b0fdaf3bbf6bd3a6bc8cb2c5ce2bef5d152e416"
+package let hashOfWhatRunsAStep = "0c42f5e4a81171fb6d99c1326bb225a38bc38c0474610832ca7201fae01a0a9c"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "1e1ba534: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
+  "0c42f5e4: a run holds its checkout, and has a temporary folder of its own, on macOS one of the same name in the "
   + "user's cache folder too, for both of which the count of every step is raised, and there a step that names TMPDIR"
   + " is started without the variable that names the run's folder to the system, as Gradle is, which so has the "
   + "folder it had before; beside the first, whoever waits for a lock is told who holds it, and is given it in the "
@@ -132,6 +132,8 @@ package let whyNoOtherCountIsRaised =
   + "a \"swift-test\" that hung is asked for its stacks once, as before, and is given until each of its test processes has printed them, where it was ended once the first had; a signal ends that wait, and a frame is of the repository where its path begins with the repository's: no run that passed hung, so what is refused is as before; "
   + "a result in macOS's log ends a question on the screen where the same tccd asked it, by which only what is said of a simctl that hangs is told: no step is judged by it; "
   + "the hold of a run's own simulator goes at its end where simctl answered each time it was asked for one, or was never asked, and one that a killed run left stays as before: a hold that stayed made later runs look for a simulator that never was, and refused none; "
-  + "the warnings that a step's tests recorded are told beside its count of tests, read from what it printed as its skipped tests are, and an \"xcodebuild-test\" says that it reads none: "
+  + "the warnings that a step's tests recorded are told beside its count of tests, read from what it printed as its skipped tests are, and of an \"xcodebuild-test\" from its run's record, which is asked again for the tests that recorded several, an answer that does not come being said alone: "
   + "none fails a step; the last line of a run that counts warnings is made whole where it was cut, as that of one with issues was, so a run is passed that was refused, and none is refused that passed; "
-  + "and the description of an issue ends at a warning's line, by which a refusal's words alone change"
+  + "and the description of an issue ends at a warning's line, by which a refusal's words alone change; "
+  + "a line of Swift Testing's is known by its mark of SF Symbols too, and behind the space of no width that xcodebuild sets before some: "
+  + "a refusal shows why a test failed there, and the last line of a run is made whole where it was cut, so a run is passed that was refused, and none is refused that passed"

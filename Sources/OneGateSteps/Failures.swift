@@ -20,10 +20,12 @@ package func failuresKept(ofContainer name: String?) -> String {
 private let failuresKeptDays = 14.0
 
 /// Keeps all a program printed that failed, as its refusal shows a part and a run that passes afterwards shows none, or
-/// whose tests recorded more warnings than are told, in a file of its own that only its owner reads, and answers the line
-/// that names it. One older than `failuresKeptDays` goes as another comes.
+/// whose tests recorded more warnings than are told, or the words of those that a result bundle holds, in a file of its own
+/// that only its owner reads, and answers the line that names it, by the words `what`. One older than `failuresKeptDays`
+/// goes as another comes.
 func kept(
-  _ output: String, of checkout: String = folderOfTheGate, in folder: String = failuresFolder,
+  _ output: String, as what: String = "all it printed", of checkout: String = folderOfTheGate,
+  in folder: String = failuresFolder,
   now: Date = Date()
 ) -> String {
   if output.isEmpty { return "" }
@@ -47,9 +49,9 @@ func kept(
     guard
       files.createFile(
         atPath: path, contents: Data(output.utf8), attributes: [.posixPermissions: 0o600])
-    else { return "all it printed is kept nowhere: \(path) cannot be written" }
-    return "all it printed: \(path)"
+    else { return "\(what) is kept nowhere: \(path) cannot be written" }
+    return "\(what): \(path)"
   } catch {
-    return "all it printed is kept nowhere: \(error)"
+    return "\(what) is kept nowhere: \(error)"
   }
 }

@@ -508,15 +508,18 @@ package func passing(
   }
 }
 
-/// What a line that says why a build or a test run failed holds, Swift's and Go's.
-package let failureMarks = [
-  "✘", "↳", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:", asItHung,
-]
+/// What a line that says why a build or a test run failed holds, Swift's, with the marks of SF Symbols too, and Go's.
+package let failureMarks =
+  [
+    "✘", "\u{100884}", "error:", "Test run with", "--- FAIL", "FAIL\t", "panic:",
+    asItHung,
+  ] + marksOfMoreOfAnIssue.map(String.init)
 
 /// Whether a line holds a mark and tells no failure: Swift Testing's of its version and the platform, and an app's in
 /// the system's log, `2026-12-16 02:11:05.123 App[812:9931] …`, where an error is often a service the simulator lacks.
 private func isOfNoFailure(_ line: Substring) -> Bool {
-  line.hasPrefix("↳ Testing Library Version: ") || line.hasPrefix("↳ Target Platform: ")
+  line.prefixMatch(
+    of: /\u{200B}*[↳\u{100135}]\ +(?:Testing\ Library\ Version|Target\ Platform):\ /) != nil
     || line.prefixMatch(of: /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\S* \S+\[\d+:\w+\]\s/) != nil
 }
 
@@ -524,21 +527,16 @@ private func isOfNoFailure(_ line: Substring) -> Bool {
 /// come first, and the whole output stays in the file `kept` names.
 package let issueLinesKept = 100
 
-/// The lines Swift Testing starts with a mark of its own, which end the description of the issue before them. A
-/// warning's is written with a variation selector after it, and is another Character than the sign alone.
-private let swiftTestingMarks: [Character] = [
-  "✘", "◇", "↳", "✔", "⚠", "⚠\u{FE0E}", "􀢄", "􀟈", "􀄵", "􀁡",
-]
-
 /// The lines after each Swift Testing issue shown, up to its next line or `issueLinesKept` of them: a caught error's
 /// description runs on past a newline, as a program's own words do in it.
 private func descriptions(of issues: [Int], in lines: [Substring]) -> [Int] {
-  issues.filter { lines[$0].contains("✘ Test ") && lines[$0].contains(" recorded an issue") }
-    .flatMap { issue in
-      lines.indices[(issue + 1)...].prefix { at in
-        !swiftTestingMarks.contains(lines[at].drop { $0 == " " }.first ?? " ")
-      }.prefix(issueLinesKept)
-    }
+  issues.filter {
+    lines[$0].contains(" recorded an issue") && lines[$0].contains(/[✘\u{100884}]\ +Test\ /)
+  }
+  .flatMap { issue in
+    lines.indices[(issue + 1)...].prefix { at in !beginsWithAMark(lines[at].drop { $0 == " " }) }
+      .prefix(issueLinesKept)
+  }
 }
 
 /// The lines that hold a mark, the first 60 and the last 20 of them, each issue's description after it, and the last

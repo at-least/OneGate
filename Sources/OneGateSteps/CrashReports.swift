@@ -28,7 +28,7 @@ package struct QuestionsAfterXcodesTests: Sendable {
   let reports: String
   /// The seconds xcresulttool is given to print the run's record.
   let secondsForTheRecord: Int
-  /// The seconds each program is given that is asked of a crash.
+  /// The seconds each program is given that is asked of a crash, or of a test's warnings.
   let secondsForAnAnswer: Int
   /// The seconds a report being written is waited for.
   let secondsForAReport: Int
