@@ -309,31 +309,44 @@ func rootStraceCanTrace(in repository: Repository) throws -> String {
 /// `one-gate reads`: runs every check and step once more under strace and refuses a step, or a check that has
 /// `"reads"`, that opened a file, or ran tests built of one, that its reads do not name, as `one-gate test` would skip
 /// it when that file alone changed. `words` are none or `--give-way`; `program` is the file of this one.
+///
+/// What a run that is not traced has made in the checkout before its first step is made here, outside of the trace
+/// (`prepareTheCheckout`), so this process holds the checkout from before that until the traced gate has ended.
 func refuseReadsThatMissAFile(
-  words: [String], program: String, repository folder: String, say: (Line) -> Void
+  words: [String], program: String, repository folder: String, frozen: Set<String>,
+  say: (Line) -> Void
 ) throws -> Int32 {
   #if os(macOS)
     throw readsRunOnLinux
   #else
     let repository = try Repository(holding: folder)
     let root = try rootStraceCanTrace(in: repository)
-    // before the run, as what a step writes is no file its reads could name
-    let files = try repository.files()
     say(
       .passed(
         "gate: every check and step of the gate that Linux runs is run now, under strace, whatever "
           + "passed; \(try saidOfTheLastRunThatPassed(in: repository))"))
-    // listed before the traced gate links the paths of LABEL one-gate.reads a worktree lacks
-    // (linkReadsTheWorktreeLacks), as a link is a file to git where a folder's pattern (data/) ignores the folder alone
+    try holdTheCheckout(
+      repository.root, givingWay: words.contains("--give-way"), say: { say($0) })
+    try prepareTheCheckout(of: repository, frozen: frozen)
+    // before the run, as what a step writes is no file its reads could name, and before the traced gate links the paths
+    // of LABEL one-gate.reads a worktree lacks (linkReadsTheWorktreeLacks), as a link is a file to git where a folder's
+    // pattern (data/) ignores the folder alone
+    let files = try repository.files()
     return try inFolder { scratch in
       let log = "\(scratch)/opened"
       let noted = "\(scratch)/steps"
       try createIfMissing(noted)
-      let (end, ended) = try endOfTheTraced(
-        try straceKeeping(in: log, theFilesOf: root, scratch: scratch) + [
-          program, "test", "--all",
-          "\(Run.stepsTo)\(noted)",
-        ] + words, in: repository.root, noted: noted, say: say)
+      // the traced gate says there what it does, for one that waits for the checkout and for a signal's lines; strace gives
+      // it the variables, and goes without them itself
+      let place = "\(scratch)/what-the-gate-does"
+      let variables = ["\(holdsTheCheckoutVariable)=\(getpid())", "\(placeVariable)=\(place)"]
+      let (end, ended) = try during("the traced run of the gate", inside: place) {
+        try endOfTheTraced(
+          try straceKeeping(in: log, theFilesOf: root, scratch: scratch)
+            + variables.flatMap { ["-E", $0] }
+            + [program, "test", "--all", "\(Run.stepsTo)\(noted)"] + words, in: repository.root,
+          noted: noted, say: say)
+      }
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }
       // before the steps' file is read, which may end in half a line then
       if let notNoted = ended?.notNoted, !notNoted.isEmpty {
@@ -427,6 +440,19 @@ private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws
 }
 
 #if !os(macOS)
+  /// Makes what the steps of a run that is not traced find in the checkout: the packages of its locks, which that run's look
+  /// at the standard installs. Where that fails no step ran, so nothing is judged.
+  private func prepareTheCheckout(of repository: Repository, frozen: Set<String>) throws {
+    do {
+      try installPackagesOfTheLocks(repository: repository.root, frozen: frozen)
+    } catch {
+      try refuseIfInterrupted()
+      throw NotJudged(
+        description:
+          "one-gate reads ran no step, as the packages its steps may run are not there: \(error)")
+    }
+  }
+
   /// The end of strace, or the traced gate's own once it is written: strace waits for every process, one a step left
   /// running for hours too (Gradle's daemon), and ends it when it is ended itself.
   private func endOfTheTraced(

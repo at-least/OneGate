@@ -313,7 +313,7 @@ private func gateAnswer(
       let look = {
         try refuseReadsThatMissAFile(
           words: rest.filter { $0 != "--note" }, program: try ownProgram(), repository: repository,
-          say: say)
+          frozen: Set(frozen.keys), say: say)
       }
       return rest.contains("--note")
         ? try notingTheLook(in: try Repository(holding: repository), say: say, look) : try look()
