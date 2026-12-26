@@ -46,6 +46,9 @@ package func limitsOfARun(memory: Int?) -> [String] {
   [
     // tests that open many databases at once need more than docker's own
     "--ulimit", "nofile=\(openFilesOfARun):\(openFilesOfARun)",
+    // a child that a test crashes on purpose would leave its core in the checkout where the machine's kernel.core_pattern
+    // names a file, as docker gives a container no limit; the hard one too, which no process of a user's raises
+    "--ulimit", "core=0:0",
     // memory is taken from it before the work of a person or an agent on the machine; under the kernel's highest,
     // 1000, as systemd adds to it for the units it starts, and a step may mark one to go before others
     "--oom-score-adj", "500",

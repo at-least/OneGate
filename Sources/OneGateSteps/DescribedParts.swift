@@ -417,6 +417,12 @@ private final class DescribedRun {
   }
 
   private func test(_ tests: DescribedSwiftTest, _ running: EntryRun) throws {
+    try inFolder { try test(tests, running, eventsIn: "\($0)/events.jsonl") }
+  }
+
+  private func test(_ tests: DescribedSwiftTest, _ running: EntryRun, eventsIn events: String)
+    throws
+  {
     let entry = running.entry
     let root = running.root
     let cores = ProcessInfo.processInfo.activeProcessorCount
@@ -430,7 +436,8 @@ private final class DescribedRun {
           + "list prints")
     }
     let (end, log) = try running.attempt(
-      try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen),
+      try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen)
+        + wordsOfTheEventStream(to: events),
       in: inPackage(root, tests.package), fix: "mend the test that hangs",
       asItHangs: { program, output in
         try endOfHungSwiftTests(program, printingTo: output, root: root)
@@ -441,19 +448,20 @@ private final class DescribedRun {
     for said in warnings.isEmpty ? ["its output holds no warning of its tests"] : warnings {
       steps.say("\(entry.name): \(said)")
     }
-    let counts = Dictionary(grouping: chosen, by: \.target).mapValues(\.count)
+    let read = EventStreamOfARun(file: events, listed: chosen)
+    var (skipped, source): ([SkippedTest], String) = ([], "")
     try running.withFix {
-      try refuseSwiftTestsOtherThan(counts, end: end, output: output, listed: chosen)
+      (skipped, source) = try skippedOfSwiftTestsThatPassed(
+        chosen, end: end, output: output, events: read, step: "\(part.name)/\(entry.name)")
     }
     let atOnce = tests.testsPerCore.map { ", at most \($0 * cores) at once" } ?? ""
-    let skipped = swiftTestsSkipped(output)
     guard skipped.count < chosen.count else {
       throw Refused(
         "\(entry.name) passed no test, \(skipped.count) were skipped: \(namedWithReasons(skipped, noReason: noReasonGiven)): mend what they were "
           + "skipped for")
     }
     steps.say(
-      "\(entry.name): \(chosen.count) tests ran, as swift test list lists them\(saidSkipped(skipped, noReason: noReasonGiven))\(atOnce)"
+      "\(entry.name): \(chosen.count) tests ran, as swift test list lists them\(source)\(saidSkipped(skipped, noReason: noReasonGiven))\(atOnce)"
     )
   }
 

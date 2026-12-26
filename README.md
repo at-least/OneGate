@@ -509,6 +509,14 @@ is `true` is left out where it is not so.
     whole output. A `"run"` whose program prints such warnings, as one that starts `swift test`, tells them too, and
     nothing where there is none; a step that a recorded pass skips tells none again. A `"swift-test"` takes no
     `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
+    `swift test` may lose what the tests' process wrote (Sources/OneGateSteps/EventsOfSwiftTesting.swift says how), so
+    the run writes Swift Testing's event stream too, in the run's temporary folder, where `"under"` is to let it
+    write. Which tests ran, which were skipped and why, and whether one failed is read there. Where that stream is not
+    whole, the tests are counted by what was printed, and the step's line says so. Whether it is whole or not, a run that
+    ended with 0 is refused where the stream holds a failure, or a printed line says that a test of the list failed: one
+    with a display name is known by it where the stream holds that name. An issue that failed a test and was not printed is told from the stream. Where
+    neither has its words, the refusal says which test failed by how many such issues, and the command that runs it
+    alone.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
     none before any test runs; then it runs them and holds the result bundle to the list. A line says how long the
     build, the list and the tests each took, and the wait for a turn. To list them xcodebuild starts the app they run
@@ -1351,6 +1359,9 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   built anew.
 - It has the memory limit of the session that starts it, where one is set on its cgroup, and says so as it begins: a
   container is started by docker, outside that session.
+- No process in it leaves a core file, whatever the machine's `kernel.core_pattern` says: its limit of one is 0
+  (`limitsOfARun` in Sources/OneGateSteps/StartedInAContainer.swift), so a child that a test crashes on purpose puts no
+  new file into the checkout.
 - A signal to the gate, as `--give-way` sends itself, ends the container with it. The gate outside says which step the
   one inside was in; the one inside says its own lines too, but in a container systemd boots, where no signal reaches
   it.

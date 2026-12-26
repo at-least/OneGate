@@ -1,31 +1,44 @@
 import Foundation
 
 extension XcodeTestsRan {
-  /// What failed each test that failed, by the run's record, where `output`, which is what xcodebuild printed, holds it
-  /// less often than the record, and none of a failure the record has no text of: of several tests that failed by one text
-  /// it is not told which was printed, so all are. Of tests that run in worker processes (`parallelizable` YES) it prints
-  /// how each ended and no more. Each is laid out as Swift Testing prints an issue, so that `why` shows as many lines of it
-  /// as of one that was printed.
+  /// By the run's record: of tests that run in worker processes (`parallelizable` YES) xcodebuild prints how each ended and
+  /// no more. None is told of a failure the record has no text of.
   func failuresNotPrinted(in output: String) -> String {
-    let recorded = failed.flatMap { test in
-      (failures[test] ?? []).filter { !$0.hasSuffix(failedWithNoTextOfWhy) }
-        .map { (test: test, text: $0, pieces: pieces(of: $0)) }
-    }
-    var left = TextsNotPrinted(recorded.map(\.pieces))
-    var issue: Set<Substring> = []
-    for line in output.split(whereSeparator: \.isNewline) {
-      if beginsAnother(line) {
-        left.take(issue)
-        issue = []
-      }
-      issue.formUnion(pieces(of: line).intersection(left.piecesOfAll))
-    }
-    left.take(issue)
-    var told: Set<String> = []
-    return recorded.filter { left.holds($0.pieces) }
-      .map { "✘ Test \($0.test) recorded an issue: \($0.text)" }
-      .filter { told.insert($0).inserted }.joined(separator: "\n")
+    OneGateSteps.failuresNotPrinted(
+      failed.flatMap { test in
+        (failures[test] ?? []).filter { !$0.hasSuffix(failedWithNoTextOfWhy) }
+          .map { (test: test, text: $0) }
+      }, in: output)
   }
+}
+
+/// What failed each test that failed, as `recorded` holds it, which the runner of the tests wrote for programs, where
+/// `output`, which is what was printed, holds it less often: of several tests that failed by one text it is not told which
+/// was printed, so all are. Each is laid out as Swift Testing prints an issue, so that `why` shows as many lines of it as of
+/// one that was printed.
+func failuresNotPrinted(_ recorded: [(test: String, text: String)], in output: String) -> String {
+  let recorded = recorded.map { (test: $0.test, text: $0.text, pieces: pieces(of: $0.text)) }
+  var left = TextsNotPrinted(recorded.map(\.pieces))
+  var issue: Set<Substring> = []
+  for line in output.split(whereSeparator: \.isNewline) {
+    if beginsAnother(line) {
+      left.take(issue)
+      issue = []
+    }
+    issue.formUnion(pieces(of: line).intersection(left.piecesOfAll))
+    if let place = placeOfAnIssue(line), left.piecesOfAll.contains(place) { issue.insert(place) }
+  }
+  left.take(issue)
+  var told: Set<String> = []
+  return recorded.filter { left.holds($0.pieces) }
+    .map { "✘ Test \($0.test) recorded an issue: \($0.text)" }
+    .filter { told.insert($0).inserted }.joined(separator: "\n")
+}
+
+/// `A.swift:6:24` of the line an issue begins with, where a record that names the place has it as a piece of its own.
+private func placeOfAnIssue(_ line: Substring) -> Substring? {
+  guard line.contains(" recorded an issue") else { return nil }
+  return line.firstMatch(of: /\ at\ ([^\/:]+\.swift:[0-9]+:[0-9]+):\ /)?.1
 }
 
 /// How often each text that the record holds is still to be found in what was printed, a text known by its pieces.

@@ -26,6 +26,15 @@
       try step(
         "held",
         "grep -q 1 src/a || { mkdir -p ~/locked/inside && chmod 0 ~/locked && exec sleep 900; }"),
+      try step(
+        "crashes",
+        """
+        before=$(ls -A)
+        sh -c 'ulimit -S -c unlimited 2>/dev/null; kill -ABRT $$' || status=$?
+        [ "$status" = 134 ] || { echo "the child ended with $status, and not by SIGABRT"; exit 1; }
+        [ "$(ulimit -H -c)" = 0 ] || { echo "the hard limit of a core is $(ulimit -H -c)"; exit 1; }
+        [ "$(ls -A)" = "$before" ] || { echo "the crash left a file: $(ls -A)"; exit 1; }
+        """),
       // the label gives it, for an emulator
       try step("device", "exec 3<>/dev/kvm"),
     ]
@@ -120,7 +129,7 @@
       let booted = try all()
       #expect(booted.end == .exited(1))
       #expect(booted.text.contains("; it is given this machine's /dev/kvm"), "\(booted.text)")
-      for step in ["home", "own-program", "unit", "kept", "device"] {
+      for step in ["home", "crashes", "own-program", "unit", "kept", "device"] {
         #expect(booted.text.contains("src: \(step) passed"), "\(booted.text)")
       }
       #expect(

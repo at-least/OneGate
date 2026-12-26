@@ -46,8 +46,14 @@ package let countsOfSteps = CountsOfSteps(
         "a test left out for a reason that quotes a recorded warning is counted as skipped, where it was taken for one that "
           + "passed: a run that skipped every test is refused then too; the list of a package's tests, by which a test that no entry "
           + "runs is refused, stands for each \"swift-test\" of the package, where the pass of one build system's list outlasted the "
-          + "entry by another that was taken out of one-gate.json",
-        sha256: "7fd0ea4d")
+          + "entry by another that was taken out of one-gate.json; "
+          + "its run writes Swift Testing's event stream too, by --event-stream-output-path and --event-stream-version 6.3, into the "
+          + "run's temporary folder, so one whose \"under\" lets it write nothing there fails, and one of a Swift before 6.3; "
+          + "a run is judged by that stream where it is whole: each test listed has to have run, by its name, where as many as a "
+          + "target has were enough, and one whose output says that a test of the list failed is refused, whatever its end; "
+          + "a run that ended with 0 is refused for a failure that its event stream or its output tells of where that stream is not "
+          + "whole too, where a last line that passed with as many tests as were to run was enough",
+        sha256: "74f6694e")
     case .xcodebuildTest:
       StepCount(
         7,
@@ -64,13 +70,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "d3f2b123f025c13e63b731d7252557adb292c6bd9040617c02735a2897cf5f14"
+package let hashOfWhatRunsAStep = "a898605e5b00d667feabaa046c51accceac6db604968d0d012fdb80d50e2295f"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "d3f2b123: "
+  "a898605e: "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
   + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
@@ -109,4 +115,9 @@ package let whyNoOtherCountIsRaised =
   + "of the entries that a step left what is not known of them is said, in a line that fails nothing; "
   + "the place of a gate that ended is told as not read where its file cannot be, in a refusal that is thrown all the same; "
   + "the command that a review is given to may be given a file as its standard input, which was always empty: no step is run by that function; "
+  + "a \"swift-test\"'s refusal tells the words of an issue that swift test did not print, by the event stream its count is "
+  + "raised for, or the test that has none: a run is refused by it that is refused already; "
+  + "what an \"xcodebuild-test\"'s refusal tells so is found by the same function, with the same answers; "
+  + "the container of a whole run has a core limit of 0, soft and hard: nothing here reads a core, the machine's own shells have that "
+  + "limit, and a program that crashes ends by the same signal, so no step of these kinds that passed fails by it; "
   + "how deep the removal of a folder goes may be read by the test that holds it, and nothing else changed there"
