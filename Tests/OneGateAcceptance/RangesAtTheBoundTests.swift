@@ -384,6 +384,53 @@ import Testing
     }
   }
 
+  /// A run ended between its two pushes and a commit came on top, so another range is asked for, by name or as the next one:
+  /// the end that stands is noted first, and that range is had by what it says, in halves.
+  @Test(arguments: [true, false])
+  func anEndAtTheBoundThatStandsWithNoNoteIsNotedWhateverRangeIsAskedFor(isNamed: Bool) throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      let commits = try reviewed.pushed(commits: 4, daysAgo: 3)
+      let before = try reviewed.commitOfTheNotes()
+      let first = try reviewed.rangeWithTheBound(by: writesTwoPointsAndWaits)
+      try #require(first.end == .exited(81), "\(first.text)")
+      let line = try reviewed.ranges(on: [commits[3]])
+      try reviewed.setTheNotes(to: before)
+      let onTop = try reviewed.pushed(["kite.txt": "a new kite\n"], "Another kite", daysAgo: 2)
+
+      let next = try reviewed.rangeWithTheBound(
+        isNamed ? "\(start)..\(onTop)" : nil, by: findsNothingNew)
+      #expect(next.end == .exited(isNamed ? 79 : 0), "\(next.text)")
+      #expect(try reviewed.ranges(on: [commits[3]]) == line, "\(next.text)")
+      #expect(
+        try reviewed.ranges(on: [commits[1], onTop])
+          == (isNamed ? [] : ["fake a-model range \(start)..\(commits[1]) 0"]), "\(next.text)")
+      #expect(try reviewed.lines(of: "order").count == (isNamed ? 1 : 2), "\(next.text)")
+    }
+  }
+
+  /// The same of a review that finished: what it read is not read again with the commit that came on top.
+  @Test(arguments: [true, false])
+  func aFinishedReviewThatStandsWithNoNoteIsNotedWhateverRangeIsAskedFor(isNamed: Bool) throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      let commits = try reviewed.pushed(commits: 2, daysAgo: 3)
+      let before = try reviewed.commitOfTheNotes()
+      let first = try reviewed.rangeWithTheBound(
+        by: "printf '# It breaks\\n\\nWhere: kite.txt\\n' >\"$found/1.md\"; echo 'Points raised: 1'"
+      )
+      try #require(first.end == .exited(0), "\(first.text)")
+      try reviewed.setTheNotes(to: before)
+      let onTop = try reviewed.pushed(["kite.txt": "a new kite\n"], "Another kite", daysAgo: 2)
+
+      let next = try reviewed.rangeWithTheBound(
+        isNamed ? "\(start)..\(onTop)" : nil, by: findsNothingNew)
+      #expect(next.end == .exited(isNamed ? 79 : 0), "\(next.text)")
+      #expect(
+        try reviewed.ranges(on: commits + [onTop])
+          == ["fake a-model range \(start)..\(commits[1]) 1"]
+          + (isNamed ? [] : ["fake a-model range \(commits[1])..\(onTop) 0"]), "\(next.text)")
+    }
+  }
+
   /// The second time that a range of one commit comes to its bound is its last: its line has beside it what a finished one has,
   /// as no later range holds the commit, so the path whose entry went there is read. The points of the first stay, and the
   /// failed finding stays open when what came after is reviewed. A run that ended before the second line leaves it to the next.

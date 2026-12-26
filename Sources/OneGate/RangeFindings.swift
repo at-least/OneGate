@@ -311,7 +311,7 @@ func idsOfThePoints(
 }
 
 /// The key of the header of each finding of a review that came to its bound: the minutes that it had.
-private let minutesOfTheBound = "bound-minutes"
+let minutesOfTheBound = "bound-minutes"
 
 /// The titles of the points kept of the reviews that came to their bound and had one of the commits of `range`, among the
 /// repository's findings, `written`, of whichever reviewer: a reviewer raises again what it is not told of. One whose commits the clone does not

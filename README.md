@@ -275,6 +275,9 @@ below).
   commits, for whoever handles the finding to read; no later review closes that one. One of more commits is never passed
   over, however often it came to the bound with two reviewers or on two machines. A line of an end at the bound whose
   commits the branch does not hold any more counts for nothing.
+  A run that ended between its push of the findings and that of the note leaves findings with no line. The next
+  turn of that reviewer notes each such end first, whichever range it is asked for (`noteTheEndsThatStand` in
+  Sources/OneGate/RangeRun.swift), so what was read is not read again with a commit that came on top.
   The paths
   that `"not-reviewed"` of `one-gate.json` names where the range begins and at its end alike, as the commits have it, stay
   in the reviewer's copy, which builds with them, and its prompt says that they are not reviewed, and why. A range whose
