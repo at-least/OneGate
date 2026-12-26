@@ -61,11 +61,11 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "3193f446841428aabe648b3760c3fc48e5d2a681a5e60b7391f4a60bef95ce92"
+package let hashOfWhatRunsAStep = "160dc8006dffcc474efe590ece6474cbdf9647bc7e97a0f275e2a70a541376f8"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "3193f446: the warnings and the skipped tests of a run are told by Swift Testing's own marks, and a run by its count of tests: a "
-  + "\"run\" tells fewer lines as warnings and is judged by none of them, and what a \"swift-test\" could fail by stands with its count"
+  "160dc800: the processes of tests that hang are asked for their stacks one after another, in the time that all had before, and those "
+  + "for which none was left are named: only a run that is refused already is asked for them"
