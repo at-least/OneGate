@@ -70,13 +70,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "edf7fd4fbe7910ed0d0e1022d7301ff62c17b0ddfb68caae72518366bd61ff3c"
+package let hashOfWhatRunsAStep = "1ec1558923c6ce943a404a9592f881eb8de6598ecd32ec8850ea21ed3bbec9e1"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "edf7fd4f: "
+  "1ec15589: "
   + "a line that waits for room at an output waits by select and not by poll, which on macOS tells nothing of the end of a pipe with a name: a run whose reader was gone waited there without end, and goes on as one with a pipe of no name does, so no step that passed is run or judged otherwise; "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
@@ -140,4 +140,5 @@ package let whyNoOtherCountIsRaised =
   + "why the processes of a run that hung could not be named is compared with the cause that its stop gives as a value, and no longer by the words: it is said once for one cause as before; "
   + "a program counts as begun also where its start is refused once it runs: so the making of a simulator that was asked for so is waited for as one with no answer, and no step is judged by it; "
   + "the names of a folder that another program fills are read up to a bound, which the reading of a review's answer alone asks for: no step reads one so; "
-  + "what a program printed is read by one reading whether its length has a bound or none, and one that no bound is given for, as each step's is, is read whole as before; the end of a program is told to a caller that may refuse there, as a review's does and no step's; a file that cannot be read back is refused as it was, in fewer words"
+  + "what a program printed is read by one reading whether its length has a bound or none, and one that no bound is given for, as each step's is, is read whole as before; the end of a program is told to a caller that may refuse there, as a review's does and no step's; a file that cannot be read back is refused as it was, in fewer words; "
+  + "what macOS guards of a run's folder is noted as told only where it was told: the note is of what the next run says, and fails no step"
