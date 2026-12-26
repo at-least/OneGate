@@ -223,6 +223,32 @@ private func keysRead(ofLines lines: [String]) -> [String] {
   #expect(keysRead(ofLines: [named, "", code, code]) == [])
 }
 
+/// A key behind a row of hyphens of any length is that of the text held whole, wherever in the row, in the key or behind it
+/// the look comes to the most that it waits for, and also where the row stands behind an escape; and a word there is none.
+@Test func whatStandsBehindARowOfHyphensOfAnyLengthIsReadAsHeldWhole() {
+  let pem = [line("BEGIN"), body(64), body(40), line("END")].joined(separator: "\n")
+  let lengths =
+    [0, 1, 3].flatMap { more in
+      [-40, -5, -1, 0, 1, 7].map { mostHeldOfAKey + more * bytesReadAtOnce + $0 }
+    }
+  var otherwise: [String] = []
+  for length in lengths {
+    let row = String(repeating: "-", count: length)
+    for (text, kinds) in [
+      (row + anthropic.whole, [anthropic.kind]), ("%20" + row + anthropic.whole, [anthropic.kind]),
+      (row + pem, [inPEM]), (row + "sketch of a day", []), (row, []),
+    ] {
+      let whole = keysOfServices(in: text.utf8).map(\.kind)
+      let read = keysRead(ofLines: text.split(separator: "\n").map(String.init))
+      if whole != kinds || read != kinds.map({ "1: \($0)" }) {
+        otherwise.append(
+          "\(length) before \(text.dropFirst(length).prefix(12)): \(read), and whole \(whole)")
+      }
+    }
+  }
+  #expect(otherwise.isEmpty, "\(otherwise.count) are read otherwise, as \(otherwise.prefix(6))")
+}
+
 /// What `one-gate private-names` ended with, and all it said, as it was printed.
 private func ended(
   _ words: [String], in folder: String,
@@ -966,6 +992,143 @@ private func lacking(in clone: String) throws -> [String] {
     try #require(try lacking(in: clone).contains(attributes))
     let read = ended(["--commit", ofTheKey], in: clone)
     #expect(read.said.contains(", a.bin:2: an Anthropic key"), "\(read)")
+  }
+}
+
+/// The .gitattributes of a commit, or of a folder that a sparse checkout leaves out, that a clone lacks and gets from nobody
+/// is refused by its id, as the file that holds the key would be binary: of a partial clone whose origin git is told not to
+/// ask, and of a whole one that lost it. git says that it is missing and ends with 0. What the refusal says to do is done
+/// here, and the key is found then.
+@Test(arguments: [KindOfAClone.partial, .borrowing])
+func theAttributesThatACloneLacksAndDoesNotGetAreRefused(kind: KindOfAClone) throws {
+  try inRepository(["sub/.gitattributes": "*.dat diff\n", "README.md": "a\n"]) { origin in
+    let attributes = try gitAnswer(["rev-parse", "HEAD:sub/.gitattributes"], in: origin)
+    let key = "\u{0}\n\(anthropic.whole)\n"
+    try write(["sub/a.dat": key], in: origin)
+    try commit("A key", in: origin)
+    let clone = "\(origin)/../clone"
+    if kind == .partial {
+      try git(["config", "uploadpack.allowFilter", "true"], in: origin)
+      try git(
+        [
+          "clone", "--quiet", "--filter=blob:none", "--no-checkout", "file://\(origin)", clone,
+        ], in: origin)
+      try git(["config", "remote.origin.promisor", "false"], in: clone)
+      try git(["config", "--unset", "remote.origin.partialclonefilter"], in: clone)
+    } else {
+      try git(["clone", "--quiet", "--shared", "--no-checkout", origin, clone], in: origin)
+      try FileManager.default.removeItem(
+        atPath: "\(origin)/.git/objects/\(attributes.prefix(2))/\(attributes.dropFirst(2))")
+    }
+    try #require(try lacking(in: clone).contains(attributes))
+    let ofTheKey = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try git(["read-tree", "HEAD"], in: clone)
+    try git(["update-index", "--skip-worktree", "sub/.gitattributes", "sub/a.dat"], in: clone)
+    try write(["README.md": "a\n", "sub/b.dat": key], in: clone)
+    func look(
+      says words: String, _ read: (inout LookAtWhatIsPublished) throws -> Void
+    ) throws {
+      var look = LookAtWhatIsPublished(repository: clone, names: [], tellsLinesOfAMessage: true)
+      let refused = #expect(throws: Refused.self) { try read(&look) }
+      let said = "\(refused.map { "\($0)" } ?? "none, and found \(look.found)")"
+      #expect(said.contains(words), "\(said)")
+    }
+    try look(says: "git cat-file answered \(attributes) missing\n\(mendOfWhatNoOriginPromised)") {
+      try $0.read(commits: [ofTheKey])
+    }
+    // here by the git that writes the tree already
+    try look(says: attributes) { try $0.readWhatIsNotCommitted(since: "HEAD") }
+
+    let checked = try gitAttempt(["fsck"], in: clone).text.asOneLog
+    #expect(checked.contains("missing blob \(attributes)"), "\(checked)")
+    let mended: String
+    if kind == .partial {
+      mended = "\(origin)/../again"
+      try git(["clone", "--quiet", "file://\(origin)", mended], in: origin)
+    } else {
+      mended = clone
+      try write(["given": "*.dat diff\n"], in: origin)
+      try git(["hash-object", "-w", "given"], in: origin)
+    }
+    let read = ended(["--commit", ofTheKey], in: mended)
+    #expect(read.said.contains(", sub/a.dat:2: an Anthropic key"), "\(read)")
+  }
+}
+
+/// A sparse checkout's index holds the tree of a folder that it leaves out, by which git writes the tree of what is not
+/// committed and looks at no file of that folder: one that the clone lost is refused before the patch is read.
+@Test func theAttributesThatASparseCheckoutLostAreRefusedInWhatIsNotCommitted() throws {
+  try inRepository(["sub/.gitattributes": "*.dat diff\n", "README.md": "a\n"]) { folder in
+    let attributes = try gitAnswer(["rev-parse", "HEAD:sub/.gitattributes"], in: folder)
+    try git(["sparse-checkout", "set", "--cone"], in: folder)
+    try loseTheObject(attributes, in: folder)
+    try write(["new.txt": "\(anthropic.whole)\n"], in: folder)
+    var look = LookAtWhatIsPublished(repository: folder, names: [], tellsLinesOfAMessage: true)
+    let refused = #expect(throws: Refused.self) { try look.readWhatIsNotCommitted(since: "HEAD") }
+    #expect(
+      refused?.description.contains(
+        "git cat-file answered \(attributes) missing\n\(mendOfWhatNoOriginPromised)") == true,
+      "\(String(describing: refused))")
+  }
+}
+
+/// Where origin does not answer, git's words of what it could not fetch stand with the mend, whichever look asks first: for
+/// keys, for a .gitattributes and for the file itself, and for files of git-crypt. Once origin answers, each reads on.
+@Test(arguments: ["a .gitattributes", "a file", "git-crypt's"])
+func whatAPartialCloneCannotFetchIsRefusedWithItsMend(lacked: String) throws {
+  try inRepository([".gitattributes": "*.bin diff\n"]) { origin in
+    try write(["a.bin": "\u{0}\n\(anthropic.whole)\n"], in: origin)
+    try commit("A key", in: origin)
+    let ofTheKey = try gitAnswer(["rev-parse", "HEAD"], in: origin)
+    let attributes = try gitAnswer(["rev-parse", "HEAD:.gitattributes"], in: origin)
+    let file = try gitAnswer(["rev-parse", "HEAD:a.bin"], in: origin)
+    try write([".gitattributes": "# none\n", "a.bin": "none\n"], in: origin)
+    try commit("None", in: origin)
+    let clone = try partialClone(of: origin)
+    if lacked == "a file" { try git(["cat-file", "-e", attributes], in: clone) }
+    try #require(try lacking(in: clone).contains(file))
+    func look() throws {
+      if lacked == "git-crypt's" {
+        _ = try filesOfGitCrypt(committedBy: [ofTheKey], repository: clone)
+      } else {
+        var look = LookAtWhatIsPublished(repository: clone, names: [], tellsLinesOfAMessage: true)
+        try look.read(commits: [ofTheKey])
+        #expect(look.found.flatMap(\.keysTold).count == 1)
+      }
+    }
+    try git(["remote", "set-url", "origin", "file://\(origin)-away"], in: clone)
+    let refused = #expect(throws: Refused.self) { try look() }
+    try git(["remote", "set-url", "origin", "file://\(origin)"], in: clone)
+    let said = refused?.description ?? ""
+    #expect(said.contains(" is not known, as "), "\(said)")
+    #expect(said.contains("could not fetch \(lacked == "a file" ? file : attributes)"), "\(said)")
+    #expect(said.hasSuffix("\n\(try mendOfWhatIsLacking(in: clone))"), "\(said)")
+    #expect(said.contains("\nthis is a partial clone, "), "\(said)")
+    try look()
+  }
+}
+
+/// A partial clone's own commit was never origin's: git asks origin for what is lost of it, says that it is missing and ends
+/// with 0, and git fetch finds nothing wrong, so the mend is git fsck's.
+@Test func whatAPartialCloneLostOfItsOwnCommitIsNotSaidToBeOrigins() throws {
+  try inRepository(["README.md": "a\n"]) { origin in
+    let clone = try partialClone(of: origin)
+    try write([".gitattributes": "*.dat diff\n"], in: clone)
+    try commit("Of its own", in: clone)
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    let attributes = try gitAnswer(["rev-parse", "HEAD:.gitattributes"], in: clone)
+    try loseTheObject(attributes, in: clone)
+    let refused = #expect(throws: Refused.self) {
+      var look = LookAtWhatIsPublished(repository: clone, names: [], tellsLinesOfAMessage: true)
+      try look.read(commits: [tip])
+    }
+    #expect(
+      refused?.description.hasSuffix("\(attributes) missing\n\(mendOfWhatNoOriginPromised)")
+        == true,
+      "\(String(describing: refused))")
+    try git(["fetch", "--quiet", "origin"], in: clone)
+    let checked = try gitAttempt(["fsck"], in: clone).text.asOneLog
+    #expect(checked.contains("missing blob \(attributes)"), "\(checked)")
   }
 }
 

@@ -27,11 +27,11 @@
 
 package let countsOfSteps = CountsOfSteps(
   everyStep: StepCount(
-    3,
-    "its program is given none of git's variables by which git would answer of something else than the repository as it is "
-      + "(gitVariablesThatChangeItsAnswers), where whoever starts the run has one, as a shell that names another program "
-      + "for its differences",
-    sha256: "9bdeae41"),
+    4,
+    "its program is not given GIT_NO_LAZY_FETCH either (gitVariablesThatChangeItsAnswers), where whoever starts the run has "
+      + "it, as git --no-lazy-fetch push gives it its hook: a partial clone's git tells of what it lacks as missing by it, and ends "
+      + "with 0",
+    sha256: "d7522a1e"),
   ofItsKind: {
     switch $0 {
     case .run:
@@ -43,15 +43,20 @@ package let countsOfSteps = CountsOfSteps(
     case .swiftTest:
       StepCount(
         2,
-        "its run writes Swift Testing's event stream too, by --event-stream-output-path and --event-stream-version 6.3, into the run's "
-          + "temporary folder, so one whose \"under\" lets it write nothing there fails, and one of a Swift before 6.3",
-        sha256: "402bd92d")
+        "a test left out for a reason that quotes a recorded warning is counted as skipped, where it was taken for one that "
+          + "passed: a run that skipped every test is refused then too; the list of a package's tests, by which a test that no entry "
+          + "runs is refused, stands for each \"swift-test\" of the package, where the pass of one build system's list outlasted the "
+          + "entry by another that was taken out of one-gate.json; "
+          + "its run writes Swift Testing's event stream too, by --event-stream-output-path and --event-stream-version 6.3, into the "
+          + "run's temporary folder, so one whose \"under\" lets it write nothing there fails, and one of a Swift before 6.3",
+        sha256: "0230fa2a")
     case .xcodebuildTest:
       StepCount(
-        4,
-        "a run is refused where the system does not tell the date of a crash report that stands in macOS's folder of them, by "
-          + "which it is known whether the report came meanwhile, or whether that folder stands there",
-        sha256: "cebbbee3")
+        7,
+        "a folder of the run's record tells the numbers of the processes of the bundle alone whose name stands before a "
+          + "hyphen and the run's UUID, where one of a bundle that has no result counted for another whose name begins its own, "
+          + "and a run passed with the numbers of that one missing",
+        sha256: "a146f925")
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .detekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
@@ -61,35 +66,40 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "b9fb3399fd2e3c4ca0d0a27e9490cd0ac3fbed8ecce727ba89bdeab242fe071f"
+package let hashOfWhatRunsAStep = "c8382c7cab5b4d0a8578560ae63004c0d00a70b68550e66e36815f8603900695"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "b9fb3399: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
-  + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
-  + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
-  + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
-  + "a line of Swift Testing's is known by its mark of SF Symbols too, and behind the space of no width that xcodebuild sets before some: "
-  + "a refusal shows why a test failed there, and the last line of a run is made whole where it was cut, so a run is passed that was refused, and none is refused that passed; "
-  + "the comment on the reports of a crash names the test that holds the case of a process that crashes as it exits, and no code changed; "
-  + "a text that is searched for keys piece by piece ends where more of its lines are left out than may stand in a private key "
-  + "before its body, which only the look at what a push would publish does: a text that is held whole, as what a step "
-  + "printed is, is read as before; "
-  + "OpenedFolder and OpenedFile are added, by which no step is run, and eachPiece of a file reads by a function that takes "
-  + "its descriptor, with the same bytes and the same refusals; "
-  + "attemptWithErrorsApart gives a program's end to a closure too, which only a reviewer's run passes, and takes a file for "
-  + "a program's standard input, which only the look at the reviewers' notes gives, and is /dev/null else as it was; "
-  + "a link that git lists and that leads nowhere is a file of no text to a \"refuse-lines\", where the run ended by it before: "
-  + "one that an \"except\" names passes now, and none is refused that passed; "
-  + "a failure that the record of an \"xcodebuild-test\" holds more often than xcodebuild printed it is told of each test "
-  + "that failed by it, in the refusal of a run that is refused already; "
-  + "the function that reads a path from a folder on (fromTheRoot) stands outside the reader of the description, for the "
-  + "rules on schemes too, and answers as before; "
-  + "two comments on the keys in a text no longer name an alert and Telegram, and no code changed; "
-  + "the path of a package's folder and a target's in it is put together by pathAsGitListsIt, which the rules on test support "
-  + "call too, and a step's sources are the same files as before; "
+  "c8382c7c: "
+  + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
+  + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
+  + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
+  + "a java that is there and does not start, or ends with an error, is told as that where it was told as none on the PATH: the same starts are refused, in other words; "
+  + "the record of an \"xcodebuild-test\" that is refused is said to be kept nowhere, with why, where it was left out unsaid, and a failure's output is kept nowhere for the same cause as before, which is told now: a refusal's words alone change; "
+  + "which files run is asked of the system itself, with the same answers: one that this process may not look at was none before too; "
+  + "a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
+  + "that a pass of before had skipped: how one is run and judged is as before; a later pass that came with "
+  + "the system, the Swift and the tools of a failure ends it, so a step goes then by its passes as one that "
+  + "never failed does: it may be skipped, and no pass serves it that did not before; "
+  + "the entries that the pass of a list of tests is kept for are those of its package, for which the count "
+  + "of \"swift-test\" is raised, and no other kind lists tests; the end of a text that is not read whole has "
+  + "its keys masked before what may be the rest of one is left out, by a function that what is told of a "
+  + "whole run's log calls alone: what a step printed is masked as before; an old report dated anew is "
+  + "accounted for by a crash shortly before its date alone, for which the count of \"xcodebuild-test\" is "
+  + "raised, and no other kind asks for reports; a folder of the numbers of the tests' processes belongs to "
+  + "the bundle alone that its name holds before the run's UUID, for which that count is raised twice more; "
+  + "a build in a folder named swift, to which env -C "
+  + "goes in a shell's line, is seen as one-gate.json is read: a description is refused by it before any step "
+  + "begins, and no step is run or judged otherwise; "
+  + "the processes of tests that hang are asked for their stacks one after another, in the time that all had before, and those "
+  + "for which none was left are named: only a run that is refused already is asked for them; "
+  + "GIT_NO_LAZY_FETCH is one more of git's variables that no program is given, for which the count of every step is raised, "
+  + "and a program that is given none of it runs as before; "
+  + "a row of more than five hyphens in a text that is searched for keys piece by piece is gone over to its last five, so that "
+  + "a key behind it is found, which only the look at what a push would publish does: of a text that is held whole, as what a "
+  + "step printed is, the same keys are found as before; "
   + "a \"swift-test\"'s refusal tells the words of an issue that swift test did not print, by the event stream its count is "
   + "raised for, or the test that has none: a run is refused by it that is refused already; "
   + "what an \"xcodebuild-test\"'s refusal tells so is found by the same function, with the same answers; "

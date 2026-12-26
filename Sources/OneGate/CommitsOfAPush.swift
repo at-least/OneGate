@@ -115,7 +115,7 @@ func judge(
     }
   case .failure(let error):
     status = error is NotJudged ? notJudged : 1
-    say(.failed(told((left > 0 ? "\(holdNoKey); " : "") + "\(error)")))
+    say(.failed(told((left > 0 ? "\(holdNoKey); " : "") + saidOfAnEnd(by: error))))
   }
   if refused.isEmpty { return status }
   let mends = KindOfFind.allCases.filter(kindsFound.contains).map {
@@ -195,8 +195,11 @@ private func commitsNamed(by words: [String], in repository: String) throws -> [
     }
     if seen.insert(commit).inserted { commits.append(commit) }
   }
-  if let ofLines = words.first(where: { $0.contains(where: \.isNewline) }) {
-    throw Refused("--commit takes commits, and \(ofLines) names none here, so none was read")
+  // git takes what stands before either for a name of its own
+  if let cut = words.first(where: { $0.contains { $0.isNewline || $0 == "\0" } }) {
+    throw Refused(
+      "--commit takes commits, and \(cut.replacing("\0", with: "\\0")) names none here, so none was read"
+    )
   }
   try inFolder { scratch in
     let given = "\(scratch)/words"

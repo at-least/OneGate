@@ -148,10 +148,10 @@ func anAnswerOfTheLogThatIsNotWholeOrPastItsBoundsIsRefused(text: String, why: S
   try inFolder { folder in
     try write(
       [
-        "a/KiteTests-409E-1/scheduling.log": "2126-12-24 14:00:59 +0000: 4 tests to run\n"
+        "a/KiteTests-\(run)/scheduling.log": "2126-12-24 14:00:59 +0000: 4 tests to run\n"
           + worker(411, "finished bootstrapping") + worker(411, "finished successfully"),
-        "a/MoreTests-409E-1/scheduling.log": worker(412, "finished bootstrapping"),
-        "a/MoreTests-409E-1/session.log": worker(413, "finished bootstrapping"),
+        "a/MoreTests-\(run)/scheduling.log": worker(412, "finished bootstrapping"),
+        "a/MoreTests-\(run)/session.log": worker(413, "finished bootstrapping"),
       ], in: folder)
     #expect(
       try numbersOfTheTestsProcesses(of: ["KiteTests", "MoreTests"], toldIn: folder) == [411, 412])
@@ -161,5 +161,78 @@ func anAnswerOfTheLogThatIsNotWholeOrPastItsBoundsIsRefused(text: String, why: S
     #expect(
       "\(refused)".contains("names no process of the tests of Kite, LostTests in a scheduling.log"),
       "\(refused)")
+  }
+}
+
+/// macOS dates one anew as it takes up the crash, which ends within the time that a report is waited for. A crash shortly
+/// before the tests would else account for the date that another gave during them, which the log does not tell of.
+@Test func aCrashAccountsForAnOldReportDatedAnewWithinTheTimeOfAReportAlone() {
+  let start = Date(timeIntervalSince1970: 1_000_000)
+  func crash(_ number: Int32, _ seconds: Double, of process: String = "xctest") -> CrashInTheLog {
+    CrashInTheLog(
+      number: number, process: process, began: start.addingTimeInterval(seconds), result: nil)
+  }
+  func numbers(_ dated: [Double], _ crashes: CrashInTheLog...) -> [Int32?] {
+    accounts(
+      of: dated.enumerated().map {
+        ("/r/xctest-2025-12-24-14010\($0).ips", start.addingTimeInterval($1))
+      }, by: crashes, within: 60
+    ).map { $0.crash?.number }
+  }
+  #expect(numbers([0.5], crash(1, 0)) == [1])
+  #expect(numbers([60], crash(1, 0)) == [1])
+  #expect(numbers([61], crash(1, 0)) == [nil])
+  #expect(numbers([1200], crash(1, 0)) == [nil])
+  // nor one that came after the date, or of another program
+  #expect(numbers([0.5], crash(1, 1)) == [nil])
+  #expect(numbers([0.5], crash(1, 0, of: "Kite")) == [nil])
+  // the nearest before it, and each for one alone
+  #expect(numbers([30, 31], crash(1, 0), crash(2, 29)) == [2, 1])
+  #expect(numbers([1, 2], crash(1, 0)) == [1, nil])
+}
+
+/// What `xcresulttool` puts behind a bundle's name for each run of it.
+private let run =
+  "409EFDAB-6CEB-4B2E-8C4D-0A1B2C3D4E5F-Configuration-Test Scheme Action-Iteration-1"
+
+/// A bundle's name may begin another's, whose folder is none of its own, though that one has no result.
+@Test func theFolderOfARunIsOfTheBundleWhoseNameStandsBeforeTheRunsUUIDAlone() throws {
+  let worker =
+    "2126-12-24 14:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: 411, device: My Mac (4100)> finished bootstrapping\n"
+  try inFolder { folder in
+    try write(["a/Kite-Tests-\(run)/scheduling.log": worker], in: folder)
+    #expect(try numbersOfTheTestsProcesses(of: ["Kite-Tests"], toldIn: folder) == [411])
+    for bundles in [["Kite", "Kite-Tests"], ["Kite"]] as [Set<String>] {
+      let refused = try #require(throws: Refused.self) {
+        try numbersOfTheTestsProcesses(of: bundles, toldIn: folder)
+      }
+      #expect(
+        "\(refused)".hasSuffix("names no process of the tests of Kite in a scheduling.log"),
+        "\(refused)")
+    }
+    try write(["a/Kite-\(run)/scheduling.log": worker.replacing("411", with: "412")], in: folder)
+    #expect(
+      try numbersOfTheTestsProcesses(of: ["Kite", "Kite-Tests"], toldIn: folder) == [411, 412])
+  }
+}
+
+/// Whose tests it is of is not known then, so the numbers are not, and the refusal shows the name.
+@Test(arguments: [
+  "Kite", "Kite-1", "Kite-409EFDAB-Iteration-1", "409EFDAB-6CEB-4B2E-8C4D-0A1B2C3D4E5F",
+])
+func aFolderOfARunThatIsNamedOtherwiseIsOfNoBundleAndIsTold(name: String) throws {
+  try inFolder { folder in
+    try write(
+      [
+        "a/\(name)/scheduling.log":
+          "2126-12-24 14:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: 411, device: My Mac (4100)> finished bootstrapping\n"
+      ], in: folder)
+    let refused = try #require(throws: Refused.self) {
+      try numbersOfTheTestsProcesses(of: ["Kite"], toldIn: folder)
+    }
+    #expect(
+      "\(refused)".hasSuffix(
+        "names no process of the tests of Kite in a scheduling.log; whose a/\(name)/scheduling.log is, is not known, "
+          + "as its folder is not named by a bundle, a hyphen and the run's UUID"), "\(refused)")
   }
 }

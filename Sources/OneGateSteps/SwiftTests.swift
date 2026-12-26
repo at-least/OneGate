@@ -334,9 +334,9 @@ func testLine(_ line: Substring) -> TestLine? {
     return .ended(name, seconds: seconds)
   }
   if line.contains(" recorded a warning"), let warned = lineOfAWarning(line) { return warned }
-  // after the sign each of Swift Testing's lines begins with, though a program wrote before it with no newline; a
-  // suite's name may hold the word
-  guard line.contains(" Test "), let mark = line.firstMatch(of: /[^\w\s"]\ +Test\ /),
+  // after the sign each of Swift Testing's lines begins with, which is none of ASCII's as that of another program's list
+  // is, though a program wrote before it with no newline; a suite's name may hold the word
+  guard line.contains(" Test "), let mark = line.firstMatch(of: /[^\w\s[:ascii:]]\ +Test\ /),
     !line[..<mark.range.lowerBound].contains(" Suite \"")
   else { return nil }
   let rest = line[mark.range.upperBound...]
@@ -365,17 +365,19 @@ func testLine(_ line: Substring) -> TestLine? {
 }
 
 /// `⚠︎ Test name(n:) recorded a warning with 1 argument n → 2 at File.swift:9:59: Issue recorded`. Nil of a line that
-/// quotes such a one: a further line of an issue's words, which is indented, or a line of another issue.
+/// quotes such a one: a further line of an issue's words, which is indented, or a line by whose mark, the first on it, it
+/// tells of something else, as of another issue, of an argument's case or of a skip.
 private func lineOfAWarning(_ line: Substring) -> TestLine? {
-  guard let mark = line.firstMatch(of: /[^\w\s"]\ +(Test|Suite)\ /) else { return nil }
+  guard let mark = line.firstMatch(of: /([^\w\s[:ascii:]])\ +(Test|Suite)\ /),
+    mark.1.first.map(marksOfAWarning.contains) == true
+  else { return nil }
   let before = line[..<mark.range.lowerBound]
   guard before.isEmpty || !before.allSatisfy(\.isWhitespace) && !beginsWithAMark(before),
     let said = line[mark.range.upperBound...].prefixMatch(
-      of: /(".*?"|[^"].*?)\ recorded\ a\ warning(?=\ at\ |\ with\ |:)/),
-    !said.1.contains(" recorded an issue"), !said.1.contains(" recorded a known issue")
+      of: /(".*?"|[^"].*?)\ recorded\ a\ warning(?=\ at\ |\ with\ |:)/)
   else { return nil }
   let rest = line[said.range.upperBound...]
-  return .warned(mark.1 == "Suite" ? "Suite \(said.1)" : String(said.1), said: rest)
+  return .warned(mark.2 == "Suite" ? "Suite \(said.1)" : String(said.1), said: rest)
 }
 
 /// Nil for what is no test's name, as of a line of the whole run or of an issue, whose text may quote another test's
@@ -389,13 +391,14 @@ private func testName(_ written: Substring) -> String? {
   return String(name)
 }
 
+/// Each line that says of a run how many tests it had, with a mark or, as one that a test's program printed, with none.
 /// `warnings` are those the run counts in its last line, as `with 2 warnings` or `with 3 issues (including 2 warnings)`.
 func swiftTestRuns(in output: String) -> [(tests: Int, passed: Bool, warnings: Int)] {
   linesOfRunsMended(linesOfTests(in: output)).compactMap { line in
-    guard let start = line.range(of: "Test run with "),
-      let tests = Int(line[start.upperBound...].prefix { $0.isNumber })
+    guard let run = line.firstMatch(of: /Test\ run\ with\ ([0-9]+)\ tests?/),
+      let tests = Int(run.1)
     else { return nil }
-    let warnings = line[start.upperBound...].firstMatch(of: /\b([0-9]+) warnings?\b/)
+    let warnings = line[run.range.upperBound...].firstMatch(of: /\b([0-9]+) warnings?\b/)
     return (tests, line.contains(" passed"), warnings.flatMap { Int($0.1) } ?? 0)
   }
 }

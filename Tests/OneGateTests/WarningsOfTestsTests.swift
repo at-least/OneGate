@@ -217,6 +217,67 @@ private func whyARunFailedIsToldByAnyMarkOfAMacs(ofAMac: LinesOfAMac) throws {
     ).count == 1)
 }
 
+/// An argument and the reason of a skip are written as they are, on the line of the case and of the test.
+@Test(arguments: ["⚠\u{FE0E} ", "\u{1001FF}  "])
+func aLineThatQuotesAWarningInAnArgumentOrInAReasonIsNone(mark: String) {
+  let warning = "\(mark)Test one() recorded a warning at A.swift:1:1: Issue recorded"
+  let printed = """
+    ◇ Test holds(line:) started.
+    ◇ Test case passing 1 argument line → "\(warning)" to holds(line:) started.
+    ➜ Test off() skipped: "\(warning)"
+    ➜ Test "a name" skipped: "\(warning)"
+    ➜ Test "another" skipped: "the test "one" recorded a warning at A.swift:1:1: Issue recorded"
+    """
+  #expect(swiftTestsWarnings(printed) == [])
+  #expect(
+    swiftTestsSkipped(printed) == [
+      SkippedTest(name: "off()", reason: warning),
+      SkippedTest(name: "\"a name\"", reason: warning),
+      SkippedTest(
+        name: "\"another\"",
+        reason: "the test \"one\" recorded a warning at A.swift:1:1: Issue recorded"),
+    ])
+  #expect(testsStartedAndNotEnded(printed) == ["holds(line:)"])
+}
+
+/// A display name may hold the words by which another line is told.
+@Test(arguments: ["a \"skipped: \"b", "case passing 1", "it recorded an issue"])
+func aWarningOfATestWhoseNameHoldsTheWordsOfAnotherLineIsTold(name: String) {
+  let printed = "⚠︎ Test \"\(name)\" recorded a warning at A.swift:1:1: Issue recorded\n↳ words"
+  #expect(swiftTestsWarnings(printed) == ["\"\(name)\" at A.swift:1:1:\nwords"])
+}
+
+/// What a `"run"` prints may be any program's.
+@Test func linesOfAnotherProgramThatReadLikeAWarningOrLikeARunAreNone() {
+  #expect(
+    saidOfWarnings(
+      in: """
+        - Test one() recorded a warning at the start of the day
+        * Suite b recorded a warning: see above
+        log: Test two() recorded a warning with no words
+        Test run with 5 warnings
+        """) == [])
+}
+
+/// A run is known by its count of tests; one that a test's program printed may have no mark.
+@Test func aRunIsToldByItsCountOfTests() {
+  let printed = """
+    Test run with 5 retries passed
+    Test run with 0 tests passed
+    ✔ Test run with 1 test in 0 suites passed after 0.001 seconds.
+    """
+  #expect(swiftTestRuns(in: printed).map(\.tests) == [0, 1])
+  #expect(!swiftTestsPassed(printed, counts: [1]))
+}
+
+/// A program's own list of what it did is of no test that Swift Testing ran.
+@Test func aLineWithAMarkOfASCIIIsNoTests() {
+  let printed =
+    "- Test one() started.\n* Test two() skipped.\n: Test three() passed after 0.5 seconds."
+  #expect(testsStartedAndNotEnded(printed) == [])
+  #expect(swiftTestsSkipped(printed) == [])
+}
+
 @Test func warningsAreToldOneToALineAfterTheirCount() {
   #expect(
     saidOfWarnings(

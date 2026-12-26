@@ -69,6 +69,13 @@ func attributesHeld(by trees: [String], in repository: String) throws -> [String
   }
 }
 
+/// The id of each .gitattributes that the trees hold, once however many of them hold it.
+func idsOfAttributes(heldBy trees: [String: AttributesHeld]) -> Set<String> {
+  var ids: Set<String> = []
+  for held in trees.values { ids.formUnion(held.files.values) }
+  return ids
+}
+
 /// A file as git diff-tree tells it, as the second of two trees holds it.
 struct DifferenceTold {
   let path: Data
