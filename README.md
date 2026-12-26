@@ -758,10 +758,12 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       return answers.withLock { $0 }
       ```
 
-      The group is a `let` of the function's body that makes it (`= DispatchGroup()`), and is named for nothing else than
-      these three calls. An `enter()` stands before each `Thread`, in the same block. `leave()` is the last thing the
-      thread does: the last statement of its closure, which has no `defer` then, or alone in a `defer` that is its first.
-      `wait()` has no limit, as after `wait(timeout:)` the function goes on while threads run, and is a statement of the
+      The group is a `let` of the function's body that makes it (`= DispatchGroup()`), and is named for nothing else
+      than these three calls. An `enter()` stands before each `Thread`, in the same block; that thread is
+      made in no `defer` of the function's, which may run after the `wait()`, and in no condition of a loop (`while`,
+      `repeat`, a `for`'s `where`), which makes one each time it is asked. `leave()` is the last thing the thread does:
+      the last statement of its closure, which has no `defer` then, or alone in a `defer` that is its first. `wait()`
+      has no limit, as after `wait(timeout:)` the function goes on while threads run, and is a statement of the
       function's body itself, in no branch, with no `return`, `throw` or `try` between the first thread and it.
 
     The `let` makes the lock itself (`= Mutex(0)`), and takes none that a call or another name gives it. No closure but
