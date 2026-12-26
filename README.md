@@ -564,8 +564,8 @@ is refused, as its configuration is OneGate's.
 `one-gate test` refuses, before anything is built, all of these in one run (but oxlint's findings, which wait for tsc,
 and what Xcode resolves of a target's settings, which waits for the project to be in order):
 
-- A `"refuse-lines"` of `one-gate.json`, of either system, that reads a file which is no text in UTF-8, as whether it
-  holds such a line cannot be told.
+- A `"refuse-lines"` of `one-gate.json`, of either system, that reads a file which is no text in UTF-8, or a link that
+  leads nowhere, as whether it holds such a line cannot be told.
 - A text of any kind that tells a decision by who made it and when, the word user, audit or 使用者 and a date (`user
   <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states the design, and the reason beside it.
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout and
