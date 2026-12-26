@@ -27,7 +27,9 @@ private let ended =
   #"{"kind":"event","payload":{"kind":"runEnded","messages":[]},"version":"6.3.0"}"#
 
 /// What a refusal says of a run that printed `output` and whose event stream has these lines, nil where it has no file.
-private func said(_ output: String, _ events: [String]?) throws -> String {
+private func said(
+  _ output: String, _ events: [String]?
+) throws -> String {
   try inFolder { folder in
     if let events { try write(["events": events.map { "\($0)\n" }.joined()], in: folder) }
     let stream = EventStreamOfARun(file: "\(folder)/events", listed: [])
@@ -186,6 +188,14 @@ private func event(
   """
 }
 
+/// What the stream tells of a test before the run begins.
+private func record(of test: String, shownAs name: String) -> String {
+  """
+  {"kind":"test","payload":{"displayName":"\(name)","id":"KiteTests.\(test)\\/Kites.swift:3:4","kind":"function",\
+  "name":"\(test)"},"version":"6.3.0"}
+  """
+}
+
 private func passes(_ test: String, in target: String = "KiteTests") -> [String] {
   [
     event("testStarted", test, "Test \(test) started.", "default", in: target),
@@ -252,6 +262,22 @@ private func refusal(
   )
   let run = "✘ Test run with 3 tests in 0 suites failed after 0.1 seconds with 1 issue."
   #expect(refusal(ofTwoTargets, output: run).contains("does not know, a run that failed: mend"))
+  // the last line of a test or of a run that is marked as one that failed, of which no issue is written
+  let test = ofTwoTargets.map {
+    $0.contains("Test b() passed")
+      ? event("testEnded", "b()", "Test b() failed after 0.001 seconds.", "fail") : $0
+  }
+  #expect(refusal(test).contains("ended with exit status 0 and a test failed: mend"))
+  let failed = ended.replacing(
+    #""messages":[]"#, with: #""messages":[{"symbol":"fail","text":"Test run failed."}]"#)
+  #expect(
+    refusal(ofTwoTargets.dropLast() + [failed]).contains(
+      "ended with exit status 0 and a test failed: mend"))
+  // a test that has a name of its own is printed by that one
+  let named = "✘ Test \"the kite\" failed after 0.1 seconds with 1 issue."
+  let ofItsOwn = refusal([record(of: "b()", shownAs: "the kite")] + ofTwoTargets, output: named)
+  #expect(ofItsOwn.contains("does not know, \"the kite\": mend"), "\(ofItsOwn)")
+  #expect(try judged(ofTwoTargets, output: named).tests == [])
   // a line of another package's test, which a test of this one ran and printed
   let another = "✘ Test ofAnother() failed after 0.1 seconds with 1 issue."
   #expect(try judged(ofTwoTargets, output: another).tests == [])
@@ -270,6 +296,28 @@ private func refusal(
       == ", counted by what swift test printed, as the run's event stream ends before the run did")
   // of neither is it known that every test ran
   #expect(refusal(ofTwoTargets, cut: 30).contains("no passed run held the tests of"))
+}
+
+/// As where a later test's code ended the process with 0 and another package's run, which a test ran, counted as many.
+@Test func aFailureRefusesARunWhoseEventStreamIsNotWholeThoughItsLastLinePassed() throws {
+  let whole = "✔ Test run with 3 tests in 0 suites passed after 0.1 seconds."
+  let printed = "✘ Test a() failed after 0.1 seconds with 1 issue.\n\(whole)"
+  let known = [begun, try issue("a()", at: 5, ["the kite"]), ended]
+  let notAnEvent = #"{"kind":"runStarted"}"#
+  for (events, cut, amiss) in [
+    (ofTwoTargets, 30, "ends before the run did"),
+    ([notAnEvent] + ofTwoTargets, 0, "has 1 records that are longer than is read"),
+  ] {
+    #expect(try judged(events, cut: cut, output: whole).source.contains(amiss))
+    let byTheStream = refusal(known + events, cut: cut, output: whole)
+    #expect(
+      byTheStream.contains("ended with exit status 0 and a test failed: mend"), "\(byTheStream)")
+    let byTheOutput = refusal(events, cut: cut, output: printed)
+    #expect(
+      byTheOutput.contains(
+        "and its output says what its event stream, which \(amiss)"), "\(byTheOutput)")
+    #expect(byTheOutput.contains("does not know, a(): mend"), "\(byTheOutput)")
+  }
 }
 
 /// Each record is written at once, so a cut stream still tells what each test of a run that was ended had come to.
