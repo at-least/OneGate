@@ -307,7 +307,8 @@ func anExceptionOfEachKindHolds(kind: KindOfException) throws {
   "Mutex([Value()])", "Mutex([0: Value()])", "Mutex(Set<Value>())", "Mutex.init(nil as Value?)",
   "Mutex(try! Value())", "Mutex([Value(): 0])", "Mutex(Value?.some(first))",
   "Mutex([Value]?.some(all))", "Mutex([String: Value]?.none)", "Mutex(Value??.none)",
-  "Mutex(Optional<Value>.some(first))", "Mutex(Result<Value, any Error>.success(first))",
+  "Mutex(Swift\n.Optional<Value>.none)", "Mutex(Optional<Value>.some(first))",
+  "Mutex(Result<Value, any Error>.success(first))",
 ])
 func anExceptionAboveABoxWhoseValueIsInferredIsRefused(made: String) throws {
   let found = try owners(ofABoxWith: "private let state = \(made)")
@@ -495,6 +496,10 @@ private func shape(
     shape(lock: "let answers = Synchronization.Mutex<[Int: Int]>.init([:])"),
     shape(lock: "let answers: Mutex<[Int: Int]> = .init([:])"),
     shape(lock: "let answers = try Mutex(read())"),
+    shape(
+      call:
+        "Dispatch\n    .DispatchQueue\n    .concurrentPerform(iterations: 2) { at in answers.withLock { $0[at] = 1 } }"
+    ),
     shape(lock: "let answers = try unsafe Mutex(pointer.pointee)"),
     shape(
       call:
@@ -609,6 +614,13 @@ private func threads(
     ),
     threads(thread: "Thread { [answers] in\n answers.withLock { $0[at] = at }\n running.leave() }"),
     threads(between: "print(try? read(), names.map { name in return name })"),
+    // a try? takes what a try in it throws
+    threads(between: "print(try? read(try open()))"),
+    threads(group: "let running = Dispatch\n    .DispatchGroup()"),
+    threads(
+      thread:
+        "Foundation\n    .Thread(block: {\n defer { running.leave() }\n answers.withLock { $0[at] = at } })"
+    ),
     threads().replacing("let thread = Thread {", with: "Thread.detachNewThread {")
       .replacing("    thread.start()\n", with: ""),
     // each of two holds is waited for

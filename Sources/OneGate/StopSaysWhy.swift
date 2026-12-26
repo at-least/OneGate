@@ -20,6 +20,8 @@ struct Stop {
   private let call: FunctionCallExprSyntax
   /// `Swift.` where it is written.
   private let module: String
+  /// Whether `Swift.` says that it is Swift's own, whatever else has the name there.
+  var namesItsModule: Bool { !module.isEmpty }
   /// What a `precondition` or an `assert` holds.
   private let condition: LabeledExprSyntax?
   /// The message where one is given, and `file:` and `line:`.

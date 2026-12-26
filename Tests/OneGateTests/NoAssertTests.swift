@@ -87,6 +87,16 @@ func whatAReleaseBuildLeavesOutKnowinglyIsPassedOver(text: String) {
   #expect(found(in: text).first?.hasSuffix(told) == true)
 }
 
+/// The module's name says which is meant, where the file has one of its own.
+@Test(arguments: ["assert(n > 0, \"a\")", "assertionFailure(\"a\")"])
+func anAssertBehindItsModuleIsSwiftsBesideOneOfTheFilesOwn(call: String) {
+  let own = "func assert(_ isSo: Bool, _ why: String) {}\nfunc assertionFailure(_ why: String) {}\n"
+  #expect(found(in: "\(own)func f(_ n: Int) { \(call) }\n") == [])
+  let found = found(in: "\(own)func f(_ n: Int) { Swift.\(call) }\n")
+  #expect(found.count == 1)
+  #expect(found.first?.contains("Swift.fatalError(\"a\")") == true)
+}
+
 /// Each way out as the finding writes it, in a release build: one ends the program with the message and one tells of it
 /// and goes on, where the assert said nothing.
 @Test func eachWayOutOfAnAssertTellsInAReleaseBuild() throws {

@@ -165,9 +165,29 @@ func itemsOfTheFile(_ statements: CodeBlockItemListSyntax) -> [CodeBlockItemSynt
 
 func named(_ name: String, in attributes: AttributeListSyntax) -> Bool {
   attributes.contains {
-    $0.as(AttributeSyntax.self)?.attributeName.trimmedDescription.split(separator: ".").last
-      == name[...]
+    $0.as(AttributeSyntax.self).map { chainOnOneLine($0.attributeName) }?
+      .split(separator: ".").last == name[...]
   }
+}
+
+/// A name, a type or a chain of members and calls as it is written on one line, however many it stands on, by which a rule
+/// knows it: `ProcessInfo.processInfo` for `ProcessInfo`, a line's end and `.processInfo`. What stands between two parts, a
+/// comment too, is one space, and nothing beside a dot and within a bracket. `onOneLine` is for code that a mend repeats.
+func chainOnOneLine(_ node: some SyntaxProtocol) -> String {
+  let opens: [TokenKind] = [.period, .leftParen, .leftSquare, .leftAngle]
+  let closes: [TokenKind] = [.period, .rightParen, .rightSquare, .rightAngle, .comma]
+  var text = ""
+  var last: TokenSyntax?
+  for token in node.tokens(viewMode: .sourceAccurate) {
+    if let last, !(last.trailingTrivia + token.leadingTrivia).isEmpty,
+      !opens.contains(last.tokenKind), !closes.contains(token.tokenKind)
+    {
+      text += " "
+    }
+    text += token.text
+    last = token
+  }
+  return text
 }
 
 private func modulesImported(_ tree: SourceFileSyntax) -> [String] {
@@ -359,7 +379,7 @@ private final class SwiftRules: SyntaxVisitor {
     // the name first, as the text of what stands before it is built anew for each member access of a file
     let name = node.declName.baseName.text
     guard ["environment", "arguments", "currentDirectoryPath"].contains(name),
-      let base = node.base?.trimmedDescription
+      let base = node.base.map(chainOnOneLine)
     else { return .visitChildren }
     if name == "environment",
       base.contains(/(?:^|\.)ProcessInfo(?:\.processInfo|\(\))$/)
@@ -401,7 +421,7 @@ private final class SwiftRules: SyntaxVisitor {
   }
 
   private static func name(of attribute: AttributeSyntax) -> String {
-    String(attribute.attributeName.trimmedDescription.unicodeScalars.filter { $0 != "`" })
+    String(chainOnOneLine(attribute.attributeName).unicodeScalars.filter { $0 != "`" })
   }
 
   /// Swift's `@diagnose(<group>, as: <behavior>, reason: "…")`: the compiler takes these arguments in this order alone, the
@@ -513,7 +533,7 @@ private final class SwiftRules: SyntaxVisitor {
       asked.base.map({ Self.namesAURL($0) }) ?? Self.isWrittenForAURL(node) == true
     {
       refuseArguments(
-        node, "\(asked.trimmedDescription)() is read", type: "URL",
+        node, "\(chainOnOneLine(asked))() is read", type: "URL",
         told: Self.whereTheFolderChanges)
     }
     guard let called else { return .visitChildren }
@@ -540,7 +560,7 @@ private final class SwiftRules: SyntaxVisitor {
   }
 
   private static func namesAURL(_ type: some SyntaxProtocol) -> Bool {
-    ["URL", "Foundation.URL"].contains(type.trimmedDescription)
+    ["URL", "Foundation.URL"].contains(chainOnOneLine(type))
   }
 
   /// Whether what stands where the node does is a URL, as `.currentDirectory()` is another type's function elsewhere: an
@@ -669,7 +689,7 @@ private final class SwiftRules: SyntaxVisitor {
   /// `String(format:…)`, `String.init(format:…)`, `Foundation.String(format:…)`: each of Foundation's takes CVarArg.
   private static func isAStringOfCVarargs(_ node: FunctionCallExprSyntax) -> Bool {
     guard node.arguments.first?.label?.text == "format" else { return false }
-    var called = node.calledExpression.trimmedDescription
+    var called = chainOnOneLine(node.calledExpression)
     if called.hasSuffix(".init") { called.removeLast(".init".count) }
     return ["String", "Foundation.String", "Swift.String"].contains(called)
   }

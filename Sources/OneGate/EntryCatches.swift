@@ -174,8 +174,35 @@ private final class ThrownAtTheTop: SyntaxVisitor {
   }
 
   override func visit(_ node: TryExprSyntax) -> SyntaxVisitorContinueKind {
-    guard node.questionOrExclamationMark == nil else { return .visitChildren }
+    guard node.questionOrExclamationMark == nil, !isTakenByAMarkedTry(node) else {
+      return .visitChildren
+    }
     found.append(Syntax(node))
     return .skipChildren
   }
+}
+
+/// Whether what the `try` throws goes no further than a `try?` or a `try!` of its own statement: one that stands around
+/// it, or before it in its row of operators, as each covers all to its right (`try? f() + (try g())`). The first gives nil
+/// for it, and the second ends the program by words of its own. What a closure throws is its caller's.
+func isTakenByAMarkedTry(_ node: TryExprSyntax) -> Bool {
+  var here = Syntax(node)
+  while let above = here.parent, !above.is(CodeBlockItemSyntax.self),
+    !above.is(MemberBlockItemSyntax.self), !above.is(ClosureExprSyntax.self)
+  {
+    if above.as(ExprSyntax.self).map(beginsWithAMarkedTry) == true { return true }
+    let row = above.as(ExprListSyntax.self)
+    if row?.prefix(while: { $0.id != here.id }).contains(where: beginsWithAMarkedTry) == true {
+      return true
+    }
+    here = above
+  }
+  return false
+}
+
+private func beginsWithAMarkedTry(_ expression: ExprSyntax) -> Bool {
+  if let marked = expression.as(UnsafeExprSyntax.self) {
+    return beginsWithAMarkedTry(marked.expression)
+  }
+  return expression.as(TryExprSyntax.self)?.questionOrExclamationMark != nil
 }

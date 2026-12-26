@@ -43,6 +43,12 @@ package func folderHolding(_ path: String) -> String {
   return folder.isEmpty ? "/" : String(Substring(folder))
 }
 
+/// The path of what stands at `parts`, each a path in the one before it, as git lists it: with no `.` in it, as which
+/// SwiftPM tells of a target whose folder is its package's own. "" where all of them are the root.
+package func pathAsGitListsIt(_ parts: String...) -> String {
+  parts.flatMap { $0.split(separator: "/") }.filter { $0 != "." }.joined(separator: "/")
+}
+
 /// A file whose bytes the system did not give, with the system's own words, which alone tell the cause (its rights, the
 /// volume it is on): the machine is to be mended and no file, so it ends the run and is no finding about the file.
 package struct NotRead: Error, CustomStringConvertible {

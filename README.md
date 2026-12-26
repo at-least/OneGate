@@ -700,8 +700,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     on, both ways out would end or pass over the test, so there an error is thrown, or, where none can leave, the
     `fatalError` is written that `no-crash-in-test-support` lets stand. One in the clause of an `#if
     DEBUG`, or the `#else` of an `#if !DEBUG`, stands, as it says itself that it is of a debug build alone, and is the
-    place for a check too slow for a release; so does one in a file that declares a function, a parameter or a
-    variable of that name. Not seen: one given as a value (`let check = assert`).
+    place for a check too slow for a release; so does one with no `Swift.` before it in a file that declares a function,
+    a parameter or a variable of that name. Not seen: one given as a value (`let check = assert`).
   - `entry-catches`, which is coming, as `one-owner` is: an error that leaves the program's entry, in a test's program
     too. That is a `main()` that throws, of a type that is `@main` in the file, and a `try`, a `throw` or a `for try` at
     the top level of a program: a `main.swift`, a script that begins with `#!`, and any file whose top level holds a
@@ -709,8 +709,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     its user reads `Fatal error: Error raised at top level` and a stack around what the error says, which is a refusal
     with its fix. The mend prints the error to the errors and ends with 1. The finding writes it: for a `main()` that
     throws, a second one that catches; for an expression, a function to copy once, as its value is still needed after
-    a `do`. What stands in a `do` with a `catch`, in a function, a type or a closure is passed over, and so is an
-    `async let`, whose error is thrown where it is awaited. Not seen: an error that no `catch` of its `do` takes
+    a `do`. What stands in a `do` with a `catch`, in a function, a type or a closure is passed over, and so are a `try`
+    that a `try?` or a `try!` takes (`try? f(try g())`), the first of which gives nil for its error and the second a
+    crash that says other words, and an `async let`, whose error is thrown where it is awaited. Not seen: an error that no `catch` of its `do` takes
     (`catch let error as KiteError`), as the syntax does not tell which errors there are; a `main()` that throws in
     another file than the `@main`; and a script of another name with no `#!` whose top level is declarations alone.
   - `environment-at-entry`: `ProcessInfo.processInfo.environment`, `getenv`, `setenv` or `unsetenv` outside
@@ -922,7 +923,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     joined to a text, or added to one by a loop, that is only asked what it `contains`, how much, though not by the loop
     itself (`if all.count > 1000 { break }`) nor where it keeps the first name alone (`if all.isEmpty { all += name }`),
     or whether `range(of:)` or `firstMatch(of:)` is nil; and a loop that hashes or writes to what each turn makes for
-    itself. Not seen, though it may have the fault:
+    itself. What a loop does for every name but the one is found: in the `else` of the `if` that asks for it, in a
+    `default` or a `case let` of a `switch`, and behind a nested block that goes on with it alone. Not seen, though it may
+    have the fault:
     - a list that leaves the function, by `return` or as a parameter, or that a `var` or a property holds;
     - a list compared with a name (`== before`), or added to another;
     - the first of several that `first { $0.pathExtension == "json" }` chooses;

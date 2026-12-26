@@ -132,6 +132,31 @@ func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, r
   }
 }
 
+/// A chain over several lines is read, and told, as the one it is.
+@Test(arguments: [
+  ("CommandLine\n  .arguments", "arguments-at-entry"),
+  ("Swift\n  .CommandLine\n  .arguments", "arguments-at-entry"),
+  ("ProcessInfo\n  .processInfo\n  .arguments", "arguments-at-entry"),
+  ("FileManager\n  .default\n  .currentDirectoryPath", "arguments-at-entry"),
+  ("FileManager // the system's\n  .default\n  .currentDirectoryPath", "arguments-at-entry"),
+  ("Foundation\n  .URL\n  .currentDirectory()", "arguments-at-entry"),
+  ("ProcessInfo\n  .processInfo\n  .environment", "environment-at-entry"),
+  ("Foundation\n  .ProcessInfo()\n  .environment", "environment-at-entry"),
+  ("Foundation\n  .String(format: \"%d\", n)", "no-c-varargs"),
+  ("String\n  .init(format: \"%d\", n)", "no-c-varargs"),
+])
+func aChainOverSeveralLinesIsReadAsOnOne(read: String, rule: String) {
+  let found = swiftFindings(
+    in: "let a = \(read)\n", of: "Sources/A/A.swift", builtOnMacOS: true)
+  #expect(found.count == 1)
+  let line = found.first?.components(separatedBy: "\n  fix: ").first ?? ""
+  #expect(line.hasSuffix("[\(rule)]"))
+  let chain = read.replacing(/\ \/\/.*|\s/, with: "")
+  if rule != "no-c-varargs" {
+    #expect(line.hasPrefix("Sources/A/A.swift:1: \(chain) is read"))
+  }
+}
+
 /// Whose function the short spelling calls is told by what it is written for.
 @Test(arguments: [
   ("let a = URL(filePath: b, relativeTo: .currentDirectory())", true),
@@ -139,6 +164,7 @@ func whatTheProgramWasStartedWithIsReadAtTheEntry(file: String, entry: String, r
   ("let a = URL.init(filePath: b, relativeTo: .currentDirectory()).path", true),
   ("let a: URL = .init(filePath: b, relativeTo: .currentDirectory())", true),
   ("let a: URL = .currentDirectory()", true),
+  ("let a: Foundation/* its own */.URL = .currentDirectory()", true),
   ("var a: Foundation.URL? = .currentDirectory()", true),
   ("struct A { init(_ a: URL? = .currentDirectory()) {} }", true),
   ("func f(_ b: URL?) { let a: URL = b ?? .currentDirectory() }", true),
