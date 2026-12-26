@@ -10,7 +10,7 @@ private var containersFolder: String { "\(NSHomeDirectory())/.cache/one-gate/con
 private let gateInTheContainer = "/usr/local/bin/one-gate"
 
 /// Runs `one-gate test --all`, or a second try of the steps it names, in a container made for this run alone from the
-/// repository's `containerFile`, and answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
+/// repository's `containerFile`, which the caller has looked for (`LookBeforeTheParts.containerFile`), and answers how it ended, its container gone, the system and the Swift it ran on, and its times, the image's among them. So a package the repository does not name is missing in every full run,
 /// whatever the machine has.
 ///
 /// It holds a copy of the checkout's files as they are, with the history of its clone and origin's branches, the files
@@ -31,12 +31,6 @@ func runInAContainer(
   let (tree, untrusted) = try repository.writeTree()
   if let untrusted {
     throw Refused("a full run is of files git can hold, and \(untrusted)")
-  }
-  try looking(at: .containerFile) {
-    guard FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)") else {
-      let python = try repository.files().contains(where: isPython)
-      throw Refused(missingContainerFile(swift: try toolchain(), python: python))
-    }
   }
   let standing = try looking(at: .image) {
     standingOfAContainer(cgroupDriver: try dockersCgroupDriver(), user: getuid())

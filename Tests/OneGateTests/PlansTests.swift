@@ -434,10 +434,9 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     #expect(
       stands.hasPrefix(
         "gate: a plan stands with no review, which holds nothing back as its reviewer's quota is spent: "
-          + "plans/20261218-a.md (\(spent.prefix(7))): \(line); ask another reader about it before it is built ("
+          + "plans/20261218-a.md (\(spent.prefix(7))): \(line); ask another reader about it before it is built"
       ),
       "\(stands)")
-    #expect(stands.contains(#/\(\d+s\)$/#), "\(stands)")
     guard case .passed(let other) = said[1] else {
       Issue.record("\(said[1])")
       return

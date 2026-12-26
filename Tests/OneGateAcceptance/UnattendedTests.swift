@@ -1145,10 +1145,12 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
       ? "gate: whether owner/app, whose .github/workflows/gate.yml stands, is private is not known, as GitHub did not say: "
       : "gate: no .github/workflows/gate.yml stands, and whether owner/app is public, so that it is to have one, is not "
         + "known, as GitHub did not say: "
-    #expect(ran.text.asOneLog.contains("\(ofTheWorkflow)\(why)\n"), "\(ran.text.asOneLog)")
+    // the line's seconds stand after gh's last line
+    let after = status == 4 ? " (" : "\n"
+    #expect(ran.text.asOneLog.contains("\(ofTheWorkflow)\(why)\(after)"), "\(ran.text.asOneLog)")
     #expect(
       ran.text.asOneLog.contains(
-        " kinds of key OneGate knows; no private repository's name was looked for, as GitHub did not give them: \(why)\n"
+        " kinds of key OneGate knows; no private repository's name was looked for, as GitHub did not give them: \(why)\(after)"
       ),
       "\(ran.text.asOneLog)")
     #expect(ran.text.asOneLog.contains("GH_TOKEN") == (status != 4), "\(ran.text.asOneLog)")

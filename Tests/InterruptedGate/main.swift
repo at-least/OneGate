@@ -516,8 +516,14 @@ if place == "whole-run-in-a-container" || place == "test" {
     let asked =
       place == "test"
       ? try Run.asked(by: Array(CommandLine.arguments.dropFirst(2))) : Asked(run: .all)
+    let folder = FileManager.default.currentDirectoryPath
+    // as one-gate test does before it begins a container
+    try LooksWithNoTool(
+      repository: folder, systems: [.linux], parts: [], areOfAWholeRun: true,
+      privateRepositories: { [] }, say: say
+    ).make(.containerFile)
     return try runInAContainer(
-      repository: Repository(holding: FileManager.default.currentDirectoryPath), names: ["src"],
+      repository: Repository(holding: folder), names: ["src"],
       secondTry: try SecondTry.ofThisRun(asked), program: { "/bin/sh" }, say: say)
   }
   exit(ran.status)
