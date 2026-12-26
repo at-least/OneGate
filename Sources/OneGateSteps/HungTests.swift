@@ -316,9 +316,10 @@ func askedInTurn(
           let file = "\(folder)/\(process).sample"
           let (end, text) = try attempt(
             ["sample", "\(process)", "1", "-file", file, "-fullPaths"],
-            stoppingAfter: secondsForTheStacks)
+            stoppingAfter: secondsForAQuestion)
           guard end == .exited(0) else {
-            return "no stack of the process \(process) was read \(asItHung): \(text.asOneLog)"
+            return
+              "no stack of the process \(process) was read \(asItHung), as sample ended with \(end)\(saidOfTheLoad(where: end)): \(text.asOneLog)"
           }
           let stacks: String
           do { stacks = String(decoding: try bytes(ofFile: file), as: UTF8.self) } catch {

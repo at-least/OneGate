@@ -43,7 +43,8 @@ package struct QuestionsAfterXcodesTests: Sendable {
 
   package static let ofThisMachine = QuestionsAfterXcodesTests(
     reports: "\(NSHomeDirectory())/Library/Logs/DiagnosticReports",
-    secondsForTheRecord: programBound, secondsForAnAnswer: 60, secondsForAReport: 60,
+    secondsForTheRecord: programBound, secondsForAnAnswer: secondsForAQuestion,
+    secondsForAReport: 60,
     secondsUntilTheLog: 1, filesOfTheLog: "/var/db/diagnostics", user: getuid(),
     isInASandbox: OneGateSteps.isInASandbox())
 }

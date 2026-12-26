@@ -458,7 +458,7 @@ private func isAVersion(_ text: String) -> Bool {
 private func manifestsOfAVersion(
   in folder: String
 ) throws -> [(version: SwiftVersionNumbers, name: String)] {
-  try FileManager.default.contentsOfDirectory(atPath: folder).sorted().compactMap { name in
+  try names(inFolder: folder).sorted().compactMap { name in
     name.wholeMatch(of: /Package@swift-(\d+(?:\.\d+){0,2})\.swift/).map {
       (version: numbers(of: $0.1), name: name)
     }

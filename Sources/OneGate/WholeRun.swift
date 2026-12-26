@@ -93,7 +93,7 @@ func removeOldLogs(
   in folder: String, now: Date,
   modified: (_ log: String) throws -> Date? = modificationDate(of:)
 ) throws {
-  for name in try FileManager.default.contentsOfDirectory(atPath: folder) {
+  for name in try names(inFolder: folder) {
     let path = "\(folder)/\(name)"
     if let made = try modified(path), now.timeIntervalSince(made) > logsKept {
       try FileManager.default.removeItem(atPath: path)

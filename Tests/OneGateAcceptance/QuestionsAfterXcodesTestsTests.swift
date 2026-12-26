@@ -289,6 +289,8 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
   // the one that never answers may be ended before it has written what it was asked
   if seconds == secondsUntilATestGivesUp {
     #expect(ran.asked == "-U 501 -x ReportCrashService\n")
+  } else {
+    #expect(ran.says(" busy to tell, as its load over the last 5 minutes is "), "\(ran.text)")
   }
   #expect(
     ran.says(
@@ -1466,6 +1468,10 @@ func theRunsRecordIsNotAskedForNumbersWhereNoCrashOfTheTestsNameLacksItsReport(
     #"process == "ReportCrashService" ended with exit status 64"#
   ),
   (["log-does": "exec sleep 900"], Seconds(forAnAnswer: 3), "past its bound of 3 s"),
+  (
+    ["log-does": "exec sleep 900"], Seconds(forAnAnswer: 3),
+    " busy to tell, as its load over the last 5 minutes is "
+  ),
   (
     ["log-does": "head -c 200000 /dev/zero | tr '\\0' a; exit"], Seconds(),
     "holds a line of more than 65536 bytes"

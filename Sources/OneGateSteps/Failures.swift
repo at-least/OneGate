@@ -31,9 +31,11 @@ func kept(
   if output.isEmpty { return "" }
   let name = (checkout as NSString).lastPathComponent
   let files = FileManager.default
-  do {
-    try files.createDirectory(atPath: folder, withIntermediateDirectories: true)
-    for old in try files.contentsOfDirectory(atPath: folder) {
+  do { try files.createDirectory(atPath: folder, withIntermediateDirectories: true) } catch {
+    return "\(what) is kept nowhere: \(folder) cannot be made: \(systemsWords(of: error))"
+  }
+  do throws(NotRead) {
+    for old in try names(inFolder: folder) {
       let path = "\(folder)/\(old)"
       // another gate may have deleted it meanwhile; where the folder lets none of its files be looked at, it takes none either
       guard let made = try attributesIfThere(at: path)?[.modificationDate] as? Date,

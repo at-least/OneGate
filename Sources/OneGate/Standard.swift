@@ -437,7 +437,7 @@ private func refuseConfigurationsOfItsOwn(repository: String) throws {
   let ignoring = foldersAbove(listed).map { "\($0)/\(swiftFormatIgnore)" }
     .filter { FileManager.default.fileExists(atPath: "\(repository)/\($0)") }
   let own =
-    try (listed + ignoring + FileManager.default.contentsOfDirectory(atPath: repository)).filter {
+    try (listed + ignoring + names(inFolder: repository)).filter {
       file in
       let name = (file as NSString).lastPathComponent
       return configurationsOfTheStandard.contains(name)
@@ -458,7 +458,7 @@ private func refuseInstructionsOfOneAgent(repository: String) throws {
   let named = Set(
     try
       (files(under: ["."], endingIn: "CLAUDE.md", repository: repository)
-      + FileManager.default.contentsOfDirectory(atPath: repository)).filter {
+      + names(inFolder: repository)).filter {
         ($0 as NSString).lastPathComponent == "CLAUDE.md"
       })
   guard named.isEmpty else {

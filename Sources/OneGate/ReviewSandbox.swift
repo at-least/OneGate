@@ -342,7 +342,7 @@ private func removeWhatEndedReviewsLeftWithTheLockHeld(home: String, say: (Line)
 func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
   let running = "\(home)/\(reviewsFolderInHome)/\(runningReviews)"
   guard isFolder(running) else { return }
-  for name in try FileManager.default.contentsOfDirectory(atPath: running).sorted()
+  for name in try names(inFolder: running).sorted()
   where !isInterrupted
     && isLeft("\(running)/\(name)", by: name.split(separator: "-").first, say: say)
   {
