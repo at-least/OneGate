@@ -47,17 +47,28 @@ struct HolderOfALock: Codable, Equatable, Sendable {
       to: .firstCharacters(charactersOfAHoldersCommand))
     return HolderOfALock(
       command: leavesOut ? "\(command) …" : command, process: getpid(),
-      numbers: numbersOfProcesses(), folder: onOneLineWithoutKeys(folderOfTheGate), since: since,
+      numbers: (try? numbersOfProcesses()) ?? numbersNotKnown,
+      folder: onOneLineWithoutKeys(folderOfTheGate), since: since,
       work: work)
   }
 
-  /// Whether its process's number names it here too.
-  var isNumberedAsHere: Bool { numbers == numbersOfProcesses() && numbers != numbersNotKnown }
+  /// Whether its process's number names it here too; false where that is not known, which `said` tells.
+  var isNumberedAsHere: Bool { (try? numbersOfProcesses()) == numbers }
 
   /// What stands beside that number, which says nothing outside the container or the sandbox that counts by it.
-  private var ofItsNumber: String {
-    switch numbers {
-    case numbersNotKnown: " (it may be a number of a container or sandbox of its own)"
+  /// `proc` is Linux's folder of the processes, and a test's in its place.
+  private func ofItsNumber(toldIn proc: String) -> String {
+    if numbers == numbersNotKnown {
+      return " (it may be a number of a container or sandbox of its own)"
+    }
+    let isNumberedAsHere: Bool
+    do throws(NotRead) { isNumberedAsHere = try numbersOfProcesses(toldIn: proc) == numbers } catch
+    {
+      return
+        " (whether it is a number of here or of another container or sandbox is not known, as the system answered "
+        + "\(error.why) of \(error.path))"
+    }
+    return switch numbers {
     case numbersOfTheMachine:
       isNumberedAsHere ? "" : " (a number of the machine's own, and not of this run's sandbox)"
     default:
@@ -69,14 +80,14 @@ struct HolderOfALock: Codable, Equatable, Sendable {
 
   /// As a line says it at `now`: `since 2026-12-24T07:00:00Z, 90s ago, by one-gate test in /a/folder, process 7; for 12s it
   /// has been in the step app/unit`.
-  func said(at now: Date) -> String {
+  func said(at now: Date, toldIn proc: String = "/proc") -> String {
     func seconds(_ since: Date) -> String { "\(Int64(max(0, now.timeIntervalSince(since))))s" }
     let does = work.map {
       "; for \(seconds($0.since)) it has been \($0.text)\($0.saidInside)"
     }
     return
       "since \(since.formatted(.iso8601)), \(seconds(since)) ago, by \(command) in \(folder), process "
-      + "\(process)\(ofItsNumber)\(does ?? "")"
+      + "\(process)\(ofItsNumber(toldIn: proc))\(does ?? "")"
   }
 }
 
@@ -90,6 +101,7 @@ package func saidOfThePlace(in file: String) throws -> String {
   return ", as its gate was \(onOneLineWithoutKeys(place))\(work.saidInside)"
 }
 
+/// What a holder writes where `numbersOfProcesses` gave none: whoever reads it is told so (`HolderOfALock.said`).
 private let numbersNotKnown = "not known"
 
 /// What `numbersOfProcesses` answers outside every container and sandbox: on Linux the kernel gives the machine's first set
@@ -103,11 +115,14 @@ private let numbersOfTheMachine: String = {
 }()
 
 /// Names the set that this process's number is one of, as each container and most sandboxes on Linux have a set of their own,
-/// and a number of one names another process, or none, in the next. macOS has one for all.
-private func numbersOfProcesses() -> String {
+/// and a number of one names another process, or none, in the next. macOS has one for all. One that is not read is an error,
+/// as every holder would be told as one of another set.
+private func numbersOfProcesses(toldIn proc: String = "/proc") throws(NotRead) -> String {
   #if os(Linux)
-    (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/ns/pid"))
-      ?? numbersNotKnown
+    let link = "\(proc)/self/ns/pid"
+    do { return try FileManager.default.destinationOfSymbolicLink(atPath: link) } catch {
+      throw NotRead(path: link, why: systemsWords(of: error), isGone: false)
+    }
   #else
     numbersOfTheMachine
   #endif
