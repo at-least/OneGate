@@ -114,7 +114,7 @@ func testsOfOtherLanguagesLeftOutWithNoWords(
 func testsInKotlinLeftOutWithNoWords(in text: String) -> [FoundInSwift] {
   // most files have neither
   guard text.contains("Ignore") || text.contains("Disabled") else { return [] }
-  let code = withoutComments(text, writingStringsAs: "x")
+  let code = withoutComments(text, of: .kotlin, writingStringsAs: "x")
   let packages = ["Ignore": ["org.junit", "kotlin.test"], "Disabled": ["org.junit.jupiter.api"]]
   let imports = code.matches(of: /(?m)^[ \t]*import[ \t]+([\w.]+(?:\.\*)?)[ \t]*;?[ \t]*\r?$/)
     .map { String($0.output.1) }
@@ -142,7 +142,7 @@ func testsInKotlinLeftOutWithNoWords(in text: String) -> [FoundInSwift] {
 /// a `t.skip()` with nothing in its brackets.
 func testsOfNodeLeftOutWithNoWords(in text: String) -> [FoundInSwift] {
   guard text.contains("node:test"), text.contains("skip") else { return [] }
-  let code = withoutComments(text, writingStringsAs: "x")
+  let code = withoutComments(text, of: .javaScript, writingStringsAs: "x")
   let asked = /(?:^|[^\w.$?])(?<asked>skip:\s*(?<why>true|![\w.$]+(?:\(\))?))\s*(?=[,}])/
   let called = /(?<test>[\w$]+)\.skip\(\s*\)/
   let options = code.matches(of: asked).map { match -> FoundInSwift in

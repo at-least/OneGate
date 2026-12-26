@@ -1142,7 +1142,7 @@ private func swiftFiles(of target: [String: Any], package: String) throws -> [St
 /// the code's to keep, as warnings as errors leaves it; any other (a detekt rule, Android lint's, `unused`) and a name
 /// given by a constant are named. Comments are left out.
 func suppressions(in text: String) -> [String] {
-  let code = withoutComments(text)
+  let code = withoutComments(text, of: .kotlin)
   guard
     let annotation = try? NSRegularExpression(
       pattern: #"@\[?\s*(?:[a-z]+:)?(?:kotlin\.)?Suppress(?:Warnings)?\s*\("#)
@@ -1190,64 +1190,4 @@ private func suppressed(_ given: Substring) -> [String] {
     )
   }
   return named
-}
-
-/// The text with `//` and `/* */` comments blanked, lines kept: a suppression written in a comment suppresses nothing.
-/// Read as Kotlin reads it: a string (`"…"`, its `\"` escaped), a raw string (`"""…"""`) and a character (`'"'`) hold
-/// no comment, and a block comment may hold another. `mark` stands in the place of each character that a string holds
-/// but a space and a line's end, where one is given, so that no word of a string is taken for code and an empty one is
-/// told from another.
-func withoutComments(_ text: String, writingStringsAs mark: Character? = nil) -> String {
-  var kept = ""
-  var at = text.startIndex
-  /// Keeps the text up to `end`, past the end of the text kept at its end.
-  func keep(to end: String.Index) {
-    kept += text[at..<end]
-    at = end
-  }
-  func keepAString(to end: String.Index) {
-    guard let mark else { return keep(to: end) }
-    kept += String(text[at..<end].map { "\"'".contains($0) || $0.isWhitespace ? $0 : mark })
-    at = end
-  }
-  while at < text.endIndex {
-    let rest = text[at...]
-    if rest.hasPrefix("//") {
-      at = rest.firstIndex(of: "\n") ?? text.endIndex
-    } else if rest.hasPrefix("/*") {
-      var depth = 0
-      var end = at
-      repeat {
-        let inside = text[end...]
-        if inside.hasPrefix("/*") {
-          depth += 1
-          end = text.index(end, offsetBy: 2)
-        } else if inside.hasPrefix("*/") {
-          depth -= 1
-          end = text.index(end, offsetBy: 2)
-        } else {
-          end = text.index(after: end)
-        }
-      } while depth > 0 && end < text.endIndex
-      kept += String(repeating: "\n", count: text[at..<end].filter { $0 == "\n" }.count)
-      at = end
-    } else if rest.hasPrefix("\"\"\"") {
-      let body = text.index(at, offsetBy: 3)
-      keepAString(to: text[body...].range(of: "\"\"\"")?.upperBound ?? text.endIndex)
-    } else if text[at] == "\"" || text[at] == "'" {
-      let quote = text[at]
-      var end = text.index(after: at)
-      // a string or a character ends at its line's end where its quote is missing
-      while end < text.endIndex, text[end] != quote, text[end] != "\n" {
-        if text[end] == "\\", text.index(after: end) < text.endIndex {
-          end = text.index(after: end)
-        }
-        end = text.index(after: end)
-      }
-      keepAString(to: end < text.endIndex && text[end] == quote ? text.index(after: end) : end)
-    } else {
-      keep(to: text.index(after: at))
-    }
-  }
-  return kept
 }
