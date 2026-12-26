@@ -37,6 +37,7 @@ func putOnThePath(_ program: String, _ script: String, in folder: String) throws
   ("ARG V=6.4.3\nFROM swift:$V", "2: FROM swift:$V"),
   ("ARG IMAGE=swift:6.4.3\nFROM $IMAGE", "2: FROM $IMAGE"),
   ("ARG D=sha256:00ff\nFROM swift@$D", "2: FROM swift@$D"),
+  ("ARG D=sha256:00ff\nFROM swift:6.4.3-trixie@$D", "2: FROM swift:6.4.3-trixie@$D"),
 ])
 func aDockerfileFixesItsSwiftByTheImageItsLastStageIsMadeFrom(text: String, open: String?) throws {
   try inRepository([containerFile: "\(text)\n"]) { folder in

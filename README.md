@@ -797,7 +797,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     - a `for` over a text, with an `if` or a `switch` that compares the Character with such a quote (`==`, a `case`
       of the `switch`, `"'\"".contains(c)`) and writes a literal of quotes and backslashes alone there (`+=`, `append`,
       the branch's value). The text is `self` in an extension of String, Substring or StringProtocol, or a name that
-      the function declares once, as one of these or by a literal.
+      a function or a closure around the loop, or the file itself, declares once where the loop sees it, as one of these
+      or by a literal.
 
     The finding of a call writes its mend, `text.unicodeScalars.split(…).map(String.init).joined(…)`, as
     `quotedForTheShell` in Sources/OneGateSteps/WordsInAShell.swift has it. It looks for the quote among the scalars, needs no
@@ -1330,7 +1331,7 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   for its Swift, and a pass of that one alone counts. Whether the file fixes the Swift is read from the `FROM` that
   the last stage begins with alone, through the names of earlier stages: a `RUN` or a `COPY --from` that puts another
   Swift over that of a `FROM swift:6.4.3-trixie` is not seen, and a pass of any Swift counts there too. A `FROM swift:`
-  whose tag names no full version (`swift:6.4`) is refused, as it moves to another Swift while the files stay (`refuseASwiftImageThatMoves`, in that file too). A pass
+  whose tag names no full version (`swift:6.4`), or whose digest an `ARG` gives, is refused, as it moves to another Swift while the files stay (`refuseASwiftImageThatMoves`, in that file too). A pass
   while files changed is recorded for no tree. Deleting the record runs the gate again. A tree that may not be the files
   (a repository inside them, a submodule or a clone, a file git is told to take as unchanged, or one it cannot add) has
   no record read or written; on Linux `one-gate test --all` refuses it, as

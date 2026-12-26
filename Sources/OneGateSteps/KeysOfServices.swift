@@ -207,8 +207,16 @@ package struct KeysInAText {
   /// looked at again as often.
   package init(lookingEach bytes: Int = bytesReadAtOnce) { bytesBetweenLooks = bytes }
 
-  /// What is read next stands on the line of that number.
+  /// What is read next stands on the line of that number. Where more lines were left out since the one before it than may
+  /// stand between a private key's first line and its body (`mostLinesBeforeABodyInPEM`), as between two hunks of a patch,
+  /// another text begins with it.
   package mutating func lineBegins(_ number: Int) {
+    if let last = lines.last, number - last.number - 1 > mostLinesBeforeABodyInPEM {
+      textEnds()
+      let found = found
+      self = KeysInAText(lookingEach: bytesBetweenLooks)
+      self.found = found
+    }
     lines.append((before + held.count, number))
   }
 
@@ -427,6 +435,8 @@ private let leastBodyInPEM = 40
 private let headersInArmour = [
   "Proc-Type:", "DEK-Info:", "Version:", "Comment:", "MessageID:", "Hash:", "Charset:",
 ]
+/// How many lines may stand between a private key's first line and its body: each header once, and the empty line.
+package let mostLinesBeforeABodyInPEM = headersInArmour.count + 1
 
 /// The escape that stands at `at`, as a string's source or an address writes a character: `\n`, `\r`, `\t`, `\x3d`,
 /// `\u003d`, `%3D`. Nil where none does.

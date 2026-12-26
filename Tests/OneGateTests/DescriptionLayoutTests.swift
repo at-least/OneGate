@@ -102,6 +102,8 @@ func aCopyIsFoundWhereverDockerReadsOne(instructions: String, line: Int) throws 
   ("from --platform=linux/amd64 docker.io/library/swift:6.4-noble AS build", "swift:6.4.3-noble"),
   ("ARG V=6.4.3\nFROM swift:$V", "swift:6.4.3-trixie"),
   ("ARG D=sha256:00ff\nFROM swift@$D", "swift:6.4.3-trixie"), ("FROM swift:6.4.3-trixie", nil),
+  // docker goes by the digest alone where one stands
+  ("ARG D=sha256:00ff\nFROM swift:6.4.3-noble@$D", "swift:6.4.3-noble"),
   ("FROM swift:6.4.3", nil), ("FROM swift:6.4@sha256:00", nil), ("FROM debian:13", nil),
   ("FROM example/swift:6.4", nil),
 ])

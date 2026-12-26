@@ -56,15 +56,19 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "114d9f95a4fbb25b8df26263568203135b3d965454ad30928d6aae5a591de746"
+package let hashOfWhatRunsAStep = "f82303f7c67a49be703c2894167c56f3c5a91d27d46ee2dc4d56cabda5dd09ae"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "114d9f95: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
+  "f82303f7: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
   + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
   + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
   + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
   + "a line of Swift Testing's is known by its mark of SF Symbols too, and behind the space of no width that xcodebuild sets before some: "
-  + "a refusal shows why a test failed there, and the last line of a run is made whole where it was cut, so a run is passed that was refused, and none is refused that passed"
+  + "a refusal shows why a test failed there, and the last line of a run is made whole where it was cut, so a run is passed that was refused, and none is refused that passed; "
+  + "the comment on the reports of a crash names the test that holds the case of a process that crashes as it exits, and no code changed; "
+  + "a text that is searched for keys piece by piece ends where more of its lines are left out than may stand in a private key "
+  + "before its body, which only the look at what a push would publish does: a text that is held whole, as what a step "
+  + "printed is, is read as before"
