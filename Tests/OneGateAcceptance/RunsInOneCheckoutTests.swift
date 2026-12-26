@@ -142,6 +142,68 @@ func runsInTwoWorktreesOrTwoClonesOfOneRepositoryGoSideBySide(other kind: String
   }
 }
 
+/// The try of a run nobody watches whose starter was killed before the try looked for it the first time: it runs nothing. A
+/// number of another container names no process here, whatever it is, and keeps no run from its work.
+@Test(arguments: [true, false])
+func aTryWhoseStarterEndedBeforeItLookedRunsNothing(isOfHere: Bool) throws {
+  try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
+    let there = "\(folder)/.git"
+    try write(["go": ""], in: there)
+    // it has ended, and been waited for, by the time its number is read
+    let ended = try #require(Int32(try answer(["sh", "-c", "echo $$"])))
+    let value = try HolderForATry(process: ended).value
+    // by env, as no program is started with the variable but the tries of a run
+    let run = try attempt(
+      [
+        "env", "ONE_GATE_HOLDS_THE_CHECKOUT=\(isOfHere ? value : "\(ended) another's")",
+        try besideTheTests("one-gate"), "test", "--all",
+      ], in: folder,
+      environment: .ofThisProcess(adding: ["SAID": there, "ONE_GATE_CONTAINER": "a test"]),
+      stoppingAfter: secondsUntilATestGivesUp)
+    let text = run.text.asOneLog
+    #expect(lines(of: "\(there)/began") == (isOfHere ? 0 : 1), "\(text)")
+    #expect(run.end == .exited(isOfHere ? 143 : 0), "\(text)")
+    #expect(
+      text.contains(
+        isOfHere
+          ? "gate: process \(ended), which held the checkout "
+          : "gate: ONE_GATE_HOLDS_THE_CHECKOUT is \(ended) another's, which names no process of the container, "
+      ),
+      "\(text)")
+    if isOfHere { #expect(text.contains(" for this run, has ended, so this one ends"), "\(text)") }
+  }
+}
+
+#if os(Linux)
+  /// Its starter is above it and holds the checkout, and the kernel's word on who started that one is empty here. That is
+  /// taken for nobody's end, and for no leave to take the checkout: the try is refused with what was read, and runs nothing.
+  @Test(.makesAMount)
+  func aTryThatCannotReadWhichProcessesAreAboveItIsRefusedAndRunsNothing() throws {
+    try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in
+      let there = "\(folder)/.git"
+      try write(["go": "", "empty": ""], in: there)
+      let script = """
+        mount --bind "$2" /proc/$$/stat || exit 9
+        ONE_GATE_HOLDS_THE_CHECKOUT="$$ $(readlink /proc/self/ns/pid)" "$1" test --all
+        exit $?
+        """
+      let run = try attempt(
+        [
+          "unshare", "--user", "--map-root-user", "--mount", "sh", "-c", script, "sh",
+          try besideTheTests("one-gate"), "\(there)/empty",
+        ], in: folder,
+        environment: .ofThisProcess(adding: ["SAID": there, "ONE_GATE_CONTAINER": "a test"]),
+        stoppingAfter: secondsUntilATestGivesUp)
+      let text = run.text.asOneLog
+      #expect(run.end == .exited(1), "\(text)")
+      #expect(lines(of: "\(there)/began") == 0, "\(text)")
+      #expect(text.contains("/stat does not say which process started "), "\(text)")
+      #expect(!text.contains("has ended"), "\(text)")
+      #expect(!text.contains("takes the checkout for itself"), "\(text)")
+    }
+  }
+#endif
+
 /// Two clones of a gate with a "lock": the second is told of the first by the same lines.
 @Test func aRunBesideAnotherOfTheSameGateIsToldWhichOneItWaitsFor() throws {
   let name = "test-\(UUID().uuidString)"
