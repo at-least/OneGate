@@ -10,6 +10,11 @@ let clonesLookedAtAtOnce = 6
 /// one long review is under way finds a free place then. As long as the timer waited between two runs, which each looked once.
 let lookAgainAfter = 10 * 60
 
+/// How long `one-gate review branch`, once it waits, tries again a fetch of origin of which nothing tells whether a wait mends
+/// it, in seconds: an origin that is restarted, or a network that takes packets and gives none back, is there again within it
+/// most often, and one that is not is told to whoever waits before the day is over.
+let fetchesOfNoKnownCause = 60 * 60
+
 /// The times a run goes by, in seconds, which a test makes small. Nothing bounds the run itself, so the bound of each review
 /// is all that ends a reviewer that answers nothing.
 struct TimesOfARun: Sendable {
@@ -22,6 +27,8 @@ struct TimesOfARun: Sendable {
   var afterAnError = RestsAfterAnError()
   /// How long `one-gate review branch` waits before it asks a command again that started nothing.
   var untilABranchIsAskedAgain = 60
+  /// How long it goes on asking where the fetch before that fails each time for a cause that git's words do not tell.
+  var ofFetchesOfNoKnownCause = fetchesOfNoKnownCause
 }
 
 /// `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for the timer of the machine that

@@ -274,6 +274,9 @@ private struct NotesOfOrigin {
     do {
       try fetchReviewNotes(repository: repository, bound: bound, say: say)
       whyNotFetched = nil
+    } catch let failed as FetchOfOriginFailed {
+      try refuseIfInterrupted()
+      whyNotFetched = failed.description
     } catch let refused as Refused {
       try refuseIfInterrupted()
       whyNotFetched = refused.description
@@ -322,8 +325,9 @@ func fetchReviewNotes(repository: String, bound: Int, say: (Line) -> Void) throw
         ]), in: repository, stoppingAfter: bound)
   }
   guard end == .exited(0) else {
-    throw Refused(
-      "origin's notes were not fetched, git fetch ended with \(end): \(said.asOneLog)", end: end)
+    throw FetchOfOriginFailed(
+      Refused(
+        "origin's notes were not fetched, git fetch ended with \(end): \(said.asOneLog)", end: end))
   }
 }
 
