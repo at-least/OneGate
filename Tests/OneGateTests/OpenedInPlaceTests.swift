@@ -58,8 +58,10 @@ private func name(_ text: String, in folder: borrowing OpenedFolder) throws -> O
   }
 }
 
-/// A pipe with nobody who writes to it is no file, and holds nothing back.
-@Test(.timeLimit(.minutes(1))) func aPipeIsNoFileAndIsNotWaitedFor() throws {
+/// A pipe with nobody who writes to it is no file, and holds nothing back: that `file` answers is what is held. One that waited
+/// for a writer would hang the run, which the step's own bound ends, naming this test as begun and not ended. It has no limit
+/// of time of its own, which would count its wait for a turn too and end no call that blocks.
+@Test func aPipeIsNoFileAndIsNotWaitedFor() throws {
   try inFolder { folder in
     _ = try answer(["mkfifo", "\(folder)/pipe"])
     let its = try OpenedFolder(at: folder)
