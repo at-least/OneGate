@@ -157,8 +157,9 @@ struct CrashesSinceTheTests {
 
 /// The reports macOS wrote since `before` of a crash of a process that had something loaded of `build`. A process
 /// that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends with 0, and neither
-/// its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on 2026-12-24 and is
-/// held by no test, since the crash of a process named xctest fails whatever UI test runs on the Mac at that time.
+/// its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on 2026-12-24. The test
+/// `aRunWhoseProcessCrashesAsItExitsIsRefusedByMacOSsReportOfIt` holds it with a program of another name than xctest,
+/// since the crash of a process named xctest fails whatever UI test runs on the Mac at that time.
 /// Of a crash that macOS saved no report of its log tells, and whose it was by the number of the process, which `numbers`
 /// answers of those that ran the tests, in seconds and with room on the disk, so it is asked for such a crash alone.
 /// `say` is told where the reports may not be whole. It throws where there are reports and it is not known whose they
