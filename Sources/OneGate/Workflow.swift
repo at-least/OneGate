@@ -189,7 +189,8 @@ package func refuseAWorkflowOfAPrivateRepository(
     try refuseIfInterrupted()
     return say(
       .passed(
-        "gate: whether \(name), whose \(gateWorkflow) stands, is private is not known, as GitHub did not say: \(error)"
+        "gate: whether \(name), whose \(gateWorkflow) stands, is private is not known, as GitHub did not say: "
+          + saidOfAnEnd(by: error)
       ))
   }
   guard let itself = try privateRepository(named: name, among: privateRepositories) else {
@@ -254,7 +255,7 @@ func refuseAPublicRepositoryWithNoWorkflow(
     return say(
       .passed(
         "gate: no \(gateWorkflow) stands, and whether \(name) is public, so that it is to have one, is not known, as "
-          + "GitHub did not say: \(error)"))
+          + "GitHub did not say: \(saidOfAnEnd(by: error))"))
   }
   if let itself = try privateRepository(named: name, among: privateRepositories) {
     return passedOver(

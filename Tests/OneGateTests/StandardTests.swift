@@ -478,6 +478,8 @@ private let renamedFromApp = PrivateRepository(
         "owner/app, whose .github/workflows/gate.yml stands, is not among the private repositories")
         == true)
     #expect(said.last?.contains("is not known, as GitHub did not say: no gh") == true)
+    try check { throw POSIXError(.EIO) }
+    #expect(said.last?.contains("the system gave an error OneGate has no refusal for") == true)
   }
   try inRepository(["a": "1"]) { folder in
     try refuseAWorkflowOfAPrivateRepository(
@@ -560,6 +562,9 @@ private let renamedFromApp = PrivateRepository(
     #expect(
       said.last?.contains("owner/app is private itself, as the former name of owner/heron") == true,
       "\(said)")
+    try check { throw POSIXError(.EIO) }
+    #expect(
+      said.last?.contains("the system gave an error OneGate has no refusal for") == true, "\(said)")
     try check { throw Refused("no gh") }
     #expect(
       said.last?.contains("is not known, as GitHub did not say: no gh") == true, "\(said)")

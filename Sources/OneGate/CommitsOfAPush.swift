@@ -115,7 +115,7 @@ func judge(
     }
   case .failure(let error):
     status = error is NotJudged ? notJudged : 1
-    say(.failed(told((left > 0 ? "\(holdNoKey); " : "") + "\(error)")))
+    say(.failed(told((left > 0 ? "\(holdNoKey); " : "") + saidOfAnEnd(by: error))))
   }
   if refused.isEmpty { return status }
   let mends = KindOfFind.allCases.filter(kindsFound.contains).map {

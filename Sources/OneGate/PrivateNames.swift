@@ -524,7 +524,7 @@ private func namesSought(
     privateRepositories = try listed()
   } catch {
     try refuseIfInterrupted()
-    return .notKnown("GitHub did not give them: \(error)")
+    return .notKnown("GitHub did not give them: \(saidOfAnEnd(by: error))")
   }
   if let itself = try privateRepository(named: name, among: privateRepositories) {
     return .notNeeded(itself.said(of: name))
