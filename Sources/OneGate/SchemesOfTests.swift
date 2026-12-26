@@ -517,6 +517,23 @@ private func targetsOfAPlan(_ text: String, explainedBy comment: String) -> [Tar
       }
     return TargetOfTests(
       name: name, line: said?.line ?? target.line, runs: runs,
-      hasAReason: comment.contains(name) && isAReason(comment.replacing(name, with: "")))
+      hasAReason: explains(comment, name))
+  }
+}
+
+/// Whether a comment names the target, and says more than its name.
+private func explains(_ comment: String, _ name: String) -> Bool {
+  // a hyphen is of a name (Kite-iOS), and a dash with a space beside it of none
+  func isOfAWord(_ character: Character) -> Bool {
+    character.isLetter || character.isNumber || character == "_" || character == "-"
+  }
+  let named = comment.ranges(of: name).filter {
+    comment[..<$0.lowerBound].last.map(isOfAWord) != true
+      && comment[$0.upperBound...].first.map(isOfAWord) != true
+  }
+  if named.isEmpty { return false }
+  let ends = [comment.startIndex] + named.map(\.upperBound)
+  return zip(ends, named.map(\.lowerBound) + [comment.endIndex]).contains {
+    isAReason(comment[$0..<$1])
   }
 }

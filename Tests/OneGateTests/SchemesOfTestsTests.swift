@@ -335,6 +335,26 @@ func aTestPlanIsFoundByAPathOfDots(path: String, file: String) throws {
       .places == [])
 }
 
+/// A name within a longer one is another target's.
+@Test func aReasonIsOfTheTargetItNamesInFullAlone() throws {
+  func places(_ comment: String) throws -> [String] {
+    let files = spec("        - KiteTests\n").mapValues {
+      $0 + "      testPlans:\n        - path: Kite.xctestplan # \(comment)\n"
+    }
+    return try found(
+      in: files.merging(["app/Kite.xctestplan": plan("\"parallelizable\" : false,")]) { $1 }
+    ).places
+  }
+  for comment in [
+    "KiteTestsExtra share a server", "MyKiteTests share a server", "KiteTests2 share a server",
+    "KiteTests_iOS share a server", "KiteTests-iOS share a server", "My-KiteTests share a server",
+  ] { #expect(try places(comment).count == 1, "\(comment)") }
+  for comment in [
+    "KiteTests: one server", "one server for (KiteTests).", "KiteTests - one server",
+    "KiteTestsExtra and KiteTests share a server",
+  ] { #expect(try places(comment) == [], "\(comment)") }
+}
+
 /// An .xcscheme as Xcode writes one, `comment` standing above its unit tests.
 private func written(_ said: String, comment: String = "", plan: String = "") -> String {
   func testable(_ name: String, _ said: String) -> String {
