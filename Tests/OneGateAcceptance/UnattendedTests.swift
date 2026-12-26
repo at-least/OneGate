@@ -576,13 +576,17 @@ private func filesOfAllItPrinted(in text: String) throws -> [String] {
   }
 }
 
-/// The first try fails and records that, and the second passes and records nothing: the next run of the changed steps would
-/// skip the step by a pass, and runs it.
-@Test func aStepThatPassedAtTheSecondTryAloneRunsInTheNextRunOfTheChangedSteps() throws {
-  try withAGate("echo ran >>\"$HOME\"/ran; [ -e ../again ] || { touch ../again; exit 1; }") {
+/// The first try fails at the step, and the second passes and records nothing: the next run of the changed steps would skip
+/// the step by a pass, and runs it. The second try is one of the step that the first named, or of every step where a signal
+/// ended the first and it named none.
+@Test(arguments: [("exit 1", Int32(76)), ("kill -KILL $PPID; sleep 5", 78)])
+func aStepThatPassedAtTheSecondTryAloneRunsInTheNextRunOfTheChangedSteps(
+  firstTryEndsBy end: String, status: Int32
+) throws {
+  try withAGate("echo ran >>\"$HOME\"/ran; [ -e ../again ] || { touch ../again; \(end); }") {
     sent in
     let ran = try sent.unattended()
-    #expect(ran.end == .exited(76), "\(ran.text)")
+    #expect(ran.end == .exited(status), "\(ran.text)")
     #expect(sent.timesRan() == 2, "one in each try: \(ran.text)")
     let next = try sent.oneGate("test")
     #expect(next.end == .exited(0), "\(next.text.asOneLog)")
