@@ -509,3 +509,32 @@ private func manifest(_ name: String, _ rest: String) -> String {
     #expect(listed.said.contains { $0.contains(suiteTwo) }, "\(listed.said)")
   }
 }
+
+/// As Swift 6.4.3 writes a plugin of the package's own and one of another's.
+@Test func thePluginsOfATargetAreReadAndOneInAFormNotKnownIsRefused() throws {
+  func plugins(_ usages: String) throws -> [String: [String]] {
+    try pluginsOfTargets(
+      dumped: Data(
+        #"{"targets": [{"name": "A", "pluginUsages": \#(usages)}, {"name": "B"}]}"#.utf8),
+      of: "server")
+  }
+  #expect(
+    try plugins(#"[{"plugin": ["Lint", null]}, {"plugin": ["Made", "maker"]}]"#)
+      == ["A": ["Lint", "Made"]])
+  #expect(try plugins("null") == [:])
+  for form in [
+    #"{"plugin":{"name":"Lint"}}"#, #"{"plugin":[]}"#, #"{"plugin":[null,"maker"]}"#,
+    #"{"made":["Lint",null]}"#, #""Lint""#,
+  ] {
+    let refused = #expect(throws: Refused.self) { try plugins("[\(form)]") }
+    #expect(
+      refused?.description.hasPrefix(
+        "swift package dump-package in the package server wrote \(form) as a plugin of the target A: OneGate reads "
+      )
+        == true, "\(refused as Any)")
+  }
+  let refused = #expect(throws: Refused.self) {
+    try pluginsOfTargets(dumped: Data("{}".utf8), of: ".")
+  }
+  #expect(refused?.description.contains(" wrote nothing as its targets: ") == true)
+}
