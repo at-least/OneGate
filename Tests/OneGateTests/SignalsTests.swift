@@ -9,7 +9,28 @@ import Testing
     of: "sleep 900 (process 7", number: 7, isKilled: true, timeToEnd: .seconds(50),
     leaving: MayStillRun(program: 7, groups: [.init(number: 7)]))
   #expect(said.ended == nil)
-  #expect(said.left == "sleep 900 (process 7, which still runs though it was killed)")
+  #expect(
+    said.left
+      == "sleep 900 (process 7, which still runs, or another process of its group, though it was killed)"
+  )
+}
+
+/// The library gives all that may still run as one value.
+@Test(arguments: [
+  MayStillRun(program: 7, groups: [.init(number: 8)]),
+  MayStillRun(program: 7, notKnown: .init(why: "no file was left to open")),
+  MayStillRun(program: 7, isEndTakenElsewhere: true),
+])
+func whatElseStillRunsBesideAProgramThatWasKilledIsLeftToo(others: MayStillRun) {
+  var all = others
+  all.groups.insert(.init(number: 7), at: 0)
+  let said = saidOfTheEnd(
+    of: "sh -c x (process 7", number: 7, isKilled: true, timeToEnd: .seconds(10), leaving: all)
+  #expect(said.ended == nil)
+  #expect(
+    said.left
+      == "sh -c x (process 7, which still runs, or another process of its group, though it was killed). \(others)"
+  )
 }
 
 @Test func aProgramThatIsOverIsEndedAndSaidToBeKilledAfterTheTimeItHad() {

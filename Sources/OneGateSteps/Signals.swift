@@ -81,7 +81,15 @@ func saidOfTheEnd(
   if isKilled,
     mayStillRun.groups.contains(where: { $0.number == number && !$0.isOfAnotherUser })
   {
-    return (nil, "\(name), which still runs though it was killed)")
+    var others = mayStillRun
+    others.groups.removeAll { $0.number == number }
+    let isAll =
+      others.groups.isEmpty && others.notKnown == nil && !others.isEndTakenElsewhere
+    return (
+      nil,
+      "\(name), which still runs, or another process of its group, though it was killed)"
+        + (isAll ? "" : ". \(others)")
+    )
   }
   // the program itself is over, or how it ended is not known: what may run on is of what it started, or as another user
   return (
