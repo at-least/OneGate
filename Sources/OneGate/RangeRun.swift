@@ -503,6 +503,20 @@ func said(of error: any Error, withoutValuesOf values: [String: String]) -> Stri
     "the error's words held the value of \(name), which the reviewer was given, so they are kept nowhere"
 }
 
+/// Writes `text` as the answer that the file at `path` keeps, in a folder made for it: nil, or why that failed, as what is to
+/// be said of an answer that is left out. Points are kept without it where the review was cut short.
+func whyNotKept(_ text: String, in path: String) throws -> String? {
+  do {
+    try FileManager.default.createDirectory(
+      atPath: folderHolding(path), withIntermediateDirectories: true)
+    try Data(text.utf8).write(to: URL(fileURLWithPath: path))
+    return nil
+  } catch {
+    try refuseIfInterrupted()
+    return "what the reviewer said, which is kept nowhere, as \(path) cannot be written: \(error)"
+  }
+}
+
 /// A range of a clone while a reviewer has it, in the review's folder, in which `found/` is what the reviewer writes.
 private struct RangeUnderReview {
   let range: ReviewRange
@@ -564,16 +578,16 @@ private struct RangeUnderReview {
         workdir: workdir, pointsAre: .files,
         bound: bound, home: home, folder: folder, say: say)
       isAtTheBound = given.isAtTheBound
-      try FileManager.default.createDirectory(
-        atPath: folderHolding(answer), withIntermediateDirectories: true)
-      try Data(given.kept.utf8).write(to: URL(fileURLWithPath: answer))
+      let answerNotKept = try whyNotKept(given.kept, in: answer)
       if isAtTheBound {
         answered.given = try foundAnswer(
           in: found, takingProofsTo: proofsTaken(in: folder), raised: nil,
-          withoutValuesOf: agent.values())
+          withoutValuesOf: agent.values()
+        ).leavingOut(answerNotKept)
         answered.end = .atTheBound(at: timestamp(), minutes: bound / 60)
         return answered
       }
+      if let answerNotKept { throw Refused(answerNotKept) }
       switch given.end {
       case .points(let count):
         do {

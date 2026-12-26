@@ -56,12 +56,12 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "8bd2e5ad22685b284dcd9a6e5145604b17ea32ab2ce5930bcdc733776a8e8102"
+package let hashOfWhatRunsAStep = "8c553a89dc024901236cf34aebb4c7a7706854a04e79f3b38e354cd1281071de"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "8bd2e5ad: OpenedFolder and OpenedFile are added, by which no step is run, and eachPiece of a file reads "
-  + "by a function that takes its descriptor, with the same bytes and the same refusals, so no step that "
-  + "passed before could fail by it"
+  "8c553a89: attemptWithErrorsApart gives a program's end to a closure too, which only a reviewer's run "
+  + "passes, so what it runs, answers and refuses is as before, and no step that passed before could fail by "
+  + "it"

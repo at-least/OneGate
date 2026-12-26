@@ -220,6 +220,52 @@ import Testing
     }
   }
 
+  /// The end at the bound is told whatever fails after it, and the points are kept: where what the reviewer printed cannot be
+  /// read back, where the folder that held it cannot be removed, and where its answer cannot be kept.
+  @Test(arguments: [
+    ("rm \"$printed\"", "nothing that it printed is kept, as "),
+    ("chmod 0 \"$printed\"", "but what it printed cannot be read from "),
+    (
+      "mkdir -p \"${printed%/*}/locked/inside\"; chmod 0 \"${printed%/*}/locked\"",
+      "cannot be removed: "
+    ),
+    (
+      ": >\"$home/.cache/one-gate/reviews/kite\"",
+      "Left out of what it had written: what the reviewer said, "
+    ),
+  ])
+  func anEndAtTheBoundIsToldWhateverFailsAfterIt(fails: String, said: String) throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let commits = try reviewed.pushed(commits: 2)
+      let (end, text) = try reviewed.rangeWithTheBound(
+        by: """
+          printed=$(readlink /proc/$$/fd/1); echo "${printed%/*}" >"$home/left"; \(fails)
+          \(writesTwoPointsAndWaits)
+          """)
+      let left = try #require(try reviewed.lines(of: "left").first, "\(text)")
+      if isFolder("\(left)/locked") {
+        try FileManager.default.setAttributes(
+          [.posixPermissions: 0o700], ofItemAtPath: "\(left)/locked")
+      }
+      // under its own name, or the one that a folder that stays is given
+      for path in [left, "\(left).one-gate-keeps"]
+      where FileManager.default.fileExists(atPath: path) {
+        try FileManager.default.removeItem(atPath: path)
+      }
+      #expect(end == .exited(81), "\(text)")
+      let noted = try reviewed.ranges(on: commits)
+      try #require(noted.count == 1, "\(noted)")
+      #expect(noted[0].hasSuffix(ofTheBound), "\(noted)")
+      let tip = commits[1].prefix(12)
+      let failed = "kite/failed-range-\(tip)-fake"
+      #expect(
+        try reviewed.idsOfTheFindings()
+          == [1, 2].map { "kite/bound-range-\(tip)-fake-\($0)" } + [failed], "\(text)")
+      let told = text + (try reviewed.finding(failed))
+      #expect(told.contains(said), "\(told)")
+    }
+  }
+
   /// What is pushed as a proof is what was looked at, though a link stands in its place by then.
   @Test func aLinkThatComesInAProofsPlaceIsNotPushed() throws {
     try withRangesBegun(notReviewing: []) { reviewed, _ in

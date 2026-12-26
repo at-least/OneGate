@@ -258,7 +258,7 @@ below).
   A review that OneGate ends at its own bound, `rangeReviewBound`, is a failure whose points are kept, and the prompt tells
   the reviewer how long it has and to write each point down as soon as it is checked. Each point it had written by then that
   can be read becomes a finding, which says, in its text and by `bound-minutes` in its header, that the range was not read
-  whole; what cannot be read is named as left out, and where a value of `environment` stands in one, none is kept. Such an
+  whole. So it is whatever fails after the bound, as where what the reviewer printed cannot be read back or its answer cannot be kept; what cannot be read is named as left out, and where a value of `environment` stands in one, none is kept. Such an
   end is told from every other by what the wait for the program gives, never by an exit status: a program that ends by itself
   or by a signal, or whose sandbox was stopped by another's hand, has failed as any other has. Nothing that a reviewer wrote
   is read before its sandbox's unit is known to be stopped: where `systemctl --user stop` does not say so, the review ends as

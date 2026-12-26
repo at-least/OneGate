@@ -379,14 +379,17 @@ package func eachLine(
 
 /// As `attempt`, with what the program wrote on standard error apart from its output, each in a file of a folder of this
 /// call's own. Where either is longer than `most` bytes neither is read, and that is thrown (`WroteTooMuch`): for a program
-/// whose length nothing else bounds.
+/// whose length nothing else bounds. `ended` is given its end before anything of the two is read: what fails after that, as a
+/// stream that cannot be read back or the folder that cannot be removed, is thrown with no end, for a caller to which the end
+/// says something all the same.
 package func attemptWithErrorsApart(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int = programBound, readingAtMost most: Int = .max
+  stoppingAfter seconds: Int = programBound, readingAtMost most: Int = .max,
+  ended: (End) -> Void = { _ in }
 ) throws -> (end: End, output: String, errors: String) {
   try attemptWithErrorsApart(
     words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: .endsAsWork,
-    readingAtMost: most)
+    readingAtMost: most, ended: ended)
 }
 
 /// A program wrote more on one of its two streams than its caller reads of it.
@@ -404,7 +407,8 @@ package struct WroteTooMuch: Error, CustomStringConvertible {
 /// The same of a program that may be the cleanup's, as `answer`'s.
 func attemptWithErrorsApart(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int, atASignal: AtASignal, readingAtMost most: Int = .max
+  stoppingAfter seconds: Int, atASignal: AtASignal, readingAtMost most: Int = .max,
+  ended: (End) -> Void = { _ in }
 ) throws -> (end: End, output: String, errors: String) {
   try inFolder { scratch in
     let output = "\(scratch)/output"
@@ -413,6 +417,7 @@ func attemptWithErrorsApart(
       words, in: folder, environment: environment, output: .file(output), errors: .file(errors),
       atASignal: atASignal
     ).wait(stoppingAfter: seconds)
+    ended(end)
     if most < .max {
       for (stream, path) in [("output", output), ("error", errors)] {
         let size = try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber

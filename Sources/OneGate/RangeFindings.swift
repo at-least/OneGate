@@ -14,6 +14,11 @@ struct FoundAnswer: Equatable {
   let points: [FoundPoint]
   let leftOut: [String]
 
+  /// With `more` left out too, where it is given.
+  func leavingOut(_ more: String?) -> FoundAnswer {
+    FoundAnswer(points: points, leftOut: leftOut + (more.map { [$0] } ?? []))
+  }
+
   /// Refused where what is to be written to the findings' repository, the proofs under `taken` too, holds the value of
   /// a variable the reviewer was given.
   fileprivate func refuseAValue(of values: [String: String], under taken: String) throws {

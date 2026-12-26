@@ -160,26 +160,24 @@ extension PartUnderReview {
         ], workdir: workdir, pointsAre: .files, bound: bound, home: home, folder: folder,
         say: say)
       hasRun = true
-      try FileManager.default.createDirectory(
-        atPath: folderHolding(answer), withIntermediateDirectories: true)
-      try Data(ran.kept.utf8).write(to: URL(fileURLWithPath: answer))
+      var answerNotKept = try whyNotKept(ran.kept, in: answer)
       // so that a turn that failed keeps the points it had written
       func cutShort(_ end: PartEnd, _ failure: String) throws -> PartAnswered {
         PartAnswered(
           end: end,
           given: try foundAnswer(
-            in: found, takingProofsTo: proofsTaken(in: folder), raised: nil, withoutValuesOf: values
-          ),
+            in: found, takingProofsTo: proofsTaken(in: folder), raised: nil,
+            withoutValuesOf: values
+          ).leavingOut(answerNotKept),
           failure: failure)
       }
       func failed(_ why: String, unread: [String], keeping kept: String? = nil) throws
         -> PartAnswered
       {
         let names = try unread.map(nameOnALine).joined(separator: "\n")
-        try Data(
-          "\(kept ?? ran.kept)\n\nThe files of the part that this turn is taken to have left unread:\n\(names)\n"
-            .utf8
-        ).write(to: URL(fileURLWithPath: answer))
+        answerNotKept = try whyNotKept(
+          "\(kept ?? ran.kept)\n\nThe files of the part that this turn is taken to have left unread:\n\(names)\n",
+          in: answer)
         return try cutShort(.failed(at: timestamp(), why: why, unread: unread), why)
       }
       switch ran.end {
@@ -198,6 +196,7 @@ extension PartUnderReview {
             "it did not read \(unread.count) of the \(part.files.count) files it was given",
             unread: unread)
         }
+        if let answerNotKept { throw Refused(answerNotKept) }
         do {
           return PartAnswered(
             end: .points(count),
