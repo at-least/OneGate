@@ -409,3 +409,46 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
         == "its last commit, \(commits[2].prefix(12)), is reviewed")
   }
 }
+
+/// Where an old program's ranges alone count, two of them on two sides of a merge that nobody read, a branch's review notes a
+/// start on the end of each: what counts, and what stands for the first of all, is what it was, and it is noted once.
+@Test func theStartsNotedBeforeABranchsLineChangeNothingOfOldRanges() throws {
+  try cloneWithCommits(["two", "three"]) { clone, commits in
+    try git(["switch", "--quiet", "--create", "side", commits[0]], in: clone)
+    try write(["side.txt": "side\n"], in: clone)
+    try commit("side", in: clone)
+    let side = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try git(["switch", "--quiet", "main"], in: clone)
+    try git(["merge", "--quiet", "--no-ff", "--message", "merge", "side"], in: clone)
+    try git(["push", "--quiet", "origin", "main"], in: clone)
+    let gone = "1234567890abcdef1234567890abcdef12345678"
+    let ref = "refs/notes/commit-review/fake"
+    for (line, commit) in [
+      ("fake m range \(gone)..\(commits[1]) 0", commits[1]),
+      ("fake m range \(commits[1])..\(commits[2]) 0", commits[2]),
+      ("fake m range \(gone)..\(side) 0", side),
+    ] {
+      try git(["notes", "--ref", ref, "append", "--message", line, commit], in: clone)
+    }
+    try git(["push", "--quiet", "origin", ref], in: clone)
+    func begins() throws -> WhereRangesBegin {
+      try fetchReviewNotes(repository: clone, bound: 60) { _ in }
+      return try WhereRangesBegin(in: clone)
+    }
+    let before = try begins()
+    try #require(Set(before.excluded) == [commits[2], side])
+    let reviewer = Reviewer(
+      name: "fake", model: "m", program: "/bin/true", words: ["{prompt}"], copied: [], marks: [],
+      environment: [:], planPrompt: "/dev/null", rangePrompt: "/dev/null",
+      quotaSpent: "QUOTA SPENT", tell: ["true"], atOnce: 1)
+    for _ in 1...2 {
+      try noteAStartWhereNoneStands(in: clone, by: reviewer, again: "this") { _ in }
+      let after = try begins()
+      #expect(Set(after.counted.starts) == [commits[2], side])
+      #expect(after.lines.count == 5)
+      #expect(after.excluded == before.excluded)
+      #expect(Set(after.counted.first) == Set(before.counted.first))
+      #expect(Set(after.counted.all) == Set(before.counted.all))
+    }
+  }
+}

@@ -782,13 +782,45 @@ func refusal(ofAFailureOf turn: PartTurn?) -> String? {
     + (turn.failure == why ? "" : ": \(turn.failure)")
 }
 
-/// The start line noted on a tip by one of the reviewers, for all of them: the ranges begin after it.
+/// Sees to it that a start stands on the default branch before the line of a branch's review is noted, by the lines that were
+/// fetched last: with none there `CountedCommits` takes that line, once the branch landed, for one of the first of all, before
+/// which nobody was asked of anything, and commits that the branch only stands on would count as read.
+///
+/// - Where nothing counts yet the start is the default branch's tip, as the daily look has it (`noteStart`), and hides what that
+///   does, the history before the first review of all. The branch is not landed, so the tip does not reach its last commit, and
+///   what lands after is in a range.
+/// - Where ranges of an old program count with no start, a start is noted on each commit that the next range begins after. Each
+///   of these counts already, so no other commit counts by it, and it reaches the old ranges that stood for starts, which stand
+///   for them on (`firstStarts` there). They are noted by one push, as with some of them alone an old range that no start
+///   reaches would count no more.
+func noteAStartWhereNoneStands(
+  in clone: String, by reviewer: Reviewer, again: String, say: (Line) -> Void
+) throws {
+  let begin = try WhereRangesBegin(in: clone)
+  guard begin.counted.starts.isEmpty else { return }
+  guard let first = begin.excluded.first else {
+    return try noteStart(at: begin.last, in: clone, by: reviewer, again: again, say: say)
+  }
+  let lines = begin.excluded.map { rangeStartLine(reviewer, tip: $0) }
+  // in one note, as a line counts for the commit that it names, wherever it stands (`linesNoted`)
+  try appendNote(lines, on: first, of: reviewer, in: clone, again: again, answer: nil, say: say)
+  say(
+    .passed(
+      "one-gate review: the ranges that count on \(clone)'s default branch were noted with no start, so one is noted where "
+        + "the next range begins, before the first line of a branch: \(lines.joined(separator: "; "))"
+    ))
+}
+
+/// The start line noted on a tip by one of the reviewers, for all of them: the ranges begin after it. A refusal names the command
+/// to run `again`, else the review of a range.
 func noteStart(
-  at tip: String, in clone: String, by reviewer: Reviewer, say: (Line) -> Void
+  at tip: String, in clone: String, by reviewer: Reviewer, again: String? = nil,
+  say: (Line) -> Void
 ) throws {
   let line = rangeStartLine(reviewer, tip: tip)
   try appendNote(
-    [line], on: tip, of: reviewer, in: clone, again: "one-gate review range in \(clone)",
+    [line], on: tip, of: reviewer, in: clone,
+    again: again ?? "one-gate review range in \(clone)",
     answer: nil, say: say)
   say(
     .passed(

@@ -451,6 +451,8 @@ func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
 struct CountedCommits: Equatable {
   /// Those that the first of all lines are of: what was reviewed before them the notes do not say.
   let first: [String]
+  /// Those of the start lines on the branch, whole, whether they count or not.
+  let starts: [String]
   /// Every one, whole.
   let all: [String]
   /// The lines that count for nothing, each said: one of a commit that the clone lacks or `tip` does not reach, as the old
@@ -557,7 +559,8 @@ struct CountedCommits: Equatable {
         "the range \(one.range.words) is finished and does not count, as commits before it stand that nobody finished: "
           + "they are in the next range")
     }
-    (self.first, self.all, self.said, self.passedOver) = (first, all, said, passedOver)
+    (self.first, self.starts, self.all) = (first, starts, all)
+    (self.said, self.passedOver) = (said, passedOver)
   }
 }
 
