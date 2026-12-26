@@ -489,7 +489,12 @@ private let renamedFromApp = PrivateRepository(
 
 /// A folder that may not be read is not one with no workflow, whose private repository would pass and whose public one would
 /// be told to write a file that it has. A link that leads nowhere is no workflow, as GitHub reads none there.
-@Test func aWorkflowThatMayNotBeLookedForIsNotTakenForNone() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func aWorkflowThatMayNotBeLookedForIsNotTakenForNone() throws {
   try inRepository([".github/workflows/gate.yml": gateWorkflow()]) { folder in
     try setOriginOnGitHub("git@github.com:owner/app.git", in: folder)
     func ofAPrivateOne() throws {

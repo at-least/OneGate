@@ -60,7 +60,13 @@ import Testing
 
 /// One that git lists and the checkout lacks is none of the files. One in a folder that this user may not look into is there,
 /// so the list is refused and is not one without it, by which a step that reads it would be skipped.
-@Test func aFileThatIsThereAndIsNotReadIsNotLeftOutOfTheRepositorysFiles() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may look into a folder whatever its rights, so none is refused: run this test as another user"
+  )
+)
+func aFileThatIsThereAndIsNotReadIsNotLeftOutOfTheRepositorysFiles() throws {
   try inRepository(["a": "1", "gone": "1", "kept/b": "1"]) { folder in
     try FileManager.default.removeItem(atPath: "\(folder)/gone")
     let repository = try Repository(holding: folder)
