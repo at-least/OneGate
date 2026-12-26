@@ -266,6 +266,23 @@ import Testing
     }
   }
 
+  /// A folder of proofs that cannot be read takes no point with it: it is named as left out.
+  @Test func aFolderOfProofsThatCannotBeReadLosesNoPoint() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let commits = try reviewed.pushed(commits: 2)
+      let (end, text) = try reviewed.rangeWithTheBound(
+        by: writesTwoPointsAndWaits.replacing("sleep 900", with: "chmod 0 \"$found/1\"; sleep 900"))
+      #expect(end == .exited(81), "\(text)")
+      let tip = commits[1].prefix(12)
+      let points = [1, 2].map { "kite/bound-range-\(tip)-fake-\($0)" }
+      #expect(
+        try reviewed.idsOfTheFindings() == points + ["kite/failed-range-\(tip)-fake"], "\(text)")
+      let first = try reviewed.finding(points[0])
+      #expect(
+        first.contains("Left out of the answer: found/1/, which cannot be read: "), "\(first)")
+    }
+  }
+
   /// What is pushed as a proof is what was looked at, though a link stands in its place by then.
   @Test func aLinkThatComesInAProofsPlaceIsNotPushed() throws {
     try withRangesBegun(notReviewing: []) { reviewed, _ in

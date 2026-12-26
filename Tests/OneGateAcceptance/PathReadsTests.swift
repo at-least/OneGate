@@ -222,6 +222,24 @@ import Testing
     }
   }
 
+  /// A folder of proofs that cannot be read takes no point with it, and is no fault of what the turn says that it read.
+  @Test func aFolderOfATurnsProofsThatCannotBeReadLosesNoPoint() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let (opened, _) = try reviewed.opened()
+      let (end, text) = try reviewed.review(
+        "range",
+        by: raisesOnePoint(about: "port/a.txt", notReading: "none")
+          + "\nchmod 0 \"$found/1\"")
+      #expect(end == .exited(0), "\(text)")
+      let line = try #require(try reviewed.parts(on: opened).first, "\(text)")
+      #expect(line.hasSuffix(" 1"), "\(line)")
+      let point = try #require(try reviewed.idsOfTheFindings().first, "\(text)")
+      let finding = try reviewed.ofTheFindings("show", "main:\(point).md")
+      #expect(
+        finding.contains("Left out of the answer: found/1/, which cannot be read: "), "\(finding)")
+    }
+  }
+
   /// What is pushed as a proof is what was looked at, though a link stands in its place by then.
   @Test func aLinkThatComesInThePlaceOfATurnsProofIsNotPushed() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in

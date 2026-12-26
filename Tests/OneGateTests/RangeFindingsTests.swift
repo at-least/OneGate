@@ -64,6 +64,54 @@ private func read(
     ])
 }
 
+/// What the system does not give of one point's proofs is left out by its name, and every point is kept with its other proofs,
+/// whether the review finished or was cut short. A point's file that it does not give is left out of one that was cut short,
+/// and is no point of a finished one, whose last line it contradicts.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is kept from it: run this test as another user"
+  ))
+func whatCannotBeReadOfOnePointLeavesTheOthers() throws {
+  try inFolder { folder in
+    let found = "\(folder)/found"
+    try write(
+      [
+        "1.md": "# One\n", "1/a.sh": "a\n", "1/closed.sh": "c\n", "1/shut/b.sh": "b\n",
+        "2.md": "# Two\n", "2/c.sh": "c\n", "3.md": "# Three\n", "3/d.sh": "d\n",
+      ], in: found)
+    func setRights(_ rights: Int, of paths: [String]) throws {
+      for path in paths {
+        try FileManager.default.setAttributes(
+          [.posixPermissions: rights], ofItemAtPath: "\(found)/\(path)")
+      }
+    }
+    func answer(raised count: Int?) throws -> FoundAnswer {
+      try foundAnswer(
+        in: found, takingProofsTo: "\(folder)/taken", raised: count, withoutValuesOf: [:])
+    }
+    let closed = ["1/closed.sh", "1/shut", "2"]
+    try setRights(0, of: closed)
+    // or the folder of the call could not be removed
+    defer { try? setRights(0o700, of: closed + ["2.md"]) }
+    let why = "which cannot be read: Permission denied"
+    for count in [3, nil] {
+      let given = try answer(raised: count)
+      #expect(given.points.map(\.title) == ["One", "Two", "Three"])
+      #expect(given.points.map(\.proofs) == [["a.sh"], [], ["d.sh"]])
+      #expect(
+        given.leftOut
+          == ["found/1/closed.sh, \(why)", "found/1/shut, \(why)", "found/2/, \(why)"])
+    }
+    try setRights(0, of: ["2.md"])
+    let cutShort = try answer(raised: nil)
+    #expect(cutShort.points.map(\.title) == ["One", "Three"])
+    #expect(cutShort.leftOut.contains("found/2.md, \(why)"), "\(cutShort.leftOut)")
+    let refused = #expect(throws: Refused.self) { _ = try answer(raised: 3) }
+    #expect(refused.map { "\($0)" } == "found/2.md, \(why)")
+  }
+}
+
 /// An answer whose last line's count is not its point files, or a point with no title line, is refused with why; a
 /// folder of proofs past the bound is left out whole.
 @Test func aWrongCountOrTitleIsRefusedAndTooManyProofsAreLeftOut() throws {

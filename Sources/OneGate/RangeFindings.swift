@@ -57,7 +57,8 @@ let proofsBound = 1 << 20
 /// finding to name it in, or where a point's file is past `proofsBound`, no UTF-8 or has no title line, as then the last
 /// line or the files are wrong; and where any of it holds one of `values`, which the reviewer was given. With no `count`,
 /// as of a turn that was cut short and whose points are kept all the same, each point's file that can be read is one, and
-/// each that cannot is left out and named with why.
+/// each that cannot is left out and named with why. What the system does not give of the proofs, as of a folder whose rights
+/// the reviewer took away, is left out so with any count, and the point stands without it.
 ///
 /// The files are the reviewer's, which may have left a program that writes on, so each is looked at and read by one descriptor
 /// (`OpenedFolder`). The proofs are copied so to `taken`, a folder of OneGate's own that is made here, as `<n>/<path>`: what is
@@ -79,7 +80,12 @@ func foundAnswer(
       leftOut.append("found/\(name), which is no point's file <n>.md or folder <n>/")
       continue
     }
-    switch (name.hasSuffix(".md"), try its.kind(of: given)) {
+    let kind: OpenedFolder.Kind
+    do { kind = try its.kind(of: given) } catch {
+      leftOut.append("found/\(name), \(whyNotTaken(error))")
+      continue
+    }
+    switch (name.hasSuffix(".md"), kind) {
     case (true, .file): files[number] = given
     case (false, .folder): folders[number] = given
     default: leftOut.append("found/\(name), which is no regular file or folder")
@@ -96,17 +102,18 @@ func foundAnswer(
   for (number, file) in files.sorted(by: { $0.key < $1.key }) {
     let (title, body): (String, ArraySlice<String>)
     do { (title, body) = try titleAndText(ofThePoint: number, in: its, as: file) } catch {
-      guard count == nil, error is Refused else { throw error }
+      guard count == nil else { throw error }
       leftOut.append("\(error)")
       continue
     }
     var proofs: [String] = []
     if let folder = folders[number] {
-      let given = try TakenProofs(folder, of: its, to: "\(taken)/\(number)")
+      let given = TakenProofs(folder, of: its, to: "\(taken)/\(number)")
       let bytes = given.bytes
       leftOut += given.notTaken.map {
         "found/\(number)/\($0), which is no regular file, or a repository of its own"
       }
+      leftOut += given.notRead.map { "found/\(number)/\($0.path), \($0.why)" }
       if bytes > proofsBound {
         leftOut.append(
           "found/\(number)/, of \(bytes) bytes, past the \(proofsBound) a point's proofs may hold")
@@ -143,16 +150,27 @@ func foundAnswer(
   return answer
 }
 
+/// Why something of `found/` is left out that an error kept from being read, without the path of the review's folder.
+private func whyNotTaken(_ error: any Error) -> String {
+  "which cannot be read: \((error as? NotRead)?.why ?? "\(error)")"
+}
+
 /// The title and the lines after it of a point's file `found/<number>.md`.
 private func titleAndText(
   ofThePoint number: Int, in found: borrowing OpenedFolder, as name: OpenedFolder.Name
 ) throws -> (title: String, text: ArraySlice<String>) {
-  guard let file = try found.file(name) else {
-    throw Refused("found/\(number).md is no regular file any more")
-  }
-  // no further than the bound, as the reviewer's program wrote the file, and nothing bounds what it writes
-  guard let bytes = try file.bytes(atMost: proofsBound) else {
-    throw Refused("found/\(number).md is past the \(proofsBound) bytes a point may hold")
+  let bytes: Data
+  do {
+    guard let file = try found.file(name) else {
+      throw Refused("found/\(number).md is no regular file any more")
+    }
+    // no further than the bound, as the reviewer's program wrote the file, and nothing bounds what it writes
+    guard let read = try file.bytes(atMost: proofsBound) else {
+      throw Refused("found/\(number).md is past the \(proofsBound) bytes a point may hold")
+    }
+    bytes = read
+  } catch let notRead as NotRead {
+    throw Refused("found/\(number).md, \(whyNotTaken(notRead))")
   }
   guard let whole = String(data: bytes, encoding: .utf8) else {
     throw Refused("found/\(number).md is no UTF-8 text")
@@ -192,13 +210,17 @@ private struct TakenProofs {
   private(set) var notTaken: [String] = []
   /// The bytes of the regular files: past `proofsBound` not all of them are copied.
   private(set) var bytes = 0
+  /// What an error kept from being taken, by its path, which is empty for the folder itself, with why.
+  private(set) var notRead: [(path: String, why: String)] = []
 
   /// Of the folder `name` in `found`, copied to `folder`, which is made.
-  init(_ name: OpenedFolder.Name, of found: borrowing OpenedFolder, to folder: String) throws {
-    guard let its = try found.folder(name) else {
-      throw Refused("found/\(name.text)/ is no folder any more")
-    }
-    try take(its, at: "", to: folder)
+  init(_ name: OpenedFolder.Name, of found: borrowing OpenedFolder, to folder: String) {
+    do {
+      guard let its = try found.folder(name) else {
+        throw Refused("it is no folder any more")
+      }
+      try take(its, at: "", to: folder)
+    } catch { notRead.append(("", whyNotTaken(error))) }
   }
 
   private mutating func take(_ its: borrowing OpenedFolder, at relative: String, to folder: String)
@@ -213,23 +235,33 @@ private struct TakenProofs {
         notTaken.append(path)
         continue
       }
-      switch try its.kind(of: name) {
-      case .file:
-        guard let file = try its.file(name) else {
-          notTaken.append(path)
-          continue
-        }
-        // what it held as it was opened, or, where it was written on since, what it gave
-        bytes += max(file.size, try copy(file, to: "\(folder)/\(path)"))
-        taken.append(path)
-      case .folder:
-        guard let inner = try its.folder(name) else {
-          notTaken.append(path)
-          continue
-        }
-        try take(inner, at: path, to: folder)
-      case .another: notTaken.append(path)
+      // one that cannot be read takes no other with it
+      do { try take(name, of: its, at: path, to: folder) } catch {
+        notRead.append((path, whyNotTaken(error)))
       }
+    }
+  }
+
+  /// What stands in `its` by the `name`, at `path` in the folder of proofs.
+  private mutating func take(
+    _ name: OpenedFolder.Name, of its: borrowing OpenedFolder, at path: String, to folder: String
+  ) throws {
+    switch try its.kind(of: name) {
+    case .file:
+      guard let file = try its.file(name) else {
+        notTaken.append(path)
+        return
+      }
+      // what it held as it was opened, or, where it was written on since, what it gave
+      bytes += max(file.size, try copy(file, to: "\(folder)/\(path)"))
+      taken.append(path)
+    case .folder:
+      guard let inner = try its.folder(name) else {
+        notTaken.append(path)
+        return
+      }
+      try take(inner, at: path, to: folder)
+    case .another: notTaken.append(path)
     }
   }
 
