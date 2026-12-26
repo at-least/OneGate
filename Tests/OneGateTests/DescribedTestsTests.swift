@@ -118,20 +118,23 @@ private func chosen(only: [String] = [], skip: [String] = []) -> DescribedXcodeb
     refusalOfBuildSettings(givenToTheRunOf: "Test Suite 'All tests' started\n    A = 1") == nil)
 }
 
-/// The tests may wait for the value for good, so the run ends as one that hangs before its output is judged.
+/// The tests may wait for the value for good, so the run ends as one that hangs before its output is judged. No time goes by
+/// until the value is printed.
 @Test func aRunThatFellSilentTellsTheBuildSettingItWasGiven() throws {
-  let refused = #expect(throws: Refused.self) {
-    try attempt(
-      [
-        "sh", "-c",
-        "printf 'Build settings from command line:\\n    API_URL = a\\n\\n'; exec sleep 900",
-      ],
-      in: "/", environment: [:], stoppingAfter: secondsUntilATestGivesUp, orSilentFor: 1,
-      fix: "mend it",
-      asItHangs: tellingBuildSettings { program, output in
-        _ = consume program
-        return (try trimmedText(of: output), "")
-      })
+  let refused = try inFolder { folder in
+    #expect(throws: Refused.self) {
+      try attempt(
+        [
+          "sh", "-c",
+          "printf 'Build settings from command line:\\n    API_URL = a\\n\\n'; touch printed; exec sleep 900",
+        ],
+        in: folder, environment: [:], stoppingAfter: secondsUntilATestGivesUp, orSilentFor: 1,
+        fix: "mend it",
+        asItHangs: tellingBuildSettings { program, output in
+          _ = consume program
+          return (try trimmedText(of: output), "")
+        }, clock: clockThatStands(untilThereIs: "\(folder)/printed"))
+    }
   }
   #expect(
     refused?.description.contains("\"under\" gave the run the build settings API_URL = a") == true,
