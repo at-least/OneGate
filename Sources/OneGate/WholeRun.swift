@@ -214,7 +214,7 @@ func lineOfTheFiles(_ logs: [String]) -> String {
 }
 
 /// What a reader needs who has the last lines alone of a run that did not pass, so what is wanted stands after what each
-/// try printed; empty for one that did. `named` is the run, as `one-gate test --all --note --unattended of app at
+/// try printed, and the list of commits, which is long after many days with no pass, before that; empty for one that did. `named` is the run, as `one-gate test --all --note --unattended of app at
 /// 0123456789ab on Linux`, `inPlaceOfAMend` what is wanted of a failure that is not surely the commit's (`isOfTheCommit`),
 /// nil where a mend is, `also` what else is to be known, a line or more, and `commits` those since the last pass
 /// (`commitsSaid`).
@@ -267,8 +267,8 @@ func message(
     wanted = inPlaceOfAMend ?? mend
   }
   return
-    (printedLast(run.failures)
-    + ["\(name) did not pass: \(what).", wanted, also, commits, lineOfTheFiles(run.logs)])
+    ([commits] + printedLast(run.failures)
+    + ["\(name) did not pass: \(what).", wanted, also, lineOfTheFiles(run.logs)])
     .joined(separator: "\n")
 }
 

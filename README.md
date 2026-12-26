@@ -1710,9 +1710,11 @@ lacking is no failure of the commit:
 With no Swift on the `PATH` none of this is come to, and it ends the same way. All that the gate prints goes into files
 of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift, named as each run begins, each with a file `<name>.stopped`
 beside it in which the gate says where it stopped, by which this run judges its end. After a failure what failed runs once
-more ("Where each try runs", below). The end of what each
-run printed comes first, so that a program that keeps the last lines alone has all that is to be known: what failed each
-time, what is wanted, where it is noted, the commits since the last pass noted, and the files with the whole output.
+more ("Where each try runs", below). The commits
+since the last pass noted come first, as they are many after some days with none, and the end of what each run printed
+after them (`charactersOfOutputTold` in Sources/OneGate/OutputOfARun.swift says how much), so that a program that keeps
+the last lines alone has what a mend begins with: what failed each time, what is wanted, where it is noted, and the files
+with the whole output.
 That line begins with `All it printed: `, and stands at every end once a run began, a pass too; the output before it may
 hold a line that begins so as well, so the last such line is the one. The very last line says how it ended. Its exit
 status says the same:

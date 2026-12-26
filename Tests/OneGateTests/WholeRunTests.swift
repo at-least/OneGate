@@ -139,6 +139,36 @@ private func ran(
   }
 }
 
+/// A program that keeps the last 4,000 bytes alone of what is said, as one that sends them on in a message does, has all that
+/// a mend begins with: the list of the commits, which is long after many days with no pass, stands before it.
+@Test func aLongListOfCommitsPushesNothingOutOfTheEndOfAMessage() throws {
+  try inRepository(["a": "0"]) { folder in
+    func tip() throws -> String { try gitAnswer(["rev-parse", "HEAD"], in: folder) }
+    let passed = try tip()
+    for number in 1...40 {
+      let subject = "number \(number) \(String(repeating: "of a long subject ", count: 6))"
+      try git(["commit", "--quiet", "--allow-empty", "--message", subject], in: folder)
+    }
+    let commits = commitsSaid(since: passed, to: try tip(), in: folder, none: "none")
+    #expect(commits.utf8.count > 3500)
+    let log = "\(folder)/log"
+    try write(["log": "the test began\nerror: 1 is not 2\n"], in: folder)
+    let run = try wholeRun(by: "one-gate", recordBefore: nothingRecorded) { _, _ in
+      GateRun(end: .exited(1), log: log, stopped: .parts(["failed at p/a"]))
+    }
+    let told = message(
+      of: run, named: "A run", inPlaceOfAMend: nil, also: "It is noted.", commits: commits)
+    let kept = String(decoding: told.utf8.suffix(4000), as: UTF8.self)
+    for wanted in [
+      "error: 1 is not 2", "failed at p/a", "Mend it before new work: ", "It is noted.",
+    ] {
+      #expect(kept.contains(wanted), "\(kept)")
+    }
+    #expect(told.hasPrefix(commits), "\(told)")
+    #expect(told.split(separator: "\n").last == Substring(lineOfTheFiles(run.logs)), "\(told)")
+  }
+}
+
 /// A step's line in what a run printed may read like the gate's own: where the gate said itself where it stopped, that
 /// alone says which steps failed, and so what runs once more. The second try is told those steps by name, and to run every
 /// step where some may not have run in the first, or where what one did is judged by a run of all alone. It is told what
