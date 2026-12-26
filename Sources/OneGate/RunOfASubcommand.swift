@@ -168,6 +168,7 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       }
       if status != 0 { return status }
     }
+    let began = ContinuousClock.now
     let described = try looking(at: .description) {
       try descriptionOfTheGate(in: root, asked: words)
     }
@@ -179,6 +180,12 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
     }
     if words.first == "test" {
       say(.passed("gate: one-gate \(oneGateVersion) runs what \(root)/\(descriptionFile) says"))
+    }
+    if words.first == lookBeforeTest {
+      say(
+        .passed(
+          "gate: one-gate \(oneGateVersion) looks at what one-gate test looks at first, by what \(root)/\(descriptionFile) "
+            + "says (\(seconds(since: began))s)"))
     }
     if let byHand = try RunByHand(asked: words, of: described) {
       return saidWhenSignalled {
@@ -198,6 +205,8 @@ private func oneGateOfTheCheckout(_ words: [String], in folder: String) -> Int32
       simulatorKeepers: described.simulatorKeepers, repository: root,
       beforeATest: { try holdTheCheckout(root, givingWay: try givesWay()) }
     ) {
+      // the looks alone share the machine with whatever runs
+      if words.first == lookBeforeTest { return described.gateParts() }
       // before the first part, as each shares the machine with another run of it
       if let lock = described.lock { try holdTheGateLock(named: lock, givingWay: try givesWay()) }
       // the pass is recorded for the files as they stand after the waits for the checkout, for memory and for that lock

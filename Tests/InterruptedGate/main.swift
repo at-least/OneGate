@@ -135,24 +135,24 @@ if place == "tells-of-a-gate-inside" {
 }
 if place == "places-side-by-side" {
   // where the gate says it is: as two threads each wait, as the one that began first has ended, and once both have
-  let (begun, ended) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+  // each thread waits at the other's signal alone, so neither takes one of its own, however long the other is held up
+  let (ofTheFirst, ofTheSecond) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
   during("the check") {
     _ = eachOnAThread([1, 2], atMost: 2) { item in
       if item == 1 {
         during("the wait 1") {
-          begun.signal()
-          ended.wait()
+          ofTheFirst.signal()
+          ofTheSecond.wait()
         }
         print(workNow()?.text ?? "none")
-        ended.signal()
+        ofTheFirst.signal()
       } else {
-        begun.wait()
+        ofTheFirst.wait()
         during("the wait 2") {
           print(workNow()?.text ?? "none")
-          ended.signal()
+          ofTheSecond.signal()
           // until the first has said where the gate is then
-          usleep(200_000)
-          ended.wait()
+          ofTheFirst.wait()
         }
       }
     }
@@ -198,8 +198,12 @@ if place == "output-told" {
 if place == "found-by-a-reviewer" {
   // why the folder given, whose reviewer says that it raised one point, is refused, then the most memory
   do {
-    _ = try foundAnswer(
-      in: CommandLine.arguments.dropFirst(2).first ?? "", raised: 1, withoutValuesOf: [:])
+    _ = try inFolder {
+      try foundAnswer(
+        in: CommandLine.arguments.dropFirst(2).first ?? "", takingProofsTo: "\($0)/proofs",
+        raised: 1,
+        withoutValuesOf: [:])
+    }
   } catch { print(error) }
   print("held at most \(mostMemoryHeld())")
   exit(0)
@@ -482,7 +486,8 @@ let agent = Agent(
   program: "/bin/sh", words: ["{prompt}"], copied: [], environment: [:], marks: [],
   planPrompt: "/p",
   rangePrompt: "/r", quotaSpent: "QUOTA SPENT", tell: ["true"])
-let reviewer = Reviewer(name: "fake", model: "a-model", atOnce: 1, madeBy: .agent(agent))
+let reviewer = Reviewer(
+  name: "fake", model: "a-model", atOnce: 1, rangeCommits: rangeCommitsBound, madeBy: .agent(agent))
 if place == "asks-docker" {
   // for its cgroup driver, as a run does before it makes its container, but gives it the seconds of the word after
   let word = CommandLine.arguments.dropFirst(2).first ?? ""
@@ -516,8 +521,14 @@ if place == "whole-run-in-a-container" || place == "test" {
     let asked =
       place == "test"
       ? try Run.asked(by: Array(CommandLine.arguments.dropFirst(2))) : Asked(run: .all)
+    let folder = FileManager.default.currentDirectoryPath
+    // as one-gate test does before it begins a container
+    try LooksWithNoTool(
+      repository: folder, systems: [.linux], parts: [], areOfAWholeRun: true,
+      privateRepositories: { [] }, say: say
+    ).make(.containerFile)
     return try runInAContainer(
-      repository: Repository(holding: FileManager.default.currentDirectoryPath), names: ["src"],
+      repository: Repository(holding: folder), names: ["src"],
       secondTry: try SecondTry.ofThisRun(asked), program: { "/bin/sh" }, say: say)
   }
   exit(ran.status)
@@ -545,16 +556,16 @@ if place == "review" {
 if place == "reviews-waiting" {
   // one-gate review waiting for the clones of the folder given, each review ended after so many seconds, one that a command is
   // given too, and the clones looked at again after so many; what an error ended before a reviewer was started waits for so
-  // many too, where a third is given, what a command gave no end of, where a fourth is, and the seconds that a command has
-  // beside the review's own, 0 where no fifth is
+  // many too, where a third is given, what a command gave no end of, where a fourth is, the seconds that a command has
+  // beside the review's own, 0 where no fifth is, and those that a reviewer of a spent quota rests, where a sixth is
   let words = Array(CommandLine.arguments.dropFirst(2))
   exit(
     saidWhenSignalled {
       exitOnError {
-        guard (3...6).contains(words.count), let bound = Int(words[1]), let next = Int(words[2])
+        guard (3...7).contains(words.count), let bound = Int(words[1]), let next = Int(words[2])
         else {
           throw Refused(
-            "reviews-waiting takes <folder of clones> <seconds> <seconds> [<seconds> [<seconds> [<seconds>]]]"
+            "reviews-waiting takes <folder of clones> <seconds> <seconds> [<seconds> [<seconds> [<seconds> [<seconds>]]]]"
           )
         }
         var times = TimesOfARun(
@@ -566,10 +577,37 @@ if place == "reviews-waiting" {
         if let rest = rests.first { times.afterAnError.ofNoReview = rest }
         if rests.count > 1 { times.afterAnError.ofNoEnd = rests[1] }
         if rests.count > 2 { times.aroundAGivenReview = Int(rests[2]) }
+        if rests.count > 3 { times.afterAnError.ofASpentQuota = rests[3] }
         try reviewWaiting(
           [words[0]], from: words[0], home: NSHomeDirectory(), times: times, say: say)
       }
       return 0
+    })
+}
+if place == "range-with-a-bound" {
+  // the range named, or the next one, due or not, reviewed by the first reviewer of the machine's file in the folder's
+  // checkout, ended after so many seconds: it ends as one-gate review one does
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  exit(
+    saidWhenSignalled {
+      exitOnError {
+        guard let bound = words.first.flatMap({ Int($0) }), words.count <= 2 else {
+          throw Refused("range-with-a-bound takes <seconds> [<A>[,<A>…]..<B>]")
+        }
+        let machine = try ReviewMachineFile(home: NSHomeDirectory())
+        let reviewer = try machine.givenReviewers()[0]
+        var asked = RangeAsked.next(dueAt: nil)
+        if words.count == 2 {
+          let named = try NamedReview(["--reviewer", reviewer.name, "range", words[1]])
+          if case .range(let range) = named.kind { asked = .named(range) }
+        }
+        let had = try turnHad(
+          .range(asked, findings: machine.findingsOrigin(), startsAReviewer: true),
+          of: FileManager.default.currentDirectoryPath, by: reviewer, shown: machine.shown,
+          home: NSHomeDirectory(), times: TimesOfARun(ofARange: bound), say: say)
+        if let why = had?.failure { say(.failed(why)) }
+        return EndOfOneReview(had?.end).status
+      }
     })
 }
 if place == "passed-on" {

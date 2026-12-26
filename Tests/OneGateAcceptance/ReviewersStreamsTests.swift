@@ -137,9 +137,11 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
 
     func kept() throws -> String {
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
-      return try String(
-        contentsOfFile: "\(home)/.cache/one-gate/reviews/kite/\(tip)-\(kind)-fake.txt",
-        encoding: .utf8)
+      let folder = "\(home)/.cache/one-gate/reviews/kite"
+      let files = try FileManager.default.contentsOfDirectory(atPath: folder)
+        .filter { $0.hasPrefix("\(tip)-\(kind)-") }
+      guard files.count == 1 else { throw Refused("one answer was wanted, and there are \(files)") }
+      return try String(contentsOfFile: "\(folder)/\(files[0])", encoding: .utf8)
     }
   }
 
@@ -482,8 +484,8 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
           ran.log.contains("fake: ranges 1, and its quota is spent, so the next run tries again"),
           "\(ran.log)")
         let last = ran.log.split(separator: "\n").last ?? ""
-        #expect(last.contains("fake is behind by 1 commits of 1 repositories, "), "\(ran.log)")
-        #expect(last.contains("; its quota is spent, and it is tried again at "), "\(ran.log)")
+        #expect(last.contains("is behind by 1 commits of 1 repositories, "), "\(ran.log)")
+        #expect(last.contains(", its quota is spent, and it is tried again at "), "\(ran.log)")
         #expect(try onOrigins() == before)
       }
 

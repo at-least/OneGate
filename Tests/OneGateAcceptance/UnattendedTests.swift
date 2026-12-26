@@ -467,13 +467,17 @@ private func refuseEachPush(to origin: String) throws {
       ran.text.contains(
         "did not pass: failed at src/unit; run once more, it ended so: failed at src/unit."),
       "\(ran.text)")
-    let printed = try #require(ran.text.components(separatedBy: " did not pass: ").first)
-    let message = try #require(ran.text.components(separatedBy: " did not pass: ").last)
-    #expect(printed.contains("the cause\n"), "\(printed)")
-    #expect(
-      message.contains("Commits since the last full pass, \(passed), the newest first:\n"),
-      "\(message)")
-    #expect(message.contains(" the commit that breaks it\n"), "\(message)")
+    // in their order
+    var last = ran.text.startIndex
+    for part in [
+      "\nCommits since the last full pass, \(passed), the newest first:\n",
+      " the commit that breaks it\n", "The first run printed last:\n", "the cause\n",
+      " did not pass: ",
+    ] {
+      let found = try #require(
+        ran.text.range(of: part, range: last..<ran.text.endIndex), "\(part): \(ran.text)")
+      last = found.upperBound
+    }
     #expect(sent.note("gate-failed")?.hasSuffix("\ngate: failed at src/unit") == true)
 
     let asked = try sent.oneGate("passed")
@@ -504,12 +508,17 @@ private func refuseEachPush(to origin: String) throws {
       let lines = ran.text.split(separator: "\n").map(String.init)
       let begun = try #require(lines.lastIndex { $0.contains(" did not pass: ") }, "\(ran.text)")
       let end = lines[begun...].joined(separator: "\n")
+      // the commits, or that none can be named, stand before what the runs printed
+      let printed = try #require(lines.firstIndex { $0.contains(" printed last:") }, "\(ran.text)")
+      #expect(
+        lines[..<printed].last?.hasPrefix("None of the last 1000 commits that this") == true,
+        "\(ran.text)")
       // whatever the length of the folder that the two paths in it are in
       #expect(end.replacing(sent.home, with: "~").count < 2500, "\(end)")
       var last = end.startIndex
       for part in [
-        wanted, "noted on the commit, refs/notes/gate-", "None of the last 1000 commits that this",
-        "\nAll it printed: ", "\ngate: ", "(exit status \(status))",
+        wanted, "noted on the commit, refs/notes/gate-", "\nAll it printed: ", "\ngate: ",
+        "(exit status \(status))",
       ] {
         let found = try #require(
           end.range(of: part, range: last..<end.endIndex), "\(part), in its order: \(end)")
@@ -1145,10 +1154,12 @@ func aRunWhereGhIsNotSignedInSaysSoAndQuotesNoAdvice(
       ? "gate: whether owner/app, whose .github/workflows/gate.yml stands, is private is not known, as GitHub did not say: "
       : "gate: no .github/workflows/gate.yml stands, and whether owner/app is public, so that it is to have one, is not "
         + "known, as GitHub did not say: "
-    #expect(ran.text.asOneLog.contains("\(ofTheWorkflow)\(why)\n"), "\(ran.text.asOneLog)")
+    // the line's seconds stand after gh's last line
+    let after = status == 4 ? " (" : "\n"
+    #expect(ran.text.asOneLog.contains("\(ofTheWorkflow)\(why)\(after)"), "\(ran.text.asOneLog)")
     #expect(
       ran.text.asOneLog.contains(
-        " kinds of key OneGate knows; no private repository's name was looked for, as GitHub did not give them: \(why)\n"
+        " kinds of key OneGate knows; no private repository's name was looked for, as GitHub did not give them: \(why)\(after)"
       ),
       "\(ran.text.asOneLog)")
     #expect(ran.text.asOneLog.contains("GH_TOKEN") == (status != 4), "\(ran.text.asOneLog)")
@@ -1407,6 +1418,40 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
       #expect(
         note?.hasSuffix(" failed at src/slow; then passed when it ran once more") == true,
         "\(note ?? "")")
+    }
+  }
+
+  /// The service that a step asks is away at both tries, and there again as a later whole run passes. The step passes in the
+  /// container alone, so its failure would else have each `one-gate test` here run it and fail.
+  @Test func aFailureInTheContainerIsOverHereOnceAWholeRunPassedThere() throws {
+    let step = describedStep(
+      "slow", "echo ran >>\"${RAN:-$HOME/ran}\"; \(inAContainer) && [ ! -e \"$RAN.away\" ]"
+    ).replacingOccurrences(of: #""fix""#, with: "\"only-in-all\": true,\n          \"fix\"")
+    try withAGate(
+      "true", files: ofAnImage.merging(["one-gate.json": describedGate(step)]) { $1 }
+    ) { sent in
+      try write(["ran.away": ""], in: sent.home)
+      let failed = try sent.unattendedInAContainer()
+      #expect(failed.end == .exited(1), "\(failed.text.asOneLog)")
+      let held = try sent.oneGate("test")
+      #expect(held.end == .exited(1), "\(held.text.asOneLog)")
+      #expect(sent.timesRan() == 3, "in each try, and here: \(held.text.asOneLog)")
+
+      try FileManager.default.removeItem(atPath: "\(sent.home)/ran.away")
+      try sent.push(["other": "1"])
+      let passed = try sent.unattendedInAContainer(passesInside: true)
+      let text = passed.text.asOneLog
+      #expect(passed.end == .exited(0), "\(text)")
+      #expect(sent.timesRan() == 4, "\(text)")
+      let record = try String(
+        contentsOfFile: "\(sent.clone)/.git/gate-records/steps/src/slow", encoding: .utf8)
+      #expect(record.split(separator: "\n").last?.hasPrefix("passed by ") == true, "\(record)")
+
+      // of other files than that run's, for which nothing at all would run
+      try sent.push(["other": "2"])
+      let next = try sent.oneGate("test")
+      #expect(next.end == .exited(0), "\(next.text.asOneLog)")
+      #expect(sent.timesRan() == 4, "\(next.text.asOneLog)")
     }
   }
 

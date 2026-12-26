@@ -434,10 +434,9 @@ func aFinishedPlanReviewOnOriginLetsTheWorkPass(kind: String) throws {
     #expect(
       stands.hasPrefix(
         "gate: a plan stands with no review, which holds nothing back as its reviewer's quota is spent: "
-          + "plans/20261218-a.md (\(spent.prefix(7))): \(line); ask another reader about it before it is built ("
+          + "plans/20261218-a.md (\(spent.prefix(7))): \(line); ask another reader about it before it is built"
       ),
       "\(stands)")
-    #expect(stands.contains(#/\(\d+s\)$/#), "\(stands)")
     guard case .passed(let other) = said[1] else {
       Issue.record("\(said[1])")
       return
@@ -612,4 +611,30 @@ func aFinishedPlanReviewIsAPlansLineWithItsPoints(line: String, finished: Bool) 
 ])
 func aPlanReviewWithNoQuotaIsCommitReviewsOwnWords(line: String, spent: Bool) {
   #expect(isAPlanReviewWithNoQuota(line) == spent)
+}
+
+/// The one who asked for the look is told what it waits for, wherever that one's lines go.
+@Test func theWaitForTheLockOfTheReviewsRefsIsSaidToTheCaller() throws {
+  try withOrigin(pushed: ["plans/20261218-a.md": "# A\n"]) { folder in
+    try write(["src/a.swift": "let a = 1\n"], in: folder)
+    let lock = try takeTheLock("\(folder)/.git/one-gate-review-refs.lock")
+    let (isSaid, isLetGo) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+    // after a time where it is not said, as the look would wait without end
+    Thread.detachNewThread {
+      _ = isSaid.wait(timeout: .now() + 10)
+      flock(lock, LOCK_UN)
+      isLetGo.signal()
+    }
+    var said: [Line] = []
+    let refused = #expect(throws: Refused.self) {
+      try refuseWorkOnPlansNotReviewed(repository: folder) { line in
+        said.append(line)
+        isSaid.signal()
+      }
+    }
+    isLetGo.wait()
+    close(lock)
+    #expect("\(said)".contains("waiting for the refs of the reviews in "), "\(said)")
+    #expect("\(String(describing: refused))".contains("has no finished plan review"))
+  }
 }

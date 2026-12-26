@@ -104,6 +104,26 @@ private func rights(of path: String) throws -> Int? {
     "\(said)")
 }
 
+/// Taken for a file, a mount would stand behind others, and the command of root's would be given with no word of it.
+@Test func aBusyPlaceThatMayBeAMountIsNamedAmongTheMounts() {
+  var left = LeftByARemoval()
+  left.add(
+    "/a/b", because: DeniedByTheSystem(description: "Permission denied"), of: geteuid() + 1)
+  left.add(
+    perhapsAMount: "/a/c", because: Refused("Device or resource busy"),
+    whetherIsNotKnown: Refused("/proc/self/fdinfo/7 cannot be opened"))
+  let place = quotedForTheShell("/a/c")
+  #expect(
+    left.said(of: "/a").hasPrefix(
+      "/a/c: Device or resource busy, and whether it is a mount is not known, as /proc/self/fdinfo/7 cannot be opened: "
+        + "where findmnt \(place) (on macOS mount) names it, umount \(place); /a/b: Permission denied, "
+    ),
+    "\(left.said(of: "/a"))")
+  // the removal alone says how the rest goes, and nobody looked at what stands there
+  #expect(left.said(of: "/a").contains("; not all that stands in "), "\(left.said(of: "/a"))")
+  #expect(!left.said(of: "/a").contains("rm -rf"), "\(left.said(of: "/a"))")
+}
+
 /// More names than are read at once, and one that is no UTF-8, which would be no file's name once it is made text.
 @Test func aFolderOfManyEntriesAndOfANameThatIsNoTextIsRemoved() throws {
   try inFolder { folder in

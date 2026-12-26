@@ -55,7 +55,8 @@ struct ThreadsWaitedFor {
     return done.count == 1 && done.allSatisfy { isACall(of: "leave", on: group, $0) }
   }
 
-  /// Whether an `enter()` stands before the statement that makes the thread, in the same block and for no other thread.
+  /// Whether an `enter()` stands before the statement that makes the thread, in the same block and for no other thread
+  /// that leaves the group: one that does not needs none.
   private static func isEntered(
     _ group: String, before closure: ClosureExprSyntax, in function: Syntax
   ) -> Bool {
@@ -64,7 +65,7 @@ struct ThreadsWaitedFor {
     else { return false }
     func threadsMade(by statement: CodeBlockItemSyntax) -> Int {
       ThreadsStarted(in: Syntax(statement)).closures.count {
-        Self.statement(around: $0, below: function)?.id == statement.id
+        leaves($0, group) && Self.statement(around: $0, below: function)?.id == statement.id
       }
     }
     var entered = 0
@@ -89,22 +90,31 @@ struct ThreadsWaitedFor {
   }
 
   /// The innermost statement that holds the closure, nil where that is one of another closure or function within this
-  /// one.
+  /// one, or where a `defer` holds it, which may run after the `wait()` that stands below it, or the condition of a loop,
+  /// which makes a thread each time it is asked.
   private static func statement(
     around closure: ClosureExprSyntax, below function: Syntax
   ) -> CodeBlockItemSyntax? {
     var innermost: CodeBlockItemSyntax?
+    var part = Syntax(closure)
     var above = closure.parent
     while let here = above, here.id != function.id {
       if here.is(ClosureExprSyntax.self) || here.is(FunctionDeclSyntax.self)
-        || here.is(AccessorBlockSyntax.self)
+        || here.is(AccessorBlockSyntax.self) || here.is(DeferStmtSyntax.self)
       {
         return nil
       }
+      if innermost == nil, isAskedEachTime(part, by: here) { return nil }
       innermost = innermost ?? here.as(CodeBlockItemSyntax.self)
-      above = here.parent
+      (part, above) = (here, here.parent)
     }
     return innermost
+  }
+
+  /// Whether `part`, which is no body, is run each time the loop goes round: what a `for` goes over is made once.
+  private static func isAskedEachTime(_ part: Syntax, by loop: Syntax) -> Bool {
+    loop.is(WhileStmtSyntax.self) || loop.is(RepeatStmtSyntax.self)
+      || loop.is(ForStmtSyntax.self) && part.is(WhereClauseSyntax.self)
   }
 }
 
@@ -114,7 +124,7 @@ private func groupMade(by statement: CodeBlockItemSyntax) -> String? {
     variable.bindingSpecifier.text == "let", variable.bindings.count == 1,
     let binding = variable.bindings.first,
     let call = binding.initializer?.value.as(FunctionCallExprSyntax.self),
-    ["DispatchGroup", "Dispatch.DispatchGroup"].contains(call.calledExpression.trimmedDescription)
+    ["DispatchGroup", "Dispatch.DispatchGroup"].contains(chainOnOneLine(call.calledExpression))
   else { return nil }
   return binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.identifier?.name
 }
@@ -153,7 +163,7 @@ private final class WaysOut: SyntaxVisitor {
   }
 
   override func visit(_ node: TryExprSyntax) -> SyntaxVisitorContinueKind {
-    if node.questionOrExclamationMark == nil { isThereOne = true }
+    if node.questionOrExclamationMark == nil, !isTakenByAMarkedTry(node) { isThereOne = true }
     return .visitChildren
   }
 
@@ -185,7 +195,7 @@ private final class ThreadsStarted: SyntaxVisitor {
       "Thread", "Thread.init", "Thread.detachNewThread", "Foundation.Thread",
       "Foundation.Thread.init", "Foundation.Thread.detachNewThread",
     ]
-    if let called = callGiven(node)?.calledExpression.trimmedDescription, started.contains(called) {
+    if let called = callGiven(node)?.calledExpression, started.contains(chainOnOneLine(called)) {
       closures.append(node)
     }
     return .skipChildren

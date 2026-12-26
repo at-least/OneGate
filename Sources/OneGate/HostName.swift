@@ -38,7 +38,7 @@ func hostNamesAskedOfFoundation(
   return reader.found.map { node in
     (
       converter.location(for: node.declName.positionAfterSkippingLeadingTrivia).line,
-      "\(onOneLine(node).text) asks the network for the machine's name on macOS, so it waits for that and may give another "
+      "\(chainOnOneLine(node)) asks the network for the machine's name on macOS, so it waits for that and may give another "
         + "than hostname -s prints, by the network it is in",
       isOfTests ? mendInATest(of: node) : mendInAProgram(of: node)
     )
@@ -159,7 +159,7 @@ private struct PlaceToReadTheName {
       return accessor.accessorSpecifier.tokenKind == .keyword(.get)
     }
     let given = holder.parent?.as(FunctionDeclSyntax.self)?.signature.returnClause?.type
-    return given.map { !["Void", "Swift.Void", "()", "Never"].contains($0.trimmedDescription) }
+    return given.map { !["Void", "Swift.Void", "()", "Never"].contains(chainOnOneLine($0)) }
       ?? false
   }
 }
@@ -237,7 +237,7 @@ private final class HostNames: SyntaxVisitor {
     // the name first, as the text of what stands before it is built anew for each member access of a file
     let name = node.declName.baseName.text
     guard ["hostName", "name", "names"].contains(name),
-      let base = node.base?.trimmedDescription.filter({ !$0.isWhitespace })
+      let base = node.base.map(chainOnOneLine)
     else { return .visitChildren }
     let asked =
       name == "hostName"

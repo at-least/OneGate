@@ -242,8 +242,8 @@ func crashes(toldBy lines: inout BytesRead, of user: UInt32) throws -> CrashesIn
 }
 
 /// The numbers of the processes that ran the tests of `bundles`, by what `xcresulttool export diagnostics` wrote of the run's
-/// result bundle into `folder`: for each run of a bundle a folder whose name begins with the bundle's, as
-/// "KiteTests-409EFDAB-…-Iteration-1", and in it a file scheduling.log with lines as "2026-12-24 21:46:19 +0000: Worker
+/// result bundle into `folder`: for each run of a bundle a folder named by the bundle, a hyphen and the run's UUID, as
+/// "KiteTests-409EFDAB-…-Iteration-1" (`bundle(ofTheFolderOfARun:)`), and in it a file scheduling.log with lines as "2026-12-24 21:46:19 +0000: Worker
 /// <XCTHTestRunner: 0x7b4fa3c000, PID: 14085, device: My Mac (…)> finished bootstrapping". So it was seen with Xcode 27.2 of
 /// unit tests on macOS, and of no others: it throws where the record is not known to name each process, as a crash of one
 /// that it leaves out would be taken for another's.
@@ -252,6 +252,8 @@ func numbersOfTheTestsProcesses(of bundles: Set<String>, toldIn folder: String) 
   let name = "scheduling.log"
   var numbers: Set<Int32> = []
   var left = bundles
+  /// The first file whose folder is named otherwise.
+  var ofNoBundle: String?
   let files = FileManager.default.enumerator(atPath: folder)
   while let file = files?.nextObject() as? String {
     guard (file as NSString).lastPathComponent == name else { continue }
@@ -279,15 +281,29 @@ func numbersOfTheTestsProcesses(of bundles: Set<String>, toldIn folder: String) 
     guard namesOne else {
       throw Refused("the run's \(file) names no process of the tests")
     }
-    let its = (folderHolding(file) as NSString).lastPathComponent
-    left = left.filter { !its.hasPrefix("\($0)-") }
+    if let bundle = bundle(ofTheFolderOfARun: (folderHolding(file) as NSString).lastPathComponent) {
+      left.remove(bundle)
+    } else {
+      ofNoBundle = ofNoBundle ?? file
+    }
   }
   guard left.isEmpty else {
     throw Refused(
       "what xcrun xcresulttool export diagnostics wrote of the run names no process of the tests of "
-        + "\(left.sorted().joined(separator: ", ")) in a \(name)")
+        + "\(left.sorted().joined(separator: ", ")) in a \(name)"
+        + (ofNoBundle.map {
+          "; whose \($0) is, is not known, as its folder is not named by a bundle, a hyphen and the run's UUID"
+        } ?? ""))
   }
   return numbers
+}
+
+/// The bundle whose tests the run was of, by the name of its folder: all that stands before a hyphen and the run's UUID, as
+/// the name of one may begin another's, which may have no result, as Kite does Kite-Tests. Nil for a name of another form.
+private func bundle(ofTheFolderOfARun name: String) -> String? {
+  name.wholeMatch(
+    of: /(.+?)-[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}(?:-.*)?/
+  ).map { String($0.output.1) }
 }
 
 /// The processes that ran the tests of a run, as asked once of its record, and how long that took.

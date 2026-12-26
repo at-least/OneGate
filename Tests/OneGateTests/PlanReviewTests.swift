@@ -159,12 +159,40 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
     ("has the at-once 1.5, which is no", { object in object["at-once"] = 1.5 }),
     ("has the at-once \"two\", which is no", { object in object["at-once"] = "two" }),
     ("has the at-once true, which is no", { object in object["at-once"] = true }),
+    (
+      "has the range-commits 0, which is no whole number from 1 on",
+      { object in object["range-commits"] = 0 }
+    ),
+    ("has the range-commits true, which is no", { object in object["range-commits"] = true }),
+    ("has the range-commits \"15\", which is no", { object in object["range-commits"] = "15" }),
   ] as [(String, (inout [String: Any]) -> Void)] {
     let refused = refusal(change)
     #expect(refused.contains(said), "\(refused)")
     if !said.contains("model") {
       #expect(refused.contains("write each of \"reviewers\" as {\"name\""), "\(refused)")
     }
+  }
+}
+
+/// The most commits of a range is a reviewer's own number, in an entry of either kind, and `rangeCommitsBound` where it gives
+/// none, so that no machine's file has to change.
+@Test func aReviewerMayHaveItsOwnMostCommitsOfARange() throws {
+  let ofAnAgent: [String: Any] = [
+    "name": "fake", "model": "a-model", "program": "/x", "words": ["{prompt}"], "copied": [],
+    "marks": [], "environment": [:], "plan-prompt": "/p", "range-prompt": "/r", "quota-spent": "q",
+    "tell": ["{repository}", "{message}"], "at-once": 2,
+  ]
+  let givenToACommand: [String: Any] = [
+    "name": "fake", "model": "a-model", "at-once": 2, "given-to": ["send", "{repository}"],
+  ]
+  for entry in [ofAnAgent, givenToACommand] {
+    func most(_ given: Int?) throws -> Int {
+      var entry = entry
+      entry["range-commits"] = given
+      return try Reviewer(entry, number: 1, in: "review.json").rangeCommits
+    }
+    #expect(try most(nil) == rangeCommitsBound)
+    #expect(try most(15) == 15)
   }
 }
 
@@ -251,7 +279,19 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
 func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws {
   try inFolder { folder in
     try write(["script": "\(line)\necho '#!/bin/other'\n"], in: folder)
-    #expect(programsNamedToRun(theScript: "\(folder)/script") == programs)
+    #expect(try programsNamedToRun(theScript: "\(folder)/script") == programs)
+  }
+}
+
+/// With no first line it would name no program that a sandbox lacks, and each review by it would fail.
+@Test func aScriptThatIsNotReadNamesNoProgramsAndIsRefused() throws {
+  try inFolder { folder in
+    try write(["script/a": ""], in: folder)
+    #expect(try programsNamedToRun(theScript: "\(folder)/none") == [])
+    let refused = #expect(throws: NotRead.self) {
+      try programsNamedToRun(theScript: "\(folder)/script")
+    }
+    #expect(refused?.path == "\(folder)/script")
   }
 }
 
@@ -279,9 +319,9 @@ func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws 
   }
 }
 
-/// The timer reviews each plan standing on a branch of origin, in a commit of documents alone, that has no plan's
-/// review of its reviewer noted, finished or failed: one noted, one committed beside code, and one only the checkout
-/// holds are left, and one that another reviewer failed on is reviewed.
+/// The timer reviews each plan standing on a branch of origin, in a commit of documents alone, that nobody finished a review
+/// of, by the reviewers that have no line of one noted: one finished, whoever did, one committed beside code, and one only the
+/// checkout holds are left, and one that a reviewer failed on is another's to review.
 @Test func theTimerReviewsThePlansOriginHoldsWithNoReviewNoted() throws {
   try inRepository(["README.md": "a\n"]) { folder in
     let origin = "\(folder)/../origin.git"
@@ -322,8 +362,15 @@ func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws 
     try git(["update-ref", "-d", ref], in: folder)
     try git(["update-ref", "-d", other], in: folder)
     try fetchForReviews(folder, say: { _ in })
+    let plans = try plansToReview(in: folder, by: ["fake", "other", "third"])
+    let by = Dictionary(uniqueKeysWithValues: plans.map { ($0.commit, $0.by) })
     #expect(
-      Set(try plansToReview(in: folder, by: ["fake"]).plans.map(\.commit)) == [waiting, onASide])
+      by == [
+        waiting: ["fake", "third"], failed: ["other", "third"],
+        onASide: ["fake", "other", "third"],
+      ])
+    #expect(
+      Set(try plansToReview(in: folder, by: ["fake"]).map(\.commit)) == [waiting, onASide])
   }
 }
 
@@ -339,139 +386,14 @@ func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws 
     let added = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     try git(["push", "--quiet", "origin", "HEAD:main"], in: folder)
     try fetchForReviews(folder, say: { _ in })
-    #expect(try plansToReview(in: folder, by: ["fake"]).plans.map(\.commit) == [added])
+    #expect(try plansToReview(in: folder, by: ["fake"]).map(\.commit) == [added])
     #expect(try PlanToReview(added, in: folder, of: "app").plans == ["plans/é.md"])
   }
 }
 
-/// A reviewer that is new to a repository is not given the plans another finished before its ranges begin, which may be
-/// built long since, whether its start is noted yet or not; it is given one that nobody finished, and each plan after
-/// its start, though another finished that one first.
-@Test(arguments: [false, true])
-func aNewReviewerIsGivenNoPlanAnotherFinishedBeforeItsStart(isNoted: Bool) throws {
-  try inRepository(["README.md": "a\n"]) { folder in
-    let origin = "\(folder)/../origin.git"
-    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
-    try git(["remote", "add", "origin", origin], in: folder)
-    func note(_ line: String, on commit: String, by reviewer: String) throws {
-      let ref = "refs/notes/commit-review/\(reviewer)"
-      try git(["notes", "--ref", ref, "append", "-m", "\(reviewer) m \(line)", commit], in: folder)
-      try git(["push", "--quiet", "origin", "HEAD:main", ref], in: folder)
-    }
-    func plan(_ name: String) throws -> String {
-      try write(["plans/\(name).md": "# \(name)\n"], in: folder)
-      try commit("Plan \(name)", in: folder)
-      return try gitAnswer(["rev-parse", "HEAD"], in: folder)
-    }
-    let built = try plan("built")
-    try note("plan \(built)^..\(built) 2", on: built, by: "old")
-    let unread = try plan("unread")
-    try note("plan \(unread)^..\(unread) failed: old's quota is spent", on: unread, by: "old")
-    if isNoted { try note("start \(unread)", on: unread, by: "new") }
-    let after = try plan("after")
-    try note("plan \(after)^..\(after) 1", on: after, by: "old")
-    try git(["fetch", "--quiet", "origin"], in: folder)
-    // as git clone leaves it
-    try git(["remote", "set-head", "origin", "main"], in: folder)
-    try fetchForReviews(folder, say: { _ in })
-    let (plans, said) = try plansToReview(in: folder, by: ["old", "new"])
-    #expect(Set(plans.map(\.commit)) == (isNoted ? [unread, after] : [unread]))
-    #expect(plans.allSatisfy { $0.by == ["new"] })
-    #expect(
-      said == [
-        "\(isNoted ? 1 : 2) plans that another reviewer finished are from before the ranges of new begin, so it does not "
-          + "review them"
-      ])
-  }
-}
-
-/// The time of a commit made on `day`, counted from one on.
-private func time(ofDay day: Int) -> Date {
-  Date(timeIntervalSince1970: TimeInterval(1_790_000_000 + day * 24 * 3600))
-}
-
-/// git with the clock of `day`.
-private func git(_ words: [String], onDay day: Int, in folder: String) throws {
-  let time = "@\(Int(time(ofDay: day).timeIntervalSince1970)) +0000"
-  try git(words, in: folder, given: ["GIT_COMMITTER_DATE": time, "GIT_AUTHOR_DATE": time])
-}
-
-/// Two machines may each note the start, and a plan made between the two is after it all the same. A line that no commit of
-/// the notes wrote has no time, and none is made up for it.
-@Test func aLineNotedTwiceIsOfTheFirstTimeAndOneNeverNotedIsRefused() throws {
-  try inRepository(["a": "1"]) { folder in
-    let ref = "\(reviewNotesFetched)new"
-    let line = "new m start \(try gitAnswer(["rev-parse", "HEAD"], in: folder))"
-    for day in [1, 3] {
-      try git(["notes", "--ref", ref, "append", "-m", line, "HEAD"], onDay: day, in: folder)
-    }
-    #expect(try timeNoted(line, by: "new", in: folder) == time(ofDay: 1))
-    let other = "new m start 0123456"
-    let refused = #expect(throws: Refused.self) { try timeNoted(other, by: "new", in: folder) }
-    let text = refused?.description ?? ""
-    let wanted =
-      "no commit of \(ref) in \(folder) wrote the line \(other), so when it was noted is not known\n"
-    #expect(text.hasPrefix(wanted), "\(text)")
-  }
-}
-
-/// A finished plan of a branch that is not merged is from before the start as one of main is, in the look before the start
-/// is noted and in each after it; one made on that branch since is given. The start is noted on a main that did not move
-/// for two days, so that its commit is older than the plan of the branch.
-@Test func aPlanOfASideBranchIsBeforeTheStartInTheLookThatNotesItAndInTheNext() throws {
-  try inRepository(["README.md": "a\n"]) { folder in
-    let origin = "\(folder)/../origin.git"
-    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
-    try git(["remote", "add", "origin", origin], in: folder)
-    func on(day: Int, _ words: String...) throws { try git(words, onDay: day, in: folder) }
-    func plan(_ name: String, day: Int, isFinished: Bool = true) throws -> String {
-      try write(["plans/\(name).md": "# \(name)\n"], in: folder)
-      try git(["add", "--all"], in: folder)
-      try on(day: day, "commit", "--quiet", "--message", "Plan \(name)")
-      let made = try gitAnswer(["rev-parse", "HEAD"], in: folder)
-      if isFinished {
-        try on(
-          day: day, "notes", "--ref", "commit-review/old", "add", "-m",
-          "old m plan \(made)^..\(made) 2", made)
-      }
-      return made
-    }
-    func look() throws -> (plans: Set<String>, said: [String]) {
-      try git(
-        ["push", "--quiet", "origin", "main", "side", "refs/notes/commit-review/*"], in: folder)
-      try git(["fetch", "--quiet", "origin"], in: folder)
-      try git(["remote", "set-head", "origin", "main"], in: folder)
-      try fetchForReviews(folder, say: { _ in })
-      let (plans, said) = try plansToReview(in: folder, by: ["new"])
-      return (Set(plans.map(\.commit)), said)
-    }
-    let start = try plan("of-main", day: 0)
-    try git(["switch", "--quiet", "--create", "side"], in: folder)
-    _ = try plan("of-the-side", day: 1)
-    let unread = try plan("unread", day: 1, isFinished: false)
-    let passedOver =
-      "2 plans that another reviewer finished are from before the ranges of new begin, so it does not review them"
-    let first = try look()
-    #expect(first.plans == [unread])
-    #expect(first.said == [passedOver])
-
-    try on(
-      day: 2, "notes", "--ref", "commit-review/new", "add", "-m", "new m start \(start)", start)
-    let next = try look()
-    #expect(next.plans == [unread])
-    #expect(next.said == [passedOver])
-
-    let since = try plan("since", day: 3)
-    let last = try look()
-    #expect(last.plans == [unread, since])
-    #expect(last.said == [passedOver])
-  }
-}
-
 /// A range that failed, one whose reviewer's quota was spent, one of which a part has no count and one of commits main no longer reaches
-/// are no beginning: the plans another finished are left out, and the reviewer's ranges are to begin at the tip, where its
-/// start is noted next. One that ended with its count and no start before it was of the whole history, so the plans are
-/// given.
+/// are no beginning: the ranges are to begin at the tip, where a start is noted next. One that ended with its count and no start
+/// before it is one.
 @Test(
   arguments: [
     (["range A..B failed at 2026-12-21T00:44:05+0800: it broke"], false),
@@ -482,7 +404,7 @@ private func git(_ words: [String], onDay day: Int, in folder: String) throws {
     (["range A..B 3"], true), (["range A..B failed: it broke", "range A..B 0"], true),
     (["range-part-1-of-2 A..B 3", "range-part-2-of-2 A..B 0"], true),
   ] as [([String], Bool)])
-func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: Bool) throws {
+func theRangesHaveBegunOnceOneEndedWithACount(lines: [String], hasBegun: Bool) throws {
   try inRepository(["README.md": "a\n"]) { folder in
     func head() throws -> String { try gitAnswer(["rev-parse", "HEAD"], in: folder) }
     let origin = "\(folder)/../origin.git"
@@ -511,43 +433,13 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
     try git(["fetch", "--quiet", "origin"], in: folder)
     try git(["remote", "set-head", "origin", "main"], in: folder)
     try fetchForReviews(folder, say: { _ in })
-    let plans = try plansToReview(in: folder, by: ["old", "new"]).plans
-    #expect(plans.map(\.commit) == (hasBegun ? [built] : []))
-    let range = try rangeToReview(in: folder, by: "new").found
+    let range = try rangeToReview(in: folder, by: "new", commitsAtMost: rangeCommitsBound).found
     #expect(range == (hasBegun ? .reviewed(tip: built) : .start(tip: built)))
   }
 }
 
-/// Whether a line that counts is of a commit the default branch reaches cannot be told where the clone does not know that
-/// branch: the plans are refused with the command that sets it, as the ranges are. A failed line needs no such look.
-@Test func plansAreRefusedWhereALineCountsAndTheDefaultBranchIsNotKnown() throws {
-  try inRepository(["plans/a.md": "# A\n"]) { folder in
-    let origin = "\(folder)/../origin.git"
-    try git(["clone", "--quiet", "--bare", folder, origin], in: folder)
-    try git(["remote", "add", "origin", origin], in: folder)
-    try git(["fetch", "--quiet", "origin"], in: folder)
-    // a newer git's fetch sets it
-    try git(["remote", "set-head", "origin", "--delete"], in: folder)
-    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
-    func note(_ line: String) throws {
-      let ref = "\(reviewNotesFetched)new"
-      try git(["notes", "--ref", ref, "append", "-m", "new m \(line)", tip], in: folder)
-    }
-    try note("range \(tip)..\(tip) failed: it broke")
-    #expect(try plansToReview(in: folder, by: ["new"]).plans.map(\.commit) == [tip])
-    try note("start \(tip)")
-    let refused = #expect(throws: Refused.self) {
-      try plansToReview(in: folder, by: ["new"])
-    }
-    #expect(
-      refused?.description.contains("git remote set-head origin --auto") == true,
-      "\(refused?.description ?? "")")
-  }
-}
-
 /// Once the default branch was renamed and `git fetch --prune` took the old one away, refs/remotes/origin/HEAD names a ref
-/// that is gone: that is no answer that the reviewer has not begun, so its plans and its ranges are refused alike, with
-/// the command that sets it.
+/// that is gone: that is no answer that the ranges have not begun, so they are refused with the command that sets it.
 @Test func aDefaultBranchThatIsGoneIsNoAnswerThatAReviewerHasNotBegun() throws {
   try inRepository(["plans/a.md": "# A\n"]) { folder in
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
@@ -558,20 +450,16 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
       [
         "notes", "--ref", "\(reviewNotesFetched)one", "append", "-m", "one m start \(tip)", tip,
       ], in: folder)
-    for look in [
-      { _ = try plansToReview(in: folder, by: ["one"]) },
-      { _ = try rangeToReview(in: folder, by: "one") },
-    ] {
-      let refused = #expect(throws: Refused.self) { try look() }
-      let text = refused?.description ?? ""
-      #expect(text.contains("refs/remotes/origin/old, which is gone there"), "\(text)")
-      #expect(text.contains("git remote set-head origin --auto"), "\(text)")
+    let refused = #expect(throws: Refused.self) {
+      try rangeToReview(in: folder, by: "one", commitsAtMost: rangeCommitsBound)
     }
+    let text = refused?.description ?? ""
+    #expect(text.contains("refs/remotes/origin/old, which is gone there"), "\(text)")
+    #expect(text.contains("git remote set-head origin --auto"), "\(text)")
   }
 }
 
-/// `git merge-base --is-ancestor` ends with 0 or 1 where it answers: what it ends with where it cannot read the history
-/// is no answer that the default branch does not reach the commit.
+/// What git rev-list ends with where it cannot read the history is no answer that the default branch does not reach the commit.
 @Test func aHistoryGitCannotReadIsNoAnswerThatAReviewerHasNotBegun() throws {
   try inRepository(["a": "1"]) { folder in
     func next(_ text: String) throws -> String {
@@ -587,21 +475,24 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
       ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], in: folder)
     try FileManager.default.removeItem(
       atPath: "\(folder)/.git/objects/\(lost.prefix(2))/\(lost.dropFirst(2))")
+    try noted("one m start \(first)", on: first, in: folder)
     let refused = #expect(throws: Refused.self) {
-      try hasBegunItsRanges("one", lines: ["one m start \(first)"], in: folder)
+      try rangeToReview(in: folder, by: "one", commitsAtMost: rangeCommitsBound)
     }
     let text = refused?.description ?? ""
     #expect(
-      text.contains("whether refs/remotes/origin/main reaches \(first.prefix(12)) is not known"),
+      text.contains("which commits refs/remotes/origin/main reaches is not known in "),
       "\(text)")
-    #expect(text.contains("ended with exit status 128: "), "\(text)")
+    #expect(text.contains("ended with exit status 128"), "\(text)")
     #expect(text.contains("\ngit fsck run there names what the clone lacks"), "\(text)")
 
     // nor is it where the branch's last commit is lacking or cannot be read, which no other default branch mends
     let object = "\(folder)/.git/objects/\(tip.prefix(2))/\(tip.dropFirst(2))"
     try FileManager.default.removeItem(atPath: object)
     func saidOfTheLastCommit() -> String {
-      let refused = #expect(throws: Refused.self) { try rangeToReview(in: folder, by: "one") }
+      let refused = #expect(throws: Refused.self) {
+        try rangeToReview(in: folder, by: "one", commitsAtMost: rangeCommitsBound)
+      }
       return refused?.description ?? ""
     }
     let lacking = saidOfTheLastCommit()
@@ -636,8 +527,8 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
   }
 }
 
-/// A commit of a finished line that git cannot read is no answer that the clone lacks it, by which a reviewer that has
-/// begun would be taken for one that has not; one the clone lacks is passed over.
+/// A commit of a line that git cannot read is no answer that the clone lacks it, by which ranges that have begun would be taken
+/// for some that have not; one the clone lacks is passed over.
 @Test func aCommitGitCannotReadIsNoAnswerThatTheCloneLacksIt() throws {
   try inRepository(["a": "1"]) { folder in
     let started = try gitAnswer(["rev-parse", "HEAD"], in: folder)
@@ -649,20 +540,18 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
       ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], in: folder)
     let object = "\(folder)/.git/objects/\(started.prefix(2))/\(started.dropFirst(2))"
     try FileManager.default.removeItem(atPath: object)
-    let lines = ["one m start \(started)"]
-    #expect(try !hasBegunItsRanges("one", lines: lines, in: folder))
-    #expect(try startsNoted(by: "one", lines: lines, in: folder) == [])
-    try "no object".write(toFile: object, atomically: true, encoding: .utf8)
-    for look in [
-      { _ = try hasBegunItsRanges("one", lines: lines, in: folder) },
-      { _ = try startsNoted(by: "one", lines: lines, in: folder) },
-    ] {
-      let refused = #expect(throws: Refused.self) { try look() }
-      let text = refused?.description ?? ""
-      #expect(text.contains("whether \(started.prefix(12)) of a "), "\(text)")
-      #expect(text.contains(" is a commit is not known in "), "\(text)")
-      #expect(text.contains("ended with exit status 128: "), "\(text)")
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    try noted("one m start \(started)", on: tip, in: folder)
+    func look() throws -> RangeFound {
+      try rangeToReview(in: folder, by: "one", commitsAtMost: rangeCommitsBound).found
     }
+    #expect(try look() == .start(tip: tip))
+    try "no object".write(toFile: object, atomically: true, encoding: .utf8)
+    let refused = #expect(throws: Refused.self) { try look() }
+    let text = refused?.description ?? ""
+    #expect(text.contains("whether \(started.prefix(12))"), "\(text)")
+    #expect(text.contains(" is a commit is not known in "), "\(text)")
+    #expect(text.contains("ended with exit status 128: "), "\(text)")
   }
 }
 
@@ -679,8 +568,9 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
         "notes", "--ref", "\(reviewNotesFetched)one", "append", "-m", "one m start \(tip)", tip,
       ], in: folder)
     try write([".git/objects/info/alternates": "\(folder)/../gone\n"], in: folder)
-    #expect(try rangeToReview(in: folder, by: "one").found == .reviewed(tip: tip))
-    #expect(try rangeToReview(in: folder, by: "two").found == .start(tip: tip))
+    #expect(
+      try rangeToReview(in: folder, by: "one", commitsAtMost: rangeCommitsBound).found
+        == .reviewed(tip: tip))
   }
 }
 
@@ -762,51 +652,6 @@ func aCommitThatMayBeThereIsNotSaidToBeNone(state: String) throws {
     #expect(text.contains("\nthis is a partial clone, "), "\(text)")
     #expect(text.contains("git fetch origin there says whether it answers"), "\(text)")
     #expect(!text.contains("git fsck"), "\(text)")
-  }
-}
-
-/// Whether a plan is from before a reviewer's start is not known where git cannot read the history between: it is no
-/// answer that it is not, by which the reviewer would be given a plan another finished.
-@Test func aHistoryGitCannotReadIsNoAnswerThatAPlanIsNotBeforeAReviewersStart() throws {
-  try inRepository(["a": "1"]) { folder in
-    func next(_ message: String) throws -> String {
-      try commit(message, in: folder)
-      return try gitAnswer(["rev-parse", "HEAD"], in: folder)
-    }
-    try write(["plans/a.md": "# A\n"], in: folder)
-    let plan = try next("The plan")
-    // main has the plan no more, so that nothing but the question reads the history of the plan there
-    try git(["rm", "--quiet", "plans/a.md"], in: folder)
-    let lost = try next("Built")
-    // whether main reaches the start is answered by the start and the commit before it alone
-    try write(["a": "2"], in: folder)
-    _ = try next("Before the start")
-    try write(["a": "3"], in: folder)
-    let start = try next("The start")
-    for (ref, commit) in [("aside", plan), ("main", start)] {
-      try git(["update-ref", "refs/remotes/origin/\(ref)", commit], in: folder)
-    }
-    try git(
-      ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], in: folder)
-    for (name, line, commit) in [
-      ("old", "plan \(plan)^..\(plan) 2", plan), ("new", "start \(start)", start),
-    ] {
-      try git(
-        [
-          "notes", "--ref", "\(reviewNotesFetched)\(name)", "append", "-m", "\(name) m \(line)",
-          commit,
-        ], in: folder)
-    }
-    #expect(try plansToReview(in: folder, by: ["new"]).plans.isEmpty)
-    try FileManager.default.removeItem(
-      atPath: "\(folder)/.git/objects/\(lost.prefix(2))/\(lost.dropFirst(2))")
-    let refused = #expect(throws: Refused.self) { try plansToReview(in: folder, by: ["new"]) }
-    let text = refused?.description ?? ""
-    #expect(
-      text.contains(
-        "whether the start \(start.prefix(12)) of the ranges of new reaches \(plan.prefix(12)) is not known in "
-      ),
-      "\(text)")
   }
 }
 

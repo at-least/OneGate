@@ -93,6 +93,52 @@ private let printedOfOneProcess = """
       == "✘ Test U/b() recorded an issue: Expectation failed: b == 1")
 }
 
+/// One test's words, printed once, say nothing of another that failed by the same and of which nothing was printed: which of
+/// the two was printed is not asked, so both are told.
+@Test func aTextPrintedLessOftenThanItWasRecordedIsToldOfEachTestThatFailedByIt() {
+  let same = "Expectation failed: a == 1"
+  let ran = XcodeTestsRan(
+    ends: ["T/a()": "Failed", "U/a()": "Failed", "U/b()": "Failed"],
+    failures: ["T/a()": [same], "U/a()": [same, same], "U/b()": ["Expectation failed: b == 1"]])
+  // the words stand twice in what is printed of one failure
+  func printed(_ name: String) -> String {
+    "✘ Test \(name)() recorded an issue at a.swift:6:24: Expectation failed: \(name) == 1\n↳ \(name) == 1 → false\n"
+  }
+  let bothTests = """
+    ✘ Test T/a() recorded an issue: Expectation failed: a == 1
+    ✘ Test U/a() recorded an issue: Expectation failed: a == 1
+    """
+  #expect(ran.failuresNotPrinted(in: printed("a") + printed("b")) == bothTests)
+  #expect(ran.failuresNotPrinted(in: printed("a") + printed("b") + printed("a")) == bothTests)
+  #expect(
+    ran.failuresNotPrinted(in: printed("a") + printed("b") + printed("a") + printed("a")) == "")
+}
+
+/// An issue printed with a comment holds the words of the same failure without one, and is not taken for that too.
+@Test func aFailurePrintedWithACommentIsNotTakenForOneWithout() {
+  let ran = XcodeTestsRan(
+    ends: ["T/a()": "Failed", "U/b()": "Failed"],
+    failures: [
+      "T/a()": ["Expectation failed: a == 1: the kite"], "U/b()": ["Expectation failed: a == 1"],
+    ])
+  let printed =
+    "✘ Test a() recorded an issue at a.swift:6:24: Expectation failed: a == 1\n↳ the kite\n"
+  #expect(
+    ran.failuresNotPrinted(in: printed)
+      == "✘ Test U/b() recorded an issue: Expectation failed: a == 1")
+}
+
+/// XCTest's lines have no mark of Swift Testing's.
+@Test func eachFailureThatXCTestPrintsIsCountedByItself() {
+  let same = "XCTAssertTrue failed - the kite"
+  let ran = XcodeTestsRan(
+    ends: ["T/K/testA()": "Failed", "T/K/testB()": "Failed"],
+    failures: ["T/K/testA()": [same], "T/K/testB()": [same]])
+  let printed = ["testA", "testB"].map { "T/a.swift:13: error: -[T.K \($0)] : \(same)\n" }
+  #expect(ran.failuresNotPrinted(in: printed.joined()) == "")
+  #expect(ran.failuresNotPrinted(in: printed[0]).split(separator: "\n").count == 2)
+}
+
 /// What this program says of a failure with no text is no word that xcodebuild could have printed, so it is not told as one
 /// the record holds.
 @Test func aFailureThatTheRecordHasNoTextOfIsNotToldAsItsWords() throws {

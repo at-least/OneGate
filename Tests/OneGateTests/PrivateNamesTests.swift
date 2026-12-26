@@ -335,7 +335,7 @@ private func checked(
   #expect(passed.refused == nil)
   #expect(
     "\(passed.said)".contains(
-      "names none of the 2 private repositories GitHub gave, by its name or by one of the 2 former names ("
+      "names none of the 2 private repositories GitHub gave, by its name or by one of the 2 former names"
     ),
     "\(passed.said)")
 
@@ -697,7 +697,7 @@ func theCheckSaysWhyItLookedForNoName(origin: String, fetched: Bool, said: Strin
   }
   #expect(
     line.hasPrefix(
-      "gate: what a push would publish \(saidThatNoKeyIsHeld) and names none of the 1 private repositories GitHub gave ("
+      "gate: what a push would publish \(saidThatNoKeyIsHeld) and names none of the 1 private repositories GitHub gave"
     ),
     "\(line)")
 }

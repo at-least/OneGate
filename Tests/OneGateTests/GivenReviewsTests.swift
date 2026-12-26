@@ -9,7 +9,7 @@ import Testing
   func turn(_ end: End) -> EndOfATurn { EndOfAGivenReview(end).ofTheTurn }
   for (statuses, end) in [
     ([0, 79], .done), ([80], .quotaSpent), ([81], .failed), ([82], .failedOnceNoted),
-    ([75], .notNoted), ([77, 1], .notBegun), ([3, 5], .noEndCame),
+    ([75], .notNoted), ([77, 1], .notBegun), ([3], .nothingStarted), ([5], .noEndCame),
     ([128 + SIGTERM, 128 + SIGKILL, 2, 4, 128, 255], .notBegun),
   ] as [([Int32], EndOfATurn)] {
     for status in statuses { #expect(turn(.exited(status)) == end, "\(status)") }

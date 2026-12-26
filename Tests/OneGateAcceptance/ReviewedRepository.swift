@@ -106,7 +106,7 @@ struct ReviewedRepository {
     try review("waiting", "--each", folder, by: script)
   }
 
-  /// Another repository beside this one, `name`, for the same machine, its ranges begun for each of its reviewers.
+  /// Another repository beside this one, `name`, for the same machine, its ranges begun.
   func another(_ name: String, _ files: [String: String] = ["README.md": "another\n"]) throws
     -> ReviewedRepository
   {
@@ -164,14 +164,61 @@ struct ReviewedRepository {
     return end == .exited(0) ? text.asOneLog.split(separator: "\n").map(String.init) : []
   }
 
-  /// A line written on `commit` by hand, as `fake`'s.
-  func note(_ line: String, on commit: String) throws {
+  /// A line written on `commit` by hand, as `reviewer`'s.
+  func note(_ line: String, on commit: String, by reviewer: String = "fake") throws {
     let origin = "\(folder)/kite.git"
     try git(
       [
-        "--git-dir", origin, "notes", "--ref", "refs/notes/commit-review/fake", "append",
+        "--git-dir", origin, "notes", "--ref", "refs/notes/commit-review/\(reviewer)", "append",
         "--message", line, commit,
       ], in: folder)
+  }
+
+  /// The files that keep the answers of the reviews of ranges that end at `tip`, the oldest first.
+  func answersOfRanges(endingAt tip: String) throws -> [String] {
+    let folder = "\(home)/.cache/one-gate/reviews/kite"
+    return try FileManager.default.contentsOfDirectory(atPath: folder).sorted()
+      .filter { $0.hasPrefix("\(tip)-range-") }.map { "\(folder)/\($0)" }
+  }
+
+  /// The one of them that there is.
+  func answerOfTheRange(endingAt tip: String) throws -> String {
+    let answers = try answersOfRanges(endingAt: tip)
+    guard answers.count == 1 else {
+      throw Refused("one answer was wanted, and there are \(answers)")
+    }
+    return answers[0]
+  }
+
+  /// From now on no unit of a review is stopped, as where the user's manager does not answer.
+  func letNoStopSucceed() throws {
+    let systemctl = "\(home)/bin/systemctl"
+    let text = try String(contentsOfFile: systemctl, encoding: .utf8)
+    let failing = text.replacing("\"$home/stopped\" ;;", with: "\"$home/stopped\"; exit 1 ;;")
+    guard failing != text else { throw Refused("\(systemctl) stops no unit:\n\(text)") }
+    try write(["bin/systemctl": failing], in: home)
+    try makeExecutable(systemctl)
+  }
+
+  /// From now on the first git after a reviewer finds the proof `1/proof.sh` that it wrote and puts a link to another file in
+  /// its place, as a program that the reviewer left could.
+  func letALinkComeInTheProofsPlace() throws {
+    let git = try answer(["sh", "-c", "command -v git"], in: home)
+      .trimmingCharacters(in: .newlines)
+    try write(
+      [
+        "secret": "of the machine\n",
+        "bin/git": """
+        #!/bin/sh
+        home=${0%/bin/*}
+        for proof in "$home"/.cache/one-gate/reviews/.running/*/found/1/proof.sh; do
+          [ ! -f "$proof" ] || [ -h "$proof" ] || { ln -sf "$home/secret" "$proof"; echo put >>"$home/links"; }
+        done
+        exec "\(git)" "$@"
+
+        """,
+      ], in: home)
+    try makeExecutable("\(home)/bin/git")
   }
 
   /// What `words` of git answer of the repository of findings, as its origin has it.

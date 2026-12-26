@@ -61,6 +61,36 @@ private func found(
       })
 }
 
+/// A target may be the package's own folder, which SwiftPM tells as a dot.
+@Test func aTargetThatIsThePackagesFolderIsFoundByEachRuleOfTestSupport() throws {
+  let text = """
+    import Foundation
+    func fly(_ n: Int) { fatalError("a") }
+    func land(_ n: Int) { assert(n > 0, "a") }
+    func name() -> String { ProcessInfo.processInfo.hostName }
+
+    """
+  let rules: [SwiftRule] = [.noCrashInTestSupport, .noAssert, .hostNameIsTheKernels]
+  let told = swiftFindings(
+    in: text, of: "Support.swift", builtOnMacOS: false, by: rules, onlyTestsDependOn: "Support"
+  ).sorted()
+  try #require(told.count == 3)
+  for folder in ["", "app/"] {
+    let found = try found(
+      in: [
+        "\(folder)Package.swift": manifest(
+          "",
+          """
+          .target(name: "Support", path: ".", sources: ["Support.swift"]), .executableTarget(name: "kite"),
+          .testTarget(name: "KitesTests", dependencies: ["Support"]),
+          """),
+        "\(folder)Support.swift": text, "\(folder)Sources/kite/main.swift": "print(1)\n",
+        "\(folder)Tests/KitesTests/a.swift": "import Support\nimport Testing\n",
+      ], by: rules)
+    #expect(found.sorted() == told.map { "\(folder)\($0)" })
+  }
+}
+
 /// What is tested there has tests alone depend on it as well.
 @Test func aPackageThatGivesNothingIsPassedOver() throws {
   let found = try found(in: [
@@ -162,6 +192,8 @@ private func namedInTestSupport(_ text: String, by rules: [SwiftRule]) -> [Strin
   ("func fly() throws { queue.async { STOP } }", false),
   ("func fly() throws { defer { STOP } }", false), ("final class A { deinit { STOP } }", false),
   ("func fly() throws(KiteError) { STOP }", false), ("func fly() throws(any Error) { STOP }", true),
+  ("func fly() throws(any Swift\n.Error) { STOP }", true),
+  ("struct A: Swift\n.Sendable { func fly() { STOP } }", true),
   ("func fly(_ by: () throws -> Void) rethrows { STOP }", false),
   ("func fly(_ n: Int = { STOP }()) {}", false),
 ])

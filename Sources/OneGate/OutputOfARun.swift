@@ -7,34 +7,33 @@ let charactersOfOutputTold = 6000
 /// How much of a log's end is read for what is told of it: a run prints for hours, which nothing bounds.
 private let bytesOfTheEndRead = 256 * 1024
 
-/// No key of a service is longer, a private key of 16384 bits among them.
-private let mostBytesOfAKey = 32 * 1024
-
 /// How much is held of a line that is looked at for a failure, and how much of one is told.
 private let (bytesOfALineHeld, charactersOfALineTold) = (64 * 1024, 1000)
 
 private let newline = UInt8(ascii: "\n")
 
+extension Character {
+  /// A line feed, with a carriage return before it or none: the two are one character.
+  fileprivate var isAnEndOfALine: Bool { self == "\n" || self == "\r\n" }
+}
+
 private func reading(_ log: String) throws -> BytesRead {
   try BytesRead(file: log, printedBy: ["one-gate", "test"])
 }
 
-/// The end of what a run printed, `bytesOfTheEndRead` at most, from a line's start where one is among them. What is not
-/// UTF-8 in it reads as marks.
+/// The end of what a run printed, `bytesOfTheEndRead` at most, with each key in it told by its kind, and with none of what
+/// may be the rest of one that begins before them (`withoutKeys(inTheEndOfAText:)`). What is not UTF-8 in it reads as marks.
 private struct EndOfALog {
   let text: String
   let isWhole: Bool
-  /// What stands before it may be the beginning of a private key, whose other lines nothing tells for a key's then.
-  let mayBeginWithinAKey: Bool
 
   init(of log: String) throws {
     var file = try reading(log)
     let (bytes, areAll) = try file.last(bytesOfTheEndRead)
-    let start = areAll ? 0 : bytes.firstIndex(of: newline).map { $0 + 1 } ?? 0
-    text = String(decoding: bytes[start...], as: UTF8.self)
+    text =
+      areAll
+      ? withoutKeys(String(decoding: bytes, as: UTF8.self)) : withoutKeys(inTheEndOfAText: bytes)
     isWhole = areAll
-    // behind a longer line no key goes on
-    mayBeginWithinAKey = !areAll && start < mostBytesOfAKey
   }
 }
 
@@ -79,10 +78,11 @@ private func endToldOf(_ log: String) throws -> String {
   if read.isWhole, !leavesOut { return end.isEmpty ? "nothing" : end }
   let before = "(what it printed before this is left out)"
   if leavesOut {
-    let lines = end.firstIndex(of: "\n").map { end[end.index(after: $0)...] } ?? end[...]
+    let lines =
+      end.firstIndex(where: \.isAnEndOfALine).map { end[end.index(after: $0)...] } ?? end[...]
     return "\(before)\n\(lines)"
   }
-  return read.mayBeginWithinAKey
+  return end.isEmpty
     ? "(its last \(bytesOfTheEndRead) bytes are hardly more than keys and ends of lines, so none is told)"
     : "\(before)\n\(end)"
 }
@@ -90,13 +90,15 @@ private func endToldOf(_ log: String) throws -> String {
 /// The first line of each check and step that failed, in their order, but those that stand in `end`: the log is read as a
 /// stream, one line of it in memory at once, and past `charactersOfOutputTold` in all the others are counted.
 private func firstLinesOfFailures(in log: String, butThoseIn end: String) throws -> [String] {
-  let told = Set(end.split(separator: "\n"))
+  let told = Set(end.split(whereSeparator: \.isAnEndOfALine))
   var file = try reading(log)
   var (lines, characters, leftOut) = ([String](), 0, 0)
   while let bytes = try file.part(endedBy: newline, keepingTheFirst: bytesOfALineHeld) {
     // most lines are none, and the system's search among bytes is the quicker one
     guard bytes[...].contains(" failed after ") else { continue }
-    let line = withoutKeys(String(decoding: bytes, as: UTF8.self))
+    // the carriage return before the line feed is of the line's end, as in `end`
+    let itsEnd = bytes.last == UInt8(ascii: "\r") ? 1 : 0
+    let line = withoutKeys(String(decoding: bytes.dropLast(itsEnd), as: UTF8.self))
     guard line.contains(#/^[^ ]+: [^ ]+ failed after [0-9]+s(, after a wait of [^:]*)?: /#),
       !told.contains(line[...])
     else { continue }

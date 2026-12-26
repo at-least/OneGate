@@ -38,14 +38,43 @@ private let long = String(repeating: String(repeating: "a", count: 99) + "\n", c
   #expect(key == "no step it names, its last line: gate: no docker")
 }
 
-/// The bytes that are read of a log's end may begin within a private key, whose lines nothing tells for a key's then: where
-/// they are masked to so little that its rest would be told with them, none is.
+private let bodyOfAKey = String(
+  repeating: String(repeating: "Ab1", count: 21) + "C\n", count: 200)
+private let madeUpPrivateKey =
+  "-----BEGIN PRIVATE KEY-----\n\(bodyOfAKey)-----END PRIVATE KEY-----\n"
+
+/// The bytes that are read of a log's end may begin within a private key, whose lines nothing tells for a key's then: what
+/// stands in as many of them as the longest key has is left out, with the third key whole, which begins there and ends behind.
 @Test func theRestOfAKeyThatTheReadBytesBeginInIsNotTold() throws {
-  let body = String(repeating: String(repeating: "Ab1", count: 21) + "C\n", count: 200)
-  let key = "-----BEGIN PRIVATE KEY-----\n\(body)-----END PRIVATE KEY-----\n"
-  let end = try inALog(String(repeating: key, count: 40) + "gate: b\n", endOfOutput)
-  #expect(!end.contains("Ab1Ab1"), "\(end.prefix(200))")
-  #expect(end.contains("hardly more than keys"), "\(end.prefix(200))")
+  let keys = String(repeating: madeUpPrivateKey, count: 40)
+  let end = try inALog("\(keys)gate: b\n", endOfOutput)
+  let masked = String(repeating: "<a private key in PEM>\n", count: 17)
+  #expect(end == "\(leftOut)\(masked)gate: b", "\(end.prefix(200))")
+  // more of the first key among the bytes than is told in all
+  let cut = try inALog("\(keys)gate: b\(String(repeating: "\n", count: 8000))", endOfOutput)
+  #expect(!cut.contains("Ab1Ab1"), "\(cut.prefix(200))")
+  #expect(cut.hasSuffix("<a private key in PEM>\ngate: b"), "\(cut.suffix(200))")
+}
+
+/// What a program that was killed printed of a key, with nothing but empty lines behind it.
+@Test func aKeyThatNothingButEmptyLinesFollowIsToldNeitherAsTheEndNorAsTheFailuresKey() throws {
+  let printed =
+    "-----BEGIN PRIVATE KEY-----\n\(bodyOfAKey)\(String(repeating: "\n", count: 250_000))"
+  try inALog(printed) { log in
+    #expect(
+      endOfOutput(log)
+        == "(its last 262144 bytes are hardly more than keys and ends of lines, so none is told)")
+    #expect(failureKey(of: nil, inEndOf: log) == "no step it names, its last line: none")
+  }
+}
+
+/// No key goes on so far, and a program may print all it does on one line.
+@Test(arguments: ["", "\n"])
+func aLineLongerThanWhatIsReadIsToldByItsEnd(end: String) throws {
+  let printed = String(repeating: "a b ", count: 100_000) + "the cause"
+  let told = try inALog(printed + end, endOfOutput)
+  #expect(told.hasPrefix(leftOut), "\(told.prefix(200))")
+  #expect(told.hasSuffix("a b the cause"), "\(told.suffix(200))")
 }
 
 /// A step that failed early is told though what a later one printed fills the end.
@@ -59,6 +88,24 @@ func theFirstLineOfEachFailureIsToldBeforeTheEndOfALongOutput(waited: String) th
     ("\(early)\n\(end)\n", "\(early)\n\(end)"),
   ] {
     #expect(try inALog(printed, endOfOutputWithEachFailure) == told)
+  }
+}
+
+/// As a program of Windows' or one on a terminal ends its lines: a carriage return and a line feed are one character.
+@Test func aLineThatEndsWithACarriageReturnTooIsToldWholeAndOnce() throws {
+  let early = "server: unit failed after 3s: all it printed: /a/file"
+  let end = "gate: failed at server/unit"
+  let short = "\(early)\r\nits cause\r\n\(end)"
+  let late = String(repeating: "b", count: charactersOfOutputTold)
+  let (two, last) = (String(repeating: "c", count: 60), String(repeating: "d", count: 5900))
+  for (printed, told) in [
+    ("\(short)\r\n", short),
+    ("\(early)\r\nits cause\r\n\(late)\r\n\(end)\r\n", "\(early)\n\(leftOut)\(end)"),
+    // each line that is whole among the last characters, and not from the first bare line feed on
+    ("\(late)\r\n\(two)\r\n\(last)\n\(end)\n", "\(leftOut)\(two)\r\n\(last)\n\(end)"),
+  ] {
+    let said = try inALog(printed, endOfOutputWithEachFailure)
+    #expect(said == told, "\(said.prefix(200))")
   }
 }
 
