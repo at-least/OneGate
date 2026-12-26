@@ -190,3 +190,22 @@ func anAnswerOfTheLogThatIsNotWholeOrPastItsBoundsIsRefused(text: String, why: S
   #expect(numbers([30, 31], crash(1, 0), crash(2, 29)) == [2, 1])
   #expect(numbers([1, 2], crash(1, 0)) == [1, nil])
 }
+
+/// A bundle's name may begin another's, whose folder is none of its own.
+@Test func theFolderOfARunIsOfTheBundleWithTheLongestNameThatFitsAlone() throws {
+  let worker =
+    "2126-12-24 14:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: 411, device: My Mac (4100)> finished bootstrapping\n"
+  try inFolder { folder in
+    try write(["a/Kite-Tests-409E-1/scheduling.log": worker], in: folder)
+    #expect(try numbersOfTheTestsProcesses(of: ["Kite-Tests"], toldIn: folder) == [411])
+    let refused = try #require(throws: Refused.self) {
+      try numbersOfTheTestsProcesses(of: ["Kite", "Kite-Tests"], toldIn: folder)
+    }
+    #expect(
+      "\(refused)".contains("names no process of the tests of Kite in a scheduling.log"),
+      "\(refused)")
+    try write(["a/Kite-409E-1/scheduling.log": worker.replacing("411", with: "412")], in: folder)
+    #expect(
+      try numbersOfTheTestsProcesses(of: ["Kite", "Kite-Tests"], toldIn: folder) == [411, 412])
+  }
+}

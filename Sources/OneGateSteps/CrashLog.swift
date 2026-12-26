@@ -280,7 +280,9 @@ func numbersOfTheTestsProcesses(of bundles: Set<String>, toldIn folder: String) 
       throw Refused("the run's \(file) names no process of the tests")
     }
     let its = (folderHolding(file) as NSString).lastPathComponent
-    left = left.filter { !its.hasPrefix("\($0)-") }
+    // the name of a bundle may begin another's, as Kite does Kite-Tests
+    let bundle = bundles.filter { its.hasPrefix("\($0)-") }.max { $0.utf8.count < $1.utf8.count }
+    if let bundle { left.remove(bundle) }
   }
   guard left.isEmpty else {
     throw Refused(
