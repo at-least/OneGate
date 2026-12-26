@@ -16,6 +16,44 @@ import Testing
   #expect(isLeft("a folder", by: before[...]) { _ in })
 }
 
+/// The number of a maker that has ended may be another user's process now, as 1 is of root's: when that one started is known
+/// all the same.
+@Test func aThingWhoseMakersNumberAProcessOfAnotherUserHasNowIsLeft() throws {
+  var said: [String] = []
+  #expect(isLeft("a folder", by: "1_1b00000000") { said.append("\($0)") })
+  #expect(said == [])
+  let start = try #require(try MakerOfAThing.start(of: 1))
+  #expect(!isLeft("a folder", by: "1_\(start)") { said.append("\($0)") })
+  #expect(said == [])
+}
+
+#if canImport(Darwin)
+  /// An earlier OneGate asked `proc_pidinfo`, and what it made is judged by the same words.
+  @Test func theStartOfAProcessIsTheOneThatAnEarlierOneGateWrote() throws {
+    for process in [getpid(), getppid()] {
+      var told = proc_bsdinfo()
+      let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+      try #require(unsafe proc_pidinfo(process, PROC_PIDTBSDINFO, 0, &told, size) == size)
+      let written = "\(told.pbi_start_tvsec)u\(told.pbi_start_tvusec)"
+      #expect(try MakerOfAThing.start(of: process) == written)
+    }
+  }
+
+  /// macOS lists a process that has ended for as long as the one that started it has not asked how.
+  @Test func aThingOfAProcessThatHasEndedAndIsListedYetIsLeft() throws {
+    var process = pid_t()
+    var words: [UnsafeMutablePointer<CChar>?] = unsafe [strdup("sleep"), strdup("0.5"), nil]
+    defer { for unsafe word in unsafe words { unsafe free(word) } }
+    try #require(unsafe posix_spawn(&process, "/bin/sleep", nil, nil, &words, nil) == 0)
+    defer { _ = waitpid(process, nil, 0) }
+    let start = try #require(try MakerOfAThing.start(of: process))
+    #expect(!isLeft("a folder", by: "\(process)_\(start)") { _ in })
+    var ended = unsafe siginfo_t()
+    try #require(unsafe waitid(P_PID, id_t(process), &ended, WEXITED | WNOWAIT) == 0)
+    #expect(isLeft("a folder", by: "\(process)_\(start)") { _ in })
+  }
+#endif
+
 /// What a OneGate made that wrote the number alone goes once no process has that, and what names no process never.
 @Test func aThingThatNamesANumberAloneIsLeftOnceNoProcessHasIt() throws {
   #expect(!isLeft("a folder", by: "\(getpid())") { _ in })

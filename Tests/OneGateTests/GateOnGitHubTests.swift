@@ -233,3 +233,18 @@ func aScheduleRunsACommitOfWhichAnotherSystemAloneFailed(note: String, isRun: Bo
   // last, as what it says of its pass is what whoever ran it is to do next
   #expect(lines.last?.hasSuffix("test --all") == true, "\(lines)")
 }
+
+/// One of the system's that no refusal was made for, as of a Dockerfile that is no UTF-8, is said to have no known fix.
+@Test func anErrorOfTheSystemAtTheLookForAWorkflowIsSaidToHaveNoKnownFix() throws {
+  let gate =
+    #"{"systems": ["linux"], "parts": [{"part": "a", "checks": [{"check": "b", "run": ["true"], "fix": "c"}]}]}"#
+  try inRepository([descriptionFile: gate]) { repository in
+    try setOriginOnGitHub(in: repository)
+    try Data([0x46, 0xE9, 0x0A]).write(to: URL(fileURLWithPath: "\(repository)/\(containerFile)"))
+    let refused = try #require(
+      try refusalOfNoWorkflow(in: repository, say: { _ in }, privateRepositories: { [] }))
+    #expect(
+      refused.hasPrefix("in the look for \(gateWorkflow), the system gave an error"), "\(refused)")
+    #expect(refused.contains("it knows no fix: "), "\(refused)")
+  }
+}

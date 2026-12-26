@@ -2,14 +2,17 @@
 /// after, which it takes on macOS where SWT_SF_SYMBOLS_ENABLED is 1, and holds the path of their font to look for
 /// (/Library/Fonts/SF-Pro.ttf). As Swift 6.4.2 printed them into a file on macOS, that variable set and not, but for the two
 /// of a difference, which it did not print there.
-private let marksOfSwiftTesting: Set<Character> = marksOfMoreOfAnIssue.union([
-  // a start, a skipped test, a known issue, a test that passed, a failure
-  "◇", "\u{1007C8}", "➜", "\u{10065F}", "━", "\u{100882}", "✔", "\u{10105B}", "✘", "\u{100884}",
-  // a warning, whose variation selector makes it another Character than the sign alone
-  "⚠\u{FE0E}", "⚠", "\u{1001FF}",
-  // an attachment
-  "⎙", "\u{100237}",
-])
+private let marksOfSwiftTesting: Set<Character> = marksOfMoreOfAnIssue.union(marksOfAWarning).union(
+  [
+    // a start, a skipped test, a known issue, a test that passed, a failure
+    "◇", "\u{1007C8}", "➜", "\u{10065F}", "━", "\u{100882}", "✔", "\u{10105B}", "✘", "\u{100884}",
+    // an attachment
+    "⎙", "\u{100237}",
+  ])
+
+/// Those of a line that tells of a warning, the first with the variation selector that makes it another Character than the
+/// sign alone.
+let marksOfAWarning: Set<Character> = ["⚠\u{FE0E}", "⚠", "\u{1001FF}"]
 
 /// Those of a line that tells more of the issue before it: a comment, a difference.
 let marksOfMoreOfAnIssue: Set<Character> = ["↳", "\u{100135}", "±", "\u{10017A}"]
