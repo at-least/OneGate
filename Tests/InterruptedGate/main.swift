@@ -573,6 +573,32 @@ if place == "reviews-waiting" {
       return 0
     })
 }
+if place == "range-with-a-bound" {
+  // the range named, or the next one, due or not, reviewed by the first reviewer of the machine's file in the folder's
+  // checkout, ended after so many seconds: it ends as one-gate review one does
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  exit(
+    saidWhenSignalled {
+      exitOnError {
+        guard let bound = words.first.flatMap({ Int($0) }), words.count <= 2 else {
+          throw Refused("range-with-a-bound takes <seconds> [<A>[,<A>…]..<B>]")
+        }
+        let machine = try ReviewMachineFile(home: NSHomeDirectory())
+        let reviewer = try machine.givenReviewers()[0]
+        var asked = RangeAsked.next(dueAt: nil)
+        if words.count == 2 {
+          let named = try NamedReview(["--reviewer", reviewer.name, "range", words[1]])
+          if case .range(let range) = named.kind { asked = .named(range) }
+        }
+        let had = try turnHad(
+          .range(asked, findings: machine.findingsOrigin(), startsAReviewer: true),
+          of: FileManager.default.currentDirectoryPath, by: reviewer, shown: machine.shown,
+          home: NSHomeDirectory(), times: TimesOfARun(ofARange: bound), say: say)
+        if let why = had?.failure { say(.failed(why)) }
+        return EndOfOneReview(had?.end).status
+      }
+    })
+}
 if place == "passed-on" {
   // what a program prints, asked to end after so many seconds and killed so many later: how many lines and bytes came, how it
   // ended, and the most memory this process has held by then

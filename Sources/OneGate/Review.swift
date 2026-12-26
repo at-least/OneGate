@@ -99,7 +99,7 @@ package enum Closing: Equatable, Sendable {
     case .noFault(let why): "Did not hold: \(why)"
     case .notTakenUp(let why): "Not weighed, so not known to hold or not: \(why)"
     case .reviewed(let range):
-      "Its commits were reviewed in the range \(range), by the same reviewer."
+      "Its last commit was reviewed in the range \(range), by the same reviewer."
     }
   }
 }

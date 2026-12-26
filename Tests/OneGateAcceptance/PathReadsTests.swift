@@ -81,6 +81,9 @@ import Testing
         given.append(try reviewed.kept("files"))
         let prompt = try #require(try reviewed.promptGiven(), "\(text)")
         #expect(prompt.contains("in 3 parts. Yours is part \(part): "), "\(prompt)")
+        #expect(
+          prompt.contains(" You have 90 minutes, and are ended then: "),
+          "\(prompt)")
         let (patches, patch) = (try reviewed.kept("patches"), try reviewed.kept("patch"))
         #expect(patches == ["0001-\(changed.prefix(12)).patch"], "\(text)")
         // of its own files alone

@@ -214,6 +214,8 @@ struct RangeReviewed {
   let machine: String
   let answer: String
   let raised: String
+  /// Whether the reviewer is given the range no more once it came to its bound now (`rangesPassedOver`).
+  let isTheLastTry: Bool
 
   var given: String {
     switch form {
@@ -229,6 +231,53 @@ func rangeFindingId(repository: String, tip: String, reviewer: String, number: I
   "\(repository)/range-\(tip.prefix(12))-\(reviewer)-\(number)"
 }
 
+/// What the id of each point begins with that was kept of a review that came to its bound,
+/// `<repository>/bound-range-<B12>-<reviewer>-`, before a number that goes on through the tries of ranges that end there. It is
+/// another than a finished review's, whose points with no note are taken for a range that was read whole.
+private func prefixOfPointsKept(repository: String, tip: String, reviewer: String) -> String {
+  "\(repository)/bound-range-\(tip.prefix(12))-\(reviewer)-"
+}
+
+/// The id of each of `points`, those that a review which ended as `end` gave, in their order. `standing` is what the
+/// repository's findings hold.
+func idsOfThePoints(
+  _ points: [FoundPoint], of review: RangeReviewed, end: RangeReviewEnd, standing: [Finding]
+) -> [String] {
+  let (repository, tip) = (review.repository, review.range.tip)
+  guard case .atTheBound = end else {
+    return points.map {
+      rangeFindingId(
+        repository: repository, tip: tip, reviewer: review.reviewer.name, number: $0.number)
+    }
+  }
+  let prefix = prefixOfPointsKept(repository: repository, tip: tip, reviewer: review.reviewer.name)
+  let last =
+    standing.compactMap { $0.id.hasPrefix(prefix) ? Int($0.id.dropFirst(prefix.count)) : nil }.max()
+  return points.indices.map { "\(prefix)\((last ?? 0) + $0 + 1)" }
+}
+
+/// The key of the header of each finding of a review that came to its bound: the minutes that it had.
+private let minutesOfTheBound = "bound-minutes"
+
+/// The titles of the points kept of the reviews that came to their bound and had one of the commits of `range`, among the
+/// findings of its reviewer, `written`: a reviewer raises again what it is not told of. One whose commits the clone does not
+/// hold any more, or the default branch does not reach, had none of them.
+func titlesKept(ofReviewsOfCommitsIn range: ReviewRange, among written: [Finding], in clone: String)
+  throws -> [String]
+{
+  var had: [String: Bool] = [:]
+  return try written.filter { finding in
+    guard finding["kind"] == "range", finding[minutesOfTheBound] != nil, let line = finding["note"],
+      let its = RangeLine(line)?.range
+    else { return false }
+    if let known = had[its.words] { return known }
+    let held = try commits(
+      of: its, reachedBy: range.branch, called: range.branch, in: clone)
+    had[its.words] = held.map { !$0.isDisjoint(with: range.commits) } ?? false
+    return had[its.words] ?? false
+  }.map(\.title)
+}
+
 /// The end of a point's finding.
 func howToHandleAPoint(_ id: String) -> String {
   """
@@ -241,13 +290,34 @@ func howToHandleAPoint(_ id: String) -> String {
   """
 }
 
-/// The finding of `point`, the `number`th of `total`, as the findings' repository holds it.
-func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, leftOut: [String])
-  throws -> Finding
-{
-  let id = rangeFindingId(
-    repository: review.repository, tip: review.range.tip, reviewer: review.reviewer.name,
-    number: point.number)
+/// What a point's finding says of the review that raised it.
+enum ReviewOfAPoint {
+  /// It read the range whole, and raised so many.
+  case finished(points: Int)
+  /// It was ended at its bound, which `line` notes.
+  case atTheBound(minutes: Int, line: String)
+}
+
+/// The finding `id` of `point`, as the findings' repository holds it.
+func rangeFinding(
+  _ id: String, of point: FoundPoint, _ of: ReviewOfAPoint, _ review: RangeReviewed,
+  leftOut: [String]
+) throws -> Finding {
+  let (header, which, whole): (String, String, String)
+  switch of {
+  case .finished(let total):
+    let ofAll = "\(point.number) of \(total)"
+    (header, which, whole) = ("point: \(ofAll)", "Point \(ofAll)", "")
+  case .atTheBound(let minutes, let line):
+    header = "point: \(point.number)\n\(minutesOfTheBound): \(minutes)\nnote: \(line)"
+    which = "Point \(point.number)"
+    whole = """
+      **The review was ended at its bound of \(minutes) minutes, so the range was not read whole: more points may be in it, \
+      and the last file that the reviewer wrote may not have been finished.**
+
+
+      """
+  }
   let proofs =
     point.proofs.isEmpty
     ? ["None taken."] : point.proofs.map { "- `\(id)/\($0)`" }
@@ -259,18 +329,18 @@ func rangeFinding(_ point: FoundPoint, of total: Int, _ review: RangeReviewed, l
     reviewer: \(review.reviewer.name)
     model: \(review.reviewer.model)
     reviewed: \(review.range.words)
-    point: \(point.number) of \(total)
+    \(header)
     machine: \(review.machine)
     system: linux
     raised: \(review.raised)
     ---
     # \(point.title)
 
-    Point \(point.number) of \(total) of the review by \(review.reviewer.name) (\(review.reviewer.model)) of the range \
+    \(which) of the review by \(review.reviewer.name) (\(review.reviewer.model)) of the range \
     `\(review.range.words)` of \(review.repository), given \(review.given). The whole answer is on \(review.machine) at \
     `\(review.answer)`.
 
-    **The reviewer could build and run tests, and the point says what it ran, or that it ran nothing. Check it in the \
+    \(whole)**The reviewer could build and run tests, and the point says what it ran, or that it ran nothing. Check it in the \
     code or by a test before anything else.**
 
     The range's \(review.commits.count) commit\(review.commits.count == 1 ? "" : "s"), newest first:
@@ -336,6 +406,84 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
   return try findingWritten(id, file)
 }
 
+/// The finding of a range whose review came to its bound of `minutes`, which `line` notes: the `failures`th failure of a range
+/// ending at its tip. `kept` are the ids of the points that are kept, `leftOut` what is not of what it had written, and `why`,
+/// where it is not empty, why nothing is.
+func rangeAtTheBoundFinding(
+  _ review: RangeReviewed, minutes: Int, line: String, kept: [String], leftOut: [String],
+  why: String, failures: Int
+) throws -> Finding {
+  let name = review.reviewer.name
+  let id = failedRangeFindingId(
+    repository: review.repository, tip: review.range.tip, reviewer: name)
+  let tip = String(review.range.tip.prefix(12))
+  let count = review.range.commits.count
+  let commits = "\(count) commit\(count == 1 ? "" : "s")"
+  let points =
+    kept.isEmpty
+    ? (why.isEmpty
+      ? "nothing, as the reviewer had written no point that can be read"
+      : onOneLineWithoutKeys(why))
+    : "the points that the reviewer had written by then, \(kept.map { "`\($0)`" }.joined(separator: ", "))"
+  let left = leftOut.map { " Left out of what it had written: \($0)." }.joined()
+  let (follows, handling): (String, String)
+  if review.isTheLastTry {
+    follows = """
+      \(name) was given this range \(triesAtTheBound) times and read it whole neither time. It is not given it \
+      again: its ranges begin after \(tip). The range is not reviewed, and no later review closes this finding. It holds \
+      \(commits), newest first, for whoever handles the finding to read:
+
+      \(review.commits.map { "- \($0)" }.joined(separator: "\n"))
+      """
+    handling =
+      "- Read those commits, as nobody else does for \(name), and mend what is wrong in them. Then close it, by "
+      + "\(closingCommands(id))."
+  } else {
+    let half = max(1, count / 2)
+    follows = """
+      the range, \(commits), is not counted as reviewed. Until the ranges of \(name) have passed \(tip), each holds \(half) at the \
+      most, and the next is due at once. Where that is this same range, as its first commit cannot be parted from what it \
+      merges, it is tried once more, a day after \(review.raised), and given to \(name) no more once it came to its bound \
+      \(triesAtTheBound) times.
+      """
+    handling =
+      "- Nothing here is to mend: it is closed as reviewed once a range holding \(tip) is reviewed, or by "
+      + "\(closingCommands(id))."
+  }
+  let file = """
+    ---
+    state: open
+    kind: failed
+    repository: \(review.repository)
+    reviewer: \(name)
+    model: \(review.reviewer.model)
+    reviewed: \(review.range.words)
+    failures: \(failures)
+    \(minutesOfTheBound): \(minutes)
+    note: \(line)
+    machine: \(review.machine)
+    system: linux
+    raised: \(review.raised)
+    ---
+    # Review ended at its bound (\(name) \(review.reviewer.model)): the range ending at \(tip)
+
+    The review of the range `\(review.range.words)` of \(review.repository) by \(name) (\(review.reviewer.model)) was ended \
+    on \(review.machine) at \(review.raised), its failure \(failures) of a range ending there.
+
+    **Why:** OneGate ended it at its bound of \(minutes) minutes, before the reviewer had read the range whole.
+
+    **What is kept:** \(points).\(left) What the reviewer said is on \(review.machine) at `\(review.answer)`.
+
+    **What follows:** \(follows)
+
+    ## How to handle it
+
+    \(handling)
+
+    """
+  return try findingWritten(id, file)
+}
+
 /// The finding of a file OneGate wrote, refused with the file where its own reader of findings does not read it. A key in
 /// it, as in a commit's subject or in what the reviewer quotes, is told by its kind, as the file is pushed.
 func findingWritten(_ id: String, _ file: String) throws -> Finding {
@@ -349,24 +497,40 @@ func findingWritten(_ id: String, _ file: String) throws -> Finding {
 
 /// What a review of a range that ended as `end` writes: its points, and closed as reviewed each open failure of the same
 /// reviewer whose range ended at a commit of this one; or its failure, as `why`, counted on from the one that stands
-/// for the same tip; or for a spent quota nothing. `standing` is what the repository's findings hold.
+/// for the same tip; or, where it came to its bound, that failure and the points it had written by then; or for a spent quota
+/// nothing. `standing` is what the repository's findings hold.
 func findingsOfARange(
   _ review: RangeReviewed, end: RangeReviewEnd, why: String, given: FoundAnswer,
   standing: [Finding]
 ) throws -> [Finding] {
   let name = review.reviewer.name
   let ofFailures = "\(review.repository)/failed-range-"
-  switch end {
-  case .quotaSpent: return []
-  case .failed:
+  let ids = idsOfThePoints(given.points, of: review, end: end, standing: standing)
+  func points(_ of: ReviewOfAPoint) throws -> [Finding] {
+    try zip(ids, given.points).map {
+      try rangeFinding($0, of: $1, of, review, leftOut: given.leftOut)
+    }
+  }
+  /// How many failures of a range ending at the tip there are with this one.
+  func failures() -> Int {
     let id = failedRangeFindingId(
       repository: review.repository, tip: review.range.tip, reviewer: name)
-    let before = standing.first { $0.id == id }?["failures"].flatMap { Int($0) } ?? 0
-    return [try failedRangeFinding(review, why: why, failures: before + 1)]
+    return (standing.first { $0.id == id }?["failures"].flatMap { Int($0) } ?? 0) + 1
+  }
+  switch end {
+  case .quotaSpent: return []
+  case .failed: return [try failedRangeFinding(review, why: why, failures: failures())]
+  case .atTheBound(_, let minutes):
+    guard
+      let line = rangeNoteLine(
+        review.reviewer, excluded: review.range.excluded, tip: review.range.tip, end: end)
+    else { return [] }
+    let failed = try rangeAtTheBoundFinding(
+      review, minutes: minutes, line: line, kept: ids, leftOut: given.leftOut, why: why,
+      failures: failures())
+    return try points(.atTheBound(minutes: minutes, line: line)) + [failed]
   case .points:
-    let points = try given.points.map {
-      try rangeFinding($0, of: given.points.count, review, leftOut: given.leftOut)
-    }
+    let points = try points(.finished(points: given.points.count))
     let mended = standing.filter { failed in
       guard failed.isOpen, failed["reviewer"] == name, failed.id.hasPrefix(ofFailures) else {
         return false

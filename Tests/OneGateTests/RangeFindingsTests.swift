@@ -112,7 +112,7 @@ private let range = ReviewRange(
   excluded: ["244223365163da12f8783f36063c0f72a01228f6"],
   commits: ["3ed36bb0bf64470f4d70035c627361ee76b38ff2"], due: Date(timeIntervalSince1970: 0),
   behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
-private func aReview(ofCommits commits: [String]) -> RangeReviewed {
+private func aReview(ofCommits commits: [String], isTheLastTry: Bool = false) -> RangeReviewed {
   RangeReviewed(
     repository: "tool", range: range,
     reviewer: Reviewer(
@@ -122,7 +122,7 @@ private func aReview(ofCommits commits: [String]) -> RangeReviewed {
       tell: ["t", "{repository}", "{message}"], atOnce: 1),
     form: .history, commits: commits, machine: "a-machine",
     answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
-    raised: "2026-12-22T07:00:00+0800")
+    raised: "2026-12-22T07:00:00+0800", isTheLastTry: isTheLastTry)
 }
 private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 
@@ -131,7 +131,8 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 @Test func aRangesPointIsAFindingWithItsProofsAndHowToCloseIt() throws {
   let point = FoundPoint(number: 1, title: "A fault", text: "Where: a.swift", proofs: ["run.sh"])
   let finding = try rangeFinding(
-    point, of: 2, reviewed, leftOut: ["found/1/link, which is no regular file"])
+    "tool/range-3ed36bb0bf64-fake-1", of: point, .finished(points: 2), reviewed,
+    leftOut: ["found/1/link, which is no regular file"])
   #expect(finding.id == "tool/range-3ed36bb0bf64-fake-1")
   #expect(finding.title == "A fault")
   #expect(finding.isOpen)
@@ -141,6 +142,57 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   #expect(finding.file.contains("- `tool/range-3ed36bb0bf64-fake-1/run.sh`"))
   #expect(finding.file.contains("Left out of the answer: found/1/link, which is no regular file."))
   #expect(finding.file.contains(closingCommands(finding.id)))
+}
+
+/// The points of a review that came to its bound say that the range was not read whole, to a program and to a reader, and hold
+/// the line that is to be noted. Their ids are none of a finished review's, and two tries keep theirs apart.
+@Test func thePointsOfAReviewAtItsBoundSayThatItWasNotReadWhole() throws {
+  let given = FoundAnswer(
+    points: [
+      FoundPoint(number: 1, title: "A fault", text: "Where: a.swift", proofs: ["run.sh"]),
+      FoundPoint(number: 3, title: "Another", text: "Where: b.swift", proofs: []),
+    ], leftOut: ["found/2.md begins with no title line # <title>"])
+  let end = RangeReviewEnd.atTheBound(at: "2026-12-22T07:00:00+0800", minutes: 90)
+  let first = try findingsOfARange(reviewed, end: end, why: "", given: given, standing: [])
+  let ids = [1, 2, 3, 4].map { "tool/bound-range-3ed36bb0bf64-fake-\($0)" }
+  let failed = "tool/failed-range-3ed36bb0bf64-fake"
+  #expect(first.map(\.id) == [ids[0], ids[1], failed])
+  let line =
+    "fake a-model range \(range.words) failed at 2026-12-22T07:00:00+0800: OneGate ended the review at its bound of 90 "
+    + "minutes, before the range was read whole"
+  for finding in first {
+    #expect(finding["bound-minutes"] == "90")
+    #expect(finding["note"] == line)
+    #expect(finding.isOpen)
+  }
+  let point = first[1]
+  #expect(point["kind"] == "range")
+  #expect(point["point"] == "3")
+  #expect(point.file.contains("\nPoint 3 of the review by fake (a-model) of the range "))
+  #expect(
+    point.file.contains(
+      "\n**The review was ended at its bound of 90 minutes, so the range was not read whole: more points may be in it, and "
+        + "the last file that the reviewer wrote may not have been finished.**\n"), "\(point.file)")
+  #expect(first[0].file.contains("- `\(ids[0])/run.sh`"), "\(first[0].file)")
+  #expect(
+    point.file.contains("Left out of the answer: found/2.md begins with no title line # <title>."))
+  #expect(
+    first[2].file.contains("`\(ids[0])`, `\(ids[1])`. Left out of what it had"), "\(first[2])")
+  #expect(first[2].file.contains("each holds 1 at the most"), "\(first[2])")
+
+  let second = try findingsOfARange(
+    aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], isTheLastTry: true), end: end, why: "",
+    given: given, standing: first)
+  #expect(second.map(\.id) == [ids[2], ids[3], failed])
+  #expect(second[2]["failures"] == "2")
+  for told in [
+    "fake was given this range 2 times and read it whole neither time",
+    "It is not given it again: its ranges begin after 3ed36bb0bf64.",
+    "The range is not reviewed, and no later review closes this finding.",
+    "for whoever handles the finding to read:\n\n- 3ed36bb0bf64 Add a thing\n",
+  ] {
+    #expect(second[2].file.contains(told), "\(second[2].file)")
+  }
 }
 
 /// A failed review is one finding of its range, which says why and when it is tried again, and is closed as reviewed
@@ -276,7 +328,8 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   let review = aReview(ofCommits: ["3ed36bb0bf64 Take \(madeUpToken)"])
   let point = FoundPoint(
     number: 1, title: "\(madeUpToken) is a key", text: "a.swift: \(madeUpToken)", proofs: [])
-  let finding = try rangeFinding(point, of: 1, review, leftOut: [])
+  let finding = try rangeFinding(
+    "tool/range-3ed36bb0bf64-fake-1", of: point, .finished(points: 1), review, leftOut: [])
   #expect(finding.title == "<a GitHub token> is a key")
   #expect(finding.file.contains("\n- 3ed36bb0bf64 Take <a GitHub token>\n"))
   #expect(finding.file.contains("\na.swift: <a GitHub token>\n"))

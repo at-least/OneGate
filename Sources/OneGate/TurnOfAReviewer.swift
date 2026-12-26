@@ -60,11 +60,14 @@ func turnHad(
     let had = try inTurn(of: reviewer, repository, home: home, say: say) { () -> TurnHad? in
       switch try asked.reviewToGive(of: clone, by: reviewer, say: say) {
       case .named(let named):
+        let before = Set(try linesNoted(by: reviewer.name, in: clone))
         let had = try givenOut(
           named, to: command, of: repository, in: clone, times: times, say: say)
         guard had.end.saysThatItIsNoted else { return had }
         reaches(.noted)
-        guard try asked.isStillDue(named, in: clone, by: reviewer) else { return had }
+        guard try asked.isStillDue(named, in: clone, by: reviewer, since: before) else {
+          return had
+        }
         return TurnHad(
           end: .notNoted,
           failure:
@@ -127,10 +130,10 @@ extension TurnAsked {
 
 extension TurnAsked {
   /// Whether origin, asked now, has no end of the review `named`, so that the next look would find it due and give it out
-  /// again at once.
-  fileprivate func isStillDue(_ named: NamedReview, in clone: String, by reviewer: Reviewer) throws
-    -> Bool
-  {
+  /// again at once. `before` are the reviewer's lines as it was given out.
+  fileprivate func isStillDue(
+    _ named: NamedReview, in clone: String, by reviewer: Reviewer, since before: Set<String>
+  ) throws -> Bool {
     let now = Date()
     switch (self, named.kind) {
     case (.plan(let plan, _), _):
@@ -138,9 +141,8 @@ extension TurnAsked {
     case (_, .plan): return false
     case (_, .range(let range)):
       try fetchForReviews(clone) { _ in }
-      // others may have been pushed after it by now
-      return try nextRange(of: clone, by: reviewer, dueAt: now) { _ in }?.excluded
-        == range.excluded
+      // by its own line, as after an end at the bound a smaller range that begins where it did is due at once
+      return try whyNoLongerWritten(range, in: clone, by: reviewer.name, since: before) == nil
     case (_, .part(let part)):
       try fetchForReviews(clone) { _ in }
       let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads

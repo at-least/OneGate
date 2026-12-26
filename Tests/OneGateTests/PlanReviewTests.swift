@@ -689,7 +689,7 @@ func aReviewerHasBegunOnceARangeOfItEndedWithACount(lines: [String], hasBegun: B
     ] {
       let refused = #expect(throws: Refused.self) { try look() }
       let text = refused?.description ?? ""
-      #expect(text.contains("whether \(started.prefix(12)) of a "), "\(text)")
+      #expect(text.contains("whether \(started.prefix(12))"), "\(text)")
       #expect(text.contains(" is a commit is not known in "), "\(text)")
       #expect(text.contains("ended with exit status 128: "), "\(text)")
     }

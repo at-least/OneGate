@@ -1,0 +1,301 @@
+import Foundation
+import OneGate
+import OneGateFixtures
+import Testing
+
+// Reviews of ranges that OneGate ends at their bound, by the stand-ins of ReviewedRepository, with a bound of seconds.
+
+#if os(Linux)
+  /// Seconds that a review has here: enough for a stand-in to write its points in, on a machine that is busy too.
+  private let bound = "8"
+
+  /// Writes two points, one with a proof, and a file that is no point, and then says and does nothing more.
+  private let writesTwoPointsAndWaits = """
+    echo "$who begun" >>"$home/order"
+    printf '# It breaks\\n\\nWhere: kite.txt\\n' >"$found/1.md"; mkdir "$found/1"; echo 'exit 1' >"$found/1/proof.sh"
+    printf '# It leaks\\n\\nWhere: kite.txt\\n' >"$found/2.md"
+    printf 'half a po' >"$found/3.md"
+    sleep 900
+    """
+
+  /// Finds nothing, once it has kept the titles that it was given.
+  private let findsNothingNew = """
+    echo "$who begun" >>"$home/order"
+    if [ -n "$range" ] && [ -f "$range/raised.txt" ]; then cat "$range/raised.txt" >>"$home/raised"; fi
+    echo 'Points raised: 0'
+    """
+
+  private let ofTheBound =
+    ": OneGate ended the review at its bound of 0 minutes, before the range was read whole"
+
+  extension ReviewedRepository {
+    /// The timer's run, each review of which has `bound`.
+    fileprivate func waitingWithTheBound(by script: String) throws -> (end: End, text: String) {
+      try started(
+        [try besideTheTests("interrupted-gate"), "reviews-waiting", folder, bound, "900"],
+        by: script)
+    }
+
+    /// The range named, or the next one, due or not, as one that a command by hand or another machine's asks for.
+    fileprivate func rangeWithTheBound(_ range: String? = nil, by script: String) throws -> (
+      end: End, text: String
+    ) {
+      try started(
+        [try besideTheTests("interrupted-gate"), "range-with-a-bound", bound]
+          + (range.map { [$0] } ?? []), by: script)
+    }
+
+    /// The finding of the id, as its file stands on origin.
+    fileprivate func finding(_ id: String) throws -> String {
+      try ofTheFindings("show", "main:\(id).md")
+    }
+
+    fileprivate func isOpen(_ id: String) throws -> Bool {
+      try finding(id).hasPrefix("---\nstate: open\n")
+    }
+
+    /// The commit of `fake`'s notes, as origin has them.
+    fileprivate func commitOfTheNotes() throws -> String {
+      try gitAnswer(
+        ["--git-dir", "\(folder)/kite.git", "rev-parse", "refs/notes/commit-review/fake"],
+        in: folder)
+    }
+
+    /// Origin's notes of `fake` as they were at `commit`, as of a run that ended before its push of them.
+    fileprivate func setTheNotes(to commit: String) throws {
+      try git(
+        [
+          "--git-dir", "\(folder)/kite.git", "update-ref", "refs/notes/commit-review/fake", commit,
+        ], in: folder)
+    }
+  }
+
+  /// The points that a review had written by its bound are kept, and the same run reviews its commits in halves, whose
+  /// reviewer is told the titles. The last of them closes the failed finding, and none is noted as finished for the points kept.
+  @Test func aRangeThatComesToItsBoundKeepsItsPointsAndIsReviewedInHalves() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      let commits = try reviewed.pushed(commits: 5, daysAgo: 3)
+      let (end, text) = try reviewed.waitingWithTheBound(
+        by: """
+          if [ ! -f "$home/order" ]; then \(writesTwoPointsAndWaits); fi
+          \(findsNothingNew)
+          """)
+      #expect(end == .exited(1), "\(text)")
+      let lines = try commits.map { try reviewed.ranges(on: [$0]) }
+      let words = "fake a-model range \(start)..\(commits[4]) failed at "
+      #expect(lines[1] == ["fake a-model range \(start)..\(commits[1]) 0"], "\(text)")
+      #expect(lines[3] == ["fake a-model range \(commits[1])..\(commits[3]) 0"], "\(text)")
+      let last = lines[4]
+      #expect(last.count == 2, "\(last)")
+      let line = try #require(last.first)
+      #expect(line.hasPrefix(words), "\(line)")
+      #expect(line.hasSuffix(ofTheBound), "\(line)")
+      #expect(last.last == "fake a-model range \(commits[3])..\(commits[4]) 0")
+      #expect(text.contains(" so until the ranges of fake have passed that commit each holds 2 at"))
+
+      let tip = commits[4].prefix(12)
+      let failed = "kite/failed-range-\(tip)-fake"
+      let points = [1, 2].map { "kite/bound-range-\(tip)-fake-\($0)" }
+      #expect(try reviewed.idsOfTheFindings() == points + [failed], "\(text)")
+      for id in points + [failed] {
+        #expect(try reviewed.finding(id).contains("\nbound-minutes: 0\nnote: \(line)\n"))
+        #expect(try reviewed.isOpen(id) == (id != failed))
+      }
+      let first = try reviewed.finding(points[0])
+      #expect(first.contains("- `\(points[0])/proof.sh`"), "\(first)")
+      #expect(first.contains("Left out of the answer: found/3.md begins with no title"), "\(first)")
+      #expect(
+        try reviewed.ofTheFindings("show", "main:\(points[0])/proof.sh") == "exit 1", "\(text)")
+      #expect(
+        try reviewed.lines(of: "raised")
+          == Array(repeating: ["It breaks", "It leaks"], count: 3).flatMap { $0 }, "\(text)")
+    }
+  }
+
+  /// Only OneGate's own bound is such an end: a signal, a stop of the sandbox's unit, whose status is a signal's, and a limit of
+  /// the reviewer's own program are failures of which nothing is kept.
+  @Test(arguments: [
+    "kill -KILL $$", "kill -TERM $$", "exit 143", "exit 137", "exit 124", "exit 255",
+  ])
+  func anotherEndThanTheBoundIsAFailureThatKeepsNothing(ends: String) throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let commits = try reviewed.pushed(commits: 2)
+      let (end, text) = try reviewed.review(
+        "range", by: writesTwoPointsAndWaits.replacing("sleep 900", with: ends))
+      #expect(end == .exited(1), "\(text)")
+      let noted = try reviewed.ranges(on: commits)
+      try #require(noted.count == 1, "\(noted)")
+      #expect(noted[0].contains(": the reviewer ended with "), "\(noted)")
+      let failed = "kite/failed-range-\(commits[1].prefix(12))-fake"
+      #expect(try reviewed.idsOfTheFindings() == [failed], "\(text)")
+      #expect(try !reviewed.finding(failed).contains("bound-minutes"), "\(text)")
+    }
+  }
+
+  /// Points that hold a value the reviewer was given are kept nowhere, and the end is one at the bound all the same, or the
+  /// range would run to it again.
+  @Test func anEndAtTheBoundWhosePointsCannotBeKeptIsStillOne() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let file = "\(reviewed.home)/\(machineFile)"
+      let machine = try String(contentsOfFile: file, encoding: .utf8)
+      try write(
+        [
+          machineFile: machine.replacing(
+            "\"environment\": {}", with: "\"environment\": {\"A_KEY\": \"KITES_KEY\"}")
+        ], in: reviewed.home)
+      let key = "the-value-of-the-key"
+      let given = ReviewedRepository(
+        checkout: reviewed.checkout, home: reviewed.home,
+        environment: reviewed.environment.merging(["KITES_KEY": key]) { $1 })
+      let commits = try reviewed.pushed(commits: 2)
+      let (end, text) = try given.rangeWithTheBound(
+        by: "printf '# It breaks\\n\\n\(key)\\n' >\"$found/1.md\"; sleep 900")
+      #expect(end == .exited(81), "\(text)")
+      let noted = try reviewed.ranges(on: commits)
+      try #require(noted.count == 1, "\(noted)")
+      #expect(noted[0].hasSuffix(ofTheBound), "\(noted)")
+      let failed = "kite/failed-range-\(commits[1].prefix(12))-fake"
+      #expect(try reviewed.idsOfTheFindings() == [failed], "\(text)")
+      let finding = try reviewed.finding(failed)
+      #expect(
+        finding.contains(
+          "**What is kept:** nothing that the reviewer had written is kept, as point 1 "),
+        "\(finding)")
+      #expect(!finding.contains(key))
+      #expect(!text.contains(key))
+    }
+  }
+
+  /// A run that ended between its push of the points and that of the note leaves neither a finished range nor points that are
+  /// written twice: the next one, by name or by the timer, notes the line that the findings hold and starts no reviewer for it.
+  @Test(arguments: [true, false])
+  func pointsKeptThatStandWithNoNoteAreNotedAndTheRangeIsNotFinished(isNamed: Bool) throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      let commits = try reviewed.pushed(commits: 4, daysAgo: 3)
+      let before = try reviewed.commitOfTheNotes()
+      let first = try reviewed.rangeWithTheBound(by: writesTwoPointsAndWaits)
+      try #require(first.end == .exited(81), "\(first.text)")
+      let line = try reviewed.ranges(on: [commits[3]])
+      let ids = try reviewed.idsOfTheFindings()
+      #expect(ids.count == 3, "\(ids)")
+      try reviewed.setTheNotes(to: before)
+
+      let next =
+        try isNamed
+        ? reviewed.rangeWithTheBound("\(start)..\(commits[3])", by: findsNothingNew)
+        : reviewed.waitingWithTheBound(by: findsNothingNew)
+      #expect(next.end == .exited(isNamed ? 81 : 0), "\(next.text)")
+      #expect(try reviewed.idsOfTheFindings() == ids, "\(next.text)")
+      #expect(try reviewed.ranges(on: [commits[3]]).first == line.first, "\(next.text)")
+      #expect(
+        try reviewed.ranges(on: Array(commits[0...2]))
+          == (isNamed ? [] : ["fake a-model range \(start)..\(commits[1]) 0"]), "\(next.text)")
+      #expect(try reviewed.lines(of: "order").count == (isNamed ? 1 : 3), "\(next.text)")
+    }
+  }
+
+  /// The second time that a range of one commit comes to its bound is its last: its line has beside it what a finished one has,
+  /// as no later range holds the commit, so the path whose entry went there is read. The points of the first stay, and the
+  /// failed finding stays open when what came after is reviewed. A run that ended before the second line leaves it to the next.
+  @Test(arguments: [true, false])
+  func aRangeThatComesToItsBoundTwiceIsPassedOverWithWhatWentInIt(endsBeforeItsNote: Bool) throws {
+    try withRangesBegun(notReviewing: [(path: "port/", why: "the port stands still")]) {
+      reviewed, start in
+      let tip = try reviewed.pushed(
+        ["one-gate.json": describedGate(notReviewing: [])], "The port is opened", daysAgo: 3)
+      let words = "fake a-model range \(start)..\(tip) failed at "
+      let first = try reviewed.rangeWithTheBound(by: writesTwoPointsAndWaits)
+      try #require(first.end == .exited(81), "\(first.text)")
+      #expect(try reviewed.noted(on: tip).count == 1, "\(first.text)")
+      let before = try reviewed.commitOfTheNotes()
+      // by its name, as another machine is asked for it: the line of the first try stood before this one began
+      let second = try reviewed.rangeWithTheBound(
+        "\(start)..\(tip)", by: writesTwoPointsAndWaits)
+      try #require(second.end == .exited(81), "\(second.text)")
+      let noted = try reviewed.noted(on: tip)
+      if endsBeforeItsNote {
+        try reviewed.setTheNotes(to: before)
+        let next = try reviewed.review("range", by: "exit 9")
+        #expect(next.end == .exited(0), "\(next.text)")
+      }
+      #expect(try reviewed.noted(on: tip) == noted)
+      #expect(noted.count == 3, "\(noted)")
+      #expect(noted.prefix(2).allSatisfy { $0.hasPrefix(words) && $0.hasSuffix(ofTheBound) })
+      #expect(noted.last == "fake a-model not-reviewed-went \(start)..\(tip) port/", "\(noted)")
+      let failed = "kite/failed-range-\(tip.prefix(12))-fake"
+      #expect(
+        try reviewed.idsOfTheFindings()
+          == (1...4).map { "kite/bound-range-\(tip.prefix(12))-fake-\($0)" } + [failed])
+      let finding = try reviewed.finding(failed)
+      #expect(finding.contains("\nfailures: 2\n"), "\(finding)")
+      #expect(finding.contains("fake was given this range 2 times and read it whole neither time"))
+      #expect(finding.contains(" The port is opened\n"), "\(finding)")
+
+      // the path that went is read, by turns of its own
+      let part = try reviewed.review(
+        "range", by: "echo 'Not read: none'; echo 'Points raised: 0'")
+      #expect(part.end == .exited(0), "\(part.text)")
+      #expect(part.text.contains("is not reviewed, and nothing waits up to it"), "\(part.text)")
+      #expect(!part.text.contains("reviewed already"), "\(part.text)")
+      #expect(
+        try reviewed.noted(on: tip).last == "fake a-model read-part-1-of-1 port/ \(tip) 0",
+        "\(part.text)")
+      let next = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite")
+      let after = try reviewed.review("range", by: findsNothingNew)
+      #expect(after.end == .exited(0), "\(after.text)")
+      #expect(try reviewed.ranges(on: [next]) == ["fake a-model range \(tip)..\(next) 0"])
+      #expect(try reviewed.isOpen(failed))
+    }
+  }
+
+  /// A machine that gives its reviews to a command learns of the bound by the line on origin: the status is any failure's, and
+  /// the halves are given out in the same run.
+  @Test func theMachineThatGaveARangeOutGivesOutItsHalves() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      let home = reviewed.home
+      let commits = try reviewed.pushed(commits: 4, daysAgo: 3)
+      let machine = try String(contentsOfFile: "\(home)/\(machineFile)", encoding: .utf8)
+      try write(
+        [
+          "there/\(machineFile)": machine,
+          machineFile: """
+          {"findings": "\(reviewed.folder)/findings.git", "reviewers": [{"name": "fake", "model": "a-model", "at-once": 1,
+            "given-to": ["\(home)/give"]}]}
+          """,
+          "give": """
+          #!/bin/sh
+          home=${0%/*}; echo "$7" >>"$home/given"
+          HOME="$home/there" CFFIXED_USER_HOME="$home/there" \\
+            exec "\(try besideTheTests("interrupted-gate"))" range-with-a-bound \(bound) "$7"
+
+          """,
+        ], in: home)
+      try makeExecutable("\(home)/give")
+      let (end, text) = try reviewed.waitingWithTheBoundAround(
+        by: """
+          if [ ! -f "$home/order" ]; then \(writesTwoPointsAndWaits); fi
+          \(findsNothingNew)
+          """)
+      #expect(end == .exited(1), "\(text)")
+      #expect(
+        try reviewed.lines(of: "given") == [
+          "\(start)..\(commits[3])", "\(start)..\(commits[1])", "\(commits[1])..\(commits[3])",
+        ], "\(text)")
+      #expect(text.contains("ended with exit status 81: "), "\(text)")
+      #expect(!text.contains("origin has none"), "\(text)")
+      #expect(try reviewed.ranges(on: commits).filter { $0.hasSuffix(" 0") }.count == 2, "\(text)")
+    }
+  }
+
+  extension ReviewedRepository {
+    /// The same of a machine that gives them to a command, which has a minute beside that.
+    fileprivate func waitingWithTheBoundAround(by script: String) throws -> (end: End, text: String)
+    {
+      try started(
+        [
+          try besideTheTests("interrupted-gate"), "reviews-waiting", folder, bound, "900", "3600",
+          "3600", "60",
+        ], by: script)
+    }
+  }
+#endif

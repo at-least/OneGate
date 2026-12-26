@@ -37,10 +37,9 @@ private func nameOnALine(_ file: String) throws -> String {
 }
 
 /// The prompt of a part: the machine's words for a range, then what the part is, what is given of it, and how to answer.
-private func partPrompt(own: String, _ review: PartUnderReview, _ passedOver: CommitsPassedOver)
-  throws
-  -> String
-{
+private func partPrompt(
+  own: String, _ review: PartUnderReview, _ passedOver: CommitsPassedOver, bound: Int
+) throws -> String {
   let (read, part) = (review.read, review.part)
   func counted(_ count: Int, _ thing: String) -> String {
     "\(count) \(thing)\(count == 1 ? "" : "s")"
@@ -80,7 +79,7 @@ private func partPrompt(own: String, _ review: PartUnderReview, _ passedOver: Co
     a line alone: look at how many lines a file has, and go on until you have had them all. Then raise what is wrong in \
     them as they stand. A file that is no text is read once you have looked at what it is.
 
-    \(try howToReviewInACopy(of: read.commit, in: review.clone, closed: review.closed))
+    \(try howToReviewInACopy(of: read.commit, in: review.clone, closed: review.closed, bound: bound))
 
     The last lines of your answer say what you did not read: a line `Not read: <path>`, by its path as the list has it, \
     for each file of the list that you did not read from its first line to its last, or the one line `Not read: none`. \
@@ -149,7 +148,8 @@ extension PartUnderReview {
           words: ["--"] + part.files)
       }
       let prompt = try partPrompt(
-        own: try String(contentsOfFile: agent.rangePrompt, encoding: .utf8), self, passedOver)
+        own: try String(contentsOfFile: agent.rangePrompt, encoding: .utf8), self, passedOver,
+        bound: bound)
       let workdir = "/review/repository/\(repository)"
       let ran = try runReviewer(
         reviewer.name, as: agent, prompt: prompt, shown: shown, closed: closed,

@@ -34,7 +34,9 @@ struct Reviewer: Equatable {
 struct Agent: Equatable {
   /// The program on the machine, which its sandbox shows read-only by the reviewer's name.
   let program: String
-  /// Its words, in which `{prompt}` is the prompt.
+  /// Its words, in which `{prompt}` is the prompt. A limit of its own time among them is longer than each bound of OneGate's
+  /// (`rangeReviewBound`, a part's too, and `reviewBound`, a plan's) or is left out: by a shorter one the program ends itself, a
+  /// failure like any other, of which no point is kept and after which the same range is given to it again.
   let words: [String]
   /// Files under the home folder, copied into the reviewer's home before the review, a link's file in its place, and
   /// deleted with it: its sign-in, which an agent writes anew by a rename that a mounted file refuses, and its

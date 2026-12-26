@@ -170,7 +170,10 @@ import Testing
       #expect(end == .exited(1), "\(text)")
       let noted = try kite.noted(on: older, by: "other").last ?? ""
       #expect(noted.contains(" failed at "), "\(text)")
-      #expect(noted.hasSuffix("the reviewer ended with \(End.stopped(after: 20))"), "\(noted)")
+      #expect(
+        noted.hasSuffix(
+          ": OneGate ended the review at its bound of 0 minutes, before the range was read whole"),
+        "\(noted)")
       for (repository, commit) in [(kite, older), (reed, newer)] {
         #expect(try repository.noted(on: commit).last?.hasSuffix(" 0") == true, "\(text)")
       }

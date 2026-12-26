@@ -101,7 +101,8 @@ func look(
 
 /// The range of a clone that waits for a reviewer, how many commits do, and what is to be said of it, with when it is due; nil
 /// where its tip is
-/// reviewed, or the reviewer has no finished line there, whose start is then noted.
+/// reviewed, or ends a range that the reviewer is given no more, or the reviewer has no finished line there, whose start is
+/// then noted.
 private func rangeThatWaits(in clone: String, for reviewer: Reviewer, at now: Date) throws -> (
   RangeThatWaits?, behind: CommitsBehind?, said: [String]
 ) {
@@ -115,6 +116,11 @@ private func rangeThatWaits(in clone: String, for reviewer: Reviewer, at now: Da
     return (nil, nil, said)
   case .reviewed(let tip):
     return (nil, nil, said + ["\(begins)reviewed up to its tip, \(tip.prefix(12))"])
+  case .passedOver(let tip):
+    return (
+      nil, nil,
+      said + ["\(begins)nothing waits up to its tip, \(tip.prefix(12)), which is not reviewed"]
+    )
   case .range(let range):
     said.append(
       "\(begins)\(range.commits.count) commits up to \(range.tip.prefix(12)) wait, due at "

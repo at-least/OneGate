@@ -3,7 +3,8 @@ import Foundation
 /// A line of a reviewer's notes that bears on its ranges, as R2 reads them: the old program's
 /// `<reviewer> <model> range <A>[,<A>…]..<B> <points>`, the same with `range-part-<i>-of-<k>` for each part of one
 /// range, either with `failed: <why>` in place of the points, R2's own `<reviewer> <model> range <A>[,<A>…]..<B>
-/// failed at <time>: <why>`, and R2's `<reviewer> <model> start <B>`, where a repository's ranges begin when it had no
+/// failed at <time>: <why>`, by the words of `whyAtTheBound` for one that OneGate ended at its bound, and R2's
+/// `<reviewer> <model> start <B>`, where a repository's ranges begin when it had no
 /// finished line. A plan's line, and any other, is none.
 struct RangeLine: Equatable {
   let reviewer: String
@@ -49,13 +50,33 @@ struct RangeLine: Equatable {
       end = .points(points)
     } else if let failed = rest.wholeMatch(of: /failed(?: at (\S+))?: (.*)/) {
       let why = String(failed.output.2)
-      end =
-        why == "\(reviewer)'s quota is spent"
-        ? .quotaSpent : .failed(at: failed.output.1.map(String.init), why: why)
+      let time = failed.output.1.map(String.init)
+      if let time, let minutes = minutesOfTheBound(in: why) {
+        end = .atTheBound(at: time, minutes: minutes)
+      } else {
+        end = why == "\(reviewer)'s quota is spent" ? .quotaSpent : .failed(at: time, why: why)
+      }
     } else {
       return nil
     }
   }
+}
+
+extension RangeLine {
+  var range: NamedRange { NamedRange(excluded: excluded, tip: tip) }
+}
+
+/// Why a range's review failed that OneGate ended at its bound, as its line says it: no reviewer's failure is said by these
+/// words, which are OneGate's own as every one's are, and an older OneGate reads them as those of any other failure.
+private func whyAtTheBound(of minutes: Int) -> String {
+  "OneGate ended the review at its bound of \(minutes) minutes, before the range was read whole"
+}
+
+private func minutesOfTheBound(in why: String) -> Int? {
+  guard let given = why.firstMatch(of: /bound of ([0-9]+) minutes/),
+    let minutes = Int(given.output.1)
+  else { return nil }
+  return why == whyAtTheBound(of: minutes) ? minutes : nil
 }
 
 /// The part `i` of `k` of one range that the old program reviewed in parts.
@@ -65,12 +86,14 @@ struct RangePart: Equatable, Sendable {
 }
 
 /// How a range's line ended: its count of points, a failure with the time R2 noted (nil in the old program's lines,
-/// which noted none) and why, its reviewer's spent quota, which was noted as a failure once and is no more, or the start
+/// which noted none) and why, its end by OneGate at the bound of a review, its reviewer's spent quota, which was noted as a
+/// failure once and is no more, or the start
 /// of a repository's ranges.
 enum RangeLineEnd: Equatable {
   case points(Int)
   case quotaSpent
   case failed(at: String?, why: String)
+  case atTheBound(at: String, minutes: Int)
   case start
 }
 
@@ -83,12 +106,35 @@ func isAHash(_ word: String) -> Bool {
 /// Whether it is one that is given whole, of either kind of ids.
 func isAWholeHash(_ word: String) -> Bool { [40, 64].contains(word.count) && isAHash(word) }
 
+/// How many times one range comes to the bound of its review before its reviewer is given it no more.
+let triesAtTheBound = 2
+
+/// The ranges that came to their bound `triesAtTheBound` times, the same commits before them and the same tip: no smaller one
+/// can take their place, so the reviewer's ranges begin after them, though it has read them whole at no time. A line counts
+/// once however often it stands, as two machines may both note the end of a review whose run ended before it did.
+func rangesPassedOver(by reviewer: String, lines: [String]) -> [NamedRange] {
+  var tries: [(range: NamedRange, lines: Set<String>)] = []
+  for line in lines {
+    guard let read = RangeLine(line), read.reviewer == reviewer, read.part == nil,
+      case .atTheBound = read.end
+    else { continue }
+    if let at = tries.firstIndex(where: { $0.range.isTheSame(as: read.range) }) {
+      tries[at].lines.insert(line)
+    } else {
+      tries.append((read.range, [line]))
+    }
+  }
+  return tries.filter { $0.lines.count >= triesAtTheBound }.map(\.range)
+}
+
 /// The commits after which `reviewer`'s ranges begin, in the order of `lines`: the B of each whole range it finished,
-/// of each range whose every part it finished, and of each start line. A failed range covers nothing, nor
+/// of each range whose every part it finished, of each start line, and of each range it is given no more (`rangesPassedOver`).
+/// Any other failed range covers nothing, nor
 /// does one whose reviewer's quota was spent, so its commits are in the next range; whether a B is a commit the default
 /// branch reaches is git's to say (`rangeOf`).
 func rangesBeganAfter(by reviewer: String, lines: [String]) -> [String] {
   let read = lines.compactMap(RangeLine.init).filter { $0.reviewer == reviewer }
+  let passedOver = rangesPassedOver(by: reviewer, lines: lines)
   var tips: [String] = []
   func add(_ tip: String) { if !tips.contains(tip) { tips.append(tip) } }
   for line in read {
@@ -104,6 +150,8 @@ func rangesBeganAfter(by reviewer: String, lines: [String]) -> [String] {
           return other.part?.index
         })
       if finished.count == part.of { add(line.tip) }
+    case (.atTheBound, _):
+      if passedOver.contains(where: line.range.isTheSame) { add(line.tip) }
     case (.failed, _), (.quotaSpent, _): continue
     }
   }
@@ -121,6 +169,7 @@ func rangeNoteLine(_ reviewer: Reviewer, excluded: [String], tip: String, end: R
     case .quotaSpent: String?.none
     case .failed(let at, let why):
       "failed at \(at): " + onOneLineWithoutKeys(why)
+    case .atTheBound(let at, let minutes): "failed at \(at): " + whyAtTheBound(of: minutes)
     }
   guard let given else { return nil }
   return
@@ -133,11 +182,13 @@ func rangeStartLine(_ reviewer: Reviewer, tip: String) -> String {
   "\(reviewer.name) \(reviewer.model) start \(tip)"
 }
 
-/// How a range's review ended, in OneGate's words, a failure with the time it is noted at, `2026-12-21T00:44:05+0800`.
+/// How a range's review ended, in OneGate's words, a failure with the time it is noted at, `2026-12-21T00:44:05+0800`, and
+/// one that OneGate ended at the bound of a review with that and the bound's minutes.
 enum RangeReviewEnd: Equatable {
   case points(Int)
   case quotaSpent
   case failed(at: String, why: String)
+  case atTheBound(at: String, minutes: Int)
 }
 
 /// A day: how long a range that one review can still take more commits into waits for them, and how long a range whose review
@@ -172,7 +223,7 @@ struct ReviewRange: Equatable {
   /// The range's last commit, B, whole: the branch's tip, or where more commits wait than its reviewer has in one range, the last
   /// commit of the branch's own line (its first parents) that no more than those lead to.
   let tip: String
-  /// The B of each finished line that no other of them reaches, whole: A, or the A's.
+  /// The B of each line of `rangesBeganAfter` that no other of them reaches, whole: A, or the A's.
   let excluded: [String]
   /// The commits of the range, the oldest first.
   let commits: [String]
@@ -181,8 +232,10 @@ struct ReviewRange: Equatable {
   /// All that wait after those the reviewer finished: the range's and what later ones will hold, and since when.
   let behind: CommitsBehind
 
+  var named: NamedRange { NamedRange(excluded: excluded, tip: tip) }
+
   /// `<A>[,<A>…]..<B>`
-  var words: String { NamedRange(excluded: excluded, tip: tip).words }
+  var words: String { named.words }
 }
 
 /// How many commits of a repository a reviewer has not reviewed, and the committer time of the first of them.
@@ -198,6 +251,11 @@ struct NamedRange: Equatable, Sendable {
 
   /// `<A>[,<A>…]..<B>`
   var words: String { "\(excluded.joined(separator: ","))..\(tip)" }
+
+  /// In whatever order the commits before it are given.
+  func isTheSame(as other: NamedRange) -> Bool {
+    tip == other.tip && Set(excluded) == Set(other.excluded)
+  }
 }
 
 /// Which range of a clone a reviewer has its turn of.
@@ -221,6 +279,9 @@ enum RangeFound: Equatable {
   case start(tip: String)
   /// The default branch's tip is reviewed already.
   case reviewed(tip: String)
+  /// The default branch's tip ends a range that the reviewer is given no more (`rangesPassedOver`): nothing waits, and it
+  /// is not reviewed.
+  case passedOver(tip: String)
   case range(ReviewRange)
 }
 
@@ -378,16 +439,14 @@ private func beganAfter(
   var said: [String] = []
   var counted: [String] = []
   for given in rangesBeganAfter(by: reviewer, lines: lines) {
-    let asked = "whether \(given.prefix(12)) of a finished line is a commit"
+    let its = "\(given.prefix(12)), after which a line has the ranges of \(reviewer) begin,"
+    let asked = "whether \(its) is a commit"
     guard let commit = try commitNamed(given, whichTells: asked, in: clone) else {
-      said.append(
-        "\(given.prefix(12)) of a finished line is no commit of this clone, so it is passed over")
+      said.append("\(its) is no commit of this clone, so it is passed over")
       continue
     }
     guard try isReached(commit, by: tip, called: branch, in: clone) else {
-      said.append(
-        "\(given.prefix(12)) of a finished line is no commit that \(branch) reaches, so it is passed over"
-      )
+      said.append("\(its) is no commit that \(branch) reaches, so it is passed over")
       continue
     }
     if !counted.contains(commit) { counted.append(commit) }
@@ -403,6 +462,21 @@ func hasBegunItsRanges(_ reviewer: String, lines: [String], in clone: String) th
   let (branch, tip) = try defaultBranch(of: clone)
   return try !beganAfter(by: reviewer, lines: lines, in: clone, branch: branch, tip: tip).counted
     .isEmpty
+}
+
+/// The commits of `range`, nil where `clone` holds one of those it begins after or its last no more, or `tip`, which a refusal
+/// calls `name`, does not reach it, as of a branch that was rewritten since.
+func commits(of range: NamedRange, reachedBy tip: String, called name: String, in clone: String)
+  throws -> Set<String>?
+{
+  for given in range.excluded + [range.tip] {
+    let asked = "whether \(given.prefix(12)) of the line of a range is a commit"
+    guard let commit = try commitNamed(given, whichTells: asked, in: clone),
+      try isReached(commit, by: tip, called: name, in: clone)
+    else { return nil }
+  }
+  let words = git(["rev-list", range.tip] + range.excluded.map { "^\($0)" })
+  return Set(try answer(words, in: clone).split(separator: "\n").map(String.init))
 }
 
 /// Where the ranges of a reviewer begin in a clone, and how far they can go.
@@ -441,6 +515,43 @@ private struct WhereRangesBegin {
     ).split(separator: "\n").map(String.init)
   }
 
+  /// How many commits the next range holds at the most, where `bound` is the reviewer's own number: no more than half of each
+  /// range that came to its bound and whose last commit the reviewer has not passed since, and why, where that is less.
+  func mostCommits(atMost bound: Int) throws -> (count: Int, why: String?) {
+    var (most, why): (Int, String?) = (bound, nil)
+    var seen: [NamedRange] = []
+    for line in lines.compactMap(RangeLine.init) where line.reviewer == reviewer {
+      guard case .atTheBound(_, let minutes) = line.end, !seen.contains(where: line.range.isTheSame)
+      else { continue }
+      seen.append(line.range)
+      guard let held = try commits(of: line.range, reachedBy: last, called: branch, in: clone),
+        try !waiting(upTo: line.tip).isEmpty
+      else { continue }
+      let half = max(1, held.count / 2)
+      guard half < most else { continue }
+      most = half
+      why =
+        "a range of \(held.count) commits up to \(line.tip.prefix(12)) came to its bound of \(minutes) minutes, so until "
+        + "the ranges of \(reviewer) have passed that commit each holds \(half) at the most"
+    }
+    return (most, why)
+  }
+
+  /// The ranges that the next one begins right after, though the reviewer read them whole at no time.
+  var passedOver: [NamedRange] {
+    let finished = Set(
+      lines.compactMap(RangeLine.init).compactMap { line in
+        if case .points = line.end, line.reviewer == reviewer, line.part == nil {
+          line.tip
+        } else {
+          nil
+        }
+      })
+    return rangesPassedOver(by: reviewer, lines: lines).filter {
+      excluded.contains($0.tip) && !finished.contains($0.tip)
+    }
+  }
+
   /// The range of `commits`, `first` the first of them, up to `tip`, where `all` wait.
   func range(
     upTo tip: String, of commits: [String], from first: String, where all: Int, isFull: Bool
@@ -448,11 +559,18 @@ private struct WhereRangesBegin {
     throws -> ReviewRange
   {
     // the newest failed line of R2 on this tip, as lines stand in their order of time, whatever line of a spent quota
-    // stands after it; one finished would have ended the range above
+    // stands after it; one finished would have ended the range above. A line at the bound is waited after by the same range
+    // alone: the last of the smaller ones ends at that tip too, and is no second try
+    let range = NamedRange(excluded: excluded, tip: tip)
     var failedAt: Date?
     for line in lines.compactMap(RangeLine.init)
     where line.reviewer == reviewer && tip.hasPrefix(line.tip) {
-      if case .failed(let at?, _) = line.end { failedAt = rangeLineTime(at) }
+      switch line.end {
+      case .failed(let at?, _): failedAt = rangeLineTime(at)
+      case .atTheBound(let at, _) where line.range.isTheSame(as: range):
+        failedAt = rangeLineTime(at)
+      case .failed(nil, _), .atTheBound, .points, .quotaSpent, .start: continue
+      }
     }
     let firstCommitted = try timeCommitted(first, in: clone)
     let due = rangeDue(
@@ -501,22 +619,28 @@ func whyNoLongerWritten(
   if case .noLonger(let why) = try rangeNamed(named, in: clone, by: reviewer) { return why }
   let new = try linesNoted(by: reviewer, in: clone).first { line in
     guard !before.contains(line), let read = RangeLine(line) else { return false }
-    return read.reviewer == reviewer && read.tip == named.tip
-      && Set(read.excluded) == Set(named.excluded)
+    return read.reviewer == reviewer && read.range.isTheSame(as: named)
   }
   return new.map { "another machine noted it meanwhile: \($0)" }
 }
 
 /// The range of origin's default branch in `clone` that `reviewer` has not reviewed, from the notes fetched into
 /// `reviewNotesFetched` (the caller fetches origin and its notes first), and what was passed over, each said as a line
-/// (`beganAfter`). It holds `bound` commits at the most, its reviewer's own number (`Reviewer.rangeCommits`), which has no
-/// default, so that nobody who looks for a range leaves it out.
+/// (`beganAfter`). It holds `own` commits at the most, its reviewer's own number (`Reviewer.rangeCommits`), which has no
+/// default, so that nobody who looks for a range leaves it out, and fewer after a range that came to its bound
+/// (`mostCommits`).
 func rangeToReview(
-  in clone: String, by reviewer: String, commitsAtMost bound: Int
+  in clone: String, by reviewer: String, commitsAtMost own: Int
 ) throws -> (found: RangeFound, said: [String]) {
   let begin = try WhereRangesBegin(by: reviewer, in: clone)
   var (tip, said) = (begin.last, begin.said)
   guard !begin.excluded.isEmpty else { return (.start(tip: tip), said) }
+  let passedOver = begin.passedOver
+  said += passedOver.map {
+    "the range \($0.words) came to its bound \(triesAtTheBound) times, so the ranges of \(reviewer) begin after it, and it is "
+      + "reviewed by nobody of that name: the finding failed-range-\($0.tip.prefix(12))-\(reviewer) names its commits"
+  }
+  let (bound, whyFewer) = try begin.mostCommits(atMost: own)
   var commits = try begin.waiting(upTo: tip)
   let all = commits.count
   let isFull = all > bound
@@ -528,11 +652,16 @@ func rangeToReview(
       guard index == 0 || toIt.count <= bound else { break }
       (tip, commits) = (commit, toIt)
     }
+    if let whyFewer { said.append(whyFewer) }
     said.append(
       "\(all) commits wait, so the range ends at \(tip.prefix(12)), \(commits.count) of them, and the rest are the "
         + "next range")
   }
-  guard let first = commits.first else { return (.reviewed(tip: tip), said) }
+  guard let first = commits.first else {
+    return (
+      passedOver.contains { $0.tip == tip } ? .passedOver(tip: tip) : .reviewed(tip: tip), said
+    )
+  }
   let range = try begin.range(upTo: tip, of: commits, from: first, where: all, isFull: isFull)
   return (.range(range), said)
 }

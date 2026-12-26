@@ -372,6 +372,9 @@ private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
 /// What a reviewer gave: how its review ended, and what is kept of what its program wrote.
 struct ReviewersAnswer {
   let end: ReviewEnd
+  /// Whether OneGate ended its program at the bound of the review: by the end that the wait for it gives, which no program
+  /// can give itself, whatever its status, nor a signal or a stop of the sandbox's unit by another's hand.
+  let isAtTheBound: Bool
   /// The answer, its standard output alone, where it gave its points, as that is what is told; else `keptOfAFailure`.
   let kept: String
   /// The answer and what the program wrote on standard error, which tells why a review failed, each said where it is
@@ -383,6 +386,7 @@ struct ReviewersAnswer {
     _ ended: End, output: String, errors: String, quotaSpent: String,
     pointsAre place: PointsOfAReview
   ) {
+    isAtTheBound = ended.isAtABound
     end = reviewEnd(
       ended, answer: output, errors: errors, quotaSpent: quotaSpent, pointsAre: place)
     let answer =
@@ -397,9 +401,20 @@ struct ReviewersAnswer {
   }
 
   /// A failure of which `why` alone is kept, as what the program wrote may be read by nobody.
-  init(keepingNothingAs why: String) {
+  init(_ ended: End, keepingNothingAs why: String) {
+    isAtTheBound = ended.isAtABound
     (end, kept, keptOfAFailure) = (.failed(why), "\(why)\n", "\(why)\n")
   }
+}
+
+extension End {
+  fileprivate var isAtABound: Bool { if case .stopped = self { true } else { false } }
+}
+
+/// The reviewer was ended at the bound of the review, and nothing it wrote was read, as the machine's processes could not be:
+/// what it had started may still run.
+struct EndedAtTheBoundUnread: Error, CustomStringConvertible {
+  let description: String
 }
 
 /// The reviewer run in a sandbox of its own, for `bound` seconds at most, in `folder`, the review's: the `mounts`, the
@@ -474,7 +489,12 @@ func runReviewer(
       readingAtMost: reviewersStreamBound)
   } catch let tooMuch as WroteTooMuch {
     try refuseIfInterrupted()
-    return ReviewersAnswer(keepingNothingAs: "\(tooMuch), so nothing it wrote is kept")
+    return ReviewersAnswer(
+      tooMuch.end, keepingNothingAs: "\(tooMuch), so nothing it wrote is kept")
+  } catch let refused as Refused {
+    try refuseIfInterrupted()
+    guard refused.end?.isAtABound == true else { throw refused }
+    throw EndedAtTheBoundUnread(description: "\(refused)")
   }
   // the stop throws for no signal, and what follows here and in the caller starts no program
   try refuseIfInterrupted()
@@ -482,7 +502,7 @@ func runReviewer(
     guard let name = nameOfAValue(in: Data(text.utf8), of: values) else { continue }
     let why =
       "its \(stream) held the value of \(name), which it was given, so nothing it wrote is kept"
-    return ReviewersAnswer(keepingNothingAs: why)
+    return ReviewersAnswer(ended, keepingNothingAs: why)
   }
   return ReviewersAnswer(
     ended, output: output, errors: errors, quotaSpent: agent.quotaSpent, pointsAre: place)
