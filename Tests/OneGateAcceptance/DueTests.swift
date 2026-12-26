@@ -169,18 +169,17 @@ func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) t
   }
 }
 
-/// An error of the system that no refusal is for is told as one whose fix OneGate does not know, and not by Foundation's
-/// words alone: of a folder of clones that is not there, by each command that reads one.
+/// By each command that reads a folder of clones: with its path and the system's own answer, and not by Foundation's words.
 @Test(arguments: ["due", "standard"])
-func anErrorOfTheSystemsIsToldAsOneOfNoKnownFix(command: String) throws {
+func aFolderOfClonesThatIsNotThereIsToldWithItsPathAndTheSystemsAnswer(command: String) throws {
   try inFolder { folder in
     let ran = try attemptInOneLog(
       ["\(try folderOfOneGate())/one-gate", command, "--each", "\(folder)/none"], in: folder)
     let text = ran.log
     #expect(ran.end == .exited(1), "\(text)")
     #expect(
-      text.contains("the system gave an error OneGate has no refusal for, so it knows no fix"),
+      text.contains(
+        "\(folder)/none was not read, as the system answered No such file or directory: "),
       "\(text)")
-    #expect(text.contains("\(folder)/none"), "\(text)")
   }
 }
