@@ -90,4 +90,40 @@ import Testing
       #expect(try reviewed.noted(on: tip).last?.hasSuffix(" 0") == true)
     }
   }
+
+  /// A fetch may begin git's own tidying, which goes on once the fetch and OneGate's lock are over and holds the file of the
+  /// packed refs meanwhile: a fetch that is to drop a branch waits for it, as the review would end with git's refusal else.
+  @Test func aFetchWaitsForTheGitThatPacksTheRefs() throws {
+    try withARange { reviewed, tip in
+      try git(["push", "--quiet", "origin", "HEAD:side"], in: reviewed.checkout)
+      try git(["fetch", "--quiet", "origin"], in: reviewed.checkout)
+      try git(["push", "--quiet", "origin", ":side"], in: reviewed.checkout)
+      // the push from here dropped the branch here too, which another machine's does not
+      try git(["update-ref", "refs/remotes/origin/side", tip], in: reviewed.checkout)
+      let git = try answer(["sh", "-c", "command -v git"], in: reviewed.home)
+        .trimmingCharacters(in: .newlines)
+      let lock = "\(reviewed.checkout)/.git/packed-refs.lock"
+      // git gives up after a second where nothing else is set
+      try write(
+        [
+          "bin/git": """
+          #!/bin/sh
+          home=${0%/bin/*}
+          case " $* " in *" fetch "*" --prune origin "*)
+            [ -f "$home/packed" ] || {
+              : >"$home/packed"; : >"\(lock)"
+              (sleep 2; rm "\(lock)") >/dev/null 2>&1 </dev/null &
+            } ;;
+          esac
+          exec "\(git)" "$@"
+
+          """
+        ], in: reviewed.home)
+      try makeExecutable("\(reviewed.home)/bin/git")
+      let (end, text) = try reviewed.review("range", by: "echo 'Points raised: 0'")
+      #expect(FileManager.default.fileExists(atPath: "\(reviewed.home)/packed"), "\(text)")
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.noted(on: tip).last?.hasSuffix(" 0") == true, "\(text)")
+    }
+  }
 #endif
