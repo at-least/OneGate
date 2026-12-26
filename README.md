@@ -861,7 +861,9 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     joined to a text, or added to one by a loop, that is only asked what it `contains`, how much, though not by the loop
     itself (`if all.count > 1000 { break }`) nor where it keeps the first name alone (`if all.isEmpty { all += name }`),
     or whether `range(of:)` or `firstMatch(of:)` is nil; and a loop that hashes or writes to what each turn makes for
-    itself. Not seen, though it may have the fault:
+    itself. What a loop does for every name but the one is found: in the `else` of the `if` that asks for it, in a
+    `default` or a `case let` of a `switch`, and behind a nested block that goes on with it alone. Not seen, though it may
+    have the fault:
     - a list that leaves the function, by `return` or as a parameter, or that a `var` or a property holds;
     - a list compared with a name (`== before`), or added to another;
     - the first of several that `first { $0.pathExtension == "json" }` chooses;

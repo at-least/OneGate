@@ -444,8 +444,10 @@ private final class WhatALoopDoes: SyntaxVisitor {
   private(set) var found: [(what: String, place: Syntax)] = []
   /// What the body gives a name, whatever it is made of.
   private var made: Set<String> = []
-  /// Whether the statements from here on are reached by one name alone.
+  /// Whether the statements from here on, to the end of their block, are reached by one name alone.
   private var isOfOneName = false
+  /// What `isOfOneName` was before each block around here.
+  private var beforeTheBlocks: [Bool] = []
   /// What the loop goes over, and what it makes of that.
   private var names: Set<String>
   /// Those of `names` that stand for the whole name of a file.
@@ -474,23 +476,81 @@ private final class WhatALoopDoes: SyntaxVisitor {
     }
   }
 
-  // of the names one is meant there, and what is done with it is done once
+  /// Whether nothing but `name != "a"` is asked, so that where it does not hold one name is meant.
+  private func lacksOneNameAlone(_ conditions: ConditionElementListSyntax) -> Bool {
+    let row = conditions.first?.condition.as(ExprSyntax.self)?.as(SequenceExprSyntax.self)?.elements
+    return conditions.count == 1 && row?.count == 3
+      && comparesOneName(conditions, by: "!=", among: themselves)
+  }
+
+  // where one of the names is meant, what is done with it is done once; what stands beside that is of every other
   override func visit(_ node: IfExprSyntax) -> SyntaxVisitorContinueKind {
-    if asksForOneName(node.conditions) { return .skipChildren }
+    if asksForOneName(node.conditions) {
+      if let other = node.elseBody { walk(other) }
+      return .skipChildren
+    }
+    // an else if is not reached by what the if before it took, which goes on behind both
     if comparesOneName(node.conditions, by: "!=", among: themselves),
       node.body.statements.count == 1,
-      node.body.statements.first?.item.is(ContinueStmtSyntax.self) == true
+      node.body.statements.first?.item.is(ContinueStmtSyntax.self) == true,
+      node.parent?.is(IfExprSyntax.self) != true
     {
       isOfOneName = true
     }
-    return .visitChildren
+    guard lacksOneNameAlone(node.conditions) else { return .visitChildren }
+    walk(node.conditions)
+    walk(node.body)
+    return .skipChildren
   }
   override func visit(_ node: GuardStmtSyntax) -> SyntaxVisitorContinueKind {
+    guard lacksOneNameAlone(node.conditions) else { return .visitChildren }
+    walk(node.conditions)
+    return .skipChildren
+  }
+  /// Its `else` is of every other name.
+  override func visitPost(_ node: GuardStmtSyntax) {
     if asksForOneName(node.conditions) { isOfOneName = true }
+  }
+
+  override func visit(_ node: SwitchCaseSyntax) -> SyntaxVisitorContinueKind {
+    var above = node.parent
+    while let here = above, !here.is(SwitchExprSyntax.self) { above = here.parent }
+    guard let subject = above?.as(SwitchExprSyntax.self)?.subject,
+      isTheName(subject, among: themselves), case .case(let label) = node.label
+    else { return .visitChildren }
+    for item in label.caseItems {
+      // case let other: the name by another
+      if let bound = item.pattern.as(ValueBindingPatternSyntax.self)?.pattern
+        .as(IdentifierPatternSyntax.self)?.identifier.text
+      {
+        names.insert(bound)
+        themselves.insert(bound)
+      }
+    }
+    return label.caseItems.allSatisfy(isOfOneName) ? .skipChildren : .visitChildren
+  }
+
+  /// `case "a":` and `case let other where other == "a":`, and not `case _:` or `case let other:`. An expression is taken for
+  /// one name, whatever it matches.
+  private func isOfOneName(_ item: SwitchCaseItemSyntax) -> Bool {
+    if let asked = item.whereClause, asksForOneName(asked) { return true }
+    return item.pattern.as(ExpressionPatternSyntax.self).map {
+      !$0.expression.is(DiscardAssignmentExprSyntax.self)
+    } == true
+  }
+
+  override func visit(_: CodeBlockItemListSyntax) -> SyntaxVisitorContinueKind {
+    beforeTheBlocks.append(isOfOneName)
     return .visitChildren
   }
-  override func visit(_ node: SwitchExprSyntax) -> SyntaxVisitorContinueKind {
-    isTheName(node.subject, among: themselves) ? .skipChildren : .visitChildren
+  /// What a nested block goes on with alone is not what goes on behind it, as other names go past the block. None goes past
+  /// a `do`, but by its `catch` or by a `break` with its label.
+  override func visitPost(_ node: CodeBlockItemListSyntax) {
+    let before = beforeTheBlocks.removeLast()
+    let holder = node.parent?.parent?.as(DoStmtSyntax.self)
+    let isPassedByNone =
+      holder?.catchClauses.isEmpty == true && holder?.parent?.is(LabeledStmtSyntax.self) == false
+    if !isPassedByNone { isOfOneName = before }
   }
 
   private func isOfTheList(_ node: some SyntaxProtocol) -> Bool {
