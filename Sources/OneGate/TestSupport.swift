@@ -197,7 +197,7 @@ func filesOfTestSupport(
       let package = try packages.package(in: path(of: folder))
       let names = package.targetsOfTestsAlone
       for target in package.targets where names.contains(target.name) {
-        for source in target.sources.map({ "\(within)\(target.path)/\($0)" })
+        for source in target.sources.map({ pathAsGitListsIt(folder, target.path, $0) })
         where held[folder]?.contains(source) == true {
           found[source] = target.name
         }
