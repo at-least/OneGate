@@ -448,24 +448,20 @@ private final class DescribedRun {
     for said in warnings.isEmpty ? ["its output holds no warning of its tests"] : warnings {
       steps.say("\(entry.name): \(said)")
     }
-    let counts = Dictionary(grouping: chosen, by: \.target).mapValues(\.count)
+    let read = EventStreamOfARun(file: events, listed: chosen)
+    var (skipped, source): ([SkippedTest], String) = ([], "")
     try running.withFix {
-      try refuseSwiftTestsOtherThan(
-        counts, end: end, output: output, listed: chosen,
-        notPrinted: {
-          saidOfFailuresNotPrinted(
-            in: output, events: events, step: "\(part.name)/\(entry.name)")
-        })
+      (skipped, source) = try skippedOfSwiftTestsThatPassed(
+        chosen, end: end, output: output, events: read, step: "\(part.name)/\(entry.name)")
     }
     let atOnce = tests.testsPerCore.map { ", at most \($0 * cores) at once" } ?? ""
-    let skipped = swiftTestsSkipped(output)
     guard skipped.count < chosen.count else {
       throw Refused(
         "\(entry.name) passed no test, \(skipped.count) were skipped: \(namedWithReasons(skipped, noReason: noReasonGiven)): mend what they were "
           + "skipped for")
     }
     steps.say(
-      "\(entry.name): \(chosen.count) tests ran, as swift test list lists them\(saidSkipped(skipped, noReason: noReasonGiven))\(atOnce)"
+      "\(entry.name): \(chosen.count) tests ran, as swift test list lists them\(source)\(saidSkipped(skipped, noReason: noReasonGiven))\(atOnce)"
     )
   }
 

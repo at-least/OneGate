@@ -48,8 +48,10 @@ package let countsOfSteps = CountsOfSteps(
           + "runs is refused, stands for each \"swift-test\" of the package, where the pass of one build system's list outlasted the "
           + "entry by another that was taken out of one-gate.json; "
           + "its run writes Swift Testing's event stream too, by --event-stream-output-path and --event-stream-version 6.3, into the "
-          + "run's temporary folder, so one whose \"under\" lets it write nothing there fails, and one of a Swift before 6.3",
-        sha256: "0230fa2a")
+          + "run's temporary folder, so one whose \"under\" lets it write nothing there fails, and one of a Swift before 6.3; "
+          + "a run is judged by that stream where it is whole: each test listed has to have run, by its name, where as many as a "
+          + "target has were enough, and one whose output says that a test of the list failed is refused, whatever its end",
+        sha256: "9396a4db")
     case .xcodebuildTest:
       StepCount(
         7,
@@ -66,13 +68,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "c8382c7cab5b4d0a8578560ae63004c0d00a70b68550e66e36815f8603900695"
+package let hashOfWhatRunsAStep = "18e92754a980875328782b8ae182aeebe03ae588178a847befe994914254cce5"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "c8382c7c: "
+  "18e92754: "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
   + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "

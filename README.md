@@ -502,10 +502,13 @@ is `true` is left out where it is not so.
     whole output. A `"run"` whose program prints such warnings, as one that starts `swift test`, tells them too, and
     nothing where there is none; a step that a recorded pass skips tells none again. A `"swift-test"` takes no
     `"stops-when-silent"`, as `swift test` writes what its tests print in blocks, and is silent while they run.
-    `swift test` may lose what the tests' process wrote (Sources/OneGateSteps/EventsOfSwiftTesting.swift says how), so the
-    run writes Swift Testing's event stream too, in the run's temporary folder, where `"under"` is to let it write: an
-    issue that failed a test and was not printed is told from there. Where neither has its words, the refusal says which
-    test failed by how many such issues, and the command that runs it alone.
+    `swift test` may lose what the tests' process wrote (Sources/OneGateSteps/EventsOfSwiftTesting.swift says how), so
+    the run writes Swift Testing's event stream too, in the run's temporary folder, where `"under"` is to let it
+    write. Which tests ran, which were skipped and why, and whether one failed is read there. Where that stream is not
+    whole, the tests are counted by what was printed, and the step's line says so; what is printed of a test that
+    failed refuses the run by either. An issue that failed a test and was not printed is told from the stream. Where
+    neither has its words, the refusal says which test failed by how many such issues, and the command that runs it
+    alone.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
     none before any test runs; then it runs them and holds the result bundle to the list. A line says how long the
     build, the list and the tests each took, and the wait for a turn. To list them xcodebuild starts the app they run

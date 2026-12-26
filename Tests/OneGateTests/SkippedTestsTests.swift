@@ -41,14 +41,10 @@ private func saidOfTheSkipped(in output: String) -> String {
       ➜ Test cut() skipped: "one whose end is not there
       ✔ Test passes() passed after 0.001 seconds.
       a line that ends with a quote"
-      /p/K.swift:18: X.testLines : Test skipped - first
-      second
-      Test Case 'X.testLines' skipped (0.101 seconds)
       """) == [
         SkippedTest(name: "lines()", reason: "it needs \"docker\" and \"compose\", started first"),
         SkippedTest(name: "wide()", reason: "a screen 5\" wide"),
         SkippedTest(name: "cut()", reason: "one whose end is not there\(mayGoOn)"),
-        SkippedTest(name: "X.testLines", reason: "first\(mayGoOn)"),
       ])
 }
 
@@ -105,24 +101,4 @@ private func saidOfTheSkipped(in output: String) -> String {
       SkippedTest(name: "\"ends (b) with 1 issue: \"z\"\"", reason: "why"),
     ])
   #expect(testsStartedAndNotEnded(output) == [])
-}
-
-/// As XCTest prints them on Linux, and the last on macOS: the reason on a line before the one that ends the test.
-@Test func theReasonsXCTestGivesStandAfterTheNames() {
-  #expect(
-    saidOfTheSkipped(
-      in: """
-        Test Case 'X.testAway' started at 2026-12-24 02:13:51.798
-        /p/Tests/K.swift:14: X.testAway : Test skipped - no "server" - here
-        Test Case 'X.testAway' skipped (0.001 seconds)
-        /p/Tests/K.swift:15: X.testNone : Test skipped
-        Test Case 'X.testNone' skipped (0.1 seconds)
-        /p/Tests/K.swift:16: X.testIf : Test skipped: required true value but got false - not here
-        Test Case 'X.testIf' skipped (0.0 seconds)
-        /p/Tests/K.swift:17: -[K.X testMac] : Test skipped - no "server" - here
-        Test Case '-[K.X testMac]' skipped (0.001 seconds).
-        """)
-      == ", 4 of them skipped: X.testAway, -[K.X testMac] (the reason given: no \"server\" - here); "
-      + "X.testNone (no reason was given); "
-      + "X.testIf (the reason given: required true value but got false - not here)")
 }

@@ -30,7 +30,8 @@ private let ended =
 private func said(_ output: String, _ events: [String]?) throws -> String {
   try inFolder { folder in
     if let events { try write(["events": events.map { "\($0)\n" }.joined()], in: folder) }
-    return saidOfFailuresNotPrinted(in: output, events: "\(folder)/events", step: "server/unit")
+    let stream = EventStreamOfARun(file: "\(folder)/events", listed: [])
+    return saidOfFailuresNotPrinted(in: output, events: stream, step: "server/unit")
   }
 }
 
@@ -107,26 +108,206 @@ private let lost = """
   #expect(tests.map(\.issues) == [1])
 }
 
+/// What `read` makes of a stream of these lines, the last of them ended too, but where `cut` takes signs off it.
+private func inAStream<Made>(
+  _ events: [String], cut: Int = 0, of listed: [ListedSwiftTest],
+  _ read: (EventStreamOfARun) throws -> Made
+) throws -> Made {
+  try inFolder { folder in
+    let text = events.map { "\($0)\n" }.joined()
+    try write(["events": String(text.dropLast(cut))], in: folder)
+    return try read(EventStreamOfARun(file: "\(folder)/events", listed: listed))
+  }
+}
+
 /// The stream is far longer than what is held of it, in its issues, in their words and in one record.
 @Test func whatIsHeldOfAnEventStreamIsBounded() throws {
-  func read(_ events: [String]) throws -> IssuesOfTheEventStream {
-    try inFolder { folder in
-      try write(["events": events.map { "\($0)\n" }.joined()], in: folder)
-      return IssuesOfTheEventStream(file: "\(folder)/events")
-    }
+  func read(_ events: [String]) throws -> EventStreamOfARun {
+    try inAStream(events, of: []) { $0 }
   }
   let small = try issue("a()", at: 5, ["a"])
   let many = try read([begun] + Array(repeating: small, count: 5000) + [ended])
-  #expect(many.recorded.count == IssuesOfTheEventStream.mostIssues)
-  #expect(many.amiss?.hasPrefix("has 4000 records more than are read") == true, "\(many)")
+  #expect(many.issues.count == EventStreamOfARun.mostIssues)
+  #expect(many.issuesLeftOut == 4000)
+  #expect(many.amiss == nil)
   let large = try issue("a()", at: 5, [String(repeating: "a", count: 500_000)])
   let long = try read([begun] + Array(repeating: large, count: 20) + [ended])
   #expect(
-    long.recorded.reduce(0) { $0 + $1.text.utf8.count }
-      <= IssuesOfTheEventStream.mostBytesOfTheirWords)
-  #expect(long.recorded.count == 8)
+    long.issues.reduce(0) { $0 + $1.text.utf8.count } <= EventStreamOfARun.mostBytesOfTheirWords)
+  #expect(long.issues.count == 8)
   let longer = try issue("a()", at: 5, [String(repeating: "a", count: 5_000_000)])
   let one = try read([begun, longer, small, ended])
-  #expect(one.recorded.count == 1)
-  #expect(one.amiss?.hasPrefix("has 1 records more") == true, "\(one)")
+  #expect(one.issues.count == 1)
+  #expect(one.amiss?.hasPrefix("has 1 records that are longer") == true, "\(one)")
+  // tests that the list does not hold, however many there are
+  let others = try read(
+    [begun] + (0..<5000).map { event("testEnded", "t\($0)()", "Test t() passed.") } + [ended])
+  #expect(others.notListed.count == EventStreamOfARun.mostNotListed)
+}
+
+#if os(Linux)
+  /// In a process of its own, as the tests beside it hold memory too.
+  @Test func anEventStreamIsNotHeldInMemory() async {
+    await #expect(processExitsWith: .success) {
+      let (count, kilobytes) = (2048, 64)
+      try inFolder { folder in
+        let path = "\(folder)/events"
+        try write(["events": "\(begun)\n"], in: folder)
+        let file = try #require(FileHandle(forWritingAtPath: path))
+        try file.seekToEnd()
+        let words = String(repeating: "a", count: kilobytes << 10)
+        let record = Data((event("testStarted", "a()", words, "default") + "\n").utf8)
+        for _ in 0..<count { try file.write(contentsOf: record) }
+        try file.write(
+          contentsOf: Data((passes("a()") + [ended, ""]).joined(separator: "\n").utf8))
+        try file.close()
+
+        let read = EventStreamOfARun(file: path, listed: listedSwiftTests(in: "KiteTests.a()"))
+        #expect(read.amiss == nil)
+        #expect(read.started == ["KiteTests.a()": count + 1])
+        #expect(read.ended == ["KiteTests.a()": 1])
+        let status = try String(contentsOfFile: "/proc/self/status", encoding: .utf8)
+        let line = try #require(status.split(separator: "\n").first { $0.hasPrefix("VmHWM:") })
+        let peak = try #require(
+          line.split(whereSeparator: \.isWhitespace).compactMap { Int($0) }.first)
+        #expect(peak < count * kilobytes, "\(peak) kB, of a stream of \(count * kilobytes) kB")
+      }
+    }
+  }
+#endif
+
+private func event(
+  _ kind: String, _ test: String, _ text: String, _ symbol: String = "pass",
+  in target: String = "KiteTests"
+) -> String {
+  """
+  {"kind":"event","payload":{"kind":"\(kind)","messages":[{"symbol":"\(symbol)","text":"\(text)"}],\
+  "testID":"\(target).\(test)\\/Kites.swift:3:4"},"version":"6.3.0"}
+  """
+}
+
+private func passes(_ test: String, in target: String = "KiteTests") -> [String] {
+  [
+    event("testStarted", test, "Test \(test) started.", "default", in: target),
+    event("testEnded", test, "Test \(test) passed after 0.001 seconds.", in: target),
+  ]
+}
+
+private let three = listedSwiftTests(in: "KiteTests.a()\nKiteTests.b()\nOtherTests.a()")
+/// What `swift test` printed of the three where a piece of it was dropped, the last line in it.
+private let printedInPart = "◇ Test a() started.\n✔ Test b() passed after 0.001 seconds."
+/// The streams of the two targets' processes, joined as SwiftPM joins them.
+private let ofTwoTargets =
+  [begun] + passes("a()", in: "OtherTests") + [ended, begun] + passes("a()") + passes("b()")
+  + [ended]
+
+private func judged(
+  _ events: [String], cut: Int = 0, end: End = .exited(0), output: String = printedInPart
+) throws -> (tests: [SkippedTest], source: String) {
+  try inAStream(events, cut: cut, of: three) {
+    try skippedOfSwiftTestsThatPassed(three, end: end, output: output, events: $0, step: "p/unit")
+  }
+}
+
+private func refusal(
+  _ events: [String], cut: Int = 0, end: End = .exited(0), output: String = printedInPart
+) -> String {
+  do {
+    _ = try judged(events, cut: cut, end: end, output: output)
+    return "it passed"
+  } catch { return "\(error)" }
+}
+
+@Test func aRunWhoseLastLineWasNotPrintedPassesByItsEventStream() throws {
+  let passed = try judged(ofTwoTargets)
+  #expect(passed.tests == [])
+  #expect(passed.source == "")
+  // what the output counts is no second source, neither where it has more nor where it has fewer
+  let other = "✔ Test run with 7 tests in 0 suites passed after 0.1 seconds."
+  #expect(try judged(ofTwoTargets, output: other).source == "")
+}
+
+/// Though the run ended with 0 and its last line counts as many as are listed.
+@Test func aRunOfFewerTestsThanAreListedIsRefusedByItsEventStream() {
+  let whole = "✔ Test run with 3 tests in 0 suites passed after 0.1 seconds."
+  // the process of a target that ran none writes its beginning and its end
+  let one = [begun, ended, begun] + passes("a()") + passes("b()") + [ended]
+  let missed = refusal(one, output: whole)
+  #expect(missed.contains("\nthe tests listed that did not run: OtherTests.a()"), "\(missed)")
+  // one that began and has no end did not run, nor does a second end of another stand for it
+  let twice = [begun] + passes("a()") + passes("a()") + passes("b()") + [ended]
+  #expect(refusal(twice, output: whole).contains("did not run: OtherTests.a()"))
+  let more = refusal([begun] + passes("c()") + [ended] + ofTwoTargets, output: whole)
+  #expect(more.contains("are not listed, the first of them: KiteTests.c()"), "\(more)")
+}
+
+@Test func aRunThatFailedByEitherOfTheTwoIsRefused() throws {
+  let bad = [begun, try issue("a()", at: 5, ["the kite"]), ended] + ofTwoTargets
+  #expect(refusal(bad).contains("ended with exit status 0 and a test failed: mend"))
+  #expect(refusal(ofTwoTargets, end: .exited(1)).contains("swift test ended with exit status 1"))
+  let printed = "✘ Test a() failed after 0.1 seconds with 1 issue."
+  let unknown = refusal(ofTwoTargets, output: printed)
+  #expect(
+    unknown.contains("its output says what its event stream does not know, a(): mend"), "\(unknown)"
+  )
+  let run = "✘ Test run with 3 tests in 0 suites failed after 0.1 seconds with 1 issue."
+  #expect(refusal(ofTwoTargets, output: run).contains("does not know, a run that failed: mend"))
+  // a line of another package's test, which a test of this one ran and printed
+  let another = "✘ Test ofAnother() failed after 0.1 seconds with 1 issue."
+  #expect(try judged(ofTwoTargets, output: another).tests == [])
+}
+
+/// A stream that is cut has no count of a run that passed, and the line says which source has.
+@Test func aCutEventStreamLeavesTheCountToTheOutputAndSaysSo() throws {
+  let whole = """
+    ➜ Test b() skipped: "no server"
+    ✔ Test run with 3 tests in 0 suites passed after 0.1 seconds.
+    """
+  let counted = try judged(ofTwoTargets, cut: 30, output: whole)
+  #expect(counted.tests == [SkippedTest(name: "b()", reason: "no server")])
+  #expect(
+    counted.source
+      == ", counted by what swift test printed, as the run's event stream ends before the run did")
+  // of neither is it known that every test ran
+  #expect(refusal(ofTwoTargets, cut: 30).contains("no passed run held the tests of"))
+}
+
+/// Each record is written at once, so a cut stream still tells what each test of a run that was ended had come to.
+@Test func theTestsOfARunThatWasEndedAreToldByWhatItsStreamHolds() {
+  let events =
+    [begun] + passes("a()") + [event("testStarted", "b()", "Test b() started.", "default")]
+  for cut in [0, 30] {
+    let said = refusal(
+      events + passes("a()", in: "OtherTests").prefix(cut == 0 ? 0 : 1), cut: cut, end: .signaled(9)
+    )
+    #expect(said.contains("\nthe tests started and not ended: KiteTests.b()"), "\(said)")
+    #expect(said.contains("does not show started: OtherTests.a()"), "\(said)")
+  }
+}
+
+/// The reason is what the test's name leaves of the words, its quotes and line ends in it.
+@Test func theTestsSkippedAreToldByTheEventStream() throws {
+  let named = #"""
+    {"kind":"test","payload":{"displayName":"a name skipped: \"b\"","id":"KiteTests.b()\/Kites.swift:3:4","kind":"function",\#
+    "name":"b()"},"version":"6.3.0"}
+    """#
+  let suite = #"""
+    {"kind":"event","payload":{"kind":"testSkipped","messages":[{"symbol":"skip","text":"Suite Off skipped."}],\#
+    "testID":"KiteTests.Off"},"version":"6.3.0"}
+    """#
+  let events = [
+    named, begun, suite,
+    event("testSkipped", "b()", #"Test \"a name skipped: \"b\"\" skipped: \"why\""#, "skip"),
+    event("testStarted", "a()", "Test a() started.", "default"),
+    event(
+      "testEnded", "a()", #"Test a() was cancelled after 0.001 seconds: \"no \"server\"\nhere\""#,
+      "skip"),
+    event("testSkipped", "a()", "Test a() skipped.", "skip", in: "OtherTests"), ended,
+  ]
+  #expect(
+    try judged(events).tests == [
+      SkippedTest(name: "KiteTests.b()", reason: "why"),
+      SkippedTest(name: "KiteTests.a()", reason: "no \"server\" here"),
+      SkippedTest(name: "OtherTests.a()", reason: nil),
+    ])
 }
