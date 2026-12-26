@@ -40,7 +40,12 @@ package let countsOfSteps = CountsOfSteps(
         "an xcodebuild of its words that is given SWIFT_WARNINGS_AS_WARNINGS_GROUPS, by which a group of warnings is kept "
           + "from being errors, is refused as it starts",
         sha256: "cbe0b12c")
-    case .swiftTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .swiftTest:
+      StepCount(
+        2,
+        "its run writes Swift Testing's event stream too, by --event-stream-output-path and --event-stream-version 6.3, into the run's "
+          + "temporary folder, so one whose \"under\" lets it write nothing there fails, and one of a Swift before 6.3",
+        sha256: "402bd92d")
     case .xcodebuildTest:
       StepCount(
         4,
@@ -56,13 +61,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "6ae329f282f3e08404c146acdee0b61fb191a28b2b7521bd41dbd3c364be2190"
+package let hashOfWhatRunsAStep = "b9fb3399fd2e3c4ca0d0a27e9490cd0ac3fbed8ecce727ba89bdeab242fe071f"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "6ae329f2: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
+  "b9fb3399: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
   + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
   + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
   + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
@@ -84,4 +89,9 @@ package let whyNoOtherCountIsRaised =
   + "rules on schemes too, and answers as before; "
   + "two comments on the keys in a text no longer name an alert and Telegram, and no code changed; "
   + "the path of a package's folder and a target's in it is put together by pathAsGitListsIt, which the rules on test support "
-  + "call too, and a step's sources are the same files as before"
+  + "call too, and a step's sources are the same files as before; "
+  + "a \"swift-test\"'s refusal tells the words of an issue that swift test did not print, by the event stream its count is "
+  + "raised for, or the test that has none: a run is refused by it that is refused already; "
+  + "what an \"xcodebuild-test\"'s refusal tells so is found by the same function, with the same answers; "
+  + "the container of a whole run has a core limit of 0, soft and hard: nothing here reads a core, the machine's own shells have that "
+  + "limit, and a program that crashes ends by the same signal, so no step of these kinds that passed fails by it"

@@ -101,9 +101,11 @@ package func swiftTestsPassed(_ output: String, counts: [Int]) -> Bool {
 }
 
 /// `listed` are the tests the run was to run, as `swift test list` lists them, of which those that never started are
-/// named beside those that started and did not end.
+/// named beside those that started and did not end. `notPrinted` says what failed tests of which the output has no word, and
+/// is asked of a run that is refused alone.
 package func refuseSwiftTestsOtherThan(
-  _ counts: [String: Int], end: End, output: String, listed: [ListedSwiftTest]
+  _ counts: [String: Int], end: End, output: String, listed: [ListedSwiftTest],
+  notPrinted: () -> String = { "" }
 ) throws {
   RunTimer.current?.tests(in: output)
   if end == .exited(0), swiftTestsPassed(output, counts: Array(counts.values)) { return }
@@ -136,8 +138,9 @@ package func refuseSwiftTestsOtherThan(
   let named =
     end == .exited(0)
     ? "" : saidOfTestsNotEnded(output) + saidOfTestsNotStarted(output, listed: listed, end: end)
+  let lines = [why(output), notPrinted()].filter { !$0.isEmpty }.joined(separator: "\n")
   throw Refused(
-    failure(output, why: why(output), said: said + named), end: end == .exited(0) ? nil : end)
+    failure(output, why: lines, said: said + named), end: end == .exited(0) ? nil : end)
 }
 
 /// Empty where each that started ended.

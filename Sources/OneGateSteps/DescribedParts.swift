@@ -417,6 +417,12 @@ private final class DescribedRun {
   }
 
   private func test(_ tests: DescribedSwiftTest, _ running: EntryRun) throws {
+    try inFolder { try test(tests, running, eventsIn: "\($0)/events.jsonl") }
+  }
+
+  private func test(_ tests: DescribedSwiftTest, _ running: EntryRun, eventsIn events: String)
+    throws
+  {
     let entry = running.entry
     let root = running.root
     let cores = ProcessInfo.processInfo.activeProcessorCount
@@ -430,7 +436,8 @@ private final class DescribedRun {
           + "list prints")
     }
     let (end, log) = try running.attempt(
-      try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen),
+      try tests.words(cores: cores, picked: chosen.count == whole.count ? nil : chosen)
+        + wordsOfTheEventStream(to: events),
       in: inPackage(root, tests.package), fix: "mend the test that hangs",
       asItHangs: { program, output in
         try endOfHungSwiftTests(program, printingTo: output, root: root)
@@ -443,7 +450,12 @@ private final class DescribedRun {
     }
     let counts = Dictionary(grouping: chosen, by: \.target).mapValues(\.count)
     try running.withFix {
-      try refuseSwiftTestsOtherThan(counts, end: end, output: output, listed: chosen)
+      try refuseSwiftTestsOtherThan(
+        counts, end: end, output: output, listed: chosen,
+        notPrinted: {
+          saidOfFailuresNotPrinted(
+            in: output, events: events, step: "\(part.name)/\(entry.name)")
+        })
     }
     let atOnce = tests.testsPerCore.map { ", at most \($0 * cores) at once" } ?? ""
     let skipped = swiftTestsSkipped(output)
