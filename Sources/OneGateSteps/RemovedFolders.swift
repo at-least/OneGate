@@ -323,7 +323,7 @@ private struct SumOfNames: Equatable {
   }
 }
 
-private struct Removal {
+struct Removal {
   /// How many folders deep it goes, as it holds each open and each takes of the stack: one that stands deeper is left, and
   /// told of as one not looked into.
   static let deepest = 1000

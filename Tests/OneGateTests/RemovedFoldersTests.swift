@@ -228,15 +228,18 @@ private func fill(_ folder: String, with count: Int) throws {
     try write(["locked/a": "a", "goes": ""], in: removed)
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o500], ofItemAtPath: "\(removed)/locked")
+    var notMade: [String] = []
     let refused = #expect(throws: Refused.self) {
       try removeFolder(
         removed,
         beforeTheFirst: {
           for at in 0..<50 {
-            _ = FileManager.default.createFile(atPath: "\(removed)/late.\(at)", contents: nil)
+            let late = unsafe open("\(removed)/late.\(at)", O_WRONLY | O_CREAT | O_CLOEXEC, 0o600)
+            if late < 0 { notMade.append("late.\(at): \(systemsWords())") } else { close(late) }
           }
         })
     }
+    #expect(notMade == [])
     #expect(try FileManager.default.contentsOfDirectory(atPath: removed) == ["locked"])
     let said = "\(String(describing: refused))"
     #expect(said.components(separatedBy: "/locked/a: ").count == 2, "\(said)")
@@ -253,23 +256,34 @@ private func fill(_ folder: String, with count: Int) throws {
     /// By one folder at a time, as no path may be so long.
     func deepen(by levels: Int) throws {
       var at = unsafe open(removed, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+      guard at >= 0 else { throw Refused("\(removed) cannot be opened: \(systemsWords())") }
       defer { close(at) }
-      for _ in 0..<levels {
-        try #require(unsafe mkdirat(at, "d", 0o700) == 0)
+      for level in 1...levels {
+        guard unsafe mkdirat(at, "d", 0o700) == 0 else {
+          throw Refused("the folder \(level) deep cannot be made: \(systemsWords())")
+        }
         let next = unsafe openat(at, "d", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard next >= 0 else {
+          throw Refused("the folder \(level) deep cannot be opened: \(systemsWords())")
+        }
         close(at)
         at = next
       }
     }
-    try deepen(by: 5000)
+    // no more, as overlayfs, on which /tmp of a container is, makes none deeper than some 4000 (ENAMETOOLONG)
+    try deepen(by: 2 * Removal.deepest)
     let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
     let said = "\(String(describing: refused))"
-    #expect(said.contains("/d: it stands 1000 folders deep, and none deeper is looked into; "))
-    #expect(said.contains("could be looked at, so something may be mounted in it"))
+    #expect(
+      said.contains(
+        "/d: it stands \(Removal.deepest) folders deep, and none deeper is looked into; "),
+      "\(said.suffix(600))")
+    #expect(
+      said.contains("could be looked at, so something may be mounted in it"), "\(said.suffix(600))")
     #expect(try FileManager.default.contentsOfDirectory(atPath: removed) == ["d"])
     try run(["rm", "-rf", removed], output: .ofThisProcess, errors: .ofThisProcess)
     try write(["beside": ""], in: removed)
-    try deepen(by: 900)
+    try deepen(by: Removal.deepest - 1)
     try removeFolder(removed)
     #expect(!isThere(removed))
   }
