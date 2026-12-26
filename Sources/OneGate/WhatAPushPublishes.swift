@@ -151,8 +151,9 @@ struct LookAtWhatIsPublished {
         let ofEach = eachCommitWords + ["--format=\(beginningOfACommit)%H %h"] + patchWords
         let patches = ofEach + mergeWords
         let held = try attributesHeld(by: trees, in: repository)
+        try requireEach(of: held)
         try bringWhatAPartialCloneLacks(
-          attributes: held, printedBy: ofEach + mergeWordsForEachParent, reading: all)
+          printedBy: ofEach + mergeWordsForEachParent, reading: all)
         // a path never begins with a slash
         let paths = eachCommitWords + ["--format=/%H %h"] + addedPathsWords + mergeWords
         try reading(paths, of: all) { try read(paths: &$0, of: commits) }
@@ -181,7 +182,8 @@ struct LookAtWhatIsPublished {
       let environment = ProgramEnvironment.ofThisProcess(adding: environment)
       let held = try attributesHeld(by: [now], in: borrowed)
       let patch = ["diff"] + patchWords + [before, now]
-      try bringWhatAPartialCloneLacks(attributes: held, printedBy: patch, knowing: objects)
+      try requireEach(of: held, knowing: objects)
+      try bringWhatAPartialCloneLacks(printedBy: patch, knowing: objects)
       try reading(
         whatIsPrintedBy: git(["diff"] + addedPathsWords + [before, now]), in: borrowed,
         environment: environment
@@ -273,27 +275,50 @@ struct LookAtWhatIsPublished {
     }
   }
 
-  /// Has the repository's own git print the patches that `words` ask for, of which nothing is read, where it is a partial
-  /// clone: it asks origin for each file that they show and the clone lacks, as no git does in the repository that borrows
-  /// its objects; and before them for each of the .gitattributes, as git takes one that is not there for none. `objects` is
-  /// a folder of more objects that the patches are of.
-  private func bringWhatAPartialCloneLacks(
-    attributes: [String: AttributesHeld], printedBy words: [String],
-    reading input: String = "/dev/null", knowing objects: String? = nil
+  /// Refuses the first of the .gitattributes that the repository's own git does not have, as git takes one that is not
+  /// there for none, by which a file of text may be binary. The git of a partial clone asks origin for each here; of one that
+  /// it lacks and does not ask for, as of one that a whole clone lost, it says so and ends with 0. `objects` is a folder of
+  /// more objects that they are among.
+  private func requireEach(
+    of attributes: [String: AttributesHeld], knowing objects: String? = nil
   ) throws {
-    guard try isAPartialClone(repository) else { return }
+    let ids = Set(attributes.values.flatMap(\.files.values))
+    if ids.isEmpty { return }
     try inFolder { scratch in
-      let (ids, printed) = ("\(scratch)/ids", "\(scratch)/printed")
-      try Data(Set(attributes.values.flatMap(\.files.values)).map { "\($0)\n" }.joined().utf8)
-        .write(to: URL(fileURLWithPath: ids))
-      let environment = ProgramEnvironment.ofThisProcess(
-        adding: objects.map { ["GIT_OBJECT_DIRECTORY": $0] } ?? [:])
-      for (words, input) in [(["cat-file", "--batch-check"], ids), (words, input)] {
-        try write(
-          whatIsPrintedBy: git(words), to: printed, in: repository, environment: environment,
-          reading: input)
+      let given = "\(scratch)/ids"
+      try write(eachLineOf: ids, to: given) { $0 }
+      try reading(
+        whatIsPrintedBy: git(["cat-file", "--batch-check"]), in: repository,
+        environment: knowingToo(objects), reading: given
+      ) { answers in
+        for id in ids {
+          let answered = String(
+            decoding: try answers.part(endedBy: UInt8(ascii: "\n")) ?? [], as: UTF8.self)
+          let words = answered.split(separator: " ")
+          if words.count == 3, words[0] == id, words[1] == "blob", Int(words[2]) != nil { continue }
+          throw Refused(
+            "which files of a commit are text is not known, as git cannot read the .gitattributes \(id) that it holds: git "
+              + "cat-file answered \(answered.isEmpty ? "nothing" : answered)\n\(try mendOfWhatIsLacking(in: repository))"
+          )
+        }
       }
     }
+  }
+
+  /// Has the repository's own git print the patches that `words` ask for, of which nothing is read or kept, where it is a
+  /// partial clone: it asks origin for each file that they show and the clone lacks, as no git does in the repository that
+  /// borrows its objects. `objects` is a folder of more objects that the patches are of.
+  private func bringWhatAPartialCloneLacks(
+    printedBy words: [String], reading input: String = "/dev/null", knowing objects: String? = nil
+  ) throws {
+    guard try isAPartialClone(repository) else { return }
+    try write(
+      whatIsPrintedBy: git(words), to: "/dev/null", in: repository,
+      environment: knowingToo(objects), reading: input)
+  }
+
+  private func knowingToo(_ objects: String?) -> ProgramEnvironment {
+    .ofThisProcess(adding: objects.map { ["GIT_OBJECT_DIRECTORY": $0] } ?? [:])
   }
 
   // MARK: What each place holds

@@ -969,6 +969,51 @@ private func lacking(in clone: String) throws -> [String] {
   }
 }
 
+/// The .gitattributes of a commit, or of a folder that a sparse checkout leaves out, that a clone lacks and gets from nobody
+/// is refused by its id, as the file that holds the key would be binary: of a partial clone whose origin git is told not to
+/// ask, and of a whole one that lost it. git says that it is missing and ends with 0.
+@Test(arguments: [KindOfAClone.partial, .borrowing])
+func theAttributesThatACloneLacksAndDoesNotGetAreRefused(kind: KindOfAClone) throws {
+  try inRepository(["sub/.gitattributes": "*.dat diff\n", "README.md": "a\n"]) { origin in
+    let attributes = try gitAnswer(["rev-parse", "HEAD:sub/.gitattributes"], in: origin)
+    let key = "\u{0}\n\(anthropic.whole)\n"
+    try write(["sub/a.dat": key], in: origin)
+    try commit("A key", in: origin)
+    let clone = "\(origin)/../clone"
+    if kind == .partial {
+      try git(["config", "uploadpack.allowFilter", "true"], in: origin)
+      try git(
+        [
+          "clone", "--quiet", "--filter=blob:none", "--no-checkout", "file://\(origin)", clone,
+        ], in: origin)
+      try git(["config", "remote.origin.promisor", "false"], in: clone)
+      try git(["config", "--unset", "remote.origin.partialclonefilter"], in: clone)
+    } else {
+      try git(["clone", "--quiet", "--shared", "--no-checkout", origin, clone], in: origin)
+      try FileManager.default.removeItem(
+        atPath: "\(origin)/.git/objects/\(attributes.prefix(2))/\(attributes.dropFirst(2))")
+    }
+    try #require(try lacking(in: clone).contains(attributes))
+    let ofTheKey = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try git(["read-tree", "HEAD"], in: clone)
+    try git(["update-index", "--skip-worktree", "sub/.gitattributes", "sub/a.dat"], in: clone)
+    try write(["README.md": "a\n", "sub/b.dat": key], in: clone)
+    func look(
+      says words: String, _ read: (inout LookAtWhatIsPublished) throws -> Void
+    ) throws {
+      var look = LookAtWhatIsPublished(repository: clone, names: [], tellsLinesOfAMessage: true)
+      let refused = #expect(throws: Refused.self) { try read(&look) }
+      let said = "\(refused.map { "\($0)" } ?? "none, and found \(look.found)")"
+      #expect(said.contains(words), "\(said)")
+    }
+    try look(says: "git cat-file answered \(attributes) missing\n") {
+      try $0.read(commits: [ofTheKey])
+    }
+    // here by the git that writes the tree already
+    try look(says: attributes) { try $0.readWhatIsNotCommitted(since: "HEAD") }
+  }
+}
+
 /// What the parents of a merge hold is asked for too, though the clone's own attributes call it binary, by which its git
 /// reads none of it for a merge's patch.
 @Test func theFilesOfAMergesParentsThatAPartialCloneLacksAreAskedFor() throws {
