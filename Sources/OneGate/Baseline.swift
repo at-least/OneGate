@@ -137,3 +137,95 @@ struct LeftOutOfABaseline {
 
 /// How many bytes of a file git looks at for a NUL, by which it takes the file for no text.
 private let bytesThatTellText = 8000
+
+/// `one-gate review baseline --reviewer <name> [<commit>]`, in a checkout: the line that has the repository read whole once by
+/// that reviewer, as it stands at the commit given, or else at the tip of origin's default branch, noted on origin. No reviewer
+/// is started: the parts are given out as those of a path are.
+func noteABaseline(
+  at given: String?, by name: String, in folder: String, machine: ReviewMachineFile,
+  say: (Line) -> Void
+) throws {
+  let all = try machine.givenReviewers()
+  guard let reviewer = all.first(where: { $0.name == name }) else {
+    throw ReviewersAsked.unknown(name, among: all, of: machine)
+  }
+  let root = try Repository(holding: folder).root
+  if let why = try whyNothingIsReviewed(
+    of: root, findings: machine.findings, machineFile: machine.path)
+  {
+    throw Refused("no baseline is noted, as no part of it would be read: \(why)")
+  }
+  let repository = try reviewedName(of: root)
+  try fetchForReviews(root, say: say)
+  let (branch, tip) = try defaultBranch(of: root)
+  if let standing = try baselineThatStands(in: root) {
+    throw Refused(
+      "no baseline is noted, as \(repository) is read whole once: \(standing.said). one-gate review waiting gives out "
+        + "what is open")
+  }
+  var commit = tip
+  if let given {
+    let asked = "no baseline is noted: whether \(given) is a commit"
+    guard let named = try commitNamed(given, whichTells: asked, in: root),
+      try isReached(named, by: tip, called: branch, in: root)
+    else {
+      throw Refused(
+        "no baseline is noted, as \(given) is no commit that origin's default branch, \(branch), holds: name one that it "
+          + "holds, or none for its last, \(tip.prefix(12))")
+    }
+    commit = named
+  }
+  let short = commit.prefix(12)
+  let whole = try FilesToRead(of: PathNotReviewed.everything, at: commit, in: root)
+  let leftOut = try LeftOutOfABaseline(among: whole.files, at: commit, in: root)
+  let parts = partsOfAPath(whole.files)
+  let withFiles = parts.count { !$0.allSatisfy(leftOut.holds) }
+  let count = whole.files.count - leftOut.marked.count - leftOut.noText.count
+  let said =
+    "left out are \(whole.notReviewed) files that \"\(DescriptionKey.notReviewed.rawValue)\" of \(descriptionFile) names "
+    + "there, \(whole.mayHoldSecrets) that may hold secrets, \(whole.submodules) submodules, \(leftOut.marked.count) files "
+    + "that .gitattributes marks linguist-generated or linguist-vendored, \(leftOut.noText.count) that are no text, and "
+    + "\(descriptionFile) itself, which is part of no path"
+  guard withFiles > 0 else {
+    throw Refused(
+      "no baseline is noted, as \(repository) holds no file at \(short) that one reads: \(said)")
+  }
+  let line = BaselineLine.written(reviewer, at: commit)
+  let command = typedInAShell(
+    ["one-gate", "review", "baseline", byAReviewer, name] + (given.map { [$0] } ?? []))
+  let isNoted = try appendNote(
+    [line], on: commit, of: reviewer, in: root, again: "\(command) in \(root)", answer: nil,
+    unless: { BaselineLine($0) != nil }, say: say)
+  try fetchForReviews(root, say: say)
+  let standing = try baselineThatStands(in: root)
+  guard isNoted, standing?.line == BaselineLine(line) else {
+    throw Refused(
+      "\(isNoted ? "the line noted here, \(line), counts for nothing" : "no baseline is noted here"), as another was noted "
+        + "at the same time: "
+        + (standing?.said ?? "origin's default branch does not hold its commit any more"))
+  }
+  say(.passed("one-gate review: noted on origin's \(reviewNotesOnOrigin)\(name): \(line)"))
+  let more = parts.count - withFiles
+  say(
+    .passed(
+      "one-gate review: \(repository) is read whole once as it stands at \(commit), by \(name) alone: "
+        + "\(count) file\(count == 1 ? "" : "s") in \(withFiles) part\(withFiles == 1 ? "" : "s"), a turn of the reviewer "
+        + "for each"
+        + (more > 0
+          ? "; \(more) part\(more == 1 ? "" : "s") more hold\(more == 1 ? "s" : "") nothing but files that are left out, "
+            + "and \(more == 1 ? "is" : "are") given to nobody" : "")))
+  say(.passed("one-gate review: \(said)"))
+  say(
+    .passed(
+      "one-gate review: no reviewer was started: one-gate review waiting, as the machine's timer runs it, gives out a part "
+        + "at a time where no range of the repository is due, and one-gate review range \(byAReviewer) \(name) in this "
+        + "checkout, whose tip is reviewed, gives out the next now"))
+}
+
+/// The baseline that counts in `clone`, by the notes that were fetched last, and how far it is, nil where none stands.
+private func baselineThatStands(in clone: String) throws -> (line: BaselineLine, said: String)? {
+  let found = try pathsBeingRead(in: clone)
+  guard let line = found.baseline else { return nil }
+  let open = found.reads.first { $0.onlyBy != nil }?.open.count ?? 0
+  return (line, "\(line.words) stands, with \(open) of its parts open")
+}

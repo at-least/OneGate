@@ -297,3 +297,50 @@ func aClosingThatAnotherPushCameBeforeIsWrittenOverIt(whileOriginTakesIt: Bool) 
     }
   }
 #endif
+
+/// Another machine notes a baseline between the look and the push. The two are told apart by the notes: at one commit in one ref the
+/// first push has it, and else both lines stand and that of the earlier commit counts, or at one commit the first by its reviewer's
+/// name. The command says whose counts, and is refused where that is not its own.
+@Test(
+  arguments: [
+    (
+      "fake", true, true, 1,
+      "no baseline is noted here, as another was noted at the same time: the baseline of fake"
+    ),
+    (
+      "fake", false, true, 1,
+      "counts for nothing, as another was noted at the same time: the baseline of fake"
+    ),
+    (
+      "another", true, true, 1,
+      "counts for nothing, as another was noted at the same time: the baseline of another"
+    ),
+    ("other", true, true, 0, "is read whole once as it stands at "),
+    ("another", true, false, 0, "is read whole once as it stands at "),
+  ] as [(String, Bool, Bool, Int32, String)])
+func ofTwoBaselinesNotedAtTheSameTimeOneCounts(
+  by other: String, atTheTip: Bool, oursIsAtTheTip: Bool, status: Int32, said: String
+) throws {
+  try withAReviewedRepository { reviewed in
+    let first = try gitAnswer(["rev-parse", "HEAD"], in: reviewed.checkout)
+    let tip = try reviewed.pushed(["a.txt": "a\n"], "More")
+    let (theirs, ours) = (atTheTip ? tip : first, oursIsAtTheTip ? tip : first)
+    let line = "\(other) a-model baseline \(theirs)"
+    try reviewed.others(
+      before: .note,
+      [
+        """
+        git --git-dir "\(reviewed.folder)/kite.git" -c user.name=other -c user.email=other@example.com \
+          notes --ref refs/notes/commit-review/\(other) append --message "\(line)" \(theirs)
+        """
+      ])
+    let (end, text) = try reviewed.review("baseline", "--reviewer", "fake", ours)
+    #expect(end == .exited(status), "\(text)")
+    #expect(text.contains(said), "\(text)")
+    #expect(try reviewed.noted(on: theirs, by: other).contains(line), "\(text)")
+    #expect(try reviewed.noted(on: ours) == ["fake a-model baseline \(ours)"], "\(text)")
+    // once more where the other line came into the same ref, on another commit
+    #expect(
+      try reviewed.pushes(of: .note) == (other == "fake" && theirs != ours ? 2 : 1), "\(text)")
+  }
+}

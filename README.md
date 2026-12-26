@@ -350,6 +350,21 @@ below).
 - `one-gate review branch <branch> [--reviewer <name>] < <the task>`, in a checkout, has a branch reviewed once before it lands,
   by the same reviewers and in the same way, waits for the end by itself and names each finding ("A branch reviewed before it
   lands", below).
+- `one-gate review baseline --reviewer <name> [<commit>]`, in a checkout, has the repository read whole once by that reviewer, as
+  it stands at the commit, one that origin's default branch holds, or at that branch's last: the reviews above read what lands,
+  and what stood before the first range was read by nobody. It costs a turn of the reviewer for each 250 kB
+  (`partOfAPathBound` in Sources/OneGate/PathReads.swift). The command starts no reviewer: it notes the baseline on that
+  commit and says how many files and parts there are. The parts are those of the path `./`, read, noted and filed as those of a path whose entry of
+  `"not-reviewed"` went, but that they are that one reviewer's alone and due at once: `one-gate review waiting` gives them out
+  where no range is due, says how many are open and whose they are, and what ends the last says how many points there were.
+  - Left out, each kind by its number in what the command says, are the paths that `"not-reviewed"` names at the commit, those
+    that may hold secrets (`leftOutOfAReview` in Sources/OneGate/PlanReview.swift), submodules, files that are no text, those
+    that .gitattributes there marks `linguist-generated` or `linguist-vendored`, and `one-gate.json` itself.
+  - It changes nothing of the ranges: commits that wait for one stay due. A path that went from `"not-reviewed"` before it is read
+    there and by itself no more, but for its files that a baseline leaves out; one that goes later is read by itself, as ever.
+  - A repository has one, which any reviewer's line on a commit of the default branch is: a second is refused, with whose the
+    first is and how many of its parts are open. Of two noted at the same time every machine takes the same one
+    (`thatCounts` in Sources/OneGate/Baseline.swift), and the command whose own is not that one is refused.
 - `one-gate review one --reviewer <name> …` makes one review that its words name exactly, on any machine that is set up as
   for the others, for a program that sends each review that is due to one of several, and says by its exit status how it
   ended ("One review sent to a machine", below).

@@ -142,6 +142,10 @@ package func review(
       failed: try reviewRangeOfACheckout(
         in: folder, by: reviewers, shown: machine.shown, findings: machine.findingsOrigin(),
         home: home, say: say))
+  case "baseline" where [3, 4].contains(words.count) && words[1] == byAReviewer:
+    try noteABaseline(
+      at: words.count == 4 ? words[3] : nil, by: words[2], in: folder,
+      machine: ReviewMachineFile(home: home), say: say)
   case "waiting" where words.dropFirst().first == eachClone:
     try reviewWaiting(Array(words.dropFirst(2)), from: folder, home: home, say: say)
   default:
