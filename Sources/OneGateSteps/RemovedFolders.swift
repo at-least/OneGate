@@ -125,6 +125,20 @@ struct LeftByARemoval {
     }
   }
 
+  /// Of one that the system calls busy: it is named among the mounts, as the command that removes the rest at once would
+  /// remove what is mounted there, if it is one.
+  mutating func add(
+    perhapsAMount path: String, because error: any Error, whetherIsNotKnown unknown: any Error
+  ) {
+    count += 1
+    if mounts.count < Self.named {
+      let place = quotedForTheShell(path)
+      mounts.append(
+        "\(path): \(error), and whether it is a mount is not known, as \(unknown): where findmnt \(place) (on macOS "
+          + "mount) names it, umount \(place)")
+    }
+  }
+
   /// Its owner is named where that is another user and the system denied it, as a program that ran as root in a container
   /// leaves files; any other error is no fault of that user's.
   mutating func add(_ path: String, because error: any Error, of owner: uid_t) {
@@ -266,7 +280,14 @@ private struct Removal {
     let isBusy = errno == EBUSY
     let error = DeniedByTheSystem.orRefused()
     // a file may be a mount, as one that docker gives a container is, and a folder may have become one since
-    if isBusy, isAMount(name, in: parent) { return leave(mount: path) }
+    if isBusy {
+      do {
+        if try isAMount(name, in: parent) { return leave(mount: path) }
+      } catch let unknown {
+        left.add(perhapsAMount: path, because: error, whetherIsNotKnown: unknown)
+        return false
+      }
+    }
     return leave(path, because: error, of: its.st_uid)
   }
 
@@ -412,19 +433,23 @@ private struct Removal {
     return IdentityOfAFolder(its)
   }
 
-  /// Whether another file or folder is mounted under that name; false where that cannot be told, as what kept it from being
-  /// removed is told then.
-  private func isAMount(_ name: [CChar], in parent: Int32) -> Bool {
+  /// Whether another file or folder is mounted under that name; false where nothing has that name any more.
+  private func isAMount(_ name: [CChar], in parent: Int32) throws -> Bool {
     #if os(Linux)
       let place = unsafe openat(parent, name, openedForItsPlaceAlone | O_NOFOLLOW | O_CLOEXEC)
-      guard place >= 0 else { return false }
+      guard place >= 0 else {
+        if errno == ENOENT { return false }
+        throw Refused("it cannot be opened: \(systemsWords())")
+      }
       defer { close(place) }
-      guard let its = try? OneGateSteps.mount(of: place) else { return false }
-      return its != mount
+      return try OneGateSteps.mount(of: place) != mount
     #else
       var its = stat()
-      return unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0
-        && UInt64(bitPattern: Int64(its.st_dev)) != mount
+      guard unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0 else {
+        if errno == ENOENT { return false }
+        throw Refused("the device it is on cannot be told: \(systemsWords())")
+      }
+      return UInt64(bitPattern: Int64(its.st_dev)) != mount
     #endif
   }
 }
