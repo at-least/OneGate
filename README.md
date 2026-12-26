@@ -2031,7 +2031,8 @@ the one review:
 send-review kite one-gate review one --reviewer fake plan <commit>
 ```
 
-It is started in the clone. Where it has the review made is its own matter: it runs the words from `one-gate` on in a clone of
+It is started in the clone. Its standard input is empty but for the review of a branch, where it is a file that holds the
+task: the command passes it on, whichever review it is given, as the standard input of the words that it runs. Where it has the review made is its own matter: it runs the words from `one-gate` on in a clone of
 that repository on a machine of its choice, passes on what they print, and ends as they do, with the exit status of the table
 above. Of its own it has two more, which any such command is to use so, as by neither anything is known of the review:
 
@@ -2044,11 +2045,12 @@ What a run makes of each status is said by `EndOfAGivenReview` in Sources/OneGat
 does not fail, and the command is given nothing of that repository by that reviewer for `lookAgainAfter`
 (Sources/OneGate/ReviewWaiting.swift). By 3 another entry of the file may have the review at once; by 5 nobody has it for as
 long, as it may go on, and after that an entry whose command answers comes first. A command by hand is refused by 5, as nothing comes back to it,
-and after 3 it goes on to the next entry. Any other status
+and after 3 it goes on to the next entry, but for `one-gate review branch`: that asks the same entry again until it has
+begun one, as said above ("A branch reviewed before it lands"), where a daily look gives the review to the next. Any other status
 than those of the two tables, and a command that does not start, is a failure, after which the review is given to it again as
 after an error that came before a reviewer was started. A review that was ended by a signal where it is made is given again after as
-long. `one-gate review branch` takes these two, and a command that a signal ends, as it takes 5, since a reviewer may have
-been started: it looks at origin for the end, and ends with 5 where that has none. Where a status says that the review's end is on origin, and origin has none, that end is a false one, and the run fails:
+long. `one-gate review branch` takes a status of neither table, and an end by a signal, there or of the command itself, for a
+5, since a reviewer may have been started: it looks at origin for the end, and ends with 5 where that has none. Where a status says that the review's end is on origin, and origin has none, that end is a false one, and the run fails:
 the command may run a OneGate of another version, or a clone of another origin. That entry is given no range and no part of
 the repository, or not that plan, for as long as after a review whose end is lost (`RestsAfterAnError.ofALostEnd` in
 Sources/OneGate/ReviewsUnderWay.swift), and comes after the others there. The others may have the review at once, by hand too, as
