@@ -1982,7 +1982,9 @@ refused for want of one.
 - It is made here, or given to the entry's command as `one-gate review one --reviewer <name> branch <A>..<B>`, the task on the
   standard input of that. Where the command started nothing (3), as no place was free, it is asked again each minute
   (`untilABranchIsAskedAgain` in Sources/OneGate/ReviewWaiting.swift), for as long as that takes: what is waited for is said
-  once, and again when it changes. A signal ends the wait, and so does a branch that moved on. That wait stands in no file,
+  once, and again when it changes. A signal ends the wait, and so does a branch that moved on. A fetch of origin that the
+  network failed meanwhile ends it never, and one whose cause git's words do not tell only once such fetches have failed for
+  `fetchesOfNoKnownCause` (there too); any other error, as a sign-in that origin refuses, ends it at once. That wait stands in no file,
   the pauses of `one-gate review waiting` neither hold it nor are told of it, and it is counted in no `at-once`.
 - One review of one last commit by one reviewer is made at a time on a machine. The daily reviews of the repository go on
   beside it, in the same clone too.

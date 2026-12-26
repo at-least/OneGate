@@ -122,7 +122,8 @@ struct LinesOfTries {
 ///
 /// It waits by itself for what a wait mends: a command that started nothing (`EndOfATurn.nothingStarted`) is asked again after
 /// `TimesOfARun.untilABranchIsAskedAgain`, for as long as that is so. That wait is this call's own: it is written nowhere, and
-/// the pauses of the daily reviews are not looked at. Else it ends by the first end that a reviewer comes to, and goes on to
+/// the pauses of the daily reviews are not looked at. A fetch that fails while it waits is mended by a wait too, where the
+/// network failed it (`WaitThroughFetches`), and any other error ends it as on the first try. Else it ends by the first end that a reviewer comes to, and goes on to
 /// another entry after a spent quota alone. How it ended is said in the last line and is the exit status
 /// (`EndOfABranchsReview`).
 func reviewABranch(
@@ -267,7 +268,8 @@ private struct ReviewOfABranch {
   ) throws -> EndOfATurn? {
     var tries = LinesOfTries()
     var quota: String?
-    var isWaiting = false
+    /// Once a command started nothing: before that every error is whoever's who called.
+    var fetches: WaitThroughFetches?
     while true {
       var stage = StageOfATurn.beforeTheReviewer
       func comes(to next: StageOfATurn) {
@@ -293,13 +295,14 @@ private struct ReviewOfABranch {
           return had?.end
         }
         why = had?.failure ?? ""
-      } catch {
+        // origin answered
+        fetches = WaitThroughFetches(atMost: times.ofFetchesOfNoKnownCause)
+      } catch let failed as FetchOfOriginFailed where stage == .beforeTheReviewer {
         try refuseIfInterrupted()
-        // a network that is gone for a minute ends no wait of hours
-        guard isWaiting, stage == .beforeTheReviewer else { throw error }
-        why = "\(error)"
+        guard fetches != nil else { throw failed }
+        try fetches?.takes(failed, at: .now)
+        why = "\(failed)"
       }
-      isWaiting = true
       comes(to: .beforeTheReviewer)
       let waits =
         "one-gate review: nothing is started of the branch \(branch) yet, so this command waits and asks \(reviewer.name) "

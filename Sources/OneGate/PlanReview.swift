@@ -850,9 +850,13 @@ func fetchForReviews(_ clone: String, say: (Line) -> Void) throws {
 /// Origin's branches fetched into `clone`.
 private func fetchBranches(of clone: String, say: (Line) -> Void) throws {
   _ = try holdingTheRefsOfReviews(of: clone, say: say) {
-    try answer(
-      gitThatWritesRefs(["fetch", "--quiet", "--prune", "origin"]), in: clone,
-      stoppingAfter: networkBound)
+    do {
+      return try answer(
+        gitThatWritesRefs(["fetch", "--quiet", "--prune", "origin"]), in: clone,
+        stoppingAfter: networkBound)
+    } catch let refused as Refused where refused.end != nil {
+      throw FetchOfOriginFailed(refused)
+    }
   }
 }
 

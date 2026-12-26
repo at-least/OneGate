@@ -8,16 +8,18 @@ import Testing
 #if os(Linux)
   extension BranchToBeReviewed {
     /// `one-gate review branch kites` with `more` after it, `task` on its standard input. A command that started nothing is
-    /// asked again after `next` seconds, and a review ended after `bound`, where they are given.
+    /// asked again after `next` seconds, a review ended after `bound`, and fetches of no known cause given up after `fetches`,
+    /// where they are given. One that waits on for a minute is ended, with 124.
     fileprivate func review(
       _ more: String..., branch: String = "kites", task: String = "Add a kite.\n",
-      next: Int = 1, bound: Int = 0, by script: String = "exit 9"
+      next: Int = 1, bound: Int = 0, fetches: Int = 0,
+      by script: String = "exit 9"
     ) throws -> (end: End, text: String) {
       try reviewed.started(
         withTheTask: Data(task.utf8),
         [
-          try besideTheTests("interrupted-gate"), "review-of-a-branch", "\(next)", "\(bound)",
-          branch,
+          "timeout", "--foreground", "60", try besideTheTests("interrupted-gate"),
+          "review-of-a-branch", "\(next)", "\(bound)", "\(fetches)", branch,
         ]
           + more, by: script)
     }
@@ -534,6 +536,82 @@ import Testing
       #expect(end == .exited(0), "\(text)")
       #expect(text.contains("is reviewed, by the line on origin"), "\(text)")
       #expect(try branch.reviewed.lines(of: "given").count == 1, "\(text)")
+    }
+  }
+
+  /// The shell by which origin is reached by an ssh of the test's own from now on, that fails with `words` for the first `times`
+  /// fetches and pushes, and gives the repository after.
+  private func anOriginThatFails(_ branch: BranchToBeReviewed, saying words: String, times: Int)
+    -> String
+  {
+    """
+    if [ ! -f "$home/ssh" ]; then
+      cat >"$home/ssh" <<'END'
+    #!/bin/sh
+    echo tried >>"${0%/*}/tried"
+    if [ $(wc -l <"${0%/*}/tried") -le \(times) ]; then echo '\(words)' >&2; exit 255; fi
+    for its in "$@"; do :; done
+    eval "$its"
+    END
+      chmod +x "$home/ssh"
+      git config core.sshCommand "\"$home/ssh\""
+      git config ssh.variant simple
+      git remote set-url origin "ssh://origin\(branch.reviewed.folder)/kite.git"
+    fi
+    """
+  }
+
+  /// A network that is gone ends no wait of hours, however long it is gone: the bound of the fetches that nobody can tell the
+  /// cause of is not its.
+  @Test func aNetworkThatIsGoneForAWhileEndsNoWait() throws {
+    try withABranch { branch in
+      let words = "ssh: connect to host origin port 22: Network is unreachable"
+      try branch.reviewed.give(
+        to: """
+          \(anOriginThatFails(branch, saying: words, times: 3))
+          [ $(wc -l <"$home/given") -gt 1 ] || exit 3
+          \(branchsLine(branch))
+          """)
+      let (end, text) = try branch.review(fetches: 1)
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("asks fake again each 1 seconds: "), "\(text)")
+      #expect(text.split(separator: "\n").count { $0.contains(words) } == 1, "\(text)")
+      #expect(try branch.reviewed.lines(of: "given").count == 2, "\(text)")
+    }
+  }
+
+  /// What no wait mends ends a command that waits as it ends one on its first try: a sign-in that origin refuses, a clone that
+  /// git cannot read, and the program that reviews are given to, once it is gone.
+  @Test(arguments: [
+    (nil, "echo '[' >>.git/config", "has no origin"), (nil, "rm \"$0\"", "/give"),
+    ("git@origin: Permission denied (publickey).", ":", "Permission denied (publickey)"),
+  ])
+  func whatNoWaitMendsEndsTheWaitAtOnce(origin: String?, breaks: String, says: String) throws {
+    try withABranch { branch in
+      let its = origin.map { anOriginThatFails(branch, saying: $0, times: 1000) } ?? ""
+      try branch.reviewed.give(to: "\(its)\n\(breaks)\necho 'no place is free'; exit 3")
+      let (end, text) = try branch.review()
+      #expect(end == .exited(77), "\(text)")
+      let lines = text.split(separator: "\n")
+      #expect(lines.count { $0.contains("so this command waits") } == 1, "\(text)")
+      #expect(lines.contains { $0.contains(says) }, "\(text)")
+      #expect(try branch.reviewed.lines(of: "given").count == 1, "\(text)")
+    }
+  }
+
+  /// Of a fetch whose words tell no cause it is tried again for as long as is written down, and what was tried is said then.
+  @Test func fetchesOfNoKnownCauseAreTriedForSoLongAlone() throws {
+    try withABranch { branch in
+      let words = "the way to origin is a strange one today"
+      try branch.reviewed.give(
+        to: "\(anOriginThatFails(branch, saying: words, times: 1000))\nexit 3")
+      let (end, text) = try branch.review(fetches: 2)
+      #expect(end == .exited(77), "\(text)")
+      #expect(text.contains("for which it is tried 2 seconds at the most"), "\(text)")
+      let tried = try branch.reviewed.lines(of: "tried").count
+      #expect(tried > 1, "\(text)")
+      #expect(text.contains("fetched origin \(tried) times in "), "\(text)")
+      #expect(text.contains(words), "\(text)")
     }
   }
 
