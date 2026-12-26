@@ -70,13 +70,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "7795c310e904270b16bf97af747b14afca38ca3adc406e489972c764e8b9c761"
+package let hashOfWhatRunsAStep = "c27eff891aae390ec84aac7e2eeea28428e07caeaefe22fca1824f5a09f84750"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "7795c310: "
+  "c27eff89: "
   + "a line that waits for room at an output waits by select and not by poll, which on macOS tells nothing of the end of a pipe with a name: a run whose reader was gone waited there without end, and goes on as one with a pipe of no name does, so no step that passed is run or judged otherwise; "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
@@ -131,4 +131,5 @@ package let whyNoOtherCountIsRaised =
   + "a process that is asked for its stacks is taken for silent by a look alone that began once its time was over and saw nothing: only a run that is refused already is asked for them; "
   + "a file whose \"ships\" names an entry of the other system alone, that has a / behind the name of a file, or whose \"refuse-lines\" reads no file is refused as one-gate.json is read, the last in other words than before: no step has begun then, and none is run or judged otherwise; "
   + "a plugin that swift package dump-package writes in a form that is not known is refused, where it was taken for none: Swift 6.4.3 writes no such form, so no step that passed met one; "
-  + "whoever waits for a lock says where its lines are told, where they went to the output unless something else was said: the same lines are told of the same waits, and those of a run by hand where its others are"
+  + "whoever waits for a lock says where its lines are told, where they went to the output unless something else was said: the same lines are told of the same waits, and those of a run by hand where its others are; "
+  + "the counting of a package's tests that the tests of this repository alone called is taken out: no step was run or judged by it"
