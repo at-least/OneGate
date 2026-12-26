@@ -229,8 +229,8 @@ private struct EntryThatWent: Equatable {
   var entry: PathNotReviewed { PathNotReviewed(path: path, why: "") }
 }
 
-/// The entries that went, by every reviewer's notes, each once, and what was passed over, each said as a line: by the lines
-/// of the ranges that they went in, and by those of the ranges that had commits of a path passed over, where the path is
+/// The entries that went, by every reviewer's notes, each once, and in one line how many are passed over, as of a branch that
+/// never landed as it was reviewed: by the lines of the ranges that they went in, and by those of the ranges that had commits of a path passed over, where the path is
 /// named no more at a commit that counts as reviewed and no line says that it went. That is where two reviewers' ranges
 /// overlap: neither may both begin where the entry stands and end where it does not. Such a one is read as it stands at the first
 /// such commit.
@@ -239,17 +239,22 @@ private func entriesThatWent(
   where place: WhereEntriesStand
 ) throws -> (went: [EntryThatWent], said: [String]) {
   var went: [EntryThatWent] = []
-  var said: [String] = []
+  var apart: Set<String> = []
   for line in lines where line.kind == .went {
     guard let commit = place.commit(line.tip, reachedBy: branch.tip) else {
-      said.append(
-        "\(line.path) went from \"not-reviewed\" in \(line.tip.prefix(12)), which \(branch.name) does not reach, so it "
-          + "is not read whole there")
+      apart.insert("\(line.tip) \(line.path)")
       continue
     }
     let one = EntryThatWent(path: line.path, commit: commit)
     if !went.contains(one) { went.append(one) }
   }
+  let said =
+    apart.isEmpty
+    ? []
+    : [
+      "\(apart.count) \(apart.count == 1 ? "entry" : "entries") went from \"not-reviewed\" in commits that \(branch.name) does "
+        + "not reach, so \(apart.count == 1 ? "its path is" : "their paths are") not read whole there"
+    ]
   var told: Set<String> = []
   var atThoseThatCount: [String: [PathNotReviewed]]?
   // nearly all are told by an entry that stands still

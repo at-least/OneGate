@@ -177,6 +177,28 @@ private func setTheBranch(to commit: String, in clone: String) throws {
   }
 }
 
+/// A commit that the branch does not reach, as of a branch that never landed as it was, has the look at the history go no
+/// further back than the oldest that it reaches: with none of those nothing is looked at.
+@Test func aCommitThatTheBranchDoesNotReachIsLookedForNoFurther() throws {
+  try cloneWithCommits((1...30).map { "c\($0)" }) { clone, commits in
+    try git(["switch", "--quiet", "--create", "side", commits[26]], in: clone)
+    try write(["side.txt": "side\n"], in: clone)
+    try commit("side", in: clone)
+    let side = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    func ancestry(of names: [String]) throws -> Ancestry {
+      try Ancestry(of: names, reachedBy: commits[30], called: "main", in: clone)
+    }
+    let both = try ancestry(of: [commits[28], side])
+    #expect(both.looked == 3)
+    #expect(both.commitOnTheBranch(commits[28]) == commits[28])
+    #expect(both.commit(side) == side)
+    #expect(both.commitOnTheBranch(side) == nil)
+    let alone = try ancestry(of: [side])
+    #expect(alone.looked == 0)
+    #expect(alone.commit(side) == side)
+  }
+}
+
 /// An old range of a side branch that was merged after the first start says nothing of the commits before it, whatever reviewer
 /// starts after the merge: that one's start reaches the range's end, and the first does not.
 @Test func theStartOfALaterReviewerHidesNothingOfASideBranch() throws {
