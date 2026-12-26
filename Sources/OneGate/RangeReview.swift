@@ -345,13 +345,44 @@ func mendOfWhatIsLacking(in clone: String) throws -> String {
   try isAPartialClone(clone)
     ? "this is a partial clone, which asks origin for what it lacks as it is read, and origin did not give this: git "
       + "fetch origin there says whether it answers: mend that, then run the command again"
-    : "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
+    : mendOfWhatNoOriginPromised
 }
 
+/// What mends a clone, a partial one too, whose git says that an object is missing and ends with 0. Of an object that origin
+/// promised, git ends with 128 where origin does not give it. So this one is lost, or git takes no remote for one that
+/// promised it, and git fetch, which ends with 0 then, does not bring it: git fsck names it.
+let mendOfWhatNoOriginPromised =
+  "git fsck run there names what the clone lacks: mend that, or clone it again, then run the command again"
+
+/// What `work` answers, in which git reads objects of `clone`. Where git ends with a failure of its own, as where origin does
+/// not give what a partial clone lacks, it is refused as `what`, which is not known then, with git's words and the mend.
+func sayingWhatMends<Made>(
+  _ clone: String, whereItIsNotKnown what: String, _ work: () throws -> Made
+) throws -> Made {
+  do {
+    return try work()
+  } catch let refused as Refused {
+    try refuseIfInterrupted()
+    guard case .exited? = refused.end else { throw refused }
+    throw Refused(
+      "\(what) is not known, as \(refused)\n\(try mendOfWhatIsLacking(in: clone))", end: refused.end
+    )
+  }
+}
+
+/// Whether git asks a remote for what `clone` lacks, by the settings that git goes by: a promisor that is true, whatever
+/// else one says, a filter, or the extension. A promisor that is false makes no partial clone, nor does one that is no
+/// boolean, at which git itself stops and names it.
 func isAPartialClone(_ clone: String) throws -> Bool {
-  try answerWhereItPasses(
-    git(["config", "--get-regexp", #"^(remote\..*\.promisor|extensions\.partialclone)$"#]),
-    in: clone) != nil
+  let promisors = try answerWhereItPasses(
+    git(["config", "--type=bool", "--get-regexp", #"^remote\..*\.promisor$"#]), in: clone)
+  if promisors?.split(separator: "\n").contains(where: { $0.hasSuffix(" true") }) == true {
+    return true
+  }
+  return try answerWhereItPasses(
+    git([
+      "config", "--get-regexp", #"^(remote\..*\.partialclonefilter|extensions\.partialclone)$"#,
+    ]), in: clone) != nil
 }
 
 /// The commit `name` names, whole, nil where it names none that `clone` holds: the one way a commit is looked up, for a

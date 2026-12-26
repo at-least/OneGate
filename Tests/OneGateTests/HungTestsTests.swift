@@ -221,7 +221,13 @@ private struct PrintingStacks {
 #if os(Linux)
   /// Linux names nobody the program of a process whose file may be run and not read, as it names no other user's: that is
   /// told from a process that has ended.
-  @Test func aProcessWhoseProgramTheSystemDoesNotNameIsNotTakenForOneThatHasEnded() throws {
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root is told the program of each process, so none is without a name: run this test as another user"
+    )
+  )
+  func aProcessWhoseProgramTheSystemDoesNotNameIsNotTakenForOneThatHasEnded() throws {
     try inFolder { folder in
       let program = "\(folder)/cat"
       try FileManager.default.copyItem(atPath: "/bin/cat", toPath: program)

@@ -478,10 +478,50 @@ private let renamedFromApp = PrivateRepository(
         "owner/app, whose .github/workflows/gate.yml stands, is not among the private repositories")
         == true)
     #expect(said.last?.contains("is not known, as GitHub did not say: no gh") == true)
+    try check { throw POSIXError(.EIO) }
+    #expect(said.last?.contains("the system gave an error OneGate has no refusal for") == true)
   }
   try inRepository(["a": "1"]) { folder in
     try refuseAWorkflowOfAPrivateRepository(
       repository: folder, say: { _ in }, privateRepositories: { ["owner/app"] })
+  }
+}
+
+/// A folder that may not be read is not one with no workflow, whose private repository would pass and whose public one would
+/// be told to write a file that it has. A link that leads nowhere is no workflow, as GitHub reads none there.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func aWorkflowThatMayNotBeLookedForIsNotTakenForNone() throws {
+  try inRepository([".github/workflows/gate.yml": gateWorkflow()]) { folder in
+    try setOriginOnGitHub("git@github.com:owner/app.git", in: folder)
+    func ofAPrivateOne() throws {
+      try refuseAWorkflowOfAPrivateRepository(
+        repository: folder, say: { _ in }, privateRepositories: { ["owner/app"] })
+    }
+    func ofAPublicOne() throws {
+      try refuseAPublicRepositoryWithNoWorkflow(
+        repository: folder, systems: [.linux], say: { _ in },
+        privateRepositories: { ["owner/other"] })
+    }
+    let workflows = "\(folder)/.github/workflows"
+    func setRights(_ rights: Int) throws {
+      try FileManager.default.setAttributes([.posixPermissions: rights], ofItemAtPath: workflows)
+    }
+    try setRights(0)
+    defer { try? setRights(0o755) }
+    #expect(throws: NotRead.self) { try ofAPrivateOne() }
+    #expect(throws: NotRead.self) { try ofAPublicOne() }
+    try setRights(0o755)
+    #expect(throws: Refused.self) { try ofAPrivateOne() }
+    try ofAPublicOne()
+    try FileManager.default.removeItem(atPath: "\(workflows)/gate.yml")
+    try FileManager.default.createSymbolicLink(
+      atPath: "\(workflows)/gate.yml", withDestinationPath: "nowhere")
+    try ofAPrivateOne()
+    #expect(throws: Refused.self) { try ofAPublicOne() }
   }
 }
 
@@ -527,6 +567,9 @@ private let renamedFromApp = PrivateRepository(
     #expect(
       said.last?.contains("owner/app is private itself, as the former name of owner/heron") == true,
       "\(said)")
+    try check { throw POSIXError(.EIO) }
+    #expect(
+      said.last?.contains("the system gave an error OneGate has no refusal for") == true, "\(said)")
     try check { throw Refused("no gh") }
     #expect(
       said.last?.contains("is not known, as GitHub did not say: no gh") == true, "\(said)")

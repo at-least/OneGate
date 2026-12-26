@@ -655,6 +655,27 @@ func aCommitThatMayBeThereIsNotSaidToBeNone(state: String) throws {
   }
 }
 
+/// As git itself takes a remote for one to ask: by a promisor that is true in any of git's words, though another says false.
+@Test(
+  arguments: [
+    ([], false), (["remote.origin.promisor=false"], false), (["remote.origin.promisor=0"], false),
+    (["remote.origin.promisor=true"], true), (["remote.origin.promisor=yes"], true),
+    (["remote.origin.promisor=false", "remote.other.promisor=true"], true),
+    (["remote.origin.promisor=true", "remote.origin.promisor=false"], true),
+    (["remote.origin.partialclonefilter=blob:none"], true),
+    (["remote.origin.promisor=false", "remote.origin.partialclonefilter=blob:none"], true),
+    (["extensions.partialclone=origin"], true),
+  ] as [([String], Bool)])
+func aCloneIsPartialWhereGitAsksARemoteForWhatItLacks(settings: [String], isPartial: Bool) throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    for setting in settings {
+      let words = setting.split(separator: "=").map(String.init)
+      try git(["config", "--add", words[0], words[1]], in: folder)
+    }
+    #expect(try isAPartialClone(folder) == isPartial)
+  }
+}
+
 /// A key written in the machine's file in place of a variable's name is not repeated by the refusal, on either side.
 @Test(arguments: [["A_KEY": "sk-the-key"], ["sk-the-key": "A_KEY"], ["A_KEY=sk-the-key": "A_KEY"]])
 func aKeyWrittenAmongTheVariablesIsNotRepeated(environment: [String: String]) throws {

@@ -27,11 +27,11 @@
 
 package let countsOfSteps = CountsOfSteps(
   everyStep: StepCount(
-    3,
-    "its program is given none of git's variables by which git would answer of something else than the repository as it is "
-      + "(gitVariablesThatChangeItsAnswers), where whoever starts the run has one, as a shell that names another program "
-      + "for its differences",
-    sha256: "9bdeae41"),
+    4,
+    "its program is not given GIT_NO_LAZY_FETCH either (gitVariablesThatChangeItsAnswers), where whoever starts the run has "
+      + "it, as git --no-lazy-fetch push gives it its hook: a partial clone's git tells of what it lacks as missing by it, and ends "
+      + "with 0",
+    sha256: "d7522a1e"),
   ofItsKind: {
     switch $0 {
     case .run:
@@ -64,13 +64,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "9b7a64f1c9cf0a424f64d85f78e5518b63b54082888afbe7df0cece11872b0c0"
+package let hashOfWhatRunsAStep = "9da73f1b3e2e8cad72f96b097d3e6050de3ed460c1fcd749908228d3d9471029"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "9b7a64f1: "
+  "9da73f1b: "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
   + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
@@ -92,4 +92,9 @@ package let whyNoOtherCountIsRaised =
   + "goes in a shell's line, is seen as one-gate.json is read: a description is refused by it before any step "
   + "begins, and no step is run or judged otherwise; "
   + "the processes of tests that hang are asked for their stacks one after another, in the time that all had before, and those "
-  + "for which none was left are named: only a run that is refused already is asked for them"
+  + "for which none was left are named: only a run that is refused already is asked for them; "
+  + "GIT_NO_LAZY_FETCH is one more of git's variables that no program is given, for which the count of every step is raised, "
+  + "and a program that is given none of it runs as before; "
+  + "a row of more than five hyphens in a text that is searched for keys piece by piece is gone over to its last five, so that "
+  + "a key behind it is found, which only the look at what a push would publish does: of a text that is held whole, as what a "
+  + "step printed is, the same keys are found as before"

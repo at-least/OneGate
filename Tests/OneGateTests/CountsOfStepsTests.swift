@@ -179,7 +179,12 @@ private func run(
 }
 
 /// Told as a step that never ran, it would be skipped by the pass of an older commit though it failed since.
-@Test func aRecordOfAStepThatCannotBeReadIsNoRecordOfNone() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func aRecordOfAStepThatCannotBeReadIsNoRecordOfNone() throws {
   try inRepository(["a": "1"]) { (folder) throws in
     let steps = [("one", [KindOfAStep.run] as Set)]
     let older = LastPass(

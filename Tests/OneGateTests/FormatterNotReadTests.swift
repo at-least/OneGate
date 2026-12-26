@@ -74,7 +74,12 @@ func whatAFormatterFindsInAFileIsNotRefusedAsAFileNotRead(end: End, said: String
 
 /// ruff's findings in the files it read are told beside the file it could not open, in one run, and that file is not
 /// told as one to lay out, as it checks and as it is laid out, for which OneGate reads it.
-@Test func aPythonFileRuffCannotOpenIsToldAsThatBesideItsFindings() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func aPythonFileRuffCannotOpenIsToldAsThatBesideItsFindings() throws {
   try inRepository(["a.py": "import os\n", "b.py": "x: int = 1\n"]) { folder in
     let path = "\(folder)/b.py"
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
