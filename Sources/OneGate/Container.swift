@@ -312,10 +312,14 @@ private func removeContainer(_ name: String, say: (Line) -> Void) {
   let seen = attemptOfACleanup(
     ["docker", "container", "inspect", name], stoppingAfter: dockerAnswersWithin)
   if seen?.errors.contains("No such container") != true {
-    left(
-      "the container \(name), or docker does not answer: docker rm --force --volumes \(name)",
-      say: say)
+    left(whatIsLeft(ofAContainer: name), say: say)
   }
+}
+
+/// Of a container that docker did not say to be gone, for whichever cause.
+func whatIsLeft(ofAContainer name: String) -> String {
+  "the container \(name), or docker does not answer, or there was no time left to ask docker: docker rm --force --volumes "
+    + name
 }
 
 private func removeImage(_ image: String, say: (Line) -> Void) {

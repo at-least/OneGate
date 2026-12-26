@@ -298,7 +298,8 @@ extension Duration {
 package let timeAGateHasToEnd = ProcessRunner.Running.timeToEnd * 5
 
 /// Within which a gate has ended once a signal came to it: who starts one gives it as long before it is killed, as
-/// `--unattended` does and README.md tells whoever writes a service. What it waits for by then is bounded: its work's
+/// `--unattended` does. The end of one that overruns it takes that run `mostTimeToEnd(endingWithin: graceOfAGate)` at the most,
+/// which README.md tells whoever writes a service that stops an `--unattended`. What it waits for by then is bounded: its work's
 /// programs by the time that each has to end, and those of its cleanup by what these leave (`timeForACleanup`). What a gate had no
 /// time for, or was killed over, is left: the next run in a container deletes the container, the image and the folder of
 /// a run whose process is gone (`removeWhatEndedRunsLeft`), the next on a simulator deletes the simulators of one

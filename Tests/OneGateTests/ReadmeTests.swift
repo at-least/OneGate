@@ -54,6 +54,13 @@ func pointersAstray(in text: String, root: URL) -> [String] {
   #expect(pointersAstray(in: text, root: root) == [])
 }
 
+/// The run that a unit stops says how its gate ended once that is over, by the longest that may take.
+@Test func theTimeAUnitGivesAnUnattendedRunIsTheLongestThatTheEndOfItsGateTakes() throws {
+  let longest = try Running.mostTimeToEnd(endingWithin: graceOfAGate)
+  #expect(
+    try readme().contains("the unit waits longer than \(longest.inSeconds)\nbefore it kills it"))
+}
+
 /// A name moved or renamed leaves the README's pointer naming nothing, which is told with its line.
 @Test func aPointerToANameNoLongerThereIsTold() {
   let text =

@@ -20,6 +20,14 @@ import Testing
   #expect(try #require(try timeForACleanup(.seconds(120), since: theStep)) >= .seconds(30))
 }
 
+/// Docker is not asked where a signal left no time for it.
+@Test func aContainerThatIsLeftIsToldWithEachCauseForWhichItMayBe() {
+  #expect(
+    whatIsLeft(ofAContainer: "kite")
+      == "the container kite, or docker does not answer, or there was no time left to ask docker: docker rm --force "
+      + "--volumes kite")
+}
+
 @Test func aCleanupHasItsOwnBoundUntilASignalComes() throws {
   #expect(try timeForACleanup(.seconds(300), since: nil) == .seconds(300))
   #expect(try timeForACleanup(.seconds(5), since: .zero) == .seconds(5))

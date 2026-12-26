@@ -1448,7 +1448,8 @@ RUN apt-get update -q && apt-get install -qy --no-install-recommends curl python
   the status a shell gives that signal's end. A program that deletes what the gate made (`docker rm`, `simctl delete`) is
   asked nothing at the first signal, also where it runs already, and ends by itself or at a bound of its own, which a
   signal shortens so that the gate has ended within `graceOfAGate` in Sources/OneGateSteps/Programs.swift: what there is no
-  time to delete is told as left, and a later run deletes it. A gate that `--unattended` started is killed that long after
+  time to delete is told as left, and a later run deletes it, but for a ref that a note was built in, which no run looks
+  for: `git update-ref -d <the ref>` deletes it. A gate that `--unattended` started is killed that long after
   it was asked to end. A SIGINT or a SIGTERM after the first signal, whichever that was, kills every
   program and ends the gate at once, the cleanup undone; a SIGHUP or a SIGPIPE after it does nothing, as a terminal that
   is closed may send two SIGHUP.
@@ -1834,8 +1835,10 @@ writes why, by the words of `StopAfterTheParts` in Sources/OneGate/WhereAGateSto
 path; of one that ended at none of these, that and its exit status alone.
 
 A unit that stops such a run sends SIGTERM to it alone (systemd's `KillMode=mixed`): it asks its gate to end by a SIGTERM
-of its own, and a gate that got two would end at once, its cleanup undone, and the unit waits longer than `graceOfAGate`
-in Sources/OneGateSteps/Programs.swift before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`).
+of its own, and a gate that got two would end at once, its cleanup undone, and the unit waits longer than 260 s
+before it kills it (systemd's `TimeoutStopSec`, launchd's `ExitTimeOut`). A gate has ended within `graceOfAGate` in
+Sources/OneGateSteps/Programs.swift, but the end of one that overruns that, and is killed, takes the run as long as
+`mostTimeToEnd(endingWithin: graceOfAGate)`, which is those 260 s, and the run says how it ended after that.
 
 #### Where each try runs
 
