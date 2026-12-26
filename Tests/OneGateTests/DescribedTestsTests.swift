@@ -456,6 +456,9 @@ private func nodesRefusal(_ events: String, end: End = .exited(0)) throws -> Str
     try nodesRefusal(both + end, end: .exited(1))?.hasPrefix(
       "node's tests ended with exit status 1")
       == true)
+  let stopped = try #require(try nodesRefusal(both, end: .pastItsBound(of: 1)))
+  #expect(stopped.hasSuffix(", or give it longer (\"stops-after\")"), "\(stopped)")
+  #expect(!stopped.contains("mend each that failed"), "\(stopped)")
   #expect(try nodesRefusal(both)?.hasPrefix("node gave no summary of its run") == true)
   #expect(
     try nodesRefusal(both + "{\"passed\": 0}\n")?.hasPrefix(

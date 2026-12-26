@@ -47,6 +47,11 @@ private func runsUntil(_ files: String..., in folder: String) throws -> (
       "\(never.log)")
     #expect(
       never.log.contains(
+        ". End what it waited for (a test that hangs, a lock another process holds), or give it longer (\"stops-after\"), "
+          + "as each test target's tests were to run and pass, KiteTests 1"), "\(never.log)")
+    #expect(!never.log.contains("mend what failed"), "\(never.log)")
+    #expect(
+      never.log.contains(
         "no process of its tests was running as it hung, so no stack was read: "),
       "\(never.log)")
   }
@@ -122,6 +127,7 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     #expect(
       hung.log.contains("swift test ended with its stop past its bound of 1 s"),
       "\(hung.log)")
+    #expect(hung.log.contains(", or give it longer (\"stops-after\"), as each"), "\(hung.log)")
     #expect(
       FileManager.default.fileExists(atPath: "\(folder)/.build/between"), "\(hung.log)")
     let record = try String(

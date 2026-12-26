@@ -250,6 +250,18 @@ private func run(
   #expect(try #require(Int(line.2)) >= 1)
 }
 
+/// Its build is stopped at the bound, or its tests are: no test need have failed.
+@Test(arguments: [("build-does", 1), ("run-does", 20)])
+func aStepOfXcodesTestsStoppedAtItsBoundNamesTheKeyThatGivesItLonger(
+  hangs: String, seconds: Int
+) throws {
+  let ran = try run([hangs: "sleep 900"], saying: #", "stops-after": \#(seconds)"#)
+  #expect(ran.end == .exited(1), "\(ran.text)")
+  #expect(ran.text.contains("ended with its stop past its bound of \(seconds) s"), "\(ran.text)")
+  #expect(ran.text.contains(", or give it longer (\"stops-after\")"), "\(ran.text)")
+  #expect(!ran.text.contains("mend what the lines above say"), "\(ran.text)")
+}
+
 /// The run has the test picked alone, by its name in the list of the build, and passes though the other did not run.
 @Test func aFilterHasXcodebuildRunTheTestsItPicksAlone() throws {
   let saysItsWords = #"echo "its words: $*""#

@@ -466,7 +466,8 @@ struct NodeTestsRan {
   /// `given` are the files node was to run, by their whole paths.
   func refusal(end: End, given: [String]) -> String? {
     if end != .exited(0) {
-      return "node's tests ended with \(end.whatHappened): mend each that failed above"
+      return
+        "node's tests ended with \(end.whatHappenedInAStep(mend: "mend each that failed above"))"
     }
     guard let passed else {
       return

@@ -572,7 +572,7 @@ private final class DescribedRun {
           failure(
             buildOutput, why: why(buildOutput, marks: xcodeMarks),
             said:
-              "xcodebuild build-for-testing ended with \(built.whatHappened): mend what the lines above say"
+              "xcodebuild build-for-testing ended with \(built.whatHappenedInAStep(mend: "mend what the lines above say"))"
           ),
           end: built)
       }
@@ -714,10 +714,15 @@ private final class DescribedRun {
         let exitTests = failed?.exitTestsNotRun(isInASandbox: questions.isInASandbox)
         let toMend =
           failed?.failedForExitTestsNotRunAlone == true ? nil : "mend what the lines above say"
+        let failedBefore = toMend != nil && failed?.failed.isEmpty == false
+        let ifStopped = [failedBefore ? "mend what failed" : nil, exitTests].compactMap(\.self)
         throw refused(
           whyItFailed(),
-          "xcodebuild ended with \(end.whatHappened): "
-            + [toMend, exitTests].compactMap(\.self).joined(separator: "; ") + beside)
+          "xcodebuild ended with "
+            + end.whatHappenedInAStep(
+              mend: [toMend, exitTests].compactMap(\.self).joined(separator: "; "),
+              ifStopped: ifStopped)
+            + beside)
       }
       guard !output.contains(startedAgain) else {
         throw refused(
@@ -817,7 +822,9 @@ private final class DescribedRun {
       orSilentFor: running.entry.stopsWhenSilent, fix: "mend what its last lines say",
       asItHangs: asItHangs, clock: clock)
     guard end == .exited(0) else {
-      throw Refused("\(why(said, marks: xcodeMarks))\nxcodebuild ended with \(end.whatHappened)")
+      throw Refused(
+        "\(why(said, marks: xcodeMarks))\nxcodebuild ended with \(end.whatHappenedInAStep(mend: nil))"
+      )
     }
     return try xcodeTestsListed(Data(contentsOf: URL(fileURLWithPath: list)))
   }
@@ -872,10 +879,7 @@ private final class DescribedRun {
     case .exited(0): wrong = entry.mustFail ? "passed, where it has to fail" : nil
     case .exited: wrong = entry.mustFail ? nil : "ended with \(end.whatHappened)"
     case .signaled: wrong = "ended with \(end.whatHappened)"
-    case .stoppedByThisProcess:
-      wrong =
-        "ended with \(end.whatHappened). End what it waited for (a test that hangs, a lock another process holds), or give "
-        + "it longer (\"\(DescriptionKey.stopsAfter.rawValue)\")"
+    case .stoppedByThisProcess: wrong = "ended with \(end.whatHappenedInAStep(mend: nil))"
     }
     let missing = entry.prints.filter { !output.contains($0) }
     guard wrong != nil || !missing.isEmpty else { return }
@@ -883,6 +887,21 @@ private final class DescribedRun {
     throw Refused(
       failure(output, why: why(output), said: "\(named(words)) \(said): \(entry.fix)"),
       end: end == .exited(0) ? nil : end)
+  }
+}
+
+extension End {
+  /// How the program of a step ended, with what is to be done about it, for whoever wrote the step: `mend` where it ended by
+  /// itself. One that was stopped need have failed at nothing, so what it waited for and the key that gives it longer are
+  /// named in the place of that, and behind them `ifStopped`: what is known to be mended all the same, as a test that failed before.
+  func whatHappenedInAStep(mend: String?, ifStopped: [String] = []) -> String {
+    if case .stoppedByThisProcess = self {
+      return
+        "\(whatHappened). End what it waited for (a test that hangs, a lock another process holds), or give "
+        + "it longer (\"\(DescriptionKey.stopsAfter.rawValue)\")"
+        + ifStopped.map { "; \($0)" }.joined()
+    }
+    return "\(whatHappened)\(mend.map { ": \($0)" } ?? "")"
   }
 }
 
