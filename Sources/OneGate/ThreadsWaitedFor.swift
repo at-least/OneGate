@@ -55,7 +55,8 @@ struct ThreadsWaitedFor {
     return done.count == 1 && done.allSatisfy { isACall(of: "leave", on: group, $0) }
   }
 
-  /// Whether an `enter()` stands before the statement that makes the thread, in the same block and for no other thread.
+  /// Whether an `enter()` stands before the statement that makes the thread, in the same block and for no other thread
+  /// that leaves the group: one that does not needs none.
   private static func isEntered(
     _ group: String, before closure: ClosureExprSyntax, in function: Syntax
   ) -> Bool {
@@ -64,7 +65,7 @@ struct ThreadsWaitedFor {
     else { return false }
     func threadsMade(by statement: CodeBlockItemSyntax) -> Int {
       ThreadsStarted(in: Syntax(statement)).closures.count {
-        Self.statement(around: $0, below: function)?.id == statement.id
+        leaves($0, group) && Self.statement(around: $0, below: function)?.id == statement.id
       }
     }
     var entered = 0
