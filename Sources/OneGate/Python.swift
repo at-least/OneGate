@@ -217,7 +217,7 @@ private func refuseWhatBasedpyrightReports(_ python: [String], repository: Strin
       let to = URL(fileURLWithPath: "\(copy)/\(file)")
       try FileManager.default.createDirectory(
         at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try Data(contentsOf: URL(fileURLWithPath: "\(root)/\(file)")).write(to: to)
+      try bytes(ofFile: "\(root)/\(file)").write(to: to)
     }
     for (project, files) in byProject.sorted(by: { ($0.key ?? "") < ($1.key ?? "") }) {
       var environment: String?
@@ -553,7 +553,7 @@ private func refusalToSort(
   openAtOnce: rlim_t
 ) throws -> String? {
   // ruff prints a last line with no end as it exits, and exits with 0 where it could not: the layout ends that line too
-  var text = try Data(contentsOf: URL(fileURLWithPath: copy))
+  var text = try bytes(ofFile: copy)
   if let last = text.last, last != UInt8(ascii: "\n") {
     text.append(UInt8(ascii: "\n"))
     try text.write(to: URL(fileURLWithPath: copy))

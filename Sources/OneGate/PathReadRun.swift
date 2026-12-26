@@ -148,7 +148,7 @@ extension PartUnderReview {
           words: ["--"] + part.files)
       }
       let prompt = try partPrompt(
-        own: try String(contentsOfFile: agent.rangePrompt, encoding: .utf8), self, passedOver,
+        own: try textOfAll(ofFile: agent.rangePrompt), self, passedOver,
         bound: bound)
       let workdir = "/review/repository/\(repository)"
       let ran = try runReviewer(

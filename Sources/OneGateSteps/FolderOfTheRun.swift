@@ -244,7 +244,7 @@ struct FilesOfTheRuns {
     path = "\(temporary)/\(FolderOfTheRun.nameOfTheFiles)"
     try FileManager.default.createDirectory(atPath: temporary, withIntermediateDirectories: true)
     guard unsafe mkdir(path, 0o700) == 0 || errno == EEXIST else { throw Self.refused(path) }
-    descriptor = unsafe open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    descriptor = unsafe openUninterrupted(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard descriptor >= 0 else { throw Self.refused(path) }
     do { try refuseWhereItIsNotThisUsersAlone() } catch {
       close(descriptor)
@@ -285,7 +285,7 @@ struct FilesOfTheRuns {
     while true {
       try refuseIfInterrupted()
       let name = FolderOfTheRun.newName()
-      let lock = unsafe openat(
+      let lock = unsafe openatUninterrupted(
         descriptor, name, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
       guard lock >= 0 else {
         if errno == EEXIST { continue }
@@ -325,7 +325,7 @@ struct FilesOfTheRuns {
       made.append(FolderOfARun(path: folder, identity: IdentityOfAFolder(its)))
     }
     let bytes = Array(made.map { "\($0.identity)\n" }.joined().utf8)
-    guard unsafe write(file, bytes, bytes.count) == bytes.count else {
+    guard unsafe writeUninterrupted(file, bytes, bytes.count) == bytes.count else {
       throw undone(Self.refused("\(path)/\(name)"))
     }
     return FoldersOfARun(temporary: made[0], cache: made.dropFirst().first)
@@ -393,11 +393,14 @@ struct FilesOfTheRuns {
 
   /// Has no later run tell again of what macOS guards in the folder of the run `name`. It is called by who holds the file.
   func noteAsTold(_ name: String) throws {
-    let file = unsafe openat(descriptor, name, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC)
+    let file = unsafe openatUninterrupted(
+      descriptor, name, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC)
     guard file >= 0 else { throw noteRefused(name) }
     defer { close(file) }
     let bytes = Array("\(Self.lineOfWhatWasTold)\n".utf8)
-    guard unsafe write(file, bytes, bytes.count) == bytes.count else { throw noteRefused(name) }
+    guard unsafe writeUninterrupted(file, bytes, bytes.count) == bytes.count else {
+      throw noteRefused(name)
+    }
   }
 
   private func noteRefused(_ name: String) -> Refused {
@@ -419,7 +422,7 @@ struct FilesOfTheRuns {
         let name = text(ofName: bytes)
         // another program's file there is no run's
         guard FolderOfTheRun.isAName(name) else { return true }
-        let file = unsafe openat(
+        let file = unsafe openatUninterrupted(
           descriptor, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard file >= 0 else { return true }
         defer { close(file) }
@@ -465,7 +468,7 @@ struct FilesOfTheRuns {
   /// Which folders the run made, none where it was killed as it wrote them, and whether what macOS guards there was told.
   private func whatIsSaid(in file: Int32) -> (identities: [IdentityOfAFolder], wasTold: Bool) {
     var bytes = [UInt8](repeating: 0, count: 256)
-    let length = unsafe read(file, &bytes, bytes.count)
+    let length = unsafe readUninterrupted(file, &bytes, bytes.count)
     let told = String(decoding: bytes.prefix(max(length, 0)), as: UTF8.self)
     guard told.last == "\n" else { return ([], false) }
     let lines = told.split(separator: "\n").map(String.init)

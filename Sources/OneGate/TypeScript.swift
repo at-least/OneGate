@@ -77,7 +77,7 @@ func refuseTypeScriptAndCSSOffTheStandard(repository: String, frozen: Set<String
           let importingModules = try scripts.filter { file in
             guard javaScript.contains(where: file.hasSuffix) else { return false }
             return importsAModule(
-              try String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8))
+              try textOfAll(ofFile: "\(repository)/\(file)"))
           }
           if !typed.isEmpty || !importingModules.isEmpty {
             try refuseWhatTscReports(

@@ -70,13 +70,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "b5be1d36e35b40bc5267737ae9b2dd67dbd8eef68719a2b4fe706e0158f0956c"
+package let hashOfWhatRunsAStep = "f41698ab8b9c358643e0e5517a7f1056aceab312b1da7793d12f576b26da7e4b"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "b5be1d36: "
+  "f41698ab: "
   + "a line that waits for room at an output waits by select and not by poll, which on macOS tells nothing of the end of a pipe with a name: a run whose reader was gone waited there without end, and goes on as one with a pipe of no name does, so no step that passed is run or judged otherwise; "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
@@ -126,4 +126,5 @@ package let whyNoOtherCountIsRaised =
   + "the names in a folder are asked of the system and not of Foundation, whose error on macOS is several lines: a folder that is not read is told in one line with its path and the words of the system, one whose names may be read and whose files may not be looked at has its names read on macOS as on Linux, where it was refused, and why a failure is kept nowhere is told so too: no step that passed met one; "
   + "a record of a \"swift-test\"'s event stream that is longer than is held is passed over where its kind is one of which nothing is read, as a case's with a long argument: such a stream is whole, so its run is judged by it as the count of \"swift-test\" is raised for, and no longer by what was printed, and a record that is read is judged as before; "
   + "the removal of a folder goes down by a list of the folders it is in and by no call of itself, so a deep one ends no thread of a small stack: the same is removed, left and told in the same order, and no step is judged by it; "
-  + "a line of macOS's log that comes twice, by the same writer of the same process and time, tells of one crash, where the whole log was refused as not read: the crashes of an \"xcodebuild-test\" are then judged by the log and no longer by their reports alone, as in each run whose log gives the line once"
+  + "a line of macOS's log that comes twice, by the same writer of the same process and time, tells of one crash, where the whole log was refused as not read: the crashes of an \"xcodebuild-test\" are then judged by the log and no longer by their reports alone, as in each run whose log gives the line once; "
+  + "a file that is opened, and a line of a run's own files that is read or written, is asked for again where a signal interrupts it, so what was told as not read then is read: a step that this refused may pass, and none fails by it; what waits for another program at a pipe with a name is given up once a signal asks the run to end, which ends it all the same"

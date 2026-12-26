@@ -433,7 +433,7 @@ package func whileWriting<Made>(
   first: (FolderHeld) throws -> Void, work: () throws -> Made
 ) throws -> Made {
   let what = "the folder one-gate format writes in"
-  let descriptor = unsafe open(repository, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+  let descriptor = unsafe openUninterrupted(repository, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
   guard descriptor >= 0 else {
     throw Refused(
       "cannot open \(what), \(repository): \(systemsWords()): look at ls -ld \(quotedForTheShell(repository)), as this user has "
@@ -459,7 +459,7 @@ private let whichAWaitIsSeen = "which a run that gives way sees that another wai
 
 /// `use` is what comes by it, as a refusal says it after "by". `fix` ends that, after what mends the file itself.
 private func opened(_ path: String, by use: String, fix: String = "") throws -> Int32 {
-  let descriptor = unsafe open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+  let descriptor = unsafe openUninterrupted(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
   guard descriptor >= 0 else {
     let why = systemsWords()
     throw Refused(
