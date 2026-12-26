@@ -474,6 +474,8 @@ private func schemeWritten(as text: String, in file: String) -> SchemeOfTests {
             line: line(of: mark.range), comment: above),
           attribute("default", in: attributes) == "YES"
         ))
+      // one that closes itself has no end after it, by which its comment is of it alone
+      if attributes.hasSuffix("/") { above = "" }
     } else if let name = mark.name {
       guard let (line, attributes, reason) = testable,
         attribute("skipped", in: attributes) != "YES"

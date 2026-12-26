@@ -411,6 +411,14 @@ private func written(_ said: String, comment: String = "", plan: String = "") ->
   let explained = byAPlan.replacing(
     "<TestPlanReference ", with: "<!-- KiteTests share a Keychain service --><TestPlanReference ")
   #expect(try places(explained, ["app/Kite.xctestplan": inARow]) == [])
+  // a comment is of the plan it stands above, and of none after one that closes itself
+  let ofTheOther = byAPlan.replacing(
+    "<TestPlans>",
+    with: "<TestPlans><!-- KiteTests share a Keychain service --><TestPlanReference reference = "
+      + "\"container:Other.xctestplan\" />")
+  #expect(try places(ofTheOther, ["app/Kite.xctestplan": inARow]).count == 1)
+  let ofItself = explained.replacing("></TestPlanReference>", with: " />")
+  #expect(try places(ofItself, ["app/Kite.xctestplan": inARow]) == [])
   let skipped = written("\n parallelizable = \"NO\"").replacing(
     "skipped = \"NO\"", with: "skipped = \"YES\"")
   #expect(try places(skipped) == [])
