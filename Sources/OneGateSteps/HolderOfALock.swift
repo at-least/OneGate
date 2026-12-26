@@ -110,13 +110,17 @@ func numbersOfProcesses() -> String {
 }
 
 /// The numbers of the process that started this one, of the one that started that, and so on, as far as this process sees
-/// them: to the first of its container or sandbox at the most.
-func processesAbove() -> [Int32] {
+/// them: to the first of its container or sandbox at the most, which is process 1 there and may be a gate. The system's
+/// answer for one that started outside of that is 0, which is no process. `starter` is the one that started this, and
+/// `starterOf` says who started another.
+func processesAbove(
+  from starter: Int32 = getppid(), startedBy starterOf: (Int32) -> Int32? = starter(of:)
+) -> [Int32] {
   var above: [Int32] = []
-  var next = getppid()
-  while next > 1, !above.contains(next) {
+  var next = starter
+  while next > 0, !above.contains(next) {
     above.append(next)
-    guard let starter = starter(of: next) else { break }
+    guard let starter = starterOf(next) else { break }
     next = starter
   }
   return above

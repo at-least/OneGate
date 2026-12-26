@@ -270,9 +270,21 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
     let next = Int32(
       try answer(["ps", "-o", "ppid=", "-p", "\(getppid())"]).trimmingCharacters(in: .whitespaces))
   #endif
-  // the first of all is started by none, or by none that is seen from a container
-  #expect(above.dropFirst().first ?? 1 == max(1, try #require(next)))
+  // the first of all is started by none, or by none that is seen from a container, which is 0
+  #expect(above.dropFirst().first ?? 0 == (try #require(next)))
   #expect(!above.contains(getpid()))
+}
+
+/// Process 1 of a container may be the gate whose step asks. One that was started from outside of it has no starter there.
+@Test(
+  arguments: [
+    (7, [7: 4, 4: 1, 1: 0], [7, 4, 1]), (1, [1: 0], [1]), (0, [:], []), (7, [7: 4], [7, 4]),
+    (7, [7: 4, 4: 7], [7, 4]),
+  ] as [(Int32, [Int32: Int32], [Int32])])
+func theProcessesAboveOneGoUpToTheFirstOfItsContainer(
+  starter: Int32, starters: [Int32: Int32], above: [Int32]
+) {
+  #expect(processesAbove(from: starter, startedBy: { starters[$0] }) == above)
 }
 
 /// A number of another container or sandbox names another process here, one above this run too.
