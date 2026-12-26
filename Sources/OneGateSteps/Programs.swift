@@ -613,18 +613,12 @@ private func sayingWhatIsReadAtMost<Made>(
 /// the folder is read. The run's own folder, in which it stands, is removed as the run ends: so it is marked as one that stays.
 private func keepingWhatIsNotReadBack<Made>(_ work: () throws -> Made) throws -> Made {
   do { return try work() } catch let refused as Refused {
-    let said = "\(refused)"
-    // a literal beginning, as the path may hold any character: a later version of the library gives the folder as a value
-    let beginning = FileManager.default.temporaryDirectory.appending(path: "process-runner-").path
-    let folders = said.ranges(of: beginning).map { beginning + said[$0.upperBound...].prefix(6) }
-    guard let folder = folders.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
-      throw refused
-    }
+    guard let folder = refused.folderOfWhatWasPrinted else { throw refused }
     // said here too, as a caller may drop the refusal
     tellOfWhatIsLeft(
       "the folder \(folder), which holds what a program printed and could not be read or removed",
       say: say)
-    throw refused.replacingDescription(with: said + keep(folder))
+    throw refused.replacingDescription(with: "\(refused)\(keep(folder))")
   }
 }
 
