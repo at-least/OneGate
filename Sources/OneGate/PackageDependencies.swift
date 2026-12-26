@@ -669,7 +669,7 @@ struct PackagesKept: Codable {
   }
 
   private static func deleteThoseOver(in folder: String) throws {
-    for name in try FileManager.default.contentsOfDirectory(atPath: folder) {
+    for name in try names(inFolder: folder) {
       do {
         let file = "\(folder)/\(name)"
         if try isOver(file) { try FileManager.default.removeItem(atPath: file) }
@@ -758,7 +758,7 @@ private func inACopy<Result>(
     for next in try realPath(folder).split(separator: "/").map(String.init) {
       // of a folder this user may pass through and not list, SwiftPM says which package it then does not find
       if FileManager.default.isReadableFile(atPath: "\(at)/") {
-        let beside = try FileManager.default.contentsOfDirectory(atPath: "\(at)/")
+        let beside = try names(inFolder: "\(at)/")
         try link(beside.filter { $0 != next }, in: at)
       }
       at += "/\(next)"
@@ -766,7 +766,7 @@ private func inACopy<Result>(
         atPath: "\(scratch)\(at)", withIntermediateDirectories: false)
     }
     let written = ["Package.swift", "Package.resolved"]
-    let held = try FileManager.default.contentsOfDirectory(atPath: at)
+    let held = try names(inFolder: at)
     try link(held.filter { !written.contains($0) && $0 != ".build" }, in: at)
     for name in held where written.contains(name) {
       try bytes(ofFile: "\(at)/\(name)").write(to: URL(fileURLWithPath: "\(scratch)\(at)/\(name)"))

@@ -70,13 +70,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "a898605e5b00d667feabaa046c51accceac6db604968d0d012fdb80d50e2295f"
+package let hashOfWhatRunsAStep = "522769d9905bb08c1593e41ddb88c1d7e137a055ec2c8acb169e6470416fc025"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "a898605e: "
+  "522769d9: "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
   + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
@@ -120,4 +120,6 @@ package let whyNoOtherCountIsRaised =
   + "what an \"xcodebuild-test\"'s refusal tells so is found by the same function, with the same answers; "
   + "the container of a whole run has a core limit of 0, soft and hard: nothing here reads a core, the machine's own shells have that "
   + "limit, and a program that crashes ends by the same signal, so no step of these kinds that passed fails by it; "
-  + "how deep the removal of a folder goes may be read by the test that holds it, and nothing else changed there"
+  + "how deep the removal of a folder goes may be read by the test that holds it, and nothing else changed there; "
+  + "a question to the machine after a step's work, and one for the version of a tool, is given ten minutes where it had one, and the refusal of one that is ended all the same says the load of the machine: what the answers are judged by is as before, so no sound step fails by a longer wait, and a run that the time of a busy machine refused may pass; "
+  + "the names in a folder are asked of the system and not of Foundation, whose error on macOS is several lines: a folder that is not read is told in one line with its path and the words of the system, one whose names may be read and whose files may not be looked at has its names read on macOS as on Linux, where it was refused, and why a failure is kept nowhere is told so too: no step that passed met one"

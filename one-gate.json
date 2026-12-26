@@ -97,6 +97,12 @@
           "fix": "write setOriginOnGitHub(\"<address>\", in: folder), of Tests/Fixtures/Repositories.swift, whose origin git cannot ask"
         },
         {
+          "check": "no-test-has-a-limit-of-time",
+          "why": "Swift Testing's .timeLimit counts the time that a test waits for its turn too, so a sound test fails on a small or busy machine, and it ends no call that blocks. A test that hangs is ended by the bound of its step, which names it.",
+          "refuse-lines": { "pattern": "\\.timeLimit\\(", "among": ["Tests", "MachineTests"] },
+          "fix": "delete the trait, and hold what the test means by what the call answers"
+        },
+        {
           "check": "machine-tests-are-apart",
           "why": "a run of the gate by itself runs none of MachineTests, and says so",
           "run": ["echo", "MachineTests did not run here: make test runs them, then this gate by the program it built"],

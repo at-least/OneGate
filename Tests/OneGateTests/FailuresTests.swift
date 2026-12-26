@@ -23,7 +23,9 @@ import Testing
 }
 
 @Test func aFailureThatCannotBeKeptIsSaidAndIsStillARefusal() {
-  #expect(kept("a", in: "/dev/null/no").hasPrefix("all it printed is kept nowhere: "))
+  #expect(
+    kept("a", in: "/dev/null/no")
+      == "all it printed is kept nowhere: /dev/null/no cannot be made: Not a directory")
   #expect(kept("", in: "/dev/null/no").isEmpty)
 }
 

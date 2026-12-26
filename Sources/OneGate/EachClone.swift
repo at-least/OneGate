@@ -34,7 +34,7 @@ func clones(
     throw Refused("\(command) \(eachClone) is given no folder of clones: \(usage)")
   }
   let together = path(first)
-  var clones = try FileManager.default.contentsOfDirectory(atPath: together).sorted()
+  var clones = try names(inFolder: together).sorted()
     .filter { !$0.hasPrefix(".") }.map { "\(together)/\($0)" }.filter(isClone)
   guard !clones.isEmpty else {
     throw Refused(

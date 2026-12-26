@@ -283,7 +283,7 @@ private func ends(inRecord record: String) throws -> [StepEnd] {
 private func lastEnds(in copy: Repository) throws -> [(step: String, end: StepEnd)] {
   let folder = try copy.recordFile(of: "steps")
   guard FileManager.default.fileExists(atPath: folder) else { return [] }
-  return try FileManager.default.subpathsOfDirectory(atPath: folder).sorted()
+  return try pathsBelow(folder: folder).sorted()
     .filter { !isFolder("\(folder)/\($0)") }
     .compactMap { step in
       try ends(inRecord: "\(folder)/\(step)").last.map { (step, $0) }

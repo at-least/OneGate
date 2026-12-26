@@ -217,7 +217,7 @@ package final class VersionsOfTools: ~Sendable {
         let (end, text) = try attemptWhereItIsFound(
           tool.words, in: tool.folder.map { "\(root)/\($0)" } ?? root,
           environment: .ofThisProcess(adding: tool.environment),
-          stoppingAfter: secondsForAVersion)
+          stoppingAfter: secondsForAQuestion)
       else { return .notFound }
       let printed = text.asOneLog
       if end == .exited(0), let version = ToolOfAStep.version(of: tool.name, in: printed) {
@@ -226,7 +226,8 @@ package final class VersionsOfTools: ~Sendable {
       return .unknown(
         why: inOneLine(
           (end == .exited(0)
-            ? "\(words) ended well and named no version" : "\(words) ended with \(end)")
+            ? "\(words) ended well and named no version"
+            : "\(words) ended with \(end)\(saidOfTheLoad(where: end))")
             + (printed.isEmpty ? ", and printed nothing" : ", and printed: \(printed)")))
     } catch {
       try refuseIfInterrupted()
@@ -239,9 +240,6 @@ package final class VersionsOfTools: ~Sendable {
 private func inOneLine(_ text: String) -> String {
   cutWithoutKeys(onOneLineWithoutKeys(text), to: .firstCharacters(500)).text
 }
-
-/// Far more than a tool takes to print its version, on a busy machine too.
-private let secondsForAVersion = 60
 
 /// What stands before the tools in the line of a whole run's pass, after its parts' names.
 private let toolsMark = "; run by "

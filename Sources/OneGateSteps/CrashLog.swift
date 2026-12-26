@@ -61,7 +61,9 @@ enum ReporterOfCrashes: Equatable {
     case .exited(1): self = .none
     default:
       let text = text.asOneLog
-      self = try noAnswer(as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")")
+      self = try noAnswer(
+        as: "it ended with \(ended)\(text.isEmpty ? "" : ": \(text)")\(saidOfTheLoad(where: ended))"
+      )
     }
   }
 }
@@ -158,12 +160,14 @@ extension CrashesInTheLog {
         "this process may not read \(questions.filesOfTheLog), which macOS lets its administrators alone read, and which a sandbox may hide: \(systemsWords())"
       )
     }
-    self = try reading(
-      whatIsPrintedBy: [
-        "log", "show", "--start", "@\(Int(start.timeIntervalSince1970))", "--style", "ndjson",
-        "--predicate", "process == \"\(reportWriter)\"",
-      ], in: "/", stoppingAfter: questions.secondsForAnAnswer
-    ) { try crashes(toldBy: &$0, of: questions.user) }
+    self = try askingTheMachine {
+      try reading(
+        whatIsPrintedBy: [
+          "log", "show", "--start", "@\(Int(start.timeIntervalSince1970))", "--style", "ndjson",
+          "--predicate", "process == \"\(reportWriter)\"",
+        ], in: "/", stoppingAfter: questions.secondsForAnAnswer
+      ) { try crashes(toldBy: &$0, of: questions.user) }
+    }
   }
 }
 
