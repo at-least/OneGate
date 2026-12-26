@@ -56,11 +56,11 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "4deec99e5aa82c62a785998c5f1b5f09fcfbf286d8f566b3f453beea0fa8c7cb"
+package let hashOfWhatRunsAStep = "fd688629f7fe1770e0fc2ab49a3d42ed4389182caa6fd986b803bcc388407d5b"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "4deec99e: when a process started is asked of macOS by sysctl, which tells it of another user's process too, in the words that "
-  + "proc_pidinfo gave: what a killed run left is known for that where it was told as not known, and no step is run by it"
+  "fd688629: a \"prints-its-fix\" of an entry whose kind does not take the key is refused by the look at the kind alone, which refused "
+  + "it before as well: one refusal says less, and no description is refused or read otherwise"

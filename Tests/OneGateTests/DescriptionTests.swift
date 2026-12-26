@@ -1048,3 +1048,21 @@ private func eachMistakeIsRefusedWithItsLineAndTheTextToWrite(_ given: Wrong) {
     ), "\(refused)")
   #expect(!refused.contains("prints its own"), "\(refused)")
 }
+
+/// To write it as true, which its value would be told, is what the look at the kind refuses.
+@Test(arguments: ["false", "true", "\"yes\""])
+func theKeyOfAProgramsFixIsToldToBeDeletedAloneWhereTheKindDoesNotTakeIt(value: String) throws {
+  let refused = try #require(
+    refusal(
+      file(
+        checks:
+          #"{"check": "lines", "refuse-lines": {"pattern": "a", "among": ["server"]}, "prints-its-fix": \#(value), "fix": "b"}"#
+      )))
+  #expect(refused.contains("which goes with \"run\" alone: delete it"), "\(refused)")
+  #expect(!refused.contains("write it as"), "\(refused)")
+  let ofARun = try #require(
+    refusal(
+      file(
+        steps: #"{"step": "unit", "run": ["a"], "always-runs": true, "prints-its-fix": false}"#)))
+  #expect(ofARun.contains("write it as \"prints-its-fix\": true"), "\(ofARun)")
+}
