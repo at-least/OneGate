@@ -172,7 +172,12 @@ func placeFurtherIn(than file: String) -> String { "\(file).inside" }
 private func stand(at address: UInt) {
   guard let new = unsafe UnsafePointer<Place>(bitPattern: address)?.pointee else { return }
   place.store(address, ordering: .sequentiallyConsistent)
-  tellThoseThatWait(work(at: new))
+  for why in tellThoseThatWait(work(at: new)) {
+    // the run goes on, as it holds the lock all the same
+    say(
+      .failed(
+        "gate: those that wait for a lock of this run are told an earlier place of it: \(why)"))
+  }
   if let file = environmentOfTheGate[placeVariable] {
     let link = placeFurtherIn(than: file)
     // before the words change, as it is of those that stand there

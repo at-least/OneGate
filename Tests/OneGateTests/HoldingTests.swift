@@ -259,6 +259,35 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   }
 }
 
+/// Its lines would tell an earlier place of the holder as the one it is in, with nobody told that they do.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may write a folder whatever its rights, so nothing is refused: run this test as another user"
+  )
+)
+func aHolderThatCannotSayWhatItDoesNowIsToldWhy() throws {
+  try inFolder { folder in
+    let path = "\(folder)/a.lock"
+    let work = HolderOfALock.Work(text: "in the step kite", since: Date(), inside: nil)
+    // of the locks that other tests of this process hold nothing is asked
+    func untold() -> [String] { tellThoseThatWait(work).filter { $0.contains(folder) } }
+    try whileHolding(path, what: "the kite", say: { _ in }) {
+      let files = try FilesOfALock(of: path)
+      func give(_ rights: Int) throws {
+        try FileManager.default.setAttributes([.posixPermissions: rights], ofItemAtPath: files.line)
+      }
+      #expect(untold() == [])
+      try give(0o500)
+      let why = untold()
+      try give(0o700)
+      #expect(why.count == 1, "\(why)")
+      #expect(why.first?.contains(": Permission denied: ") == true, "\(why)")
+      #expect(try files.theHolder()?.process == getpid(), "what was told before stays")
+    }
+  }
+}
+
 #if os(Linux)
   /// A holder outside every container would be told as one of none of this run's processes, whose number names nothing here.
   @Test func aHolderBesideWhichThisRunsOwnNumbersAreNotReadIsNotSaidToBeOfAnotherSet() throws {
