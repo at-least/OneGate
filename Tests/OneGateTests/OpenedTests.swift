@@ -156,6 +156,30 @@ private func what(_ line: String) throws -> Opened.What? {
 }
 
 /// A test of a step makes a package in a folder of its own, runs its tests and removes it, all before the log is read.
+@Test(arguments: ["", "app/"])
+func aTestTargetIsBuiltOfATargetThatIsThePackagesFolder(folder: String) throws {
+  try inRepository([
+    "\(folder)Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+    let package = Package(name: "app", targets: [
+      .target(name: "App", path: ".", exclude: ["Tests"], sources: ["a.swift"]),
+      .testTarget(name: "AppTests", dependencies: ["App"]),
+    ])
+    """,
+    "\(folder)a.swift": "", "\(folder)Tests/AppTests/t.swift": "", "beside/b.swift": "",
+  ]) { repository in
+    let root = try answer(["realpath", repository])
+    let package = folder.isEmpty ? root : "\(root)/app"
+    let files = try Repository(holding: repository).files()
+    let built = try BuiltOf(root: root, files: files).files(
+      ofTests: "AppTests", inPackage: package)
+    // the folder of each target is taken whole, as by "reads-its-sources", and here it is the package's
+    #expect(built == files.filter { $0.hasPrefix(folder) })
+    #expect(built.contains("\(folder)a.swift"))
+  }
+}
+
 @Test func aPackageMadeAndRemovedInTheRunIsDescribedByNobody() throws {
   try inRepository(["a": "1"]) { folder in
     let gone = "\(folder)/../gone"
