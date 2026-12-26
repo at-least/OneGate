@@ -197,6 +197,8 @@ import Testing
   /// run is refused with it.
   @Test func aMachinesFileThatIsRefusedDuringARunHasNothingMoreBegin() throws {
     try withTwoDue(for: ["other"]) { kite, reed, tips in
+      let hay = try kite.another("hay")
+      let last = try hay.pushed(["hay.txt": "hay\n"], "Add hay", daysAgo: 1)
       let (end, text) = try kite.started(
         // what it says is read by a reviewer too, which goes on once the file was refused
         [
@@ -216,10 +218,10 @@ import Testing
           echo 'Points raised: 0'
           """)
       #expect(end == .exited(1), "\(text)")
-      #expect(try kite.lines(of: "order").sorted() == ["fake kite", "other kite"], "\(text)")
+      #expect(try kite.lines(of: "order").sorted() == ["fake kite", "other reed"], "\(text)")
       #expect(try kite.noted(on: tips.kite).last?.hasSuffix(" 0") == true, "\(text)")
-      #expect(try kite.noted(on: tips.kite, by: "other").last?.hasSuffix(" 0") == true, "\(text)")
-      #expect(try reed.noted(on: tips.reed) == [], "\(text)")
+      #expect(try reed.noted(on: tips.reed, by: "other").last?.hasSuffix(" 0") == true, "\(text)")
+      #expect(try hay.noted(on: last) == [], "\(text)")
       #expect(
         text.split(separator: "\n").last?.contains("nothing more was begun, as ") == true, "\(text)"
       )
@@ -278,9 +280,9 @@ import Testing
     }
   }
 
-  /// How far each reviewer is behind is said as the run begins, after each end and as the last lines, which are all that a run
+  /// How far the reviews are behind is said as the run begins, after each end and as the last lines, which are all that a run
   /// with nothing left has to say of it.
-  @Test func aRunSaysHowFarEachReviewerIsBehind() throws {
+  @Test func aRunSaysHowFarTheReviewsAreBehind() throws {
     try withTwoDue { kite, _, _ in
       _ = try kite.pushed(["kite.txt": "a red kite\n"], "Paint the kite", daysAgo: 3)
       let (end, text) = try kite.waiting(by: "echo 'Points raised: 0'")
@@ -290,19 +292,22 @@ import Testing
       try #require(behind.count == 3, "\(text)")
       #expect(
         behind[0].hasPrefix(
-          "one-gate review: fake is behind by 3 commits of 2 repositories, the oldest from "),
+          "one-gate review: the work of this machine's reviewers is behind by 3 commits of 2 repositories, the oldest from "
+        ),
         "\(text)")
       #expect(
         behind[0].hasSuffix(
-          "; 1 of 1 places taken; a range is due and no place is free: \"at-once\" in the machine's file is what bounds it"
+          "; fake: 1 of 1 places taken; a range is due and no place is free: \"at-once\" in the machine's file is what bounds it"
         ),
         "\(text)")
       #expect(
         behind[1].hasPrefix(
-          "one-gate review: fake is behind by 1 commits of 1 repositories, the oldest from "),
+          "one-gate review: the work of this machine's reviewers is behind by 1 commits of 1 repositories, the oldest from "
+        ),
         "\(text)")
-      #expect(behind[1].hasSuffix("; 1 of 1 places taken"), "\(text)")
-      #expect(said.last == "one-gate review: fake is behind by nothing", "\(text)")
+      #expect(behind[1].hasSuffix("; fake: 1 of 1 places taken"), "\(text)")
+      let nobody = "one-gate review: the work of this machine's reviewers is behind by nothing"
+      #expect(said.last == nobody, "\(text)")
       let nothing = try kite.waiting()
       #expect(nothing.end == .exited(0), "\(nothing.text)")
       let lines = nothing.text.split(separator: "\n").map(String.init)
@@ -311,7 +316,7 @@ import Testing
         lines.suffix(2).first?.hasPrefix(
           "one-gate review: 3 clones looked at 1 time; fake: nothing begun (") == true,
         "\(nothing.text)")
-      #expect(lines.last == "one-gate review: fake is behind by nothing", "\(nothing.text)")
+      #expect(lines.last == nobody, "\(nothing.text)")
     }
   }
 #endif

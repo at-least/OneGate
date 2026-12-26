@@ -43,9 +43,9 @@ private let reviewer = Reviewer(
   }
 }
 
-/// A range begins after each B the reviewer finished: a whole range, a range each of whose parts it finished, and a
-/// start; not after a failed range, a range one of whose parts is missing or failed, or another reviewer's.
-@Test func aRangeBeginsAfterWhatTheReviewerFinished() {
+/// Nobody is to read a range again that any reviewer finished, whole or in each of its parts; a failed range is none, nor one
+/// of whose parts one is missing, failed or another reviewer's, nor is a start.
+@Test func whatAnyReviewerFinishedIsFinished() {
   let d = "1111111111111111111111111111111111111111"
   let e = "2222222222222222222222222222222222222222"
   let f = "3333333333333333333333333333333333333333"
@@ -54,12 +54,18 @@ private let reviewer = Reviewer(
     "fake m range-part-1-of-2 \(a)..\(c) 0", "fake m range-part-2-of-2 \(a)..\(c) 1",
     "fake m range-part-1-of-2 \(a)..\(d) 0", "fake m range-part-2-of-2 \(a)..\(d) failed: it broke",
     "fake m range-part-1-of-3 \(a)..\(e) 0", "fake m range-part-3-of-3 \(a)..\(e) 0",
+    "other m range-part-2-of-3 \(a)..\(e) 0",
     "fake m range \(a)..\(f) failed at 2026-12-22T07:00:00+0800: it broke",
-    "other m range \(a)..\(f) 4",
+    "other m range \(b)..\(f) 4", "other m range \(a)..\(b) 1",
     "fake m start \(a)",
     "fake m plan \(b)^..\(b) 3",
   ]
-  #expect(rangesBeganAfter(by: "fake", lines: lines) == [b, c, a])
+  #expect(
+    rangesFinished(lines: lines)
+      == [
+        NamedRange(excluded: [a], tip: b), NamedRange(excluded: [a], tip: c),
+        NamedRange(excluded: [b], tip: f),
+      ])
 }
 
 /// The end of a review at OneGate's own bound is told from every other failure by words that no reviewer's failure has: how a
@@ -95,29 +101,33 @@ private let reviewer = Reviewer(
   }
 }
 
-/// The line of a range of `fake` that OneGate ended at its bound at the given `time`.
-private func atTheBound(_ excluded: String, _ tip: String, at time: String) -> String {
-  "fake m range \(excluded)..\(tip) failed at \(time): OneGate ended the review at its bound of 90 minutes, before the range "
+/// The line of a range of `reviewer` that OneGate ended at its bound at the given `time`.
+func atTheBound(_ excluded: String, _ tip: String, by reviewer: String = "fake", at time: String)
+  -> String
+{
+  "\(reviewer) m range \(excluded)..\(tip) failed at \(time): OneGate ended the review at its bound of 90 minutes, before the range "
     + "was read whole"
 }
 
-private let days = (first: "2026-12-22T07:00:00+0800", second: "2026-12-23T08:00:00+0800")
+let days = (first: "2026-12-22T07:00:00+0800", second: "2026-12-23T08:00:00+0800")
 
-/// A range that came to its bound once covers nothing, and twice its commits are passed over: the same range alone, each end
-/// counted once, though two machines noted it.
+/// A range that came to its bound once covers nothing, and twice its commits are passed over, by whichever reviewers: the same
+/// range alone, each end counted once, though two machines noted it.
 @Test func aRangeThatCameToItsBoundTwiceIsPassedOver() {
   let first = atTheBound(a, b, at: days.first)
   for once in [
     [first], [first, first], [first, atTheBound(c, b, at: days.second)],
     [first, atTheBound(a, c, at: days.second)],
     [first, "fake m range \(a)..\(b) failed at \(days.second): it broke"],
-    [first, atTheBound(a, b, at: days.second).replacing("fake", with: "other")],
   ] {
-    #expect(rangesBeganAfter(by: "fake", lines: once) == [], "\(once)")
+    #expect(rangesFinished(lines: once) == [], "\(once)")
   }
-  let twice = [first, atTheBound(a, b, at: days.second)]
-  #expect(rangesBeganAfter(by: "fake", lines: twice) == [b])
-  #expect(rangesPassedOver(by: "fake", lines: twice) == [NamedRange(excluded: [a], tip: b)])
+  for (second, reviewers) in [("fake", ["fake"]), ("other", ["fake", "other"])] {
+    let twice = [first, atTheBound(a, b, by: second, at: days.second)]
+    let range = NamedRange(excluded: [a], tip: b)
+    #expect(rangesFinished(lines: twice) == [range])
+    #expect(rangesPassedOver(lines: twice) == [RangePassedOver(range: range, reviewers: reviewers)])
+  }
 }
 
 /// What R2 notes is read back as it was noted, a spent quota being noted nowhere, and no line of a range or a start is a plan's, so none releases a plan
@@ -159,7 +169,7 @@ private let days = (first: "2026-12-22T07:00:00+0800", second: "2026-12-23T08:00
     #expect(!isOfAPlan(line), "\(line)")
   }
   let range = "fake m range \(a)..\(b) 0"
-  #expect(rangesBeganAfter(by: "fake", lines: [range] + beside) == [b])
+  #expect(rangesFinished(lines: [range] + beside) == [NamedRange(excluded: [a], tip: b)])
 }
 
 /// A range is due a day after the older of its first commit's and its tip's committer times, and one whose tip has a
@@ -167,25 +177,29 @@ private let days = (first: "2026-12-22T07:00:00+0800", second: "2026-12-23T08:00
 @Test func aRangeIsDueADayAfterItsOlderCommitOrItsFailure() throws {
   let older = Date(timeIntervalSince1970: 1_000_000)
   let newer = older.addingTimeInterval(5_000)
-  #expect(
-    rangeDue(firstCommitted: newer, tipCommitted: older, failedOnTipAt: nil, isFull: false) == older
-      + rangeWait)
-  #expect(
-    rangeDue(firstCommitted: older, tipCommitted: newer, failedOnTipAt: nil, isFull: false) == older
-      + rangeWait)
+  func due(
+    _ first: Date, _ tip: Date, failed: Date? = nil, another: Date? = nil, isFull: Bool = false
+  ) -> Date {
+    rangeDue(
+      firstCommitted: first, tipCommitted: tip, failedOnTipAt: failed,
+      anotherFailedOnTipAt: another,
+      isFull: isFull)
+  }
+  #expect(due(newer, older) == older + rangeWait)
+  #expect(due(older, newer) == older + rangeWait)
   let failed = try #require(rangeLineTime("2026-12-22T07:00:00+0800"))
   #expect(failed == Date(timeIntervalSince1970: 1_797_894_000))
-  #expect(
-    rangeDue(firstCommitted: older, tipCommitted: older, failedOnTipAt: failed, isFull: false)
-      == failed + rangeWait)
-  #expect(
-    rangeDue(firstCommitted: older, tipCommitted: older, failedOnTipAt: failed, isFull: true)
-      == failed + rangeWait)
+  #expect(due(older, older, failed: failed) == failed + rangeWait)
+  #expect(due(older, older, failed: failed, isFull: true) == failed + rangeWait)
+  // for one that has not failed the failure of another says that the range had its turn, and has it wait for nothing
+  #expect(due(older, older, failed: failed, another: older) == failed + rangeWait)
+  #expect(due(older, older, another: failed) == older + rangeWait)
+  #expect(due(failed, failed, another: failed) == failed)
 }
 
 /// A clone whose origin's default branch has the commits `messages` on its first, each changing a file, with origin's
 /// HEAD set: the commits, the first first.
-private func cloneWithCommits(
+func cloneWithCommits(
   _ messages: [String], _ work: (_ clone: String, _ commits: [String]) throws -> Void
 ) throws {
   try inRepository(["README.md": "a\n"]) { folder in
@@ -204,21 +218,23 @@ private func cloneWithCommits(
   }
 }
 
-/// Notes `line` on `commit` in the reviewer's ref as `one-gate test` fetches it from origin.
-private func noted(_ line: String, on commit: String, in clone: String) throws {
+/// Notes `line` on `commit` in the ref of the reviewer that it names, as `one-gate test` fetches it from origin.
+func noted(_ line: String, on commit: String, in clone: String) throws {
+  let reviewer = line.prefix { $0 != " " }
   try git(
-    ["notes", "--ref", "\(reviewNotesFetched)fake", "append", "--message", line, commit], in: clone)
+    ["notes", "--ref", "\(reviewNotesFetched)\(reviewer)", "append", "--message", line, commit],
+    in: clone)
 }
 
-/// The range of `clone` that the reviewer fake has to review, or an error with what `rangeToReview` gave in its place and what
+/// The range of `clone` that is to be reviewed, as `reviewer` has it, or an error with what `rangeToReview` gave in its place and what
 /// it said beside that.
-private func theRange(foundIn clone: String, commitsAtMost bound: Int = rangeCommitsBound) throws
-  -> ReviewRange
-{
-  let (found, said) = try rangeToReview(in: clone, by: "fake", commitsAtMost: bound)
+func theRange(
+  foundIn clone: String, by reviewer: String = "fake", commitsAtMost bound: Int = rangeCommitsBound
+) throws -> ReviewRange {
+  let (found, said) = try rangeToReview(in: clone, by: reviewer, commitsAtMost: bound)
   guard case .range(let range) = found else {
     throw Refused(
-      "rangeToReview(in: \(clone), by: \"fake\", commitsAtMost: \(bound)) gave no range but \(found), and said \(said)"
+      "rangeToReview(in: \(clone), by: \(reviewer), commitsAtMost: \(bound)) gave no range but \(found), and said \(said)"
     )
   }
   return range
@@ -237,7 +253,7 @@ func aRefWithNoLineOfNotesHoldsNoLine(holdsABlankNote: Bool) throws {
         ["notes", "--ref", ref, "add", "--allow-empty", "--message", "", commits[0]], in: clone)
     }
     try #require(!gitAnswer(["for-each-ref", ref], in: clone).isEmpty)
-    #expect(try linesNoted(by: "fake", in: clone) == [])
+    #expect(try linesNoted(in: clone) == [])
     #expect(
       try rangeToReview(in: clone, by: "fake", commitsAtMost: rangeCommitsBound).found
         == .start(tip: commits[1]))
@@ -257,7 +273,7 @@ func aReviewersLinesAreReadWhateverTheUserHasSet(setting: String) throws {
     let words = setting.split(separator: " ").map(String.init)
     try git(
       ["config", words[0], words.count > 1 ? words[1] : "\(clone)/.git/of-the-user"], in: clone)
-    #expect(try linesNoted(by: "fake", in: clone) == [line])
+    #expect(try linesNoted(in: clone) == [line])
   }
 }
 
@@ -270,7 +286,7 @@ func aReviewersLinesAreReadWhateverTheUserHasSet(setting: String) throws {
       ["notes", "--ref", "\(reviewNotesFetched)fake", "list", commits[0]], in: clone)
     try FileManager.default.removeItem(
       atPath: "\(clone)/.git/objects/\(note.prefix(2))/\(note.dropFirst(2))")
-    let refused = try #require(throws: Refused.self) { try linesNoted(by: "fake", in: clone) }
+    let refused = try #require(throws: Refused.self) { try linesNoted(in: clone) }
     #expect(refused.description.contains(note), "\(refused)")
   }
 }
@@ -311,8 +327,8 @@ func aReviewersLinesAreReadWhateverTheUserHasSet(setting: String) throws {
     // in the order of the notes' files, which is the commits' hashes
     #expect(
       Set(said) == [
-        "1234567890ab, after which a line has the ranges of fake begin, is no commit of this clone, so it is passed over",
-        "\(side.prefix(12)), after which a line has the ranges of fake begin, is no commit that refs/remotes/origin/main reaches, so it is passed "
+        "1234567890ab, after which a line has the ranges begin, is no commit of this clone, so it is passed over",
+        "\(side.prefix(12)), after which a line has the ranges begin, is no commit that refs/remotes/origin/main reaches, so it is passed "
           + "over",
       ])
     try noted("fake m start \(commits[0])", on: commits[0], in: clone)
@@ -388,7 +404,7 @@ func aSpentQuotaNotedOnTheTipDelaysNoRange(whys: [String], failure: Int?) throws
     let unknown = try said(after: nil, on: commits[0])
     #expect(
       unknown.contains(
-        "has no range to review now, as no line of fake is noted that \(commits[1].prefix(12)) reaches any more"
+        "has no range to review now, as no line of a reviewer is noted that \(commits[1].prefix(12)) reaches any more"
       ), "\(unknown)")
     _ = try said(after: "fake m start \(commits[0])", on: commits[0])
     let failed = try said(
@@ -525,7 +541,7 @@ private func copied(
     let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
     let range = ReviewRange(
       branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
-      behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
+      failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
     let beside = "\(folder)/../range"
     let form = try copyOfARange(range, of: folder, into: "\(folder)/../copy", beside: beside)
     try #require(form != .history)
@@ -552,7 +568,7 @@ private func copied(
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
       let range = ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
-        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
+        failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
       let beside = "\(folder)/../range"
       try FileManager.default.createDirectory(
         atPath: "\(beside)/commits", withIntermediateDirectories: true)
@@ -775,8 +791,8 @@ private func numbered(_ count: Int) -> [String] { (1...count).map { "c\($0)" } }
     #expect(try half.due == timeCommitted(commits[1], in: clone))
     #expect(
       try rangeToReview(in: clone, by: "fake", commitsAtMost: 15).said.first
-        == "a range of 15 commits up to \(commits[15].prefix(12)) came to its bound of 90 minutes, so until the ranges of "
-        + "fake have passed that commit each holds 7 at the most")
+        == "a range of 15 commits up to \(commits[15].prefix(12)) came to its bound of 90 minutes with fake, so until "
+        + "that commit is reviewed each range of fake holds 7 at the most")
     // a reviewer whose own number is less is given that
     #expect(try theRange(foundIn: clone, commitsAtMost: 3).tip == commits[3])
     try noted("fake m range \(commits[0])..\(commits[7]) 0", on: commits[7], in: clone)
@@ -837,8 +853,8 @@ private func numbered(_ count: Int) -> [String] { (1...count).map { "c\($0)" } }
     #expect(found == .passedOver(tip: merge))
     #expect(
       said == [
-        "the range \(commits[0])..\(merge) came to its bound 2 times, so the ranges of fake begin after it, and it is reviewed "
-          + "by nobody of that name: the finding failed-range-\(merge.prefix(12))-fake names its commits"
+        "the range \(commits[0])..\(merge) came to its bound 2 times, so the ranges begin after it, and it is reviewed "
+          + "by nobody: the finding failed-range-\(merge.prefix(12))-fake names its commits"
       ])
   }
 }
@@ -908,7 +924,7 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
       own: "Review.", repository: "app", in: folder,
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
-        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
+        failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
       form: .history, notReviewed: [], closed: nil, bound: rangeReviewBound,
       isBegunBefore: false)
     #expect(
@@ -929,7 +945,7 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
       own: "Review.", repository: "app", in: folder,
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
-        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
+        failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
       form: .history, notReviewed: [], closed: nil, bound: 90 * 60, isBegunBefore: isBegunBefore)
     #expect(
       prompt.contains(
@@ -949,7 +965,7 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
       own: "Review.", repository: "app", in: folder,
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
-        behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
+        failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
       form: .history, notReviewed: [], closed: nil, bound: rangeReviewBound,
       isBegunBefore: false)
     #expect(

@@ -137,7 +137,7 @@ extension PartUnderReview {
           .write(to: URL(fileURLWithPath: "\(beside)/\(name)"))
       }
       let passedOver = try CommitsPassedOver(
-        of: part.files, in: read, by: reviewer.name, in: clone)
+        of: part.files, in: read, in: clone)
       say(
         .passed(
           "one-gate review: \(passedOver.commits.count) commits passed over changed those files"
@@ -357,7 +357,7 @@ struct PartTurn: Equatable {
   }
 }
 
-/// The next open part of a path of `clone` read by `reviewer`, under its lock, as `reviewRange` reviews a range: its points
+/// The next open part of a path of `clone` read by `reviewer`, under the repository's lock, as `reviewRange` reviews a range: its points
 /// written as findings first, then its line noted on the commit the path is read at. One that a spent quota ended before it
 /// had written a point is noted nowhere, as a range is not. Which part is next is looked for once
 /// the lock is held (`partDueLongest`); nil where none is, which is said. A part whose files were left unread by a
@@ -371,14 +371,14 @@ func readNextPart(
 ) throws -> PartTurn? {
   let began = ContinuousClock.now
   let repository = try reviewedName(of: clone)
-  return try inTurn(of: reviewer, repository, home: home, say: say) {
+  return try inTurn(.rangesAndParts, of: repository, home: home, say: say) {
     try fetchForReviews(clone, say: say)
     // where no part is named, how far the note of such a turn came says nothing of the turn that is had after it
     let stood = try noteTheTurnsThatStand(
       of: clone, repository, by: reviewer, as: agent, findings: findings, home: home, asked,
       reaches: { if asked.isOfOne { reaches($0) } }, say: say)
-    let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
-    guard let (read, part) = partDueLongest(reads, asked) else {
+    let reads = try pathsBeingRead(in: clone).reads
+    guard let (read, part) = partDueLongest(reads, asked, for: reviewer.name) else {
       if asked.isOfOne, let stood {
         say(
           .passed(
@@ -388,22 +388,22 @@ func readNextPart(
       }
       sayNoPart(
         of: clone,
-        as: asked.isOfOne ? "the one that is named is not open for \(reviewer.name)" : nil,
+        as: asked.isOfOne ? "the one that is named is not open any more" : nil,
         say: say)
       return nil
     }
-    let before = Set(try linesNoted(by: reviewer.name, in: clone))
+    let before = Set(try linesNoted(in: clone))
     /// Whether what came of the turn may be written, as `reviewRange` asks it of a range: not of a part that was named, where
     /// another machine noted a turn of it since then or it is open no more, which is said.
     func mayBeWritten() throws -> Bool {
       if case .named(let named) = asked {
         let (new, isOpen) = try lookingAgain {
           try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
-          let new = try linesNoted(by: reviewer.name, in: clone).first { line in
-            !before.contains(line) && PartLine(line, of: reviewer.name).map(named.isOf) ?? false
+          let new = try linesNoted(in: clone).first { line in
+            !before.contains(line) && PartLine(line).map(named.isOf) ?? false
           }
-          let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
-          return (new, partDueLongest(reads, asked) != nil)
+          let reads = try pathsBeingRead(in: clone).reads
+          return (new, partDueLongest(reads, asked, for: reviewer.name) != nil)
         }
         if new != nil || !isOpen {
           say(
@@ -419,7 +419,7 @@ func readNextPart(
     }
     let raised = try withFindings(at: findings, home: home, say: say) { findings in
       try findings.of(repository).filter {
-        $0["kind"] == "path" && $0["reviewer"] == reviewer.name
+        $0["kind"] == "path"
           && $0["reviewed"] == "\(read.path) at \(read.commit)"
           && $0["part"] == "\(part.part.index) of \(part.part.of)"
       }.map(\.title)
@@ -544,19 +544,19 @@ private func noteTheTurnsThatStand(
   home: String,
   _ asked: PartsAsked, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> PartTurn? {
-  var reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
+  var reads = try pathsBeingRead(in: clone).reads
   guard !reads.isEmpty else { return nil }
   let standing = try withFindings(at: findings, home: home, say: say) { try $0.of(repository) }
   if asked.isOfOne {
     try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
-    reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
+    reads = try pathsBeingRead(in: clone).reads
   }
-  let noted = Set(try linesNoted(by: reviewer.name, in: clone))
+  let noted = Set(try linesNoted(in: clone))
   var added: Set<String> = []
   var finished: PartTurn?
   for finding in standing where finding["kind"] == "path" && finding["reviewer"] == reviewer.name {
     guard let line = finding["note"], !noted.contains(line), added.insert(line).inserted,
-      let turn = PartLine(line, of: reviewer.name), asked.takes(turn),
+      let turn = PartLine(line), asked.takes(turn),
       let read = reads.first(where: { $0.path == turn.path && $0.commit == turn.commit }),
       let part = read.open.first(where: { $0.part == turn.part })
     else { continue }
@@ -595,7 +595,7 @@ private func sayWhatIsLeft(
   let reads: [PathBeingRead]
   do {
     try fetchForReviews(clone, say: say)
-    reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
+    reads = try pathsBeingRead(in: clone).reads
   } catch {
     try refuseIfInterrupted()
     throw Refused(
@@ -605,12 +605,12 @@ private func sayWhatIsLeft(
   guard let now = reads.first(where: { $0.path == read.path && $0.commit == read.commit }) else {
     say(
       .passed(
-        "one-gate review: \(read.path) is read whole by \(reviewer.name) as it stood at \(read.commit.prefix(12))"
+        "one-gate review: \(read.path) is read whole as it stood at \(read.commit.prefix(12))"
       ))
     return
   }
-  for line in saidOfTheParts(of: [now]) {
-    say(.passed("one-gate review: \(clone) by \(reviewer.name): \(line)"))
+  for line in saidOfTheParts(of: [now], for: [reviewer.name]) {
+    say(.passed("one-gate review: \(clone): \(line)"))
   }
 }
 
@@ -624,8 +624,8 @@ private func tell(
   let place = answer.map { "the end of \($0) there names each" }
   let message = withoutKeys(
     "Part \(part.index) of \(part.of) of \(read.path) of \(repository), which is read whole as it stood at "
-      + "\(read.commit.prefix(12)), had \(turnsOfAPart) turns by \(reviewer.name) (\(reviewer.model)) that each left these "
-      + "files unread, so it is given no other until someone asks, from one-gate review on \(shortHostName()):\n\n- \(names)"
+      + "\(read.commit.prefix(12)), had \(turnsOfAPart) turns, the last by \(reviewer.name) (\(reviewer.model)), that each left "
+      + "these files unread, so it is given no other until someone asks, from one-gate review on \(shortHostName()):\n\n- \(names)"
       + (more > 0 ? "\n- and \(more) more\(place.map { ": \($0)" } ?? "")" : "")
       + "\n\nLook at why no turn reads them whole, as of a file that is too long or that no one is to read. one-gate review "
       + "range in a checkout whose tip is reviewed gives the open parts a turn each, those given up last; an entry of "

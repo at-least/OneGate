@@ -11,16 +11,22 @@ private func pair(_ reviewer: String, _ repository: String) -> ReviewerOfAReposi
   ReviewerOfARepository(reviewer: reviewer, repository: repository)
 }
 
-/// What waits in the clone `/<repository>` for `reviewer`.
+/// What waits in the clone `/<repository>` for each of `reviewers`: what is due at one time for all of them.
 private func waits(
-  _ repository: String, for reviewer: String = "fake", plans: [String] = [], range: Double? = nil,
-  asksNobody: Bool = false, part: Double? = nil
+  _ repository: String, for reviewers: [String] = ["fake"], plans: [String] = [],
+  range: Double? = nil, asksNobody: Bool = false, part: Double? = nil
 ) -> WhatWaits {
-  WhatWaits(
-    clone: "/\(repository)", pair: pair(reviewer, repository), plans: plans,
-    range: range.map { RangeThatWaits(due: time($0), startsNoReviewer: asksNobody) },
-    partDue: part.map(time))
+  func ofEach<Value>(_ value: Value?) -> [String: Value] {
+    value.map { one in Dictionary(uniqueKeysWithValues: reviewers.map { ($0, one) }) } ?? [:]
+  }
+  return WhatWaits(
+    clone: "/\(repository)", repository: repository,
+    plans: plans.map { PlanThatWaits(commit: $0, by: reviewers) },
+    ranges: ofEach(range.map { RangeThatWaits(due: time($0), startsNoReviewer: asksNobody) }),
+    partsDue: ofEach(part.map(time)))
 }
+
+private let bothOfThem = ["fake", "other"]
 
 private func turn(_ repository: String, _ kind: ReviewTurn.Kind, by reviewer: String = "fake")
   -> ReviewTurn
@@ -51,20 +57,64 @@ extension ReviewsUnderWay {
   #expect(run.whatBegins(of: waiting, places: places(3), at: time(9)) == [])
 }
 
-/// A reviewer has one review of a repository at a time, and the free place goes to the range due longest of another; what
-/// one reviewer has under way takes no place of another, which may have the same repository.
-@Test func aReviewerHasEachRepositoryOnceAndPlacesOfItsOwn() {
-  let waiting = ["fake", "other"].flatMap {
-    [
-      waits("x", for: $0, range: 10), waits("y", for: $0, range: 20),
-      waits("z", for: $0, range: 15),
-    ]
-  }
+/// A repository has one review of its ranges and parts at a time, whoever makes it, and the free places go to the ranges due
+/// longest of others, each to the first reviewer of the file that has one.
+@Test func aRepositoryHasOneReviewAtATimeAndTheFirstWithAPlaceMakesIt() {
+  let waiting = [
+    waits("x", for: bothOfThem, range: 10), waits("y", for: bothOfThem, range: 20),
+    waits("z", for: bothOfThem, range: 15), waits("w", for: bothOfThem, range: 30, part: 5),
+  ]
   let run = ReviewsUnderWay([turn("x", .range)])
+  let both = places(2) + places(1, of: "other")
   #expect(
-    run.whatBegins(of: waiting, places: places(2) + places(1, of: "other"), at: time(25))
-      == [turn("z", .range), turn("x", .range, by: "other")])
+    run.whatBegins(of: waiting, places: both, at: time(25))
+      == [turn("z", .range), turn("y", .range, by: "other")])
+  #expect(
+    run.whatBegins(of: waiting, places: both.reversed(), at: time(25))
+      == [turn("z", .range, by: "other"), turn("y", .range)])
   #expect(run.whatBegins(of: waiting, places: places(1), at: time(25)) == [])
+  // nor is a part read beside the range of another reviewer
+  let reading = ReviewsUnderWay([turn("w", .range, by: "other")])
+  #expect(
+    reading.whatBegins(of: [waiting[3]], places: places(1), at: time(25)) == [])
+}
+
+/// A range that one reviewer failed is not due for it, and goes to the next in the file at once.
+@Test func aRangeGoesToTheFirstForWhichItIsDue() {
+  var one = waits("x", range: 90)
+  one.ranges["other"] = RangeThatWaits(due: time(10), startsNoReviewer: false)
+  let both = places(1) + places(1, of: "other")
+  #expect(
+    ReviewsUnderWay().whatBegins(of: [one], places: both, at: time(25))
+      == [turn("x", .range, by: "other")])
+  #expect(
+    ReviewsUnderWay().whatBegins(of: [one], places: both, at: time(95)) == [turn("x", .range)])
+}
+
+/// A plan has one reader at a time, beside a range of its repository, and goes to the next one where the first failed or has no
+/// quota; once anybody finished it, nobody is asked any more.
+@Test func aPlanGoesToTheNextReviewerWhereTheFirstDidNotFinish() {
+  let waiting = [waits("x", for: bothOfThem, plans: ["a"])]
+  let both = places(2) + places(2, of: "other")
+  let plan = ReviewTurn.Kind.plan(commit: "a")
+  let (first, second) = (turn("x", plan), turn("x", plan, by: "other"))
+  for end in [
+    EndOfATurn.answered(.failed(why: "it broke", told: "it broke")), .answered(.quotaSpent),
+    .notBegun, .notNoted, .nothingStarted,
+  ] {
+    var run = ReviewsUnderWay([turn("x", .range, by: "other")])
+    run.see(waiting)
+    #expect(run.whatBegins(of: waiting, places: both, at: time(25)) == [first], "\(end)")
+    run.begin(first)
+    #expect(run.whatBegins(of: waiting, places: both, at: time(25)) == [], "\(end)")
+    run.end(first, as: end, at: time(26))
+    #expect(run.whatBegins(of: waiting, places: both, at: time(27)) == [second], "\(end)")
+    run.begin(second)
+    #expect(run.plansAnswered(by: bothOfThem) == [], "\(end)")
+    run.end(second, as: .answered(.finished), at: time(28))
+    #expect(
+      run.whatBegins(of: waiting, places: both, at: time(28 + 2 * rangeWait)) == [], "\(end)")
+  }
 }
 
 /// A plan holds work back, so it has a free place before every range, however long that is due; one that was answered in
@@ -76,7 +126,8 @@ extension ReviewsUnderWay {
   let first = turn("y", .plan(commit: "a"))
   #expect(run.whatBegins(of: waiting, places: places(1), at: time(25)) == [first])
   #expect(
-    run.whatBegins(of: waiting, places: places(2), at: time(25)) == [first, turn("x", .range)])
+    run.whatBegins(of: waiting, places: places(3), at: time(25))
+      == [first, turn("y", .plan(commit: "b")), turn("y", .range)])
   run.begin(first)
   run.end(first, as: .answered(.failed(why: "it broke", told: "it broke")), at: time(25))
   #expect(
@@ -106,9 +157,16 @@ extension ReviewsUnderWay {
     run.whatBegins(of: withARange, places: places(2), at: time(25))
       == [turn("z", .range), turn("y", .part)])
   // the range of a repository under way waits for that review and not for a place
-  let busy = ReviewsUnderWay([turn("z", .plan(commit: "a"))])
+  let busy = ReviewsUnderWay([turn("z", .range)])
   #expect(
     busy.whatBegins(of: withARange, places: places(2), at: time(25)) == [turn("y", .part)])
+  // and one that waits for the place of another reviewer has its repository to itself
+  var awaited = waits("x", part: 10)
+  awaited.ranges["other"] = RangeThatWaits(due: time(20), startsNoReviewer: false)
+  let taken = ReviewsUnderWay([turn("z", .range, by: "other")])
+  #expect(
+    taken.whatBegins(
+      of: [awaited], places: places(1) + places(1, of: "other"), at: time(25)) == [])
   // and in its own repository a range that waits its day holds no part back
   #expect(
     run.whatBegins(of: [waits("x", range: 90, part: 20)], places: places(1), at: time(25))
@@ -120,11 +178,11 @@ extension ReviewsUnderWay {
 /// is still spent another hour begins.
 @Test func aReviewerWhoseQuotaIsSpentBeginsNothingForAnHour() {
   let waiting = [
-    waits("x", range: 20), waits("z", range: 10), waits("x", for: "other", range: 10),
+    waits("x", range: 20), waits("z", range: 10), waits("v", for: ["other"], range: 10),
   ]
   let both = places(3) + places(1, of: "other")
   let (own, before) = (turn("y", .range), turn("w", .range))
-  let ofTheOther = turn("x", .range, by: "other")
+  let ofTheOther = turn("v", .range, by: "other")
   for spent in [EndOfATurn.quotaSpent, .answered(.quotaSpent)] {
     var run = ReviewsUnderWay([own, before])
     run.end(own, as: spent, at: time(25))
@@ -149,21 +207,22 @@ extension ReviewsUnderWay {
 }
 
 /// No reviewer holds back another: not by how long its reviews take, with every place of it taken by some that never end, nor
-/// by its spent quota, nor by its number of commits, by which its ranges come due sooner or later than another's. Each range
-/// of a third is begun at the look at which it is due, though the others wait for the same repositories since long before.
+/// by its spent quota, nor by its place in the file, nor by its number of commits, by which its ranges come due sooner or later
+/// than another's. Each range of a third is begun at the look at which it is due, though the others wait for the same
+/// repositories since long before.
 @Test func aSlowReviewerAndOneOfASpentQuotaHoldBackNoOther() {
   let repositories = ["x", "y", "z"]
   let all = places(2, of: "slow") + places(3, of: "spent") + places(3, of: "third")
   // of the same commits the slow one has its short ranges due at once, and the third its longer ones later, each at its time
-  let waiting = repositories.enumerated().flatMap { at, repository in
-    [
-      waits(repository, for: "slow", range: 1), waits(repository, for: "spent", range: 2),
-      waits(repository, for: "third", range: Double(100 * (at + 1))),
-    ]
+  let waiting = repositories.enumerated().map { at, repository in
+    var one = waits(repository, for: ["slow", "spent"], range: 1)
+    one.ranges["third"] = RangeThatWaits(
+      due: time(Double(100 * (at + 1))), startsNoReviewer: false)
+    return one
   }
   let asked = turn("w", .range, by: "spent")
   var run = ReviewsUnderWay([
-    turn("x", .range, by: "slow"), turn("y", .range, by: "slow"), asked,
+    turn("u", .range, by: "slow"), turn("v", .range, by: "slow"), asked,
   ])
   run.end(asked, as: .quotaSpent, at: time(50))
   #expect(run.whatBegins(of: waiting, places: all, at: time(99)) == [])
@@ -175,6 +234,8 @@ extension ReviewsUnderWay {
   #expect(run.placesTaken(by: "slow") == 2)
   #expect(run.placesTaken(by: "third") == 3)
 }
+
+private let behind = "the work of this machine's reviewers is behind by "
 
 /// What an error ended is begun again in the same run, as that goes on for days: after an hour where no reviewer was started,
 /// and after a day where a review was made and its end is on origin nowhere. The rest goes on meanwhile. One whose end is on
@@ -203,7 +264,7 @@ extension ReviewsUnderWay {
       run.begin(own)
       run.end(own, as: .done, at: time(26 + rest))
       #expect(
-        run.howFarBehind(places(1)[0], waiting: [], at: time(25)) == "fake is behind by nothing")
+        run.howFarBehind(places(1), waiting: [], at: time(26 + rest)) == "\(behind)nothing")
     }
   }
   for end in [EndOfATurn.failed, .done, .failedOnceNoted] {
@@ -213,6 +274,22 @@ extension ReviewsUnderWay {
     #expect(
       run.whatBegins(of: [waits("x", range: 10)], places: places(1), at: time(25)) == [own],
       "\(end)")
+  }
+}
+
+/// A review of a range that was made and whose end is on origin nowhere may have it there by the next fetch: no other reviewer
+/// makes it again before its day is over. Where none was started another does at once.
+@Test func aRangeWhoseEndIsLostWaitsForEachReviewer() {
+  let waiting = [waits("x", for: bothOfThem, range: 10)]
+  let both = places(1) + places(1, of: "other")
+  let (own, ofTheOther) = (turn("x", .range), turn("x", .range, by: "other"))
+  for (end, begun) in [
+    (EndOfATurn.notNoted, []), (.noEndCame, []), (.notBegun, [ofTheOther]),
+    (.nothingStarted, [ofTheOther]),
+  ] {
+    var run = ReviewsUnderWay([own])
+    run.end(own, as: end, at: time(25))
+    #expect(run.whatBegins(of: waiting, places: both, at: time(26)) == begun, "\(end)")
   }
 }
 
@@ -242,13 +319,13 @@ extension ReviewsUnderWay {
       == [turn("y", .range)])
 }
 
-/// A command that gave no end of a review is given nothing of that repository by that reviewer until its pause is over, whatever
-/// waits there; the rest goes on, and the other reviewer has the same repository. It fails nothing, and answers no plan.
+/// A command that gave no end of a review is given nothing of that repository until its pause is over, whatever waits there, and
+/// what it was given may go on, so nobody else has that either; the rest goes on. After the pause another reviewer comes
+/// first, as this one may never answer. It fails nothing, and answers no plan.
 @Test func aCommandThatGaveNoEndIsLeftAloneWithTheRepositoryForItsPause() {
   let plan = ReviewTurn.Kind.plan(commit: "a")
   let all = [
-    waits("x", plans: ["a", "b"], range: 10), waits("y", range: 20),
-    waits("x", for: "other", plans: ["a"]),
+    waits("x", for: bothOfThem, plans: ["a"], range: 10, part: 10), waits("y", range: 20),
   ]
   let both = places(3) + places(1, of: "other")
   let pause = TimeInterval(lookAgainAfter)
@@ -258,25 +335,35 @@ extension ReviewsUnderWay {
     run.see(all)
     run.begin(own)
     run.end(own, as: .noEndCame, at: time(25))
-    let ofTheOther = turn("x", plan, by: "other")
+    let left: ReviewTurn.Kind = kind == plan ? .range : plan
     #expect(
-      run.whatBegins(of: all, places: both, at: time(24 + pause))
-        == [turn("y", .range), ofTheOther], "\(kind)")
+      Set(run.whatBegins(of: all, places: both, at: time(24 + pause)).map(\.clone)) == ["/x", "/y"])
+    #expect(
+      run.whatBegins(of: [all[0]], places: both, at: time(24 + pause))
+        == [turn("x", left, by: "other")], "\(kind)")
+    #expect(
+      run.whatBegins(of: [all[0]], places: both, at: time(25 + pause)).first
+        == turn("x", plan, by: "other"), "\(kind)")
     #expect(
       run.whatBegins(of: [all[0]], places: places(1), at: time(25 + pause)) == [turn("x", plan)],
       "\(kind)")
     #expect(run.plansLeftUnnoted() == [], "\(kind)")
     let until = reviewTimeFormat().string(from: time(25 + pause))
+    let wait =
+      "1 repositories wait as the command that a review was given to gave no end of it, which was said as it came, until "
+      + "\(until) at the latest, or for the next run where that begins before"
     #expect(
-      run.howFarBehind(places(1)[0], waiting: [], at: time(25))
-        == "fake is behind by nothing; 1 repositories wait as the command that a review was given to gave no end of it, which "
-        + "was said as it came, until \(until) at the latest, or for the next run where that begins before",
-      "\(kind)")
-    // the plan is still to be answered by it: what the other did not finish waits
-    run.begin(ofTheOther)
-    run.end(ofTheOther, as: .answered(.quotaSpent), at: time(26))
-    #expect(run.plansAnswered(by: ["fake", "other"]) == [], "\(kind)")
+      run.howFarBehind(places(1), waiting: [], at: time(25))
+        == "\(behind)nothing; \(wait); fake: \(wait)", "\(kind)")
   }
+  // the plan is still to be answered by it: what the other did not finish waits
+  var run = ReviewsUnderWay()
+  run.see(all)
+  run.begin(turn("x", plan))
+  run.end(turn("x", plan), as: .noEndCame, at: time(25))
+  run.begin(turn("x", plan, by: "other"))
+  run.end(turn("x", plan, by: "other"), as: .answered(.quotaSpent), at: time(26))
+  #expect(run.plansAnswered(by: bothOfThem) == [])
 }
 
 /// A reviewer whose review of a plan was given out and gave no end is waited for, though its quota is found spent by another
@@ -288,7 +375,7 @@ extension ReviewsUnderWay {
   )
   for (end, isWaitedFor) in [(EndOfATurn.noEndCame, true), (.notBegun, false)] {
     var run = ReviewsUnderWay()
-    run.see([waits("x", plans: ["a"]), waits("x", for: "other", plans: ["a"])])
+    run.see([waits("x", for: bothOfThem, plans: ["a"])])
     for one in [own, others, another] { run.begin(one) }
     run.end(own, as: .quotaSpent, at: time(25))
     run.end(another, as: .quotaSpent, at: time(26))
@@ -324,6 +411,7 @@ extension ReviewsUnderWay {
   arguments: [
     (EndOfATurn.done, AnswerOnAPlan.finished), (.failed, .finished), (.failedOnceNoted, .finished),
     (.quotaSpent, .quotaSpent), (.notNoted, .notNoted), (.notBegun, .notNoted), (.noEndCame, nil),
+    (.nothingStarted, nil),
   ] as [(EndOfATurn, AnswerOnAPlan?)])
 func anEndThatACommandGaveIsAnAnswerOnAPlan(end: EndOfATurn, answer: AnswerOnAPlan?) throws {
   let own = turn("x", .plan(commit: "a"))
@@ -337,9 +425,9 @@ func anEndThatACommandGaveIsAnAnswerOnAPlan(end: EndOfATurn, answer: AnswerOnAPl
 }
 
 /// An answer on a plan that was to be noted with the others' and could not be is asked for again: after a day where the
-/// review failed, and after an hour where a spent quota was all of it. The other reviewer waits for that one's new answer.
+/// review failed, and after an hour where a spent quota was all of it.
 @Test func anAnswerThatCouldNotBeNotedIsAskedForAgain() throws {
-  let waiting = [waits("x", plans: ["a"]), waits("x", for: "other", plans: ["a"])]
+  let waiting = [waits("x", for: bothOfThem, plans: ["a"])]
   let own = turn("x", .plan(commit: "a"))
   let ofTheOther = turn("x", .plan(commit: "a"), by: "other")
   for (answer, rest) in [
@@ -349,7 +437,8 @@ func anEndThatACommandGaveIsAnAnswerOnAPlan(end: EndOfATurn, answer: AnswerOnAPl
     run.see(waiting)
     for one in [own, ofTheOther] { run.begin(one) }
     run.end(own, as: .answered(answer), at: time(25))
-    run.end(ofTheOther, as: .answered(.finished), at: time(25))
+    let failed = AnswerOnAPlan.failed(why: "it broke too", told: "it broke too")
+    run.end(ofTheOther, as: .answered(failed), at: time(25))
     let plan = try #require(run.plansAnswered(by: ["fake", "other"]).first)
     run.setNoted(plan, but: ["fake"], at: time(25))
     #expect(run.plansAnswered(by: ["fake", "other"]) == [])
@@ -362,10 +451,10 @@ func anEndThatACommandGaveIsAnAnswerOnAPlan(end: EndOfATurn, answer: AnswerOnAPl
   }
 }
 
-/// What did not finish of a plan is to be noted once each reviewer has answered that had not reviewed it, and once alone:
+/// What did not finish of a plan is to be noted once no reviewer is left to ask, or one finished it, and once alone:
 /// a spent quota noted before would let the work through while the next one still reads the plan.
-@Test func aPlanIsToBeNotedOnceEachReviewerHasAnswered() throws {
-  let waiting = [waits("x", plans: ["a"]), waits("x", for: "other", plans: ["a"])]
+@Test func aPlanIsToBeNotedOnceNoReviewerIsLeftToAsk() throws {
+  let waiting = [waits("x", for: bothOfThem, plans: ["a"])]
   var run = ReviewsUnderWay()
   run.see(waiting)
   let (first, second) = (
@@ -384,9 +473,27 @@ func anEndThatACommandGaveIsAnAnswerOnAPlan(end: EndOfATurn, answer: AnswerOnAPl
   #expect(run.plansAnswered(by: ["fake", "other"]) == [])
 }
 
+/// Who is left to ask is what the last look says: a reviewer that the file gives since then is, and one that another machine had
+/// read the plan is not.
+@Test func whoIsLeftToAskIsWhatTheLastLookSays() {
+  let own = turn("x", .plan(commit: "a"))
+  var run = ReviewsUnderWay()
+  run.see([waits("x", plans: ["a"])])
+  run.begin(own)
+  run.see([waits("x", for: bothOfThem, plans: ["a"])])
+  run.end(own, as: .answered(.quotaSpent), at: time(25))
+  #expect(run.plansAnswered(by: bothOfThem) == [])
+  var unknown = waits("x")
+  unknown.isKnown = false
+  run.see([unknown])
+  #expect(run.plansAnswered(by: bothOfThem) == [])
+  run.see([waits("x")])
+  #expect(run.plansAnswered(by: bothOfThem).map(\.commit) == ["a"])
+}
+
 /// A reviewer whose quota was spent on another review is not waited for, as it does not read the plan in this run.
 @Test func aPlanDoesNotWaitForAReviewerWhoseQuotaIsSpent() {
-  let waiting = [waits("x", plans: ["a"]), waits("x", for: "other", plans: ["a"])]
+  let waiting = [waits("x", for: bothOfThem, plans: ["a"])]
   let elsewhere = turn("y", .range, by: "other")
   var run = ReviewsUnderWay([elsewhere, turn("x", .plan(commit: "a"))])
   run.see(waiting)
@@ -411,53 +518,78 @@ func anEndThatACommandGaveIsAnAnswerOnAPlan(end: EndOfATurn, answer: AnswerOnAPl
     run.plansAnswered(by: ["fake", "other"]).map(\.leftToNote) == [["other": .quotaSpent]])
 }
 
-/// How far a reviewer is behind is one line with every commit that waits for it, due or not, under way or not, those of the
-/// other left out; and after them what it reads of paths, what bounds it and what could not be looked at.
-@Test func howFarAReviewerIsBehindCountsAllThatWaitsForIt() {
+/// How far the work is behind is one line for all reviewers, with every commit that waits, due or not, under way or not; and
+/// after them what is read of paths and what could not be looked at, then each reviewer with its places and what bounds it.
+@Test func howFarTheWorkIsBehindIsOneLineWithEachReviewerInIt() {
   func since(_ seconds: Double) -> String { reviewTimeFormat().string(from: time(seconds)) }
-  var (x, y) = (waits("x", range: 10), waits("y", range: 90))
+  var (x, y) = (waits("x", for: bothOfThem, range: 10), waits("y", for: bothOfThem, range: 90))
   (x.behind, y.behind) = (
     CommitsBehind(commits: 170, since: time(7)), CommitsBehind(commits: 3, since: time(5))
   )
-  var ofTheOther = waits("z", for: "other", range: 10)
-  ofTheOther.behind = CommitsBehind(commits: 1000, since: time(1))
-  let place = places(1)[0]
+  let both = places(1) + places(2, of: "other")
   func said(_ run: ReviewsUnderWay, _ waiting: [WhatWaits]) -> String {
-    run.howFarBehind(place, waiting: waiting + [ofTheOther], at: time(25))
+    run.howFarBehind(both, waiting: waiting, at: time(25))
   }
-  let commits = "fake is behind by 173 commits of 2 repositories, the oldest from \(since(5))"
-  #expect(said(ReviewsUnderWay(), [x, y]) == "\(commits); 0 of 1 places taken")
-  // the range of x is due and has the place
-  #expect(said(ReviewsUnderWay([turn("x", .range)]), [x, y]) == "\(commits); 1 of 1 places taken")
+  let commits = "\(behind)173 commits of 2 repositories, the oldest from \(since(5))"
+  let free = "fake: 0 of 1 places taken; other: 0 of 2 places taken"
+  #expect(said(ReviewsUnderWay(), [x, y]) == "\(commits); \(free)")
+  let isTaken = "fake: 1 of 1 places taken; other: 0 of 2 places taken"
+  #expect(said(ReviewsUnderWay([turn("x", .range)]), [x, y]) == "\(commits); \(isTaken)")
+  // the other could have the range of x that is due, unless its places are taken too
+  #expect(said(ReviewsUnderWay([turn("y", .range)]), [x, y]) == "\(commits); \(isTaken)")
+  let full = ["y", "v", "w"].map { turn($0, .range, by: $0 == "y" ? "fake" : "other") }
   #expect(
-    said(ReviewsUnderWay([turn("y", .range)]), [x, y])
-      == "\(commits); 1 of 1 places taken; a range is due and no place is free: \"at-once\" in the machine's file is "
-      + "what bounds it")
+    said(ReviewsUnderWay(full), [x, y])
+      == "\(commits); fake: 1 of 1 places taken; other: 2 of 2 places taken; a range is due and no place is free: "
+      + "\"at-once\" in the machine's file is what bounds it")
   var spent = ReviewsUnderWay([turn("x", .range)])
   spent.end(turn("x", .range), as: .quotaSpent, at: time(25))
   #expect(
     said(spent, [x, y])
-      == "\(commits); 0 of 1 places taken; its quota is spent, and it is tried again at \(since(25 + quotaRest)), or by "
-      + "the next run where that begins before")
-  #expect(said(ReviewsUnderWay(), [waits("x")]) == "fake is behind by nothing")
+      == "\(commits); fake: 0 of 1 places taken, its quota is spent, and it is tried again at \(since(25 + quotaRest)), "
+      + "or by the next run where that begins before; other: 0 of 2 places taken")
+  #expect(said(ReviewsUnderWay(), [waits("x")]) == "\(behind)nothing")
   var afterErrors = ReviewsUnderWay([turn("x", .range), turn("y", .range)])
   afterErrors.end(turn("x", .range), as: .notBegun, at: time(20))
   afterErrors.end(turn("y", .range), as: .notNoted, at: time(21))
+  func waitAfterAnError(until: Double) -> String {
+    "1 repositories wait after an error, which was said as it came, until \(since(until)) at the latest, or for the next "
+      + "run where that begins before"
+  }
   #expect(
     said(afterErrors, [x, y])
-      == "\(commits); 0 of 1 places taken; 2 repositories wait after an error, which was said as it came, until "
-      + "\(since(21 + rangeWait)) at the latest, or for the next run where that begins before")
+      == "\(commits); \(waitAfterAnError(until: 21 + rangeWait)); fake: 0 of 1 places taken, "
+      + "\(waitAfterAnError(until: 20 + quotaRest)); other: 0 of 2 places taken")
   var parts = waits("w", part: 90)
   parts.openParts = 2
   let saidOfParts = "2 open parts of paths that are read whole"
-  #expect(
-    said(ReviewsUnderWay(), [parts]) == "fake is behind by \(saidOfParts); 0 of 1 places taken")
-  #expect(
-    said(ReviewsUnderWay(), [x, y, parts])
-      == "\(commits); 0 of 1 places taken; and by \(saidOfParts)")
+  #expect(said(ReviewsUnderWay(), [parts]) == "\(behind)\(saidOfParts); \(free)")
+  #expect(said(ReviewsUnderWay(), [x, y, parts]) == "\(commits); and by \(saidOfParts); \(free)")
   var unknown = waits("v")
   unknown.isKnown = false
   #expect(
     said(ReviewsUnderWay(), [unknown])
-      == "fake is behind by nothing; 1 clones could not be looked at, as said above")
+      == "\(behind)nothing; 1 clones could not be looked at, as said above")
+}
+
+/// A repository whose range each reviewer failed waits its day for one of them, and the line says so, so that nobody finds it
+/// silent; while one has not failed it is said to wait for nothing.
+@Test func aRepositoryThatEachReviewerFailedIsSaidToWait() {
+  var one = waits("x")
+  one.behind = CommitsBehind(commits: 1, since: time(5))
+  one.ranges = [
+    "fake": RangeThatWaits(due: time(90), startsNoReviewer: false, hasFailed: true),
+    "other": RangeThatWaits(due: time(80), startsNoReviewer: false, hasFailed: true),
+  ]
+  func said() -> String {
+    ReviewsUnderWay().howFarBehind(
+      places(1) + places(1, of: "other"), waiting: [one], at: time(25))
+  }
+  let until = reviewTimeFormat().string(from: time(80))
+  #expect(
+    said().contains(
+      "; x waits until \(until), as the review of its next range failed by each reviewer: one-gate review findings there names "
+        + "each failure; "), "\(said())")
+  one.ranges["other"] = RangeThatWaits(due: time(80), startsNoReviewer: false)
+  #expect(!said().contains("x waits"), "\(said())")
 }

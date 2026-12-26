@@ -3,7 +3,8 @@ import Foundation
 /// What a look at one clone found, by a thread of its own: values alone, which the thread that runs the command says and
 /// keeps.
 struct LookAtAClone: Sendable {
-  var waiting: [WhatWaits] = []
+  /// nil where nothing of the clone is reviewed.
+  var waiting: WhatWaits?
   /// What there is to say of the clone, each with no `one-gate review: ` before it.
   var said: [String] = []
   /// What could not be looked at, and why.
@@ -15,8 +16,8 @@ struct LookAtAClone: Sendable {
   }
 }
 
-/// After the fetch of origin and its notes, what waits in `clone` at `now` for each of `reviewers`, and a start noted where
-/// one has none. Any error is kept by what it is of, so that the rest is looked at. The first look of a run says how many
+/// After the fetch of origin and its notes, what waits in `clone` at `now` for `reviewers`, and a start noted where no line of
+/// any reviewer counts. Any error is kept by what it is of, so that the rest is looked at. The first look of a run says how many
 /// points nobody weighed name a path that is read whole, which asks for the findings; the range that ends an entry says it
 /// of that path itself.
 func look(
@@ -46,47 +47,37 @@ func look(
   guard let repository = fetched else {
     // of a clone that is passed over nothing waits
     guard !found.failed.isEmpty else { return found }
-    found.waiting = reviewers.map {
-      WhatWaits(
-        clone: clone,
-        pair: ReviewerOfARepository(reviewer: $0.name, repository: nameOfClone(clone)),
-        isKnown: false)
-    }
+    found.waiting = WhatWaits(
+      clone: clone, repository: nameOfClone(clone), isKnown: false)
     return found
   }
-  var plans: [(commit: String, by: [String])] = []
+  var one = WhatWaits(clone: clone, repository: repository)
   tried(clone) {
-    let toReview = try plansToReview(in: clone, by: reviewers.map(\.name))
-    plans = toReview.plans
-    return toReview.said.map { "\(clone): \($0)" }
+    one.plans = try plansToReview(in: clone, by: reviewers.map(\.name)).map {
+      PlanThatWaits(commit: $0.commit, by: $0.by)
+    }
+    return []
+  }
+  tried(clone) {
+    let (ranges, behind, said) = try rangesThatWait(in: clone, for: reviewers, at: now)
+    (one.ranges, one.behind) = (ranges, behind)
+    return said
   }
   var read: [(path: String, commit: String)] = []
-  for reviewer in reviewers {
-    let what = "\(clone) by \(reviewer.name)"
-    var one = WhatWaits(
-      clone: clone, pair: ReviewerOfARepository(reviewer: reviewer.name, repository: repository))
-    one.plans = plans.filter { $0.by.contains(reviewer.name) }.map(\.commit)
-    one.isKnown = false
-    tried(what) {
-      let (range, behind, said) = try rangeThatWaits(in: clone, for: reviewer, at: now)
-      (one.range, one.behind, one.isKnown) = (range, behind, true)
-      return said
+  tried(clone) {
+    let (reads, said) = try pathsBeingRead(in: clone)
+    one.openParts = reads.map(\.open.count).reduce(0, +)
+    for reviewer in reviewers.map(\.name) {
+      one.partsDue[reviewer] =
+        partDueLongest(reads, .due(at: .distantFuture), for: reviewer)?.part.due(for: reviewer)
     }
-    let isTheRangeKnown = one.isKnown
-    one.isKnown = false
-    tried(what) {
-      let (reads, said) = try pathsBeingRead(in: clone, by: reviewer.name)
-      one.isKnown = isTheRangeKnown
-      one.openParts = reads.map(\.open.count).reduce(0, +)
-      one.partDue = partDueLongest(reads, .due(at: .distantFuture))?.part.due
-      for path in reads where !path.open.isEmpty && !read.contains(where: { $0.path == path.path })
-      {
-        read.append((path.path, path.commit))
-      }
-      return (said + saidOfTheParts(of: reads)).map { "\(what): \($0)" }
+    for path in reads where !path.open.isEmpty && !read.contains(where: { $0.path == path.path }) {
+      read.append((path.path, path.commit))
     }
-    found.waiting.append(one)
+    return (said + saidOfTheParts(of: reads, for: reviewers.map(\.name))).map { "\(clone): \($0)" }
   }
+  one.isKnown = found.failed.isEmpty
+  found.waiting = one
   if isTheFirst {
     tried(clone) {
       var said: [String] = []
@@ -99,36 +90,51 @@ func look(
   return found
 }
 
-/// The range of a clone that waits for a reviewer, how many commits do, and what is to be said of it, with when it is due; nil
-/// where its tip is
-/// reviewed, or ends a range that the reviewer is given no more, or the reviewer has no finished line there, whose start is
-/// then noted.
-private func rangeThatWaits(in clone: String, for reviewer: Reviewer, at now: Date) throws -> (
-  RangeThatWaits?, behind: CommitsBehind?, said: [String]
+/// The range of a clone that waits as each reviewer would have it, how many commits do, and what is to be said of it, with when
+/// it is due: none where the tip is reviewed, or ends a range that is given to nobody any more, or no line of any reviewer
+/// counts there, where a start is then noted by the first of them.
+private func rangesThatWait(in clone: String, for reviewers: [Reviewer], at now: Date) throws -> (
+  [String: RangeThatWaits], behind: CommitsBehind?, said: [String]
 ) {
-  let (found, told) = try rangeToReview(
-    in: clone, by: reviewer.name, commitsAtMost: reviewer.rangeCommits)
-  let begins = "\(clone) by \(reviewer.name): "
-  var said = told.map { begins + $0 }
-  switch found {
-  case .start(let tip):
-    try noteStart(at: tip, in: clone, by: reviewer) { said.append($0.ofTheReviews) }
-    return (nil, nil, said)
-  case .reviewed(let tip):
-    return (nil, nil, said + ["\(begins)reviewed up to its tip, \(tip.prefix(12))"])
-  case .passedOver(let tip):
-    return (
-      nil, nil,
-      said + ["\(begins)nothing waits up to its tip, \(tip.prefix(12)), which is not reviewed"]
-    )
-  case .range(let range):
-    said.append(
-      "\(begins)\(range.commits.count) commits up to \(range.tip.prefix(12)) wait, due at "
-        + reviewTimeFormat().string(from: range.due))
-    let startsNoReviewer = try range.due <= now && asksNobody(range, of: clone)
-    let waits = RangeThatWaits(due: range.due, startsNoReviewer: startsNoReviewer)
-    return (waits, range.behind, said)
+  let begin = try WhereRangesBegin(in: clone)
+  var said = begin.saidOfTheBeginning.map { "\(clone): \($0)" }
+  var ranges: [String: RangeThatWaits] = [:]
+  var behind: CommitsBehind?
+  // most reviewers have the same range
+  var asksNobodyUpTo: [String: Bool] = [:]
+  for reviewer in reviewers {
+    let (found, told) = try begin.next(for: reviewer.name, commitsAtMost: reviewer.rangeCommits)
+    switch found {
+    case .start(let tip):
+      try noteStart(at: tip, in: clone, by: reviewer) { said.append($0.ofTheReviews) }
+      return ([:], nil, said)
+    case .reviewed(let tip):
+      return ([:], nil, said + ["\(clone): reviewed up to its tip, \(tip.prefix(12))"])
+    case .passedOver(let tip):
+      return (
+        [:], nil,
+        said + [
+          "\(clone): nothing waits up to its tip, \(tip.prefix(12)), which is not reviewed"
+        ]
+      )
+    case .range(let range):
+      let begins = "\(clone) by \(reviewer.name): "
+      said += told.map { begins + $0 }
+      said.append(
+        "\(begins)\(range.commits.count) commits up to \(range.tip.prefix(12)) wait, due at "
+          + reviewTimeFormat().string(from: range.due))
+      var startsNoReviewer = false
+      if range.due <= now {
+        startsNoReviewer = try asksNobodyUpTo[range.tip] ?? asksNobody(range, of: clone)
+        asksNobodyUpTo[range.tip] = startsNoReviewer
+      }
+      ranges[reviewer.name] = RangeThatWaits(
+        due: range.due, startsNoReviewer: startsNoReviewer,
+        hasFailed: range.failedOnTip[reviewer.name] != nil)
+      behind = range.behind
+    }
   }
+  return (ranges, behind, said)
 }
 
 /// What each line of `one-gate review` begins with.

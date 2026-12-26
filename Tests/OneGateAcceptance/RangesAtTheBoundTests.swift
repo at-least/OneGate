@@ -91,7 +91,7 @@ import Testing
       #expect(line.hasPrefix(words), "\(line)")
       #expect(line.hasSuffix(ofTheBound), "\(line)")
       #expect(last.last == "fake a-model range \(commits[3])..\(commits[4]) 0")
-      #expect(text.contains(" so until the ranges of fake have passed that commit each holds 2 at"))
+      #expect(text.contains(" so until that commit is reviewed each range of fake holds 2 at"))
 
       let tip = commits[4].prefix(12)
       let failed = "kite/failed-range-\(tip)-fake"
@@ -228,7 +228,8 @@ import Testing
           == (1...4).map { "kite/bound-range-\(tip.prefix(12))-fake-\($0)" } + [failed])
       let finding = try reviewed.finding(failed)
       #expect(finding.contains("\nfailures: 2\n"), "\(finding)")
-      #expect(finding.contains("fake was given this range 2 times and read it whole neither time"))
+      #expect(
+        finding.contains("this range was given to a reviewer 2 times and read whole neither time"))
       #expect(finding.contains(" The port is opened\n"), "\(finding)")
 
       // the path that went is read, by turns of its own

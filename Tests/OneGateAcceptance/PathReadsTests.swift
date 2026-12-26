@@ -92,7 +92,7 @@ import Testing
           text.contains(
             part < 3
               ? "is read whole as it stood there: \(3 - part) of 3 parts open"
-              : "port/ is read whole by fake as it stood at "), "\(text)")
+              : "port/ is read whole as it stood at "), "\(text)")
       }
       #expect(
         given == [
@@ -160,7 +160,7 @@ import Testing
       #expect(said.text.contains("part 1 only once someone asks, as 3 turns left"), "\(said.text)")
       #expect(said.end == .exited(0), "\(said.text)")
       #expect(try reviewed.kept("files") == ["port/deep/b.txt"])
-      #expect(said.text.contains("port/ is read whole by fake"), "\(said.text)")
+      #expect(said.text.contains("port/ is read whole as it stood at "), "\(said.text)")
     }
   }
 
@@ -334,22 +334,22 @@ import Testing
     }
   }
 
-  /// A start noted by hand passes over all that stands before it, of which the notes say where it begins: so its commits are
-  /// among those that nobody reviewed.
-  @Test func theCommitsBeforeAStartNotedByHandAreGivenToo() throws {
+  /// A start noted by hand past commits that no range has reviewed hides none of them: the next range holds them, and what an
+  /// entry freed of them is read once it goes.
+  @Test func aStartNotedByHandHidesNoCommitBeforeIt() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, first in
       let skipped = try reviewed.pushed(["port/a.txt": "b\n"], "The port")
       let start = try reviewed.pushed(["app/c.txt": "d\n"], "The app")
       try reviewed.note("fake a-model start \(start)", on: start)
-      _ = try reviewed.opened()
+      let (opened, _) = try reviewed.opened()
+      #expect(
+        try reviewed.noted(on: opened).contains("fake a-model range \(first)..\(opened) 0"))
       let (end, text) = try reviewed.review(
         "range", by: "ls \"$part/commits\" >\"$home/patches\"; \(readsItsPart)")
       #expect(end == .exited(0), "\(text)")
-      #expect(try reviewed.kept("patches") == ["0001-\(skipped.prefix(12)).patch"], "\(text)")
-      let prompt = try #require(try reviewed.promptGiven())
-      #expect(
-        prompt.contains("What was reviewed before \(first.prefix(12)) the notes do not say"),
-        "\(prompt)")
+      #expect(try reviewed.kept("patches") == [], "\(text)")
+      #expect(try reviewed.parts(on: opened).count == 1, "\(text)")
+      #expect(!skipped.isEmpty)
     }
   }
 
@@ -409,37 +409,27 @@ import Testing
     }
   }
 
-  /// A start noted by hand past the commit that took the entry away leaves no range that names it, so what stood before the
-  /// start and at it is compared.
-  @Test func anEntryThatWentBeforeAStartNotedByHandIsReadToo() throws {
+  /// The start of a reviewer that is new past the commit that took the entry away hides neither: the range that begins where
+  /// the first reviewer's ended holds that commit, and the path is read.
+  @Test func anEntryThatWentBeforeTheStartOfANewReviewerIsReadToo() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
-      let changed = try reviewed.pushed(["port/a.txt": "b\n"], "The port")
+      _ = try reviewed.pushed(["port/a.txt": "b\n"], "The port")
       let start = try reviewed.pushed(
         ["one-gate.json": describedGate(notReviewing: [])], "The port is opened")
-      try reviewed.note("fake a-model start \(start)", on: start)
-      let (end, text) = try reviewed.review(
-        "range", by: "ls \"$part/commits\" >\"$home/patches\"; \(readsItsPart)")
+      try reviewed.note("other a-model start \(start)", on: start, by: "other")
+      try #require(try reviewed.review("range", by: findsNothing).end == .exited(0))
+      let (end, text) = try reviewed.review("range", by: readsItsPart)
       #expect(end == .exited(0), "\(text)")
       #expect(
         try reviewed.parts(on: start) == ["fake a-model read-part-1-of-1 port/ \(start) 0"],
         "\(text)")
-      #expect(try reviewed.kept("patches") == ["0001-\(changed.prefix(12)).patch"], "\(text)")
-    }
-  }
-
-  /// A path that was read whole is not read again for a start noted by hand later: what stood long before the last finished
-  /// range is no word on what the start passed over.
-  @Test func aPathThatWasReadIsNotReadAgainForAStartNotedByHand() throws {
-    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
-      _ = try reviewed.opened()
-      try #require(try reviewed.review("range", by: readsItsPart).end == .exited(0))
+      // nor is it read again for a start that is noted later
+      let later = try reviewed.pushed(["app/c.txt": "d\n"], "The app")
+      try reviewed.note("other a-model start \(later)", on: later, by: "other")
       _ = try reviewed.kept("files")
-      let start = try reviewed.pushed(["app/c.txt": "d\n"], "The app")
-      try reviewed.note("fake a-model start \(start)", on: start)
-      let (end, text) = try reviewed.review("range", by: readsItsPart)
-      #expect(end == .exited(0), "\(text)")
-      #expect(try reviewed.kept("files") == [], "\(text)")
-      #expect(!text.contains("port/"), "\(text)")
+      let after = try reviewed.review("range", by: findsNothing)
+      #expect(after.end == .exited(0), "\(after.text)")
+      #expect(!after.text.contains("port/"), "\(after.text)")
     }
   }
 
@@ -506,29 +496,35 @@ import Testing
     }
   }
 
-  /// Each reviewer reads the path itself, and is told of its own points alone, though its name begins as another's.
-  @Test func eachReviewerReadsThePathAndKnowsItsOwnPointsAlone() throws {
+  /// The parts of a path are shared: the entry that one reviewer noted as gone is read by whoever has the part, each part by one
+  /// alone, and a turn that left a file is followed by another's, which is told of the points that the first raised.
+  @Test func thePartsOfAPathAreSharedAndEachIsFinishedByWhoeverFinishedIt() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
-      let file = "\(reviewed.home)/.config/one-gate/review.json"
-      let one = try String(contentsOfFile: file, encoding: .utf8)
-      let begins = try #require(one.range(of: "{\"name\""))
-      let ends = try #require(one.range(of: "}]}"))
-      let fake = one[begins.lowerBound..<ends.lowerBound] + "}"
-      let second = fake.replacing("\"fake\"", with: "\"fake-2\"")
-      try write(
-        [".config/one-gate/review.json": one.replacing(fake, with: "\(fake), \(second)")],
-        in: reviewed.home)
-      try #require(try reviewed.review("range").end == .exited(0))
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      _ = try reviewed.pushed(["port/a.txt": large, "port/large.txt": large], "The port moves")
+      try #require(try reviewed.review("range", by: findsNothing).end == .exited(0))
       let (opened, _) = try reviewed.opened()
-      let cut = raisesOnePoint(about: "port/a.txt", notReading: "port/a.txt")
-      let first = try reviewed.review("range", by: cut)
-      #expect(first.end == .exited(1), "\(first.text)")
-      let id = "kite/read-\(opened.prefix(12))-fake"
-      #expect(try reviewed.idsOfTheFindings() == ["\(id)-1", "\(id)-2-1"], "\(first.text)")
-      let again = try reviewed.review(
-        "range", by: "cat \"$part/raised.txt\" >>\"$home/all\"; \(readsItsPart)")
-      #expect(again.end == .exited(0), "\(again.text)")
-      #expect(try reviewed.kept("all") == ["The wrong word", "The wrong word"])
+      func part(by reviewer: String, _ script: String) throws -> (end: End, text: String) {
+        try reviewed.review("range", "--reviewer", reviewer, by: script)
+      }
+      let first = try part(by: "other", readsItsPart)
+      #expect(first.end == .exited(0), "\(first.text)")
+      #expect(try reviewed.kept("files") == ["port/a.txt", "port/deep/b.txt"], "\(first.text)")
+      let second = try part(
+        by: "fake", raisesOnePoint(about: "port/large.txt", notReading: "port/large.txt"))
+      #expect(second.end == .exited(1), "\(second.text)")
+      let third = try part(
+        by: "other", "cp \"$part/raised.txt\" \"$home/raised\"; \(readsItsPart)")
+      #expect(third.end == .exited(0), "\(third.text)")
+      #expect(try reviewed.kept("files") == ["port/large.txt"], "\(third.text)")
+      #expect(try reviewed.kept("raised") == ["The wrong word"], "\(third.text)")
+      let byTheOther = try reviewed.noted(on: opened, by: "other")
+      #expect(
+        byTheOther == (1...2).map { "other a-model read-part-\($0)-of-2 port/ \(opened) 0" },
+        "\(third.text)")
+      let after = try reviewed.review("range")
+      #expect(after.end == .exited(0), "\(after.text)")
+      #expect(!after.text.contains("port/"), "\(after.text)")
     }
   }
 #endif

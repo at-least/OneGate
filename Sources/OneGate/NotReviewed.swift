@@ -121,11 +121,11 @@ struct NotReviewedLine: Equatable {
   let tip: String
   let path: String
 
-  /// nil where `line` is none, or another reviewer's.
-  init?(_ line: String, of reviewer: String) {
+  /// nil where `line` is none.
+  init?(_ line: String) {
     // the path is the rest of the line, as it may hold blanks
     let words = line.split(separator: " ", maxSplits: 4, omittingEmptySubsequences: false)
-    guard words.count == 5, words[0] == reviewer, let dots = words[3].range(of: "..") else {
+    guard words.count == 5, let dots = words[3].range(of: "..") else {
       return nil
     }
     excluded = words[3][..<dots.lowerBound].split(separator: ",").map(String.init)

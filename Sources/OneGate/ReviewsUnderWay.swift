@@ -1,33 +1,44 @@
 import Foundation
 
-/// A reviewer and a repository, by their names: the two have one review at a time (`inTurn`).
+/// A reviewer and a repository, by their names, as the lines of a review name it.
 struct ReviewerOfARepository: Hashable, Sendable {
   let reviewer: String
   let repository: String
 }
 
-/// What a look at one clone found that waits there for one reviewer.
+/// What a look at one clone found that waits there, for whichever reviewer can have it.
 struct WhatWaits: Equatable, Sendable {
   let clone: String
-  let pair: ReviewerOfARepository
+  let repository: String
   /// Whether the look could tell what waits: else the rest is empty for that alone.
   var isKnown = true
   /// nil where no commit waits.
   var behind: CommitsBehind?
   /// The parts of paths that are read whole and are open, those that wait for someone to ask too.
   var openParts = 0
-  /// The commits of its plans that this reviewer has not reviewed.
-  var plans: [String] = []
-  var range: RangeThatWaits?
-  /// When the part of a path that is due longest is due, nil where none is that has a turn before someone asks.
-  var partDue: Date?
+  /// Its plans that nobody has finished a review of.
+  var plans: [PlanThatWaits] = []
+  /// The next range as each reviewer would have it, by its name.
+  var ranges: [String: RangeThatWaits] = [:]
+  /// When the part of a path that is due longest is due for each reviewer, by its name: none where none is that has a turn
+  /// before someone asks.
+  var partsDue: [String: Date] = [:]
 }
 
-/// The range of a clone that waits for a reviewer, and what of the look at it decides when it has its turn.
+/// A plan that waits for its review.
+struct PlanThatWaits: Equatable, Sendable {
+  let commit: String
+  /// The reviewers that have no line of a review of it.
+  let by: [String]
+}
+
+/// The range of a clone that waits, as one reviewer would have it, and what of the look at it decides when it has its turn.
 struct RangeThatWaits: Equatable, Sendable {
   let due: Date
   /// Whether nothing of it is asked of a reviewer, so that its turn takes no place. Looked at once it is due.
   let startsNoReviewer: Bool
+  /// Whether the reviewer failed on its last commit already, so that it is due for it a day after that alone.
+  var hasFailed = false
 }
 
 /// How many reviews of ranges and plans a reviewer has under way at the most, by the machine's file.
@@ -51,6 +62,9 @@ struct ReviewTurn: Equatable, Sendable {
   let kind: Kind
 
   var takesAPlace: Bool { kind != .rangeOfNoReviewer }
+
+  /// The commit of the plan that it reviews, nil for a range and a part.
+  var plan: String? { if case .plan(let commit) = kind { commit } else { nil } }
 }
 
 /// How a turn ended, as its thread sends it to the thread that runs the command.
@@ -64,12 +78,14 @@ enum EndOfATurn: Equatable, Sendable {
   case notBegun
   /// The review was made and its end is not on origin, so it would be due at once again.
   case notNoted
-  /// Of a plan's review, whose failure or spent quota is noted once each reviewer has answered.
+  /// Of a plan's review, whose failure or spent quota is noted once no reviewer is left to ask.
   case answered(AnswerOnAPlan)
   /// Its end is on origin, and something failed after that, as the telling of a plan's points.
   case failedOnceNoted
-  /// The command that the review was given to started nothing, or its end did not come here, where the review may go on: it
-  /// is no failure of the run and no answer, and says nothing of a quota.
+  /// The command that the review was given to started nothing: it is no failure of the run and no answer, and says nothing of a
+  /// quota.
+  case nothingStarted
+  /// Its end did not come here from that command, and the review may go on: alike.
   case noEndCame
 
   /// What it is of a plan's review, nil where it answers nothing.
@@ -79,7 +95,7 @@ enum EndOfATurn: Equatable, Sendable {
     case .done, .failed, .failedOnceNoted: .finished
     case .quotaSpent: .quotaSpent
     case .notBegun, .notNoted: .notNoted
-    case .noEndCame: nil
+    case .nothingStarted, .noEndCame: nil
     }
   }
 }
@@ -129,25 +145,39 @@ struct RestsAfterAnError: Equatable, Sendable {
   /// Where the review was made and its end is not on origin: it is made anew, which costs a whole review, so it waits as
   /// long as one that failed.
   var ofALostEnd = rangeWait
-  /// Where the command that a review was given to started nothing, or its end did not come (`EndOfATurn.noEndCame`): of all
-  /// that the reviewer has to review of the repository, so that the command is not asked without a pause.
+  /// Where the command that a review was given to started nothing, or its end did not come (`EndOfATurn.noEndCame`): so that
+  /// the command is not asked without a pause.
   var ofNoEnd = TimeInterval(lookAgainAfter)
 }
 
-/// What an error ended a turn of, which the reviewer begins again once its time has come.
-struct LeftAfterAnError: Hashable, Sendable {
-  let pair: ReviewerOfARepository
-  /// The commit of the plan, nil for the ranges and the parts of the repository.
-  let plan: String?
+/// What a run leaves alone for a while: once its time has come it is begun again.
+struct LeftAlone: Hashable, Sendable {
+  enum What: Hashable, Sendable {
+    case everything
+    case rangesAndParts
+    case plan(String)
+  }
+  let repository: String
+  /// nil where it is left alone by each, as a review of it may stand or go on that nobody here knows the end of.
+  let reviewer: String?
+  let what: What
 }
 
-/// A plan that a run has given to a reviewer, whose failure or spent quota is noted once each has answered (`reviewPlan`).
+/// How long one is left alone.
+struct Pause: Equatable, Sendable {
+  let until: Date
+  /// Whether a command gave no end of the review, and else an error ended it.
+  let isOfACommand: Bool
+}
+
+/// A plan that a run has given to a reviewer, whose failure or spent quota is noted once a review of it finished or no other
+/// is left to ask (`reviewPlan`).
 struct PlanOfARun: Equatable, Sendable {
   let clone: String
   let repository: String
   let commit: String
-  /// The reviewers that had not reviewed it when the run first saw it.
-  let asked: [String]
+  /// The reviewers that had no line of a review of it on origin at the last look.
+  var asked: [String]
   /// The last of each, `notNoted` where an error left it on origin in no note.
   var answers: [String: AnswerOnAPlan] = [:]
   /// The reviewers whose command gave no end of its review, which may go on: what they did is known to nobody, so that
@@ -155,6 +185,8 @@ struct PlanOfARun: Equatable, Sendable {
   var ofNoEnd: Set<String> = []
   /// The reviewers whose answer was noted with all that there were.
   var noted: Set<String> = []
+
+  var isFinished: Bool { answers.values.contains(.finished) }
 
   /// The answers that say a review did not finish, and that nothing on origin says yet.
   var leftToNote: [String: AnswerOnAPlan] {
@@ -171,10 +203,11 @@ struct ReviewsUnderWay: Equatable {
   private(set) var resting: [String: Date] = [:]
   private var trials: [String: ReviewTurn] = [:]
   private let rests: RestsAfterAnError
-  /// When each is begun again that an error ended, whose end is on origin nowhere: it would be begun at each look else.
-  private var again: [LeftAfterAnError: Date] = [:]
-  /// When the reviewer has something of the repository again for which a command gave no end.
-  private var noEndUntil: [ReviewerOfARepository: Date] = [:]
+  /// What is left alone whose end is on origin nowhere: it would be begun at each look else.
+  private var pauses: [LeftAlone: Pause] = [:]
+  /// Those whose command gave no end of the last review it was given: they come after the others where one can have what they
+  /// were given, or a command that never answers would be asked first for ever.
+  private var ofNoEnd: Set<ReviewerOfARepository> = []
   private(set) var plans: [PlanOfARun] = []
 
   init(rests: RestsAfterAnError = RestsAfterAnError()) { self.rests = rests }
@@ -183,111 +216,181 @@ struct ReviewsUnderWay: Equatable {
     turns.count { $0.pair.reviewer == reviewer && $0.takesAPlace }
   }
 
-  /// What begins now, for each reviewer in its free places: the plans first, as a plan holds work back, then the ranges
-  /// that are due, the one due longest first, and where no range is left that could have the place the parts of paths,
-  /// alike. A repository that the reviewer has a review under way of is passed over, one of which a command gave no end until
-  /// its time has come, and so is what an error ended. A range that asks nothing of a reviewer
-  /// begins whether a place is free or not. A reviewer whose quota is spent begins nothing until it is tried again, and then
-  /// one review alone, until that has ended.
+  /// What begins now: the plans first, as a plan holds work back, then the ranges that are due, the one due longest first, then
+  /// the parts of paths, alike. Each goes to the first of `places`, in the order of `inOrder`, that has a free place,
+  /// whose quota is not spent and which may have it, so that one that cannot holds back nothing that another can. A plan has
+  /// one reader at a time and waits for no range; of the ranges and parts of a repository there is one review at a time,
+  /// whoever makes it. A part leaves a range its turn that is due and waits for a place alone. A range that asks nothing of a
+  /// reviewer begins whether a place is free or not. A reviewer whose quota is spent begins nothing until it is tried again,
+  /// and then one review alone, until that has ended.
   func whatBegins(of waiting: [WhatWaits], places: [PlacesOfAReviewer], at now: Date)
     -> [ReviewTurn]
   {
     var begun: [ReviewTurn] = []
+    var free: [String: Int] = [:]
     for (reviewer, atOnce) in places.map({ ($0.reviewer, $0.atOnce) })
     where mayBegin(reviewer, at: now) {
-      let own = waiting.filter { $0.pair.reviewer == reviewer }
-      var busy = Set(turns.filter { $0.pair.reviewer == reviewer }.map(\.pair.repository))
-      busy.formUnion(own.map(\.pair).filter { waitsForACommand($0, at: now) }.map(\.repository))
-      let isTried = resting[reviewer] != nil
-      var free = min(atOnce - placesTaken(by: reviewer), isTried ? 1 : atOnce)
-      func begin(_ kind: ReviewTurn.Kind, of one: WhatWaits) {
-        let turn = ReviewTurn(clone: one.clone, pair: one.pair, kind: kind)
-        if turn.takesAPlace {
-          guard free > 0 else { return }
-          free -= 1
+      let left = atOnce - placesTaken(by: reviewer)
+      free[reviewer] = resting[reviewer] == nil ? left : min(left, 1)
+    }
+    let names = places.map(\.reviewer)
+    func begin(_ kind: ReviewTurn.Kind, of one: WhatWaits, by reviewer: String) {
+      let turn = ReviewTurn(
+        clone: one.clone,
+        pair: ReviewerOfARepository(reviewer: reviewer, repository: one.repository), kind: kind)
+      if turn.takesAPlace { free[reviewer, default: 0] -= 1 }
+      begun.append(turn)
+    }
+    func hasAPlace(_ reviewer: String) -> Bool { free[reviewer, default: 0] > 0 }
+    for one in waiting {
+      for plan in one.plans
+      where !(turns + begun).contains(where: { $0.clone == one.clone && $0.plan == plan.commit }) {
+        let reader = inOrder(names, for: one).first {
+          hasAPlace($0) && plan.by.contains($0) && mayRead(plan.commit, of: one, by: $0, at: now)
         }
-        if busy.insert(one.pair.repository).inserted { begun.append(turn) }
+        if let reader { begin(.plan(commit: plan.commit), of: one, by: reader) }
       }
-      for one in own {
-        for commit in one.plans where !busy.contains(one.pair.repository) {
-          if mayRead(one.pair, commit, of: one.clone, at: now) {
-            begin(.plan(commit: commit), of: one)
-          }
-        }
+    }
+    var busy = Set(turns.filter { $0.plan == nil }.map(\.pair.repository))
+    let ranges = waiting.map { one in (one: one, due: rangesDue(of: one, for: names, at: now)) }
+    let longestFirst = ranges.compactMap { one, due in
+      due.map(\.range.due).min().map { (one: one, ranges: due, since: $0) }
+    }.sorted { $0.since < $1.since }
+    for (one, ranges, _) in longestFirst where !busy.contains(one.repository) {
+      guard let its = ranges.first(where: { $0.range.startsNoReviewer || hasAPlace($0.reviewer) })
+      else { continue }
+      busy.insert(one.repository)
+      begin(its.range.startsNoReviewer ? .rangeOfNoReviewer : .range, of: one, by: its.reviewer)
+    }
+    for (one, ranges, _) in longestFirst
+    where ranges.contains(where: { mayBegin($0.reviewer, at: now) }) {
+      busy.insert(one.repository)
+    }
+    let parts = waiting.compactMap { one in
+      let due = inOrder(names, for: one).compactMap { name in
+        one.partsDue[name].map { (reviewer: name, due: $0) }
       }
-      let left = own.filter { !waits(LeftAfterAnError(pair: $0.pair, plan: nil), at: now) }
-      let ranges = left.compactMap { one in one.range.map { (one: one, range: $0) } }
-        .filter { $0.range.due <= now }.sorted { $0.range.due < $1.range.due }
-      for (one, range) in ranges where !busy.contains(one.pair.repository) {
-        begin(range.startsNoReviewer ? .rangeOfNoReviewer : .range, of: one)
-      }
-      guard ranges.allSatisfy({ busy.contains($0.one.pair.repository) }) else { continue }
-      let parts = left.compactMap { one in one.partDue.map { (one: one, due: $0) } }
-        .filter { $0.due <= now }.sorted { $0.due < $1.due }
-      for (one, _) in parts where !busy.contains(one.pair.repository) { begin(.part, of: one) }
+      .filter { $0.due <= now && !isLeftAlone(.rangesAndParts, of: one, by: $0.reviewer, at: now) }
+      return due.map(\.due).min().map { (one: one, by: due.map(\.reviewer), since: $0) }
+    }.sorted { $0.since < $1.since }
+    for (one, by, _) in parts where !busy.contains(one.repository) {
+      guard let reader = by.first(where: hasAPlace) else { continue }
+      busy.insert(one.repository)
+      begin(.part, of: one, by: reader)
     }
     return begun
   }
 
-  /// How far a reviewer is behind, in the words a reader looks for by `is behind by`: every commit that waits counts, due or
-  /// not, in a review under way or not. Then what holds it up, where anything does.
-  func howFarBehind(_ reviewer: PlacesOfAReviewer, waiting: [WhatWaits], at now: Date) -> String {
-    let name = reviewer.reviewer
-    let own = waiting.filter { $0.pair.reviewer == name }
-    let behind = own.compactMap(\.behind)
-    let parts = own.map(\.openParts).reduce(0, +)
+  /// `reviewers` in the order of the machine's file, those last whose command gave no end of what it had there.
+  private func inOrder(_ reviewers: [String], for one: WhatWaits) -> [String] {
+    func gaveNoEnd(_ name: String) -> Bool {
+      ofNoEnd.contains(ReviewerOfARepository(reviewer: name, repository: one.repository))
+    }
+    return reviewers.filter { !gaveNoEnd($0) } + reviewers.filter(gaveNoEnd)
+  }
+
+  /// The ranges of a clone that are due for those of `reviewers` that may have them, in their order, a place or not.
+  private func rangesDue(of one: WhatWaits, for reviewers: [String], at now: Date) -> [(
+    reviewer: String, range: RangeThatWaits
+  )] {
+    inOrder(reviewers, for: one).compactMap { name in
+      one.ranges[name].map { (reviewer: name, range: $0) }
+    }
+    .filter {
+      $0.range.due <= now && !isLeftAlone(.rangesAndParts, of: one, by: $0.reviewer, at: now)
+    }
+  }
+
+  /// How far the reviews are behind, in the words a reader looks for by `is behind by`: every commit that waits counts, due or
+  /// not, in a review under way or not. Then what holds the repositories up, and each reviewer's places and what holds it up,
+  /// where anything does.
+  func howFarBehind(_ places: [PlacesOfAReviewer], waiting: [WhatWaits], at now: Date) -> String {
+    let behind = waiting.compactMap(\.behind)
+    let parts = waiting.map(\.openParts).reduce(0, +)
     let saidOfParts = "\(parts) open part\(parts == 1 ? "" : "s") of paths that are read whole"
-    let taken = placesTaken(by: name)
-    var said = "\(name) is behind by "
+    func time(_ date: Date) -> String { reviewTimeFormat().string(from: date) }
+    var said: [String] = []
     if let oldest = behind.map(\.since).min() {
-      said +=
+      said.append(
         "\(behind.map(\.commits).reduce(0, +)) commits of \(behind.count) repositories, the oldest from "
-        + "\(reviewTimeFormat().string(from: oldest)); \(taken) of \(reviewer.atOnce) places taken"
-        + (parts > 0 ? "; and by \(saidOfParts)" : "")
-    } else if parts > 0 {
-      said += "\(saidOfParts); \(taken) of \(reviewer.atOnce) places taken"
+          + time(oldest))
+      if parts > 0 { said.append("and by \(saidOfParts)") }
     } else {
-      said += "nothing"
+      said.append(parts > 0 ? saidOfParts : "nothing")
     }
-    let unknown = own.count { !$0.isKnown }
-    if unknown > 0 { said += "; \(unknown) clones could not be looked at, as said above" }
-    let left = again.filter { $0.key.pair.reviewer == name && $0.value > now }
-    if let last = left.values.max() {
-      let repositories = Set(left.keys.map(\.pair.repository)).count
-      said +=
-        "; \(repositories) repositories wait after an error, which was said as it came, until "
-        + "\(reviewTimeFormat().string(from: last)) at the latest, or for the next run where that begins before"
+    let unknown = waiting.count { !$0.isKnown }
+    if unknown > 0 { said.append("\(unknown) clones could not be looked at, as said above") }
+    let names = places.map(\.reviewer)
+    for one in waiting {
+      let ranges = names.map { one.ranges[$0] }
+      guard ranges.allSatisfy({ $0?.hasFailed == true }),
+        let next = ranges.compactMap({ $0?.due }).min(), next > now
+      else { continue }
+      said.append(
+        "\(one.repository) waits until \(time(next)), as the review of its next range failed by each reviewer: one-gate review "
+          + "findings there names each failure")
     }
-    let givenNoEnd = noEndUntil.filter { $0.key.reviewer == name && $0.value > now }
-    if let last = givenNoEnd.values.max() {
-      said +=
-        "; \(givenNoEnd.count) repositories wait as the command that a review was given to gave no end of it, which was "
-        + "said as it came, until \(reviewTimeFormat().string(from: last)) at the latest, or for the next run where that "
-        + "begins before"
+    said += saidOfPauses(of: nil, at: now)
+    let hasNothingToDo = behind.isEmpty && parts == 0
+    for one in places {
+      let name = one.reviewer
+      let taken = placesTaken(by: name)
+      var its = hasNothingToDo && taken == 0 ? [] : ["\(taken) of \(one.atOnce) places taken"]
+      if let until = resting[name] {
+        its.append(
+          "its quota is spent, and it is tried again at \(time(until)), or by the next run where that begins before"
+        )
+      }
+      its += saidOfPauses(of: name, at: now)
+      if !its.isEmpty { said.append("\(name): \(its.joined(separator: ", "))") }
     }
-    if let until = resting[name] {
-      said +=
-        "; its quota is spent, and it is tried again at \(reviewTimeFormat().string(from: until)), or by the next run "
-        + "where that begins before"
-    } else if taken >= reviewer.atOnce, own.contains(where: { isDueAndNotUnderWay($0, at: now) }) {
-      said +=
-        "; a range is due and no place is free: \"at-once\" in the machine's file is what bounds it"
+    let waitsForAPlace = waiting.contains { one in
+      guard !turns.contains(where: { $0.pair.repository == one.repository && $0.plan == nil })
+      else { return false }
+      let can = rangesDue(of: one, for: names, at: now).filter {
+        mayBegin($0.reviewer, at: now) && !$0.range.startsNoReviewer
+      }
+      return !can.isEmpty
+        && can.allSatisfy { due in
+          places.contains {
+            $0.reviewer == due.reviewer && placesTaken(by: $0.reviewer) >= $0.atOnce
+          }
+        }
     }
-    return said
+    if waitsForAPlace {
+      said.append(
+        "a range is due and no place is free: \"at-once\" in the machine's file is what bounds it")
+    }
+    return "the work of this machine's reviewers is behind by \(said.joined(separator: "; "))"
   }
 
-  private func isDueAndNotUnderWay(_ one: WhatWaits, at now: Date) -> Bool {
-    guard let range = one.range, range.due <= now, !range.startsNoReviewer else { return false }
-    return !waits(LeftAfterAnError(pair: one.pair, plan: nil), at: now)
-      && !waitsForACommand(one.pair, at: now) && !turns.contains { $0.pair == one.pair }
+  /// What is left alone by `reviewer`, or by each where that is nil.
+  private func saidOfPauses(of reviewer: String?, at now: Date) -> [String] {
+    [false, true].compactMap { isOfACommand in
+      let left = pauses.filter {
+        $0.key.reviewer == reviewer && $0.value.isOfACommand == isOfACommand && $0.value.until > now
+      }
+      guard let last = left.values.map(\.until).max() else { return nil }
+      let count = Set(left.keys.map(\.repository)).count
+      let why =
+        isOfACommand
+        ? "as the command that a review was given to gave no end of it, which was said as it came,"
+        : "after an error, which was said as it came,"
+      return
+        "\(count) repositories wait \(why) until \(reviewTimeFormat().string(from: last)) at the latest, or for the "
+        + "next run where that begins before"
+    }
   }
 
-  private func waits(_ left: LeftAfterAnError, at now: Date) -> Bool {
-    again[left].map { $0 > now } ?? false
-  }
-
-  private func waitsForACommand(_ pair: ReviewerOfARepository, at now: Date) -> Bool {
-    noEndUntil[pair].map { $0 > now } ?? false
+  private func isLeftAlone(
+    _ what: LeftAlone.What, of one: WhatWaits, by reviewer: String, at now: Date
+  ) -> Bool {
+    [nil, reviewer].contains { by in
+      [LeftAlone.What.everything, what].contains {
+        let left = LeftAlone(repository: one.repository, reviewer: by, what: $0)
+        return pauses[left].map { $0.until > now } ?? false
+      }
+    }
   }
 
   private func mayBegin(_ reviewer: String, at now: Date) -> Bool {
@@ -297,34 +400,33 @@ struct ReviewsUnderWay: Equatable {
 
   /// Not where it has answered, as a look lists the plan until that is noted, unless an error left the answer on origin
   /// nowhere and its time has come.
-  private func mayRead(
-    _ pair: ReviewerOfARepository, _ commit: String, of clone: String, at now: Date
-  ) -> Bool {
-    if let until = again[LeftAfterAnError(pair: pair, plan: commit)] { return until <= now }
-    return !plans.contains {
-      $0.clone == clone && $0.commit == commit && $0.answers[pair.reviewer] != nil
-    }
+  private func mayRead(_ commit: String, of one: WhatWaits, by reviewer: String, at now: Date)
+    -> Bool
+  {
+    if isLeftAlone(.plan(commit), of: one, by: reviewer, at: now) { return false }
+    let plan = plans.first { $0.clone == one.clone && $0.commit == commit }
+    return plan.map { [nil, .notNoted].contains($0.answers[reviewer]) && !$0.isFinished } ?? true
   }
 
-  /// Keeps who is asked about each plan that a look found, by the first look that did: a later one lists those alone that
-  /// have noted nothing yet.
+  /// Keeps who is still to be asked about each plan that a look found: nobody of one that a later look finds no more, as
+  /// another machine had it reviewed.
   mutating func see(_ waiting: [WhatWaits]) {
     for one in waiting {
-      for commit in one.plans
-      where !plans.contains(where: { $0.clone == one.clone && $0.commit == commit }) {
-        let asked = waiting.filter { $0.clone == one.clone && $0.plans.contains(commit) }
-          .map(\.pair.reviewer)
+      for at in plans.indices where plans[at].clone == one.clone {
+        let now = one.plans.first { $0.commit == plans[at].commit }
+        if now != nil || one.isKnown { plans[at].asked = now?.by ?? [] }
+      }
+      for plan in one.plans
+      where !plans.contains(where: { $0.clone == one.clone && $0.commit == plan.commit }) {
         plans.append(
           PlanOfARun(
-            clone: one.clone, repository: one.pair.repository, commit: commit, asked: asked))
+            clone: one.clone, repository: one.repository, commit: plan.commit, asked: plan.by))
       }
     }
   }
 
   mutating func begin(_ turn: ReviewTurn) {
     turns.append(turn)
-    again[turn.leftAfterAnError] = nil
-    noEndUntil[turn.pair] = nil
     if let at = place(ofThePlanOf: turn) {
       // it reads the plan anew, and is waited for as if it had not answered
       plans[at].answers[turn.pair.reviewer] = nil
@@ -335,8 +437,7 @@ struct ReviewsUnderWay: Equatable {
   }
 
   private func place(ofThePlanOf turn: ReviewTurn) -> Int? {
-    guard case .plan(let commit) = turn.kind else { return nil }
-    return plans.firstIndex { $0.clone == turn.clone && $0.commit == commit }
+    plans.firstIndex { $0.clone == turn.clone && $0.commit == turn.plan }
   }
 
   /// `now` is when the end came. A review that was under way before the quota was spent says nothing of whether it is back.
@@ -345,39 +446,58 @@ struct ReviewsUnderWay: Equatable {
     if let at = turns.firstIndex(of: turn) { turns.remove(at: at) }
     if let at = place(ofThePlanOf: turn) {
       plans[at].answers[reviewer] = end.answerOnAPlan
-      if end == .noEndCame { plans[at].ofNoEnd.insert(reviewer) }
+      if end.answerOnAPlan == nil { plans[at].ofNoEnd.insert(reviewer) }
     }
+    func leaveAlone(
+      by one: String?, _ what: LeftAlone.What, for rest: TimeInterval, isOfACommand: Bool = false
+    ) {
+      let left = LeftAlone(repository: turn.pair.repository, reviewer: one, what: what)
+      pauses[left] = Pause(until: now.addingTimeInterval(rest), isOfACommand: isOfACommand)
+    }
+    let its = turn.plan.map(LeftAlone.What.plan) ?? .rangesAndParts
+    if end == .noEndCame { ofNoEnd.insert(turn.pair) } else { ofNoEnd.remove(turn.pair) }
     switch end {
     case .quotaSpent, .answered(.quotaSpent):
       resting[reviewer] = now.addingTimeInterval(quotaRest)
       trials[reviewer] = nil
       return
-    case .notBegun: again[turn.leftAfterAnError] = now.addingTimeInterval(rests.ofNoReview)
-    case .notNoted: again[turn.leftAfterAnError] = now.addingTimeInterval(rests.ofALostEnd)
-    case .noEndCame: noEndUntil[turn.pair] = now.addingTimeInterval(rests.ofNoEnd)
+    case .notBegun: leaveAlone(by: reviewer, its, for: rests.ofNoReview)
+    case .notNoted:
+      // of a plan another may answer at once, as work waits for it
+      leaveAlone(by: turn.plan == nil ? nil : reviewer, its, for: rests.ofALostEnd)
+    case .nothingStarted:
+      leaveAlone(by: reviewer, .everything, for: rests.ofNoEnd, isOfACommand: true)
+    case .noEndCame:
+      leaveAlone(by: reviewer, .everything, for: rests.ofNoEnd, isOfACommand: true)
+      leaveAlone(by: nil, its, for: rests.ofNoEnd, isOfACommand: true)
     case .done, .failed, .failedOnceNoted, .answered: break
     }
     guard trials[reviewer] == turn else { return }
     trials[reviewer] = nil
     // else nobody has asked the reviewer yet whether its quota is back
-    if end != .notBegun, end != .noEndCame { resting[reviewer] = nil }
+    if ![.notBegun, .nothingStarted, .noEndCame].contains(end) { resting[reviewer] = nil }
   }
 
-  /// The plans that every one of `reviewers` has answered that was asked and still can: what did not finish is to be noted now.
-  /// One whose quota was spent on another review is not waited for, and what it answers once it is tried again is noted then;
-  /// nor is one that the machine's file gives no more. But one whose review of the plan was given out and came to no end is.
+  /// The plans of which what did not finish is to be noted now: a review of it finished, or none of `reviewers` is left to ask,
+  /// as each has answered that was to be asked and still can. One whose quota was spent on another review is not waited for, and
+  /// what it answers once it is tried again is noted then; nor is one that the machine's file gives no more. But one whose
+  /// review of the plan was given out and came to no end is.
   func plansAnswered(by reviewers: [String]) -> [PlanOfARun] {
     plans.filter { plan in
-      !plan.leftToNote.isEmpty
-        && plan.asked.allSatisfy { reviewer in
-          let isUnderWay = turns.contains {
-            $0.clone == plan.clone && $0.pair.reviewer == reviewer
-              && $0.kind == .plan(commit: plan.commit)
-          }
-          return plan.answers[reviewer] != nil
-            || ((resting[reviewer] != nil || !reviewers.contains(reviewer)) && !isUnderWay
-              && !plan.ofNoEnd.contains(reviewer))
-        }
+      !plan.leftToNote.isEmpty && (plan.isFinished || unasked(of: plan, by: reviewers).isEmpty)
+    }
+  }
+
+  /// Those that are still to read `plan`, or read it now, by what this run knows.
+  func unasked(of plan: PlanOfARun, by reviewers: [String]) -> [String] {
+    if plan.isFinished { return [] }
+    return plan.asked.filter { reviewer in
+      let isUnderWay = turns.contains {
+        $0.clone == plan.clone && $0.pair.reviewer == reviewer && $0.plan == plan.commit
+      }
+      let isAskedNoMore = resting[reviewer] != nil || !reviewers.contains(reviewer)
+      return plan.answers[reviewer] == nil
+        && (!isAskedNoMore || isUnderWay || plan.ofNoEnd.contains(reviewer))
     }
   }
 
@@ -393,20 +513,14 @@ struct ReviewsUnderWay: Equatable {
     guard let at = plans.firstIndex(where: { $0.clone == plan.clone && $0.commit == plan.commit })
     else { return }
     for reviewer in notNoted where plan.leftToNote[reviewer] != nil {
-      let left = LeftAfterAnError(
-        pair: ReviewerOfARepository(reviewer: reviewer, repository: plan.repository),
-        plan: plan.commit)
+      let left = LeftAlone(
+        repository: plan.repository, reviewer: reviewer, what: .plan(plan.commit))
       let wasNoReview = plan.answers[reviewer] == .quotaSpent
-      again[left] = now.addingTimeInterval(wasNoReview ? rests.ofNoReview : rests.ofALostEnd)
+      pauses[left] = Pause(
+        until: now.addingTimeInterval(wasNoReview ? rests.ofNoReview : rests.ofALostEnd),
+        isOfACommand: false)
       plans[at].answers[reviewer] = .notNoted
     }
     plans[at].noted.formUnion(Set(plan.answers.keys).subtracting(notNoted))
-  }
-}
-
-extension ReviewTurn {
-  fileprivate var leftAfterAnError: LeftAfterAnError {
-    guard case .plan(let commit) = kind else { return LeftAfterAnError(pair: pair, plan: nil) }
-    return LeftAfterAnError(pair: pair, plan: commit)
   }
 }

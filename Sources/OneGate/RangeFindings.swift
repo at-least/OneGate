@@ -214,7 +214,7 @@ struct RangeReviewed {
   let machine: String
   let answer: String
   let raised: String
-  /// Whether the reviewer is given the range no more once it came to its bound now (`rangesPassedOver`).
+  /// Whether nobody is given the range any more once it came to its bound now (`rangesPassedOver`).
   let isTheLastTry: Bool
 
   var given: String {
@@ -239,28 +239,37 @@ private func prefixOfPointsKept(repository: String, tip: String, reviewer: Strin
 }
 
 /// The id of each of `points`, those that a review which ended as `end` gave, in their order. `standing` is what the
-/// repository's findings hold.
+/// repository's findings hold: those of another range that ends at the same tip keep their ids, and the numbers go on after
+/// them.
 func idsOfThePoints(
   _ points: [FoundPoint], of review: RangeReviewed, end: RangeReviewEnd, standing: [Finding]
 ) -> [String] {
   let (repository, tip) = (review.repository, review.range.tip)
+  let name = review.reviewer.name
+  func last(_ prefix: String, where isOne: (Finding) -> Bool = { _ in true }) -> Int {
+    standing.compactMap {
+      $0.id.hasPrefix(prefix) && isOne($0) ? Int($0.id.dropFirst(prefix.count)) : nil
+    }.max() ?? 0
+  }
   guard case .atTheBound = end else {
+    let before = last("\(repository)/range-\(tip.prefix(12))-\(name)-") {
+      $0["reviewed"] != review.range.words
+    }
     return points.map {
       rangeFindingId(
-        repository: repository, tip: tip, reviewer: review.reviewer.name, number: $0.number)
+        repository: repository, tip: tip, reviewer: name, number: before + $0.number)
     }
   }
-  let prefix = prefixOfPointsKept(repository: repository, tip: tip, reviewer: review.reviewer.name)
-  let last =
-    standing.compactMap { $0.id.hasPrefix(prefix) ? Int($0.id.dropFirst(prefix.count)) : nil }.max()
-  return points.indices.map { "\(prefix)\((last ?? 0) + $0 + 1)" }
+  let prefix = prefixOfPointsKept(repository: repository, tip: tip, reviewer: name)
+  let before = last(prefix)
+  return points.indices.map { "\(prefix)\(before + $0 + 1)" }
 }
 
 /// The key of the header of each finding of a review that came to its bound: the minutes that it had.
 private let minutesOfTheBound = "bound-minutes"
 
 /// The titles of the points kept of the reviews that came to their bound and had one of the commits of `range`, among the
-/// findings of its reviewer, `written`: a reviewer raises again what it is not told of. One whose commits the clone does not
+/// repository's findings, `written`, of whichever reviewer: a reviewer raises again what it is not told of. One whose commits the clone does not
 /// hold any more, or the default branch does not reach, had none of them.
 func titlesKept(ofReviewsOfCommitsIn range: ReviewRange, among written: [Finding], in clone: String)
   throws -> [String]
@@ -394,7 +403,8 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
     **Why:** \(onOneLineWithoutKeys(why))
 
     **What follows:** its commits are not counted as reviewed. It is tried again with the next range that holds \(tip): \
-    a new tip once it is due, or this tip a day after \(review.raised). What the reviewer said, if it ran, is on \(review.machine) \
+    a new tip once it is due, or this tip by \(review.reviewer.name) a day after \(review.raised), and at once by another \
+    reviewer that has not failed on it. What the reviewer said, if it ran, is on \(review.machine) \
     at `\(review.answer)`.
 
     ## How to handle it
@@ -429,22 +439,22 @@ func rangeAtTheBoundFinding(
   let (follows, handling): (String, String)
   if review.isTheLastTry {
     follows = """
-      \(name) was given this range \(triesAtTheBound) times and read it whole neither time. It is not given it \
-      again: its ranges begin after \(tip). The range is not reviewed, and no later review closes this finding. It holds \
+      this range was given to a reviewer \(triesAtTheBound) times and read whole neither time. It is not given to one \
+      again: the ranges begin after \(tip). The range is not reviewed, and no later review closes this finding. It holds \
       \(commits), newest first, for whoever handles the finding to read:
 
       \(review.commits.map { "- \($0)" }.joined(separator: "\n"))
       """
     handling =
-      "- Read those commits, as nobody else does for \(name), and mend what is wrong in them. Then close it, by "
+      "- Read those commits, as nobody else does, and mend what is wrong in them. Then close it, by "
       + "\(closingCommands(id))."
   } else {
     let half = max(1, count / 2)
     follows = """
-      the range, \(commits), is not counted as reviewed. Until the ranges of \(name) have passed \(tip), each holds \(half) at the \
+      the range, \(commits), is not counted as reviewed. Until \(tip) is reviewed, each range of \(name) holds \(half) at the \
       most, and the next is due at once. Where that is this same range, as its first commit cannot be parted from what it \
-      merges, it is tried once more, a day after \(review.raised), and given to \(name) no more once it came to its bound \
-      \(triesAtTheBound) times.
+      merges, \(name) is given it once more, a day after \(review.raised). Another reviewer may have the range before that. It \
+      is given to nobody any more once it came to its bound \(triesAtTheBound) times, whoever had it.
       """
     handling =
       "- Nothing here is to mend: it is closed as reviewed once a range holding \(tip) is reviewed, or by "
@@ -495,8 +505,8 @@ func findingWritten(_ id: String, _ file: String) throws -> Finding {
   return finding
 }
 
-/// What a review of a range that ended as `end` writes: its points, and closed as reviewed each open failure of the same
-/// reviewer whose range ended at a commit of this one; or its failure, as `why`, counted on from the one that stands
+/// What a review of a range that ended as `end` writes: its points, and closed as reviewed each open failure, of
+/// whichever reviewer, whose range ended at a commit of this one; or its failure, as `why`, counted on from the one that stands
 /// for the same tip; or, where it came to its bound, that failure and the points it had written by then; or for a spent quota
 /// nothing. `standing` is what the repository's findings hold.
 func findingsOfARange(
@@ -532,7 +542,7 @@ func findingsOfARange(
   case .points:
     let points = try points(.finished(points: given.points.count))
     let mended = standing.filter { failed in
-      guard failed.isOpen, failed["reviewer"] == name, failed.id.hasPrefix(ofFailures) else {
+      guard failed.isOpen, failed.id.hasPrefix(ofFailures) else {
         return false
       }
       let tip = failed.id.dropFirst(ofFailures.count).prefix(12)

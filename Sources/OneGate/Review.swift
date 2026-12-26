@@ -80,7 +80,7 @@ package enum Closing: Equatable, Sendable {
   /// Nobody weighed it, as one of a part that stands still, and why: whether it holds is not known, so whoever counts a
   /// reviewer's points that held counts it as neither.
   case notTakenUp(why: String)
-  /// A failed review's, closed by OneGate once the same reviewer reviewed a range holding its tip: that range,
+  /// A failed review's, closed by OneGate once a range holding its tip was reviewed, by whichever reviewer: that range,
   /// `<A>[,<A>…]..<B>`.
   case reviewed(range: String)
 
@@ -99,7 +99,7 @@ package enum Closing: Equatable, Sendable {
     case .noFault(let why): "Did not hold: \(why)"
     case .notTakenUp(let why): "Not weighed, so not known to hold or not: \(why)"
     case .reviewed(let range):
-      "Its last commit was reviewed in the range \(range), by the same reviewer."
+      "Its last commit was reviewed in the range \(range)."
     }
   }
 }
@@ -129,19 +129,19 @@ package func review(
       Array(words.dropFirst()), of: ReviewedCheckout(holding: folder), home: home, say: say)
   case "close" where words.count >= 2:
     try close(Array(words.dropFirst()), in: folder, home: home, say: say)
-  case "plan" where words.count == 2:
+  case "plan" where words.count == 2 || words.count == 4 && words[2] == byAReviewer:
     let machine = try ReviewMachineFile(home: home)
-    let unfinished = try reviewPlan(
-      words[1], in: folder, by: try machine.reviewersWithinTheMemory(), shown: machine.shown,
-      home: home,
-      say: say)
-    try refuse(failed: unfinished.failed)
-  case "range" where words.count == 1:
+    let reviewers = try ReviewersAsked(words.dropFirst(2).last, of: machine)
+    try refuse(
+      failed: try reviewPlan(
+        words[1], in: folder, by: reviewers, shown: machine.shown, home: home, say: say))
+  case "range" where words.count == 1 || words.count == 3 && words[1] == byAReviewer:
     let machine = try ReviewMachineFile(home: home)
+    let reviewers = try ReviewersAsked(words.dropFirst().last, of: machine)
     try refuse(
       failed: try reviewRangeOfACheckout(
-        in: folder, by: try machine.reviewersWithinTheMemory(), shown: machine.shown,
-        findings: machine.findingsOrigin(), home: home, say: say))
+        in: folder, by: reviewers, shown: machine.shown, findings: machine.findingsOrigin(),
+        home: home, say: say))
   case "waiting" where words.dropFirst().first == eachClone:
     try reviewWaiting(Array(words.dropFirst(2)), from: folder, home: home, say: say)
   default:

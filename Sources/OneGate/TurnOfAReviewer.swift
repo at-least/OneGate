@@ -22,7 +22,7 @@ let timeAroundAGivenReview = 30 * 60
 
 /// The one place where a turn of `reviewer` is had: made here by its agent, or given to its command, for every command that
 /// has a review made. nil, and said, where nothing is left of what is `asked` for. An error is thrown, and how far the turn
-/// came by then is told to `reaches`. A range that asks nobody anything is noted here for each reviewer, by no command.
+/// came by then is told to `reaches`. A range that asks nobody anything is noted here, by no command.
 func turnHad(
   _ asked: TurnAsked, of clone: String, by reviewer: Reviewer, shown: [String], home: String,
   times: TimesOfARun = TimesOfARun(), reaches: (StageOfATurn) -> Void = { _ in },
@@ -44,7 +44,7 @@ func turnHad(
       plan, by: reviewer, as: agent, shown: shown, home: home, how, bound: times.ofAPlan,
       reaches: reaches, say: say)
     guard let answer else { return nil }
-    // of one that others are asked for too it is said as it is noted, once each has answered
+    // of one that others may be asked for too it is said as it is noted, once none is left to ask
     if case .failed(_, let told) = answer, how == .alone {
       return TurnHad(end: .failed, failure: refusal(ofAFailedPlan: told))
     }
@@ -57,10 +57,12 @@ func turnHad(
   case (.command(let command), _):
     let repository = try reviewedName(of: clone)
     var notedHere: (range: RangeAsked, findings: String)?
-    let had = try inTurn(of: reviewer, repository, home: home, say: say) { () -> TurnHad? in
+    var turn = ReviewsInTurn.rangesAndParts
+    if case .plan(let plan, _) = asked { turn = .plan(commit: plan.commit) }
+    let had = try inTurn(turn, of: repository, home: home, say: say) { () -> TurnHad? in
       switch try asked.reviewToGive(of: clone, by: reviewer, say: say) {
       case .named(let named):
-        let before = Set(try linesNoted(by: reviewer.name, in: clone))
+        let before = Set(try linesNoted(in: clone))
         let had = try givenOut(
           named, to: command, of: repository, in: clone, times: times, say: say)
         guard had.end.saysThatItIsNoted else { return had }
@@ -104,7 +106,7 @@ extension TurnAsked {
     }
     switch self {
     case .plan(let plan, let how):
-      if how != .now, try hasALine(plan, by: reviewer.name, say: say) { return .none }
+      if how != .now, try isAnswered(plan, for: reviewer.name, say: say) { return .none }
       return named(.plan(commit: plan.commit))
     // asked for by one-gate review one alone, which gives none out
     case .range(.named(let range), _, _): return named(.range(range))
@@ -118,8 +120,8 @@ extension TurnAsked {
       return named(.range(NamedRange(excluded: next.excluded, tip: next.tip)))
     case .part(let asked, _):
       try fetchForReviews(clone, say: say)
-      let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
-      guard let (read, part) = partDueLongest(reads, asked) else {
+      let reads = try pathsBeingRead(in: clone).reads
+      guard let (read, part) = partDueLongest(reads, asked, for: reviewer.name) else {
         sayNoPart(of: clone, say: say)
         return .none
       }
@@ -130,14 +132,14 @@ extension TurnAsked {
 
 extension TurnAsked {
   /// Whether origin, asked now, has no end of the review `named`, so that the next look would find it due and give it out
-  /// again at once. `before` are the reviewer's lines as it was given out.
+  /// again at once. `before` are all the lines as it was given out.
   fileprivate func isStillDue(
     _ named: NamedReview, in clone: String, by reviewer: Reviewer, since before: Set<String>
   ) throws -> Bool {
     let now = Date()
     switch (self, named.kind) {
     case (.plan(let plan, _), _):
-      return try !hasALine(plan, by: reviewer.name) { _ in }
+      return try !isAnswered(plan, for: reviewer.name) { _ in }
     case (_, .plan): return false
     case (_, .range(let range)):
       try fetchForReviews(clone) { _ in }
@@ -145,9 +147,10 @@ extension TurnAsked {
       return try whyNoLongerWritten(range, in: clone, by: reviewer.name, since: before) == nil
     case (_, .part(let part)):
       try fetchForReviews(clone) { _ in }
-      let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
-      return partDueLongest(reads, .named(part)).map { !$0.part.isGivenUp && $0.part.due <= now }
-        ?? false
+      let reads = try pathsBeingRead(in: clone).reads
+      return partDueLongest(reads, .named(part), for: reviewer.name).map {
+        !$0.part.isGivenUp && $0.part.due(for: reviewer.name) <= now
+      } ?? false
     }
   }
 }
@@ -157,7 +160,7 @@ extension EndOfATurn {
   fileprivate var saysThatItIsNoted: Bool {
     switch self {
     case .done, .failed, .failedOnceNoted: true
-    case .quotaSpent, .notBegun, .notNoted, .answered, .noEndCame: false
+    case .quotaSpent, .notBegun, .notNoted, .answered, .nothingStarted, .noEndCame: false
     }
   }
 }
@@ -189,7 +192,7 @@ enum EndOfAGivenReview: Equatable {
   }
 
   /// What the turn comes to by it, where origin bears that out (`isStillDue`). A failure and a spent quota of a plan are as those of a range: the first is noted on
-  /// origin, and the second is this one's to note once each reviewer has answered.
+  /// origin, and the second is this one's to note once no other is left to ask.
   var ofTheTurn: EndOfATurn {
     switch self {
     case .ofTheReview(.reviewed), .ofTheReview(.noLongerToBeMade): .done
@@ -198,7 +201,8 @@ enum EndOfAGivenReview: Equatable {
     case .ofTheReview(.notToldAll): .failedOnceNoted
     case .ofTheReview(.notOnOrigin): .notNoted
     case .ofTheReview(.noReviewerStarted), .ofTheReview(.refused), .endedThere, .failed: .notBegun
-    case .ofTheCommand: .noEndCame
+    case .ofTheCommand(.nothingStarted): .nothingStarted
+    case .ofTheCommand(.noEndCame): .noEndCame
     }
   }
 
@@ -276,7 +280,7 @@ private func givenOut(
   case .done, .quotaSpent, .answered:
     say(.passed("\(reviewLineBegins)\(told)"))
     return TurnHad(end: turn)
-  case .failed, .failedOnceNoted, .notBegun, .notNoted, .noEndCame:
+  case .failed, .failedOnceNoted, .notBegun, .notNoted, .nothingStarted, .noEndCame:
     let words =
       last.isEmpty
       ? "it printed nothing"

@@ -106,7 +106,7 @@ struct ReviewedRepository {
     try review("waiting", "--each", folder, by: script)
   }
 
-  /// Another repository beside this one, `name`, for the same machine, its ranges begun for each of its reviewers.
+  /// Another repository beside this one, `name`, for the same machine, its ranges begun.
   func another(_ name: String, _ files: [String: String] = ["README.md": "another\n"]) throws
     -> ReviewedRepository
   {
@@ -164,12 +164,12 @@ struct ReviewedRepository {
     return end == .exited(0) ? text.asOneLog.split(separator: "\n").map(String.init) : []
   }
 
-  /// A line written on `commit` by hand, as `fake`'s.
-  func note(_ line: String, on commit: String) throws {
+  /// A line written on `commit` by hand, as `reviewer`'s.
+  func note(_ line: String, on commit: String, by reviewer: String = "fake") throws {
     let origin = "\(folder)/kite.git"
     try git(
       [
-        "--git-dir", origin, "notes", "--ref", "refs/notes/commit-review/fake", "append",
+        "--git-dir", origin, "notes", "--ref", "refs/notes/commit-review/\(reviewer)", "append",
         "--message", line, commit,
       ], in: folder)
   }

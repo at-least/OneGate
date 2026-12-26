@@ -111,6 +111,7 @@ private let range = ReviewRange(
   branch: "refs/remotes/origin/main", tip: "3ed36bb0bf64470f4d70035c627361ee76b38ff2",
   excluded: ["244223365163da12f8783f36063c0f72a01228f6"],
   commits: ["3ed36bb0bf64470f4d70035c627361ee76b38ff2"], due: Date(timeIntervalSince1970: 0),
+  failedOnTip: [:],
   behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
 private func aReview(ofCommits commits: [String], isTheLastTry: Bool = false) -> RangeReviewed {
   RangeReviewed(
@@ -178,7 +179,7 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
     point.file.contains("Left out of the answer: found/2.md begins with no title line # <title>."))
   #expect(
     first[2].file.contains("`\(ids[0])`, `\(ids[1])`. Left out of what it had"), "\(first[2])")
-  #expect(first[2].file.contains("each holds 1 at the most"), "\(first[2])")
+  #expect(first[2].file.contains("each range of fake holds 1 at the most"), "\(first[2])")
 
   let second = try findingsOfARange(
     aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], isTheLastTry: true), end: end, why: "",
@@ -186,8 +187,8 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   #expect(second.map(\.id) == [ids[2], ids[3], failed])
   #expect(second[2]["failures"] == "2")
   for told in [
-    "fake was given this range 2 times and read it whole neither time",
-    "It is not given it again: its ranges begin after 3ed36bb0bf64.",
+    "this range was given to a reviewer 2 times and read whole neither time",
+    "It is not given to one again: the ranges begin after 3ed36bb0bf64.",
     "The range is not reviewed, and no later review closes this finding.",
     "for whoever handles the finding to read:\n\n- 3ed36bb0bf64 Add a thing\n",
   ] {
@@ -225,8 +226,8 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   #expect(noText == .refused("found/1.md is no UTF-8 text"))
 }
 
-/// A finished review writes its points and closes the open failures of its own reviewer whose tip it holds, and no
-/// other's; a failed one counts on from the failure of the same tip; a spent quota writes nothing.
+/// A finished review writes its points and closes the open failures whose tip it holds, whoever failed, and those of no other
+/// tip; a failed one counts on from the failure of the same tip; a spent quota writes nothing.
 @Test func aRangesEndDecidesWhatIsWrittenAndClosed() throws {
   func failure(tip: String, by reviewer: String, failures: Int = 1, state: String = "open") throws
     -> Finding
@@ -248,8 +249,11 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
     reviewed, end: .points(1), why: "", given: FoundAnswer(points: [point], leftOut: []),
     standing: standing)
   #expect(
-    finished.map(\.id) == ["tool/range-3ed36bb0bf64-fake-1", "tool/failed-range-3ed36bb0bf64-fake"])
-  #expect(finished.map(\.isOpen) == [true, false])
+    finished.map(\.id) == [
+      "tool/range-3ed36bb0bf64-fake-1", "tool/failed-range-3ed36bb0bf64-fake",
+      "tool/failed-range-3ed36bb0bf64-other",
+    ])
+  #expect(finished.map(\.isOpen) == [true, false, false])
   let closedAlready = try findingsOfARange(
     reviewed, end: .points(0), why: "", given: FoundAnswer(points: [], leftOut: []),
     standing: [try failure(tip: "3ed36bb0bf64", by: "fake", state: "closed")])
@@ -264,6 +268,20 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
     reviewed, end: .quotaSpent, why: "", given: FoundAnswer(points: [], leftOut: []),
     standing: standing)
   #expect(spent == [])
+}
+
+/// Two ranges of one reviewer may end at one tip, where a gap before the second was closed after it: the points of the one keep
+/// their files, and those of the other are numbered on.
+@Test func thePointsOfAnotherRangeOfTheSameTipAreKept() throws {
+  let point = FoundPoint(number: 1, title: "A fault", text: "It is.", proofs: [])
+  let given = FoundAnswer(points: [point], leftOut: [])
+  let own = try findingsOfARange(
+    reviewed, end: .points(1), why: "", given: given, standing: [])
+  let file = own[0].file.replacing(range.words, with: "\(range.tip)..\(range.tip)")
+  let standing = [try #require(Finding(id: own[0].id, file: file))]
+  let after = try findingsOfARange(
+    reviewed, end: .points(1), why: "", given: given, standing: standing)
+  #expect(after.map(\.id) == ["tool/range-3ed36bb0bf64-fake-2"])
 }
 
 /// What would be written to the findings' repository, a point's words, its proofs or their names, holds no value of a

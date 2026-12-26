@@ -240,8 +240,8 @@ import Testing
     }
   }
 
-  /// A plan of two reviewers whose reviews are given out: the spent quota of the first is noted here once the second has
-  /// answered, and not before; where the second gave no end, or its end is on origin nowhere, it is noted by nobody.
+  /// A plan that is given out goes to the second reviewer where the first has no quota, whose spent quota is noted here once the
+  /// second has answered, and not before; where the second gave no end, or its end is on origin nowhere, it is noted by nobody.
   @Test(arguments: [
     (other: "exit 0", notes: true, isNoted: true), ("exit 81", true, true),
     ("exit 80", false, true),
@@ -405,17 +405,16 @@ import Testing
     }
   }
 
-  /// A file may have one reviewer review here and give out the reviews of another: each has its own of every range.
+  /// A file may have one reviewer review here and give out the reviews of another: a range goes from the one, whose quota is
+  /// spent, to the command of the other.
   @Test func aFileMayHoldReviewersOfBothKinds() throws {
     try withOne(.range, daysAgo: 3) { one in
       try one.reviewed.add(reviewer: "here", atOnce: 1)
-      try #require(try one.reviewed.review("range").end == .exited(1))
-      _ = try one.reviewed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 3)
       try one.reviewed.give(to: "exit 80")
-      // which the run by hand had set, of two reviewers of this machine
+      // which the start of the ranges had set, of a reviewer of this machine
       try FileManager.default.removeItem(atPath: "\(one.reviewed.home)/slice")
       let ran = try one.reviewed.waiting(
-        by: "echo \"$who\" >>\"$home/read\"; echo 'Points raised: 0'")
+        by: "echo \"$who\" >>\"$home/read\"; echo 'QUOTA SPENT'; exit 1")
       #expect(ran.end == .exited(0), "\(ran.text)")
       #expect(try one.reviewed.lines(of: "read") == ["here"], "\(ran.text)")
       let given = try one.reviewed.lines(of: "given")

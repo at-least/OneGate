@@ -7,7 +7,7 @@ let usagesOfOneReview = [
 
 /// The word after `review` that asks for one review, and the flag that names its reviewer.
 private let oneReview = "one"
-private let byAReviewer = "--reviewer"
+let byAReviewer = "--reviewer"
 
 /// Whether `words`, all that `one-gate` is given, ask for one review that they name.
 func asksForOneReview(_ words: [String]) -> Bool { words.starts(with: ["review", oneReview]) }
@@ -73,7 +73,7 @@ struct NamedReview: Equatable {
     case "range" where rest.count == 1:
       guard let (_, after, tip) = rest[0].wholeMatch(of: /(.*?)\.\.([^.]*)/)?.output else {
         throw Refused(
-          "\(command) takes a range as <A>[,<A>…]..<B>, the commits that the reviewer's ranges begin after and its last "
+          "\(command) takes a range as <A>[,<A>…]..<B>, the commits that the range begins after and its last "
             + "one, and was given \(quoted(rest[0]))")
       }
       kind = .range(
@@ -154,7 +154,7 @@ enum EndOfOneReview: CaseIterable {
       case .notNoted, .answered(.notNoted): .notOnOrigin
       case .failedOnceNoted: .notToldAll
       // of a review that is given to a command, which this one gives none to
-      case .noEndCame: .noReviewerStarted
+      case .nothingStarted, .noEndCame: .noReviewerStarted
       }
   }
 
