@@ -46,21 +46,29 @@ private struct SchemeOfTests {
   var targets: [TargetOfTests] = []
   /// The test plan a run with no `-testPlan` takes, by its path from the folder of the project, in whose place Xcode reads
   /// none of the scheme's own targets, nor its environment variables.
-  var plan: (path: String, comment: String)?
+  var plan: PlanNamed?
+}
+
+private struct PlanNamed {
+  let path: String
+  /// Of the scheme's file, where it names the plan.
+  let line: Int
+  let comment: String
 }
 
 /// What `rules` find in the schemes that the `"xcodebuild-test"`s of `one-gate.json` name, each as
 /// `file:line: what is there [rule]` with its fix on the next line. A scheme is read in the project.yml beside its project,
 /// or, where that has none of its name, in an .xcscheme of the project that git holds, as xcodegen writes over that of one
-/// it has; and in the test plan that it names. A file that its own reader
+/// it has; and in the test plan that it names, of which it is said where git lists none there. A file that its own reader
 /// would refuse is left to that one, the standard's or xcodebuild.
 func whatTheSchemeRulesFind(
   _ rules: [SchemeRule], repository: String, frozen: Set<String>
 ) throws -> [String] {
-  guard rules.contains(.testsRunTogether),
-    let description = try descriptionRead(
-      repository: repository, files: try Repository(holding: repository).files())
-  else { return [] }
+  if !rules.contains(.testsRunTogether) { return [] }
+  let listed = try Repository(holding: repository).files()
+  guard let description = try descriptionRead(repository: repository, files: listed) else {
+    return []
+  }
   let files = Set(
     try filesWrittenByHand(
       endingIn: ["project.yml", ".xcscheme", ".xctestplan"], repository: repository, frozen: frozen)
@@ -68,7 +76,11 @@ func whatTheSchemeRulesFind(
   func text(_ file: String) throws -> String? {
     files.contains(file) ? try textInUTF8(ofFile: "\(repository)/\(file)") : nil
   }
-  var found: [(file: String, line: Int, target: String, said: String)] = []
+  func said(_ what: String, _ fix: String, at file: String, _ line: Int) -> String {
+    "\(file):\(line): \(what) [\(SchemeRule.testsRunTogether.rawValue)]\n  fix: \(fix)"
+  }
+  // each once, by its place and the name of the target or the path of the plan it is of
+  var found: [(file: String, line: Int, of: String, said: String)] = []
   for (project, name) in schemesTested(by: description) {
     let folder = folderHolding(project)
     let specs = inPackage(folder.isEmpty ? "." : folder, "project.yml")
@@ -82,7 +94,15 @@ func whatTheSchemeRulesFind(
       var targets = scheme.targets
       var file = scheme.file
       if let plan = scheme.plan {
-        file = standardized(inPackage(folder.isEmpty ? "." : folder, plan.path))
+        let path = fromTheRoot(plan.path, in: folder)
+        guard let path, listed.contains(path) else {
+          let (what, fix) = place.finding(ofNoPlanAt: path, named: plan.path, from: folder)
+          if !found.contains(where: { $0 == (file, plan.line, plan.path, $0.said) }) {
+            found.append((file, plan.line, plan.path, said(what, fix, at: file, plan.line)))
+          }
+          continue
+        }
+        file = path
         targets =
           try text(file).map { targetsOfAPlan($0, explainedBy: plan.comment) } ?? []
       }
@@ -90,11 +110,7 @@ func whatTheSchemeRulesFind(
         guard let (what, fix) = place.finding(of: target, in: file, namedBy: scheme.file),
           !found.contains(where: { $0 == (file, target.line, target.name, $0.said) })
         else { continue }
-        found.append(
-          (
-            file, target.line, target.name,
-            "\(file):\(target.line): \(what) [\(SchemeRule.testsRunTogether.rawValue)]\n  fix: \(fix)"
-          ))
+        found.append((file, target.line, target.name, said(what, fix, at: file, target.line)))
       }
     }
   }
@@ -121,8 +137,6 @@ private func schemesTested(by description: Description) -> [(project: String, sc
     schemes.append((tests.project, tests.scheme))
   }
 }
-
-private func standardized(_ path: String) -> String { (path as NSString).standardizingPath }
 
 /// What a finding says of a scheme beside the target's own line.
 private struct Place {
@@ -166,6 +180,18 @@ private struct Place {
           + "\(named.hasSuffix(".xcscheme") ? "<!-- \(target.name) shares <what> -->" : "# \(target.name) shares <what>") \(notInWorkers)"
       )
     }
+  }
+
+  /// `path` is the plan's from the root, nil where it is outside the repository, and `folder` the project's.
+  func finding(ofNoPlanAt path: String?, named: String, from folder: String) -> (
+    what: String, fix: String
+  ) {
+    let why = path.map { "and git lists no \($0)" } ?? "which is outside the repository"
+    return (
+      "the scheme \(scheme) names the test plan \(named), \(why), so whether its tests run together is not known",
+      "write the plan's path from \(folder.isEmpty ? "the repository's root" : "the folder \(folder)") on"
+        + (path == nil ? "" : ", or, where git ignores the plan, have git hold it")
+    )
   }
 
   private var firstRuns: String {
@@ -319,7 +345,9 @@ private struct XcodeSpec {
       let path = entries(of: mapping).first(where: { $0.name == "path" }),
       let written = yamlString(path.value)
     {
-      scheme.plan = (written, comment(beside: path.key, of: taken))
+      scheme.plan = PlanNamed(
+        path: written, line: path.key.mark?.line ?? 0,
+        comment: comment(beside: path.key, of: taken))
     }
     return scheme
   }
@@ -428,19 +456,23 @@ private func schemeWritten(as text: String, in file: String) -> SchemeOfTests {
   }
   let marks =
     /(?s)<!--(?<comment>.*?)-->|<TestableReference\b(?<testable>[^>]*)>|<TestPlanReference\b(?<plan>[^>]*)>|BlueprintName\s*=\s*"(?<name>[^"]*)"|<(?<end>\/)(?:TestableReference|TestPlanReference)>|<(?!\/?BuildableReference\b)\/?[A-Za-z][^>]*>/
-  var plans: [(path: String, isDefault: Bool, comment: String)] = []
+  func line(of mark: Range<String.Index>) -> Int {
+    text[..<mark.lowerBound].utf8.count { $0 == UInt8(ascii: "\n") } + 1
+  }
+  var plans: [(named: PlanNamed, isDefault: Bool)] = []
   for mark in text.matches(of: marks) {
     if let comment = mark.comment {
       above += comment
     } else if let attributes = mark.testable {
-      let line = text[..<mark.range.lowerBound].utf8.count { $0 == UInt8(ascii: "\n") } + 1
-      testable = (line, attributes, isAReason(above))
+      testable = (line(of: mark.range), attributes, isAReason(above))
     } else if let attributes = mark.plan {
       let path = attribute("reference", in: attributes) ?? ""
       plans.append(
         (
-          path.hasPrefix("container:") ? String(path.dropFirst("container:".count)) : path,
-          attribute("default", in: attributes) == "YES", above
+          PlanNamed(
+            path: path.hasPrefix("container:") ? String(path.dropFirst("container:".count)) : path,
+            line: line(of: mark.range), comment: above),
+          attribute("default", in: attributes) == "YES"
         ))
     } else if let name = mark.name {
       guard let (line, attributes, reason) = testable,
@@ -458,9 +490,7 @@ private func schemeWritten(as text: String, in file: String) -> SchemeOfTests {
       (testable, above) = (nil, "")
     }
   }
-  if let plan = plans.first(where: \.isDefault) ?? plans.first {
-    scheme.plan = (plan.path, plan.comment)
-  }
+  scheme.plan = (plans.first(where: \.isDefault) ?? plans.first)?.named
   return scheme
 }
 

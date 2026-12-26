@@ -276,8 +276,63 @@ private func plan(_ more: String = "") -> String {
   #expect(try places(named, plan("\"enabled\" : false, \"parallelizable\" : false,")).places == [])
   // the one a run takes is the default, and else the first
   let other = "        - path: Other.xctestplan\n"
-  #expect(try places(other + named, inARow).places == [])
+  #expect(
+    try places(other + named, inARow).places == [
+      "app/project.yml:13: the scheme Kite names the test plan Other.xctestplan, and git lists no app/Other.xctestplan, so "
+        + "whether its tests run together is not known [tests-run-together]"
+    ])
   #expect(try places(other + named + "          defaultPlan: true\n", inARow).places.count == 1)
+}
+
+/// Xcode and xcodegen take a path from the project's folder on, whatever `.` and `..` stand in it.
+@Test(arguments: [
+  ("../plans/Kite.xctestplan", "plans/Kite.xctestplan"),
+  ("./Kite.xctestplan", "app/Kite.xctestplan"),
+  ("plans/.././Kite.xctestplan", "app/Kite.xctestplan"),
+])
+func aTestPlanIsFoundByAPathOfDots(path: String, file: String) throws {
+  let files = spec("        - KiteTests\n").mapValues {
+    $0 + "      testPlans:\n        - path: \(path)\n"
+  }
+  let places = try found(
+    in: files.merging([file: plan("\"parallelizable\" : false,")]) { $1 }
+  ).places
+  #expect(places.count == 1)
+  #expect(
+    places.first?.hasPrefix("\(file):6: the test plan has the tests of KiteTests run") == true,
+    "\(places)")
+}
+
+/// A rule that says nothing of a plan it did not read would be taken for one that found nothing there.
+@Test func aTestPlanThatIsNotFoundIsSaid() throws {
+  func found(_ path: String, _ more: [String: String] = [:], frozen: Set<String> = []) throws -> (
+    places: [String], fixes: [String]
+  ) {
+    let files = spec("        - KiteTests\n").mapValues {
+      $0 + "      testPlans:\n        - path: \(path)\n"
+    }
+    return try OneGateTests.found(in: files.merging(more) { $1 }, frozen: frozen)
+  }
+  let missing = try found("../Kite.xctestplan")
+  #expect(
+    missing.places == [
+      "app/project.yml:13: the scheme Kite names the test plan ../Kite.xctestplan, and git lists no Kite.xctestplan, so "
+        + "whether its tests run together is not known [tests-run-together]"
+    ])
+  #expect(
+    missing.fixes == [
+      "write the plan's path from the folder app on, or, where git ignores the plan, have git hold it"
+    ])
+  let outside = try found("../../Kite.xctestplan").places
+  #expect(outside.count == 1)
+  #expect(
+    outside.first?.contains("../../Kite.xctestplan, which is outside the repository, so ") == true,
+    "\(outside)")
+  // one that is there and left out of the standard is none that is not found
+  let frozen = "app/Kite.xctestplan"
+  #expect(
+    try found("Kite.xctestplan", [frozen: plan("\"parallelizable\" : false,")], frozen: [frozen])
+      .places == [])
 }
 
 /// An .xcscheme as Xcode writes one, `comment` standing above its unit tests.

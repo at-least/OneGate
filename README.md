@@ -1111,7 +1111,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     tests may share what the process or the machine has one of (a Keychain service, a server). One with no comment is
     refused. So is a `NO` in an `.xcscheme` that git holds and the `project.yml` does not write, whose comment stands
     above its `TestableReference`, and a `false` in a test plan, whose JSON takes no comment, so that the reason stands
-    with the target's name beside the plan's path in the `project.yml`.
+    with the target's name beside the plan's path in the `project.yml`. A plan that git does not list at the
+    path the scheme names is said, as nothing is then known of its tests.
 
   `parallelizable: true` passes and is not advised: xcodegen can write `YES` or `NO` alone, and `YES` runs the tests in
   worker processes, of which xcodebuild prints no failure's words. In an `.xcscheme` and in a test plan the word left

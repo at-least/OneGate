@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "439d2f20ba86ea81b61cae554c81271481b68f29d33fb8c6de74f868cd975ff9"
+package let hashOfWhatRunsAStep = "934142c1f8484b1a5251e3b4fd8f8f5001f5e27b21d13cfa18dbef302d576d68"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "439d2f20: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
+  "934142c1: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
   + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
   + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
   + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
@@ -75,4 +75,6 @@ package let whyNoOtherCountIsRaised =
   + "a link that git lists and that leads nowhere is a file of no text to a \"refuse-lines\", where the run ended by it before: "
   + "one that an \"except\" names passes now, and none is refused that passed; "
   + "a failure that the record of an \"xcodebuild-test\" holds more often than xcodebuild printed it is told of each test "
-  + "that failed by it, in the refusal of a run that is refused already"
+  + "that failed by it, in the refusal of a run that is refused already; "
+  + "the function that reads a path from a folder on (fromTheRoot) stands outside the reader of the description, for the "
+  + "rules on schemes too, and answers as before"
