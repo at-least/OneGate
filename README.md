@@ -1266,7 +1266,8 @@ is skipped when what it tests changed. So a gate has two runs:
   being fetched, for some two seconds, where they may tell of a newer one. Where none has the counts and tools of every
   step, the run's first line and its last name the newest, and each tool that was another, as where the image of
   `one-gate test --all` has another Java than the machine. With none, as on a system the gate was just given, each step
-  runs that has no pass of its own. One that failed when it last ran for the files it reads runs until it passed, a step
+  runs that has no pass of its own. One that failed when it last ran for the files it reads runs until it passed on this
+  machine, or in the container of a later `one-gate test --all` with the Swift and the tools that it failed with, a step
   that says `"always-runs"` runs each time, and a tree that may not be the files runs every step. It records what each
   step passed for, and no pass of the tree, as a step that names too few paths would be skipped unseen. So a step may be
   skipped beside one that runs, and needs nothing another step made: what two steps share is made by a check, or by
@@ -1838,7 +1839,9 @@ its bound.
 - The second records no pass, of a step or of the whole, as one that comes after a failure is left to chance, and says so
   (Sources/OneGate/SecondTry.swift). A step that fails in it is recorded in the clone as failed, so that `one-gate test`
   runs it until it passed. That run is on the machine itself: a step that passes by it and fails in both tries needs what
-  the machine has, and `one-gate test --all` alone shows it again.
+  the machine has, and `one-gate test --all` alone shows it again. A step that passes in the first try of a later whole
+  run ends its failure in the clone too, where the container has the Swift and the tools of before (`StepEnd.ends` in
+  Sources/OneGateSteps/StepPasses.swift).
 - It runs nothing where a pass of every step for the same files was recorded since the first try began, as by a run in
   another worktree of the clone, and that is told as what it is.
 

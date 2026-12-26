@@ -1420,6 +1420,40 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     }
   }
 
+  /// The service that a step asks is away at both tries, and there again as a later whole run passes. The step passes in the
+  /// container alone, so its failure would else have each `one-gate test` here run it and fail.
+  @Test func aFailureInTheContainerIsOverHereOnceAWholeRunPassedThere() throws {
+    let step = describedStep(
+      "slow", "echo ran >>\"${RAN:-$HOME/ran}\"; \(inAContainer) && [ ! -e \"$RAN.away\" ]"
+    ).replacingOccurrences(of: #""fix""#, with: "\"only-in-all\": true,\n          \"fix\"")
+    try withAGate(
+      "true", files: ofAnImage.merging(["one-gate.json": describedGate(step)]) { $1 }
+    ) { sent in
+      try write(["ran.away": ""], in: sent.home)
+      let failed = try sent.unattendedInAContainer()
+      #expect(failed.end == .exited(1), "\(failed.text.asOneLog)")
+      let held = try sent.oneGate("test")
+      #expect(held.end == .exited(1), "\(held.text.asOneLog)")
+      #expect(sent.timesRan() == 3, "in each try, and here: \(held.text.asOneLog)")
+
+      try FileManager.default.removeItem(atPath: "\(sent.home)/ran.away")
+      try sent.push(["other": "1"])
+      let passed = try sent.unattendedInAContainer(passesInside: true)
+      let text = passed.text.asOneLog
+      #expect(passed.end == .exited(0), "\(text)")
+      #expect(sent.timesRan() == 4, "\(text)")
+      let record = try String(
+        contentsOfFile: "\(sent.clone)/.git/gate-records/steps/src/slow", encoding: .utf8)
+      #expect(record.split(separator: "\n").last?.hasPrefix("passed by ") == true, "\(record)")
+
+      // of other files than that run's, for which nothing at all would run
+      try sent.push(["other": "2"])
+      let next = try sent.oneGate("test")
+      #expect(next.end == .exited(0), "\(next.text.asOneLog)")
+      #expect(sent.timesRan() == 4, "\(next.text.asOneLog)")
+    }
+  }
+
   /// Where the first try could make no container the second asks docker the same way again, and no step runs on the
   /// machine.
   @Test(arguments: [("info", "docker does not answer"), ("build", "is not built from")])

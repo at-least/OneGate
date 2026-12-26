@@ -19,7 +19,8 @@ private let gateInTheContainer = "/usr/local/bin/one-gate"
 /// so a path printed there is one here. What it downloads of Swift packages and what a failed step printed stay on the
 /// machine. A pass is recorded in this clone, as that of a run on the machine is. Where the files fix no Swift
 /// (`whatFixesNoSwift`), a pass recorded of the Swift in the image it built ends the run with no container and no times.
-/// `program` is the file the container is given as this program. Of a second try no pass is recorded in this clone, and each
+/// `program` is the file the container is given as this program. Of a first try, a step's pass is recorded in this clone too
+/// where it ends a failure recorded here (`takePassesThatEndAFailure`). Of a second try no pass is recorded in this clone, and each
 /// step that failed is (`takeFailures`): one of every step records its pass in the container's copy, by which it is known
 /// that every part passed, and which is gone with it, and one of the steps it names ends with 0 once each of them passed.
 /// Nothing the first try built is there, as a build that goes on from a failed one may pass with nothing changed.
@@ -124,6 +125,7 @@ func runInAContainer(
   }
   times?.steps.insert(imageStep, at: 0)
   times?.seconds = seconds(since: began)
+  if secondTry == nil { recordPassesThatEndAFailure(of: copyRead, in: repository, say: say) }
   guard end == .exited(0) else {
     if secondTry != nil { recordFailures(of: copyRead, in: repository, say: say) }
     if case .exited(let status) = end {
@@ -195,13 +197,35 @@ private func recordFailures(
     say(
       .passed(
         "gate: recorded in this clone that \(failed.joined(separator: " ")) failed, so that one-gate test runs "
-          + "\(failed.count == 1 ? "it" : "each") until it passed"))
+          + "\(failed.count == 1 ? "it" : "each") until it passed here, or in the container of a later one-gate test --all"
+      ))
   } catch {
     if isInterrupted { return }
     say(
       .failed(
         "gate: which steps failed in the container is not recorded in this clone, so one-gate test may skip one by a pass "
           + "of before: \(error)"))
+  }
+}
+
+/// Has a step's pass in the copy of a first try's container end the failure that this clone's records hold of it, whether or
+/// not another step failed beside it. Where that cannot be done it is said, and the run ends as it did.
+private func recordPassesThatEndAFailure(
+  of copy: Result<Repository, any Error>, in repository: Repository, say: (Line) -> Void
+) {
+  do {
+    let passed = try takePassesThatEndAFailure(from: try copy.get(), into: repository)
+    if passed.isEmpty { return }
+    say(
+      .passed(
+        "gate: recorded in this clone that \(passed.joined(separator: " ")) passed in the container, which ends the failure "
+          + "recorded of \(passed.count == 1 ? "it" : "each") with the same tools"))
+  } catch {
+    if isInterrupted { return }
+    say(
+      .failed(
+        "gate: which steps passed in the container is not recorded in this clone, so one-gate test may run one for a "
+          + "failure that is over: \(error)"))
   }
 }
 

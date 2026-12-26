@@ -223,17 +223,17 @@ private final class DescribedRun {
   }
 
   /// The list of a package's tests, by which a test that no entry runs is refused, is kept for what every `swift-test`
-  /// of the package says, so that one taken out of the description has it asked again. A file of the package has it asked
+  /// of the package says, by whichever build system, so that one taken out of the description has it asked again. A file of the package has it asked
   /// again by the entries here that read it, as the list is asked wherever one of the part runs, and by what is read by
   /// those that this run leaves out whatever changed: a step of the run of all alone, and the written `"reads"` of one
   /// left to the other system. What `"reads-its-sources"` adds to the latter is known there alone, and so is a new test
   /// in it that no entry runs. Nil where SwiftPM does not say what is read, which the listing itself then refuses.
   private func recordedList(of tests: DescribedSwiftTest) -> StepOfARecord? {
     let entries = description.parts.flatMap { $0.checks + $0.steps }
-      .filter { $0.swiftTest?.listName == tests.listName }
+      .filter { $0.swiftTest?.package == tests.package }
     let leftOut = description.parts.flatMap { part in
       (part.checks + part.steps).filter { entry in
-        entry.swiftTest?.listName == tests.listName
+        entry.swiftTest?.package == tests.package
       }.map { (entry: $0, isHere: ($0.onlyOn ?? part.onlyOn ?? .current) == .current) }
     }.filter { !$0.isHere || $0.entry.onlyInAll }
     guard

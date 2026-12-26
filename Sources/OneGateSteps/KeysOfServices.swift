@@ -756,13 +756,24 @@ package func replacingKeys(
   -> (text: String, counts: [String: Int])
 {
   let bytes = Array(text.utf8)
-  var (written, end, counts): ([UInt8], Int, [String: Int]) = ([], 0, [:])
-  for key in keysOfServices(in: bytes) {
+  let keys = keysOfServices(in: bytes)
+  return (
+    replacing(keys[...], in: bytes[...], by: words),
+    keys.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
+  )
+}
+
+/// `bytes` as a text, with each of `keys`, all of which stand in it, written as `words` says.
+private func replacing(
+  _ keys: ArraySlice<(kind: String, bytes: Range<Int>)>, in bytes: ArraySlice<UInt8>,
+  by words: (_ kind: String, _ key: ArraySlice<UInt8>) -> String
+) -> String {
+  var (written, end): ([UInt8], Int) = ([], bytes.startIndex)
+  for key in keys {
     written += bytes[end..<key.bytes.lowerBound] + Array(words(key.kind, bytes[key.bytes]).utf8)
     end = key.bytes.upperBound
-    counts[key.kind, default: 0] += 1
   }
-  return (String(decoding: written + bytes[end...], as: UTF8.self), counts)
+  return String(decoding: written + bytes[end...], as: UTF8.self)
 }
 
 /// `text` as it may be printed: a key in it, as in a path or in what git answered, is told by its kind.
@@ -770,6 +781,32 @@ package func replacingKeys(
 /// goes through `say` is masked there; what goes elsewhere (a message, a finding) where it goes.
 package func withoutKeys(_ text: String) -> String {
   replacingKeys(in: text) { kind, _ in "<\(kind)>" }.text
+}
+
+/// No key of a service is longer, a private key of 16384 bits among them.
+private let mostBytesOfAKey = 32 * 1024
+
+/// `withoutKeys` of the end of a text, `bytes`, before which more of it stands: they may begin within a private key, whose
+/// other lines nothing tells for a key's then. So what stands in the first `mostBytesOfAKey` of them is left out, up to the
+/// end of a line where anything stands behind that, and a key that begins there whole. The keys are looked for first, as
+/// one that begins there would else be cut, and the rest of it told.
+package func withoutKeys(inTheEndOfAText bytes: [UInt8]) -> String {
+  let keys = keysOfServices(in: bytes)
+  /// `at`, or the end of the key that it falls in.
+  func behindItsKey(_ at: Int) -> Int {
+    keys.first { $0.bytes.lowerBound < at && at < $0.bytes.upperBound }?.bytes.upperBound ?? at
+  }
+  let least = behindItsKey(min(mostBytesOfAKey, bytes.count))
+  var start = least
+  // at the beginning of a line, and in no key
+  while start > 0, start < bytes.count, bytes[start - 1] != lineFeed {
+    start = behindItsKey(bytes[start...].firstIndex(of: lineFeed).map { $0 + 1 } ?? bytes.count)
+  }
+  let hasMore = bytes[start...].contains { !"\r\n".utf8.contains($0) }
+  let from = hasMore ? start : least
+  return replacing(
+    keys.drop { $0.bytes.lowerBound < from }, in: bytes[from...]
+  ) { kind, _ in "<\(kind)>" }
 }
 
 /// `withoutKeys`, then the lines joined into one, as an error or a script among a program's words has lines of its own: a

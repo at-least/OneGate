@@ -141,7 +141,7 @@ package func refuseWorkOnPlansNotReviewed(
               + "is committed alone, then push that commit before the work it plans"))
       continue
     }
-    let fetched = try notes ?? NotesOfOrigin(fetchedInto: repository, bound: fetchBound)
+    let fetched = try notes ?? NotesOfOrigin(fetchedInto: repository, bound: fetchBound, say: say)
     notes = fetched
     let lines = try reviewLines(of: added, repository: repository)
     let failed: [String]
@@ -270,7 +270,7 @@ private struct NotesOfOrigin {
   /// Nil where they were fetched.
   let whyNotFetched: String?
 
-  init(fetchedInto repository: String, bound: Int) throws {
+  init(fetchedInto repository: String, bound: Int, say: (Line) -> Void) throws {
     do {
       try fetchReviewNotes(repository: repository, bound: bound, say: say)
       whyNotFetched = nil

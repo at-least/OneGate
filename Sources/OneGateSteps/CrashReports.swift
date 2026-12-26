@@ -66,6 +66,8 @@ struct CrashesSinceTheTests {
   let log: CrashesInTheLog?
   /// Why a report may be missing though its crash is not told either.
   let notWhole: String?
+  /// How long after a crash macOS may still date an old report anew for it.
+  private let secondsForAReport: Int
 
   /// `say` is told what the log came to. It throws where the reports cannot be read.
   init(
@@ -75,6 +77,7 @@ struct CrashesSinceTheTests {
       Refused("macOS's reports of crashes in \(questions.reports) cannot be read: \(error)")
     }
     do { then = try run.before.get() } catch { throw cannotBeRead(error) }
+    secondsForAReport = questions.secondsForAReport
     let began = ContinuousClock.now
     // from before the tests on, as the report of an earlier crash may come since, or an old one be dated anew for it
     let asked = try CrashesAsked(
@@ -138,20 +141,29 @@ struct CrashesSinceTheTests {
   }
 
   /// The old reports of processes named `names` that macOS dated anew since the tests began, each with the crash that
-  /// accounts for it: one of its name that the log tells of, begun before that date, with no report of its own, and each
-  /// for one file. nil where none does: it was dated for a crash that the log does not tell of, or to make room for the
-  /// report of another.
+  /// accounts for it (`accounts(of:by:within:)`): one that the log tells of, with no report of its own. nil where none does:
+  /// it was dated for a crash that the log does not tell of, or to make room for the report of another.
   func datedAnew(of names: Set<String>) -> [(path: String, crash: CrashInTheLog?)] {
-    var left = (log?.ended ?? []).filter { $0.savedAs == nil }
-    // the earliest first, as each crash that came before it came before the later ones too
-    return now.renewed(since: then).filter {
-      process(ofTheReport: $0).map(names.contains) ?? false
-    }.map { path in
-      let its = left.indices.filter {
-        isReport(path, ofA: left[$0].process) && left[$0].began <= now.date(of: path)
-      }.max { left[$0].began < left[$1].began }
-      return (path, its.map { left.remove(at: $0) })
-    }
+    accounts(
+      of: now.renewed(since: then).filter { process(ofTheReport: $0).map(names.contains) ?? false }
+        .map { ($0, now.date(of: $0)) },
+      by: (log?.ended ?? []).filter { $0.savedAs == nil }, within: secondsForAReport)
+  }
+}
+
+/// Each of the old reports `dated` anew, the earliest date first, with the crash of `crashes` that accounts for it: one of its
+/// name that was begun before that date and no more than `seconds` before it, as macOS dates a report anew while it takes up
+/// the crash, and each for one file. Of several it is the last one begun. nil where none does.
+func accounts(
+  of dated: [(path: String, date: Date)], by crashes: [CrashInTheLog], within seconds: Int
+) -> [(path: String, crash: CrashInTheLog?)] {
+  var left = crashes
+  return dated.map { path, date in
+    let its = left.indices.filter {
+      isReport(path, ofA: left[$0].process)
+        && (0...Double(seconds)).contains(date.timeIntervalSince(left[$0].began))
+    }.max { left[$0].began < left[$1].began }
+    return (path, its.map { left.remove(at: $0) })
   }
 }
 
