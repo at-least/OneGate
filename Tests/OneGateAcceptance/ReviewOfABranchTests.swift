@@ -188,6 +188,114 @@ import Testing
     }
   }
 
+  /// The branch of `reviewed` at `tip` that left main at `base`.
+  private func branch(_ reviewed: ReviewedRepository, _ base: String, _ tip: String)
+    -> BranchToBeReviewed
+  {
+    BranchToBeReviewed(reviewed: reviewed, start: base, tip: tip)
+  }
+
+  /// The first review of all in a repository is a branch's, whose range says nothing of the commits that main got after it
+  /// left: a start is noted before it, so the range of a later branch, which begins after commits that nobody read, counts only
+  /// once those are read.
+  @Test func theRangesOfTwoBranchesHideNoCommitBetweenThem() throws {
+    try withAReviewedRepository { reviewed in
+      let checkout = reviewed.checkout
+      let start = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+      let first = try reviewed.pushed(["kite.txt": "a kite\n"], onTheBranch: "first")
+      let begun = try branch(reviewed, start, first).review(branch: "first", by: nothingFound)
+      try #require(begun.end == .exited(0), "\(begun.text)")
+      _ = try reviewed.pushed(["one.txt": "1\n"], "Unread, one")
+      let unread = try reviewed.pushed(["two.txt": "2\n"], "Unread, two")
+      let second = try reviewed.pushed(["reed.txt": "a reed\n"], onTheBranch: "second")
+      let next = try branch(reviewed, unread, second).review(branch: "second", by: nothingFound)
+      try #require(next.end == .exited(0), "\(next.text)")
+      try reviewed.land("first", by: "--no-ff")
+      try reviewed.land("second", by: "--no-ff")
+      let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+      let (end, text) = try reviewed.review("range", by: findsNothing)
+      #expect(end == .exited(0), "\(text)")
+      // the two that nobody read, the two merges, and the second branch's own behind them
+      #expect(
+        try reviewed.promptGiven()?.contains(
+          "Review the range \(first)..\(tip) of its default branch, 5 commits.")
+          == true, "\(text)")
+      #expect(try reviewed.noted(on: start) == ["fake a-model start \(start)"], "\(begun.text)")
+      let again = try reviewed.review("range", by: findsNothing)
+      #expect(try reviewed.promptGiven() == nil, "\(again.text)")
+    }
+  }
+
+  /// A branch that left a side branch which main merged and nobody read says nothing of that one, where ranges with no start are
+  /// noted, as the old program did, and where a start is.
+  @Test(arguments: ["start", "range 1234567890abcdef1234567890abcdef12345678.."])
+  func theRangeOfABranchHidesNoSideBranchThatItLeft(before: String) throws {
+    try withAReviewedRepository { reviewed in
+      let checkout = reviewed.checkout
+      // it began before the first commit that is known to be read
+      try git(["branch", "side"], in: checkout)
+      let read = try reviewed.pushed(["read.txt": "read\n"], "Read")
+      try reviewed.note(
+        "fake a-model " + (before == "start" ? "start \(read)" : "\(before)\(read) 0"), on: read)
+      let side = try reviewed.pushed(["side.txt": "unread\n"], onTheBranch: "side")
+      try reviewed.land("side", by: "--no-ff")
+      try git(["switch", "--quiet", "--create", "kites", side], in: checkout)
+      let tip = try reviewed.pushed(["kite.txt": "a kite\n"], onTheBranch: "kites")
+      let made = try branch(reviewed, side, tip).review(by: nothingFound)
+      try #require(made.end == .exited(0), "\(made.text)")
+      try reviewed.land(by: "--no-ff")
+      let last = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+      let (end, text) = try reviewed.review("range", by: findsNothing)
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        try reviewed.promptGiven()?.contains(
+          "Review the range \(read)..\(last) of its default branch, 4 commits.")
+          == true, "\(text)")
+    }
+  }
+
+  /// A branch lands while its review runs, and the default branch is looked at for the first time and read meanwhile: the line of
+  /// the branch, noted after that on a commit that all of it reaches, has nothing read again.
+  @Test func aBranchThatLandsWhileItsReviewRunsHasNothingReadAgain() throws {
+    try withAReviewedRepository { reviewed in
+      let checkout = reviewed.checkout
+      let tip = try reviewed.pushed(["kite.txt": "a kite\n"], onTheBranch: "kites")
+      try Data("Add a kite.\n".utf8).write(to: URL(fileURLWithPath: "\(reviewed.home)/task-given"))
+      let gate = try besideTheTests("one-gate")
+      let (end, text) = try reviewed.started(
+        [
+          "bash", "-c",
+          """
+          "\(gate)" review branch kites <"$HOME/task-given" >"$HOME/branch" 2>&1 & branch=$!
+          until [ -f "$HOME/begun" ] || ! kill -0 $branch; do sleep 0.05; done
+          export GIT_AUTHOR_NAME=other GIT_AUTHOR_EMAIL=other@example.com
+          export GIT_COMMITTER_NAME=other GIT_COMMITTER_EMAIL=other@example.com
+          git merge --quiet --no-ff kites && git push --quiet origin main || exit 7
+          "\(gate)" review range || exit 7
+          echo 'a reed' >reed.txt; git add reed.txt; git commit --quiet --message 'Add a reed'
+          git push --quiet origin main || exit 7
+          "\(gate)" review range || exit 7
+          touch "$HOME/go-on"
+          wait $branch; status=$?; cat "$HOME/branch"; exit $status
+          """,
+        ],
+        by: """
+          if [ -f "$range/task.txt" ]; then
+            touch "$home/begun"
+            \(until("[ -f \"$home/go-on\" ]"))
+          fi
+          echo 'Points raised: 0'
+          """)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.noted(on: tip).count == 1, "\(text)")
+      let last = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
+      #expect(try reviewed.noted(on: last).count == 1, "\(text)")
+      let again = try reviewed.review("range", by: findsNothing)
+      #expect(again.end == .exited(0), "\(again.text)")
+      #expect(try reviewed.promptGiven() == nil, "\(again.text)")
+    }
+  }
+
   /// What lands is not what was read: the note says nothing of it, and the daily range holds each commit that nobody read.
   @Test(arguments: ["rebased", "amended", "appended"])
   func aBranchThatChangedSinceItsReviewIsReadByDay(change: String) throws {

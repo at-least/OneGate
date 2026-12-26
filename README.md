@@ -1994,7 +1994,9 @@ refused for want of one.
   before the range counts, its commits are not read again by day. After a rebase or an amended commit they are others, which
   nobody has read, and the line says nothing of them; of a branch that got more commits after its review the later ones alone are
   read by day. While commits that landed before the branch left still wait for their review, the next daily range reaches from those on
-  and holds the branch's too.
+  and holds the branch's too. Where no start line stands on the default branch when a branch is to be reviewed, one is noted there
+  first (`noteAStartWhereNoneStands` in Sources/OneGate/RangeRun.swift), as with none the branch's line would be taken for the
+  first of all, and what the branch stands on for read.
 - A review that failed is noted nowhere, and no finding says so, as the daily reviews would go by that: the command says why.
   Of one that came to `rangeReviewBound` before the range was read whole, the points until then are findings, with
   `bound-minutes` in their header, and are told to whoever reviews those commits later.
