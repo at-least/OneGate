@@ -286,6 +286,34 @@ import Testing
     }
   }
 
+  /// A plan whose review by the first reviewer failed, by a line that its command had noted or by one that stands already, goes
+  /// to the second in the same run, and by hand alike: what failed is the answer of the first alone.
+  @Test(arguments: ["exit 81", "exit 79"], [true, false])
+  func aPlanGoesOnToTheNextReviewerWhereACommandSaysThatItFailed(ends: String, byHand: Bool) throws
+  {
+    try withOne(.plan, daysAgo: 3) { one in
+      try one.reviewed.add(reviewer: "other", atOnce: 1)
+      try one.reviewed.give(to: "\(one.anothers("failed: it broke"))\n\(ends)")
+      try one.reviewed.change { machine in
+        machine["reviewers"] = Array(
+          try #require(machine["reviewers"] as? [[String: Any]]).reversed())
+      }
+      let ran =
+        try byHand
+        ? one.reviewed.started(
+          [try besideTheTests("one-gate"), "review", "plan", one.commit], by: nothingFound)
+        : one.reviewed.waiting(by: nothingFound)
+      #expect(try one.reviewed.lines(of: "given").count == 1, "\(ran.text)")
+      #expect(try one.noted() == ["\(one.line)failed: it broke"], "\(ran.text)")
+      #expect(
+        try one.reviewed.noted(on: one.commit, by: "other").map { $0.hasSuffix(" 0") } == [true],
+        "\(ran.text)")
+      if byHand {
+        #expect(ran.text.contains("the gate lets the work on plans/a.md through"), "\(ran.text)")
+      }
+    }
+  }
+
   /// By hand the reviews of a plan are given out alike, one after another: a spent quota is noted where each has answered.
   /// One of which no end came is refused, as no look comes back to it.
   @Test(arguments: [(other: "exit 80", isNoted: true), ("exit 5", false), ("exit 3", false)])
@@ -328,18 +356,18 @@ import Testing
   }
 
   /// A plan that has a line already is made anew by hand where it is made, and not by a command that is given it: the last
-  /// lines say so to whoever mends a failed one.
+  /// lines say so to whoever mends a failed one, and the command ends as one by which nobody finished it.
   @Test func aFailedPlanIsMadeAnewOnTheMachineThatMakesIt() throws {
     try withOne(.plan) { one in
       try one.reviewed.give(to: "\(one.anothers("failed: it broke"))\nexit 79")
       let ran = try one.reviewed.review("plan", one.commit)
-      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text)")
       #expect(ran.text.contains("the gate holds the work on plans/a.md back"), "\(ran.text)")
       #expect(ran.text.contains("so run it on the machine that makes them"), "\(ran.text)")
       // whether it is made anew is for that machine to say, which is asked though the line stands here
       try one.reviewed.give(to: "exit 79")
       let again = try one.reviewed.review("plan", one.commit)
-      #expect(again.end == .exited(0), "\(again.text)")
+      #expect(again.end == .exited(1), "\(again.text)")
       #expect(try one.reviewed.lines(of: "given").count == 2, "\(again.text)")
     }
   }

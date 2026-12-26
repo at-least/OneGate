@@ -78,7 +78,7 @@ enum EndOfATurn: Equatable, Sendable {
   case notBegun
   /// The review was made and its end is not on origin, so it would be due at once again.
   case notNoted
-  /// Of a plan's review, whose failure or spent quota is noted once no reviewer is left to ask.
+  /// Of a plan's review, whose failure or spent quota is noted once no reviewer is left to ask, unless its line stands.
   case answered(AnswerOnAPlan)
   /// Its end is on origin, and something failed after that, as the telling of a plan's points.
   case failedOnceNoted
@@ -92,7 +92,9 @@ enum EndOfATurn: Equatable, Sendable {
   var answerOnAPlan: AnswerOnAPlan? {
     switch self {
     case .answered(let answer): answer
-    case .done, .failed, .failedOnceNoted: .finished
+    case .done, .failedOnceNoted: .finished
+    // the command had it noted where the review was made
+    case .failed: .unfinishedAndNoted
     case .quotaSpent: .quotaSpent
     case .notBegun, .notNoted: .notNoted
     case .nothingStarted, .noEndCame: nil
@@ -186,11 +188,12 @@ struct PlanOfARun: Equatable, Sendable {
   /// The reviewers whose answer was noted with all that there were.
   var noted: Set<String> = []
 
+  /// Whether nobody is to read it any more. What did not finish is the answer of its reviewer alone.
   var isFinished: Bool { answers.values.contains(.finished) }
 
   /// The answers that say a review did not finish, and that nothing on origin says yet.
   var leftToNote: [String: AnswerOnAPlan] {
-    answers.filter { !noted.contains($0.key) && $0.value != .finished && $0.value != .notNoted }
+    answers.filter { !noted.contains($0.key) && $0.value.isToBeNoted }
   }
 }
 

@@ -53,7 +53,7 @@ private func byTheFirstThatCan(
     case .failedOnceNoted: return [name]
     case .notNoted, .answered(.notNoted), .noEndCame: return failed + [name]
     case .quotaSpent, .answered(.quotaSpent): why = "\(name)'s quota is spent"
-    case .failed, .notBegun, .nothingStarted, .answered(.failed):
+    case .failed, .notBegun, .nothingStarted, .answered(.failed), .answered(.unfinishedAndNoted):
       failed.append(name)
       why = "\(name) did not make it"
     }

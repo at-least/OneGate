@@ -150,12 +150,23 @@ struct ReviewersThatDidNotFinish {
 enum AnswerOnAPlan: Equatable, Sendable {
   /// Noted, whether or not its points were told.
   case finished
+  /// It did not finish, and a line of the reviewer on origin says so already, by whichever machine: the plan waits for the
+  /// others.
+  case unfinishedAndNoted
   /// It may have finished, and is on origin in no note.
   case notNoted
   /// Noted nowhere yet, as no other reviewer may be left to ask first.
   case quotaSpent
   /// Alike: `why` as the note says it, and as a person is `told`.
   case failed(why: String, told: String)
+
+  /// Whether it says that a review did not finish, and nothing on origin says so yet.
+  var isToBeNoted: Bool {
+    switch self {
+    case .quotaSpent, .failed: true
+    case .finished, .unfinishedAndNoted, .notNoted: false
+    }
+  }
 }
 
 /// How a reviewer is asked to review a plan: what of its notes is looked at, and what is noted here.
@@ -180,14 +191,16 @@ enum PlanAsked {
 
 /// The plan reviewed by one reviewer, under the plan's lock, and a review that finished noted at once, its points then told to
 /// the repository's session. An error past a review that finished is thrown: `PointsNotTold` where the note says so already,
-/// and else one of the note; how far it came is told to `reaches`. nil, and said, where by the way it is `asked` for the lines
-/// on the commit leave nothing to do.
+/// and else one of the note; how far it came is told to `reaches`. Where by the way it is `asked` for the lines on the commit
+/// leave this reviewer nothing to do, that is said, and nil where a review of the plan finished.
 func answerOnAPlan(
   _ plan: PlanToReview, by reviewer: Reviewer, as agent: Agent, shown: [String], home: String,
   _ asked: PlanAsked, bound: Int, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> AnswerOnAPlan? {
   try inTurn(.plan(commit: plan.commit), of: plan.repository, home: home, say: say) {
-    if asked != .now, try isAnswered(plan, for: reviewer.name, say: say) { return nil }
+    if asked != .now, let stands = try answerThatStands(on: plan, for: reviewer.name, say: say) {
+      return stands == .finished ? nil : stands
+    }
     let answer = plan.answer(of: reviewer, home: home)
     /// Whether it was noted, which one that is `alone` is not where another machine's line stands by then.
     func note(_ end: ReviewEnd) throws -> Bool {
@@ -253,25 +266,27 @@ func isOfAPlan(_ line: String, by reviewer: String) -> Bool {
   isOfAPlan(line) && line.hasPrefix("\(reviewer) ")
 }
 
-/// The line of origin's notes, fetched for it, that leaves `reviewer` nothing to do about the plan: one of its own for it, or
-/// one of a review of it that anybody finished.
+/// The line of origin's notes, fetched for it, that leaves `reviewer` nothing to do about the plan: one of a review of it that
+/// anybody finished, or else one of its own for it.
 private func lineThatAnswers(_ plan: PlanToReview, for reviewer: String, say: (Line) -> Void) throws
   -> String?
 {
   try fetchReviewNotes(repository: plan.root, bound: networkBound, say: say)
-  return try reviewLines(of: plan.commit, repository: plan.root).first {
-    isAFinishedPlanReview($0) || isOfAPlan($0, by: reviewer)
-  }
+  let lines = try reviewLines(of: plan.commit, repository: plan.root)
+  return lines.first(where: isAFinishedPlanReview) ?? lines.last { isOfAPlan($0, by: reviewer) }
 }
 
-/// Whether such a line stands, which is said.
-func isAnswered(_ plan: PlanToReview, for reviewer: String, say: (Line) -> Void) throws -> Bool {
-  guard let line = try lineThatAnswers(plan, for: reviewer, say: say) else { return false }
+/// What such a line says, which is said: `.finished`, by whichever reviewer, or that this one's did not finish, which leaves
+/// the plan to the others. nil where none stands.
+func answerThatStands(on plan: PlanToReview, for reviewer: String, say: (Line) -> Void) throws
+  -> AnswerOnAPlan?
+{
+  guard let line = try lineThatAnswers(plan, for: reviewer, say: say) else { return nil }
   say(
     .passed(
       "one-gate review: a line for the plan of \(plan.commit) stands already, so \(reviewer) does not review it: \(line)"
     ))
-  return true
+  return isAFinishedPlanReview(line) ? .finished : .unfinishedAndNoted
 }
 
 /// The refusal of a run whose review of a plan failed, once that is noted.

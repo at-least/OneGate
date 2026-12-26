@@ -211,8 +211,9 @@ below).
     one reader at a time, and waits for no range.
 - `one-gate review plan <commit> [--reviewer <name>]`, in a checkout, reviews the plan a pushed commit of documents alone
   adds or changes in `plans/`, by the first entry of `reviewers` that can, or by the one alone that `--reviewer` names. Where
-  one did not finish it, by a spent quota or a failure, it goes on to the next, which is said, and the command ends well once
-  one of them finished. (`Reviewer` in
+  one did not finish it, by a spent quota or a failure, one that a line on origin says already among them, it goes on to the
+  next, which is said, and the command ends well only where one of them finished: what did not finish is the answer of its
+  reviewer alone (`AnswerOnAPlan` in Sources/OneGate/PlanReview.swift), in a run of `one-gate review waiting` too. (`Reviewer` in
   Sources/OneGate/Reviewer.swift says the keys of one, and `Agent` there those of one that reviews on this machine, whose
   `words` give the program no limit of its own time, or one longer than `rangeReviewBound` (Sources/OneGate/RangeRun.swift):
   by a shorter one it ends itself, which is a failure like any other, of which nothing is kept; one

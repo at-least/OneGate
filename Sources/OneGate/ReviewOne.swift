@@ -146,7 +146,7 @@ enum EndOfOneReview: CaseIterable {
   init(_ end: EndOfATurn?) {
     self =
       switch end {
-      case nil: .noLongerToBeMade
+      case nil, .answered(.unfinishedAndNoted): .noLongerToBeMade
       case .done, .answered(.finished): .reviewed
       case .failed, .answered(.failed): .failed
       case .quotaSpent, .answered(.quotaSpent): .quotaSpent

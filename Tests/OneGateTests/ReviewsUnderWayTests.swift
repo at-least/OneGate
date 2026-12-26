@@ -100,7 +100,7 @@ extension ReviewsUnderWay {
   let (first, second) = (turn("x", plan), turn("x", plan, by: "other"))
   for end in [
     EndOfATurn.answered(.failed(why: "it broke", told: "it broke")), .answered(.quotaSpent),
-    .notBegun, .notNoted, .nothingStarted,
+    .failed, .answered(.unfinishedAndNoted), .notBegun, .notNoted, .nothingStarted,
   ] {
     var run = ReviewsUnderWay([turn("x", .range, by: "other")])
     run.see(waiting)
@@ -406,10 +406,11 @@ private let behind = "the work of this machine's reviewers is behind by "
 }
 
 /// What a command said of a plan's review is an answer where the review has an end on origin, or a spent quota, which alone is
-/// noted here: a failure that is noted there is not noted a second time.
+/// noted here: a failure that is noted there is not noted a second time, and is the answer of its reviewer alone.
 @Test(
   arguments: [
-    (EndOfATurn.done, AnswerOnAPlan.finished), (.failed, .finished), (.failedOnceNoted, .finished),
+    (EndOfATurn.done, AnswerOnAPlan.finished), (.failed, .unfinishedAndNoted),
+    (.answered(.unfinishedAndNoted), .unfinishedAndNoted), (.failedOnceNoted, .finished),
     (.quotaSpent, .quotaSpent), (.notNoted, .notNoted), (.notBegun, .notNoted), (.noEndCame, nil),
     (.nothingStarted, nil),
   ] as [(EndOfATurn, AnswerOnAPlan?)])
