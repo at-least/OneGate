@@ -1,0 +1,167 @@
+import Foundation
+
+/// The reviewers that `one-gate review range` and `one-gate review plan` may have make the review: the machine's file's, in
+/// their order, or the one alone that `--reviewer <name>` names.
+struct ReviewersAsked {
+  /// Each that the machine's file gives.
+  let all: [Reviewer]
+  let inOrder: [Reviewer]
+
+  init(_ name: String?, of machine: ReviewMachineFile) throws {
+    all = try machine.reviewersWithinTheMemory()
+    guard let name else {
+      inOrder = all
+      return
+    }
+    inOrder = all.filter { $0.name == name }
+    guard !inOrder.isEmpty else {
+      throw Refused(
+        "\(machine.path) gives no reviewer \(name), but \(all.map(\.name).joined(separator: ", ")): name one of those, or "
+          + "give it there")
+    }
+  }
+}
+
+/// One review had by the first of the reviewers that can: `work` has it made by one, and nil is that nothing is left of it. A
+/// spent quota and a failure go on to the next, which is said, and so does an end that a command gave and origin has none of, but
+/// not a review whose end is not known, as it may stand by now or go on. Given are the names of those that failed, each said, and none where one made it.
+private func byTheFirstThatCan(
+  _ asked: ReviewersAsked, _ what: String, say: (Line) -> Void,
+  _ work: (_ reviewer: Reviewer, _ reaches: (StageOfATurn) -> Void) throws -> TurnHad?
+) throws -> [String] {
+  var failed: [String] = []
+  for (index, reviewer) in asked.inOrder.enumerated() {
+    let name = reviewer.name
+    var stage = StageOfATurn.beforeTheReviewer
+    let end: EndOfATurn
+    do {
+      guard let had = try work(reviewer, { stage = $0 }) else { return failed }
+      if let why = had.failure { say(.failed("one-gate review: \(name): \(why)")) }
+      end = had.end
+    } catch {
+      let status = interruptedStatus
+      // a signal's own line is the last one, and says nothing of the points
+      if status == nil || error is PointsNotTold {
+        say(.failed("one-gate review: \(name): \(error)"))
+      }
+      if let status { throw Refused("ended by a signal", end: .exited(status)) }
+      end = stage.endByAnError
+    }
+    let why: String
+    switch end {
+    case .done, .answered(.finished): return []
+    case .failedOnceNoted: return [name]
+    case .notNoted, .answered(.notNoted), .noEndCame: return failed + [name]
+    case .quotaSpent, .answered(.quotaSpent): why = "\(name)'s quota is spent"
+    case .failed, .notBegun, .nothingStarted, .falseEnd, .answered(.failed),
+      .answered(.unfinishedAndNoted):
+      failed.append(name)
+      why = "\(name) did not make it"
+    }
+    try refuseIfInterrupted()
+    if index + 1 < asked.inOrder.count {
+      say(
+        .passed("one-gate review: \(why), so \(what) goes on to \(asked.inOrder[index + 1].name)"))
+    }
+  }
+  return failed
+}
+
+/// `one-gate review range [--reviewer <name>]`, in a checkout: the range that nobody has reviewed, reviewed now by the first of
+/// the reviewers that can, due or not, after the fetch of origin and its notes. Where no line of any reviewer counts on the
+/// default branch a start line is noted on its tip and nothing is reviewed, and where the tip is reviewed the next open part of
+/// a path that is read whole has its turn, due or not. A failed review is noted, and a range's written as a finding, and a
+/// range's spent quota is said alone (`reviewRange`). Given are the names of those that failed, each said, where none made it.
+func reviewRangeOfACheckout(
+  in folder: String, by asked: ReviewersAsked, shown: [String], findings: String, home: String,
+  say: (Line) -> Void
+) throws -> [String] {
+  let root = try Repository(holding: folder).root
+  try refuseWhatIsMissing(for: asked.inOrder, shown: shown, home: home)
+  try fetchForReviews(root, say: say)
+  try sayWhatIsToBeRead(in: root, by: asked.inOrder, findings: findings, home: home, say: say)
+  let begin = try WhereRangesBegin(in: root)
+  for line in begin.saidOfTheBeginning { say(.passed("one-gate review: \(line)")) }
+  guard !begin.excluded.isEmpty else {
+    try noteStart(at: begin.last, in: root, by: asked.inOrder[0], say: say)
+    return []
+  }
+  let isARange = try !begin.waiting(upTo: begin.last).isEmpty
+  if !isARange {
+    let isPassedOver = begin.passedOver.contains { $0.range.tip == begin.last }
+    say(
+      .passed(
+        "one-gate review: \(begin.last.prefix(12)), the default branch's tip, "
+          + (isPassedOver
+            ? "is not reviewed, and nothing waits up to it" : "is reviewed already")))
+    guard try pathsBeingRead(in: root).reads.contains(where: { !$0.open.isEmpty }) else {
+      return []
+    }
+  }
+  return try byTheFirstThatCan(asked, isARange ? "the range" : "the part", say: say) {
+    reviewer, reaches in
+    if isARange {
+      let said = try begin.next(for: reviewer.name, commitsAtMost: reviewer.rangeCommits).said
+      for line in said { say(.passed("one-gate review: \(line)")) }
+    }
+    return try turnHad(
+      isARange
+        ? .range(.next(dueAt: nil), findings: findings, startsAReviewer: true)
+        : .part(.anyNow, findings: findings),
+      of: root, by: reviewer, shown: shown, home: home, reaches: reaches, say: say)
+  }
+}
+
+/// `one-gate review plan <commit> [--reviewer <name>]`, in a checkout of the repository: the plan the pushed commit adds or
+/// changes, in a commit of documents alone, reviewed by the first of the reviewers that can. A review that finished is noted at
+/// once on origin's `refs/notes/commit-review/<reviewer>` and its points told to the repository's session. What did not finish
+/// is noted once that is so or no reviewer is left to ask, as the gate takes a spent quota for an answer where no other note
+/// says otherwise, and would let the work through before the next reviewer has read the plan. Given are the names of those that
+/// failed, each said, where none made it.
+func reviewPlan(
+  _ given: String, in folder: String, by asked: ReviewersAsked, shown: [String], home: String,
+  say: (Line) -> Void
+) throws -> [String] {
+  let root = try Repository(holding: folder).root
+  let repository = try reviewedName(of: root)
+  let fetched = try holdingTheRefsOfReviews(of: root, say: say) {
+    try attempt(git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
+  }
+  guard fetched.end == .exited(0) else {
+    throw Refused(
+      "git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text.asOneLog)); a plan is reviewed as origin "
+        + "holds it, so mend the fetch and run the command again")
+  }
+  let plan = try PlanToReview(given, in: root, of: repository)
+  try refuseWhatIsMissing(for: asked.inOrder, shown: shown, home: home)
+  var answers: [(reviewer: Reviewer, answer: AnswerOnAPlan)] = []
+  let failed = try byTheFirstThatCan(asked, "the plan", say: say) { reviewer, reaches in
+    var stage = StageOfATurn.beforeTheReviewer
+    do {
+      let had = try turnHad(
+        .plan(plan, .now), of: root, by: reviewer, shown: shown, home: home,
+        reaches: {
+          stage = $0
+          reaches($0)
+        }, say: say)
+      // one whose end did not come here may have answered or not
+      if let had { answers.append((reviewer, had.end.answerOnAPlan ?? .notNoted)) }
+      return had
+    } catch {
+      answers.append((reviewer, stage == .noted ? .finished : .notNoted))
+      throw error
+    }
+  }
+  let isFinished = answers.contains { $0.answer == .finished }
+  var unasked: [String] = []
+  if !isFinished {
+    try fetchReviewNotes(repository: root, bound: networkBound, say: say)
+    let lines = try reviewLines(of: plan.commit, repository: root)
+    unasked = asked.all.map(\.name).filter { name in
+      !answers.contains { $0.reviewer.name == name } && !lines.contains { isOfAPlan($0, by: name) }
+    }
+  }
+  let ends = try noteWhatDidNotFinish(of: plan, answers, unasked: unasked, home: home, say: say)
+  try sayWhatTheGateDoes(with: plan, by: asked.all, say: say)
+  return isFinished ? failed : failed + ends.failed.filter { !failed.contains($0) }
+}

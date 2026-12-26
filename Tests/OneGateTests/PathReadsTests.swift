@@ -35,12 +35,14 @@ private func newLines() throws -> [String] {
     #expect(!isAFinishedPlanReview(line), "\(line)")
   }
   let range = "fake a-model range \(commit)..\(commit) 0"
-  #expect(rangesBeganAfter(by: "fake", lines: try newLines() + [range]) == [commit])
-  #expect(rangesBeganAfter(by: "fake", lines: try newLines()) == [])
+  #expect(
+    rangesFinished(lines: try newLines() + [range], passedOver: [])
+      == [NamedRange(excluded: [commit], tip: commit)])
+  #expect(rangesFinished(lines: try newLines(), passedOver: []) == [])
 }
 
 @Test func aPartsLineIsReadBackAsItWasWritten() throws {
-  let read = try newLines().compactMap { PartLine($0, of: "fake") }
+  let read = try newLines().compactMap { PartLine($0) }
   let at = "2026-12-21T00:44:05+0800"
   #expect(
     read.map(\.end) == [
@@ -49,9 +51,9 @@ private func newLines() throws -> [String] {
     ])
   #expect(
     read.allSatisfy {
-      $0.path == "a port/" && $0.commit == commit && $0.part == RangePart(index: 2, of: 12)
+      $0.reviewer == "fake" && $0.path == "a port/" && $0.commit == commit
+        && $0.part == RangePart(index: 2, of: 12)
     })
-  #expect(try newLines().compactMap { PartLine($0, of: "another") }.isEmpty)
 }
 
 /// A path may hold words of hex digits, alone or behind a digit, and is read whole for all that: the hash behind it is told
@@ -63,20 +65,23 @@ func aPathThatHoldsWordsOfHexDigitsIsReadWhole(digits: Int) throws {
     let line = try PartLine.written(
       reviewer, RangePart(index: 1, of: 2), of: path, at: commit, asked: ["\(path)x"],
       end: .points(3))
-    let read = try #require(PartLine(line, of: "fake"), "\(line)")
+    let read = try #require(PartLine(line), "\(line)")
     #expect(read.path == path)
     #expect(read.commit == commit)
     #expect(read.end == .points(3))
   }
 }
 
-/// Two turns may begin in one second, and the second would write over the answer that the first one's findings name.
-@Test func eachTurnsAnswerHasAFileOfItsOwn() {
-  let names = (1...3).map { _ in
-    nameOfATurnsAnswer(RangePart(index: 1, of: 2), at: commit, by: "fake")
+/// Two reviews may begin in one second, and the second would write over the answer that the first one's findings name.
+@Test func eachReviewsAnswerHasAFileOfItsOwn() {
+  for (begins, name) in [
+    ("read-1-of-2", { nameOfATurnsAnswer(RangePart(index: 1, of: 2), at: commit, by: "fake") }),
+    ("range", { nameOfARangesAnswer(endingAt: commit, by: "fake") }),
+  ] {
+    let names = (1...3).map { _ in name() }
+    #expect(Set(names).count == 3, "\(names)")
+    #expect(names.allSatisfy { $0.hasPrefix("\(commit)-\(begins)-20") }, "\(names)")
   }
-  #expect(Set(names).count == 3, "\(names)")
-  #expect(names.allSatisfy { $0.hasPrefix("\(commit)-read-1-of-2-20") }, "\(names)")
 }
 
 /// Names that would make the line no whole one are not given up for others: each file of the turn is read again.
@@ -119,46 +124,99 @@ func whatATurnDidNotReadIsWhatItsLastLinesName(answer: String, unread: [String]?
 
 private let day: TimeInterval = 24 * 60 * 60
 
-/// The turns of a part one by one: a day after a failed one it is due with what that left, three that left files give it up,
-/// and a spent quota or a fault of OneGate's own is none of them, a spent quota no failure either, whenever it was noted.
+/// The turns of a part one by one: a day after its own failed one it is due for a reviewer, and at once for another, with what
+/// that left, three that left files give it up, whoever had them, and a spent quota or a fault of OneGate's own is none of
+/// them, a spent quota no failure either, whenever it was noted.
 @Test func whatIsLeftOfAPartFollowsFromItsTurns() throws {
   let failedAt = "2026-12-21T00:44:05+0800"
   let failed = try #require(rangeLineTime(failedAt))
   let firstDue = failed.addingTimeInterval(-day)
   let part = RangePart(index: 1, of: 2)
-  func open(after ends: [PartEnd], isNobodys: (String) -> Bool = { _ in false }) throws -> (
-    open: [OpenPart], finished: Int
-  ) {
-    let turns = try ends.map { end in
+  func open(
+    after ends: [PartEnd], ofOther: [PartEnd] = [], isNobodys: (String) -> Bool = { _ in false }
+  ) throws -> (open: [OpenPart], finished: Int) {
+    let turns = try (ends.map { ("fake", $0) } + ofOther.map { ("other", $0) }).map { name, end in
       try #require(
         PartLine(
           PartLine.written(
-            reviewer, part, of: "port/", at: commit, asked: ["a", "b"], end: end), of: "fake"))
+            Reviewer(
+              name: name, model: "m", atOnce: 1, rangeCommits: 1, madeBy: .command(["x"])), part,
+            of: "port/", at: commit, asked: ["a", "b"], end: end)))
     }
     return openParts([["a", "b"], ["c"]], turns: turns, firstDue: firstDue, isNobodys: isNobodys)
   }
   func leaving(_ files: [String]?) -> PartEnd { .failed(at: failedAt, why: "x", unread: files) }
   let second = OpenPart(
-    part: RangePart(index: 2, of: 2), files: ["c"], due: firstDue, cutShort: 0)
-  func first(_ files: [String], due: Date = failed.addingTimeInterval(day), cutShort: Int)
-    -> OpenPart
-  {
-    OpenPart(part: part, files: files, due: due, cutShort: cutShort)
+    part: RangePart(index: 2, of: 2), files: ["c"], firstDue: firstDue, failedAt: [:], cutShort: 0)
+  func first(_ files: [String], failedBy: [String] = ["fake"], cutShort: Int) -> OpenPart {
+    OpenPart(
+      part: part, files: files, firstDue: firstDue,
+      failedAt: Dictionary(uniqueKeysWithValues: failedBy.map { ($0, failed) }), cutShort: cutShort)
   }
-  #expect(try open(after: []).open == [first(["a", "b"], due: firstDue, cutShort: 0), second])
-  #expect(try open(after: [leaving(["b"])]).open == [first(["b"], cutShort: 1), second])
+  #expect(try open(after: []).open == [first(["a", "b"], failedBy: [], cutShort: 0), second])
+  let once = try open(after: [leaving(["b"])]).open
+  #expect(once == [first(["b"], cutShort: 1), second])
+  #expect(once[0].due(for: "fake") == failed.addingTimeInterval(day))
+  #expect(once[0].due(for: "other") == firstDue)
   #expect(try open(after: [leaving(nil)]).open == [first(["a", "b"], cutShort: 0), second])
   let spent = PartEnd.quotaSpent(at: "2026-12-23T00:44:05+0800")
   #expect(
-    try open(after: [spent]).open == [first(["a", "b"], due: firstDue, cutShort: 0), second])
+    try open(after: [spent]).open == [first(["a", "b"], failedBy: [], cutShort: 0), second])
   #expect(try open(after: [leaving(["b"]), spent]).open == [first(["b"], cutShort: 1), second])
-  let thrice = try open(after: [leaving(["a", "b"]), leaving(["b"]), leaving(["b"])]).open
-  #expect(thrice == [first(["b"], cutShort: 3), second])
-  #expect(thrice.map(\.isGivenUp) == [true, false])
-  let finished = try open(after: [leaving(["b"]), .points(0)])
-  #expect(finished.open == [second])
-  #expect(finished.finished == 1)
+  for (own, others) in [(3, 0), (1, 2)] {
+    let turns = [leaving(["a", "b"]), leaving(["b"]), leaving(["b"])]
+    let thrice = try open(after: Array(turns[..<own]), ofOther: Array(turns[own...])).open
+    #expect(
+      thrice == [
+        first(["b"], failedBy: others > 0 ? ["fake", "other"] : ["fake"], cutShort: 3), second,
+      ])
+    #expect(thrice.map(\.isGivenUp) == [true, false])
+  }
+  for finished in [
+    try open(after: [leaving(["b"]), .points(0)]),
+    try open(after: [leaving(["b"])], ofOther: [.points(0)]),
+  ] {
+    #expect(finished.open == [second])
+    #expect(finished.finished == 1)
+  }
   #expect(try open(after: [], isNobodys: { $0 != "b" }).open.map(\.files) == [["b"]])
+}
+
+/// Two reviewers' ranges may overlap so that neither begins where an entry stands and ends where it is gone, by which no line says
+/// that it went: what the one passed over is read all the same, as it stands at the first reviewed commit without the entry.
+@Test func anEntryThatWentBetweenTwoReviewersRangesIsReadThoughNoLineSaysSo() throws {
+  try inRepository(["port/a": "0\n"]) { folder in
+    func made(_ value: String, isReviewed: Bool) throws -> String {
+      let entry = #"{ "path": "port/", "why": "the port stands still" }"#
+      try write(
+        [
+          "port/a": "\(value)\n",
+          "one-gate.json": "{ \"not-reviewed\": [\(isReviewed ? "" : entry)], \"parts\": [] }\n",
+        ], in: folder)
+      try OneGateFixtures.commit(value, in: folder)
+      let made = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+      let branch = "refs/remotes/origin/main"
+      try git(["update-ref", branch, made], in: folder)
+      try git(["symbolic-ref", "refs/remotes/origin/HEAD", branch], in: folder)
+      return made
+    }
+    let start = try made("1", isReviewed: false)
+    let opened = try made("2", isReviewed: true)
+    let closed = try made("3", isReviewed: false)
+    let again = try made("4", isReviewed: true)
+    try noted("fake m start \(start)", on: start, in: folder)
+    try noted("fake m range \(start)..\(closed) 0", on: closed, in: folder)
+    try noted("fake m not-reviewed \(start)..\(closed) 2 port/", on: closed, in: folder)
+    #expect(try pathsBeingRead(in: folder).reads.map(\.path) == [])
+    try noted("other m range \(opened)..\(again) 0", on: again, in: folder)
+    let reads = try pathsBeingRead(in: folder).reads
+    #expect(reads.map(\.path) == ["port/"])
+    #expect(reads.map(\.commit) == [again])
+    #expect(reads.first?.open.count == 1)
+    // and once, by whoever reads it
+    try noted("other m read-part-1-of-1 port/ \(again) 0", on: again, in: folder)
+    #expect(try pathsBeingRead(in: folder).reads.allSatisfy { $0.open.isEmpty })
+  }
 }
 
 /// A path that stood still for years has more commits than a turn can look at: the newest are given, and that there are older
@@ -173,6 +231,9 @@ private let day: TimeInterval = 24 * 60 * 60
     let start = try answer(git(["rev-parse", "HEAD"]), in: folder)
     let port = try (1...3).map { try made(["port/a": "\($0)\n"]) }
     let tip = try made(["app": "1\n"])
+    let branch = "refs/remotes/origin/main"
+    try OneGateFixtures.git(["update-ref", branch, tip], in: folder)
+    try OneGateFixtures.git(["symbolic-ref", "refs/remotes/origin/HEAD", branch], in: folder)
     try OneGateFixtures.git(
       [
         "notes", "--ref", "\(reviewNotesFetched)fake", "add", "-m",
@@ -180,10 +241,10 @@ private let day: TimeInterval = 24 * 60 * 60
       ], in: folder)
     let read = PathBeingRead(
       path: "port/", commit: tip, parts: [["port/a"]], finished: 0, open: [], ended: 0)
-    let all = try CommitsPassedOver(of: ["port/a"], in: read, by: "fake", in: folder)
+    let all = try CommitsPassedOver(of: ["port/a"], in: read, in: folder)
     #expect(all.commits == port)
     #expect(!all.leavesOutOlder)
-    let some = try CommitsPassedOver(of: ["port/a"], in: read, by: "fake", in: folder, atMost: 2)
+    let some = try CommitsPassedOver(of: ["port/a"], in: read, in: folder, atMost: 2)
     #expect(some.commits == Array(port.suffix(2)))
     #expect(some.leavesOutOlder)
   }

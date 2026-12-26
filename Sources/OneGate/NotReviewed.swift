@@ -15,8 +15,15 @@ func pathsNotReviewed(at commit: String, in clone: String) throws -> (
     return ([], ["\(place) is a \(listed) and no file, so every path is taken for reviewed"])
   }
   let text = try answer(git(["cat-file", "blob", "\(commit):\(descriptionFile)"]), in: clone)
+  return entriesNotReviewed(in: Data(text.utf8), at: place)
+}
+
+/// The same of the text of a `one-gate.json`, which stands at `place`.
+private func entriesNotReviewed(in text: Data, at place: String) -> (
+  entries: [PathNotReviewed], said: [String]
+) {
   let whole: JSONWithLines
-  do { whole = try jsonWithLines(Data(text.utf8)) } catch {
+  do { whole = try jsonWithLines(text) } catch {
     return (
       [], ["\(place) is no JSON, at line \(error.line), so every path is taken for reviewed"]
     )
@@ -46,6 +53,55 @@ func pathsNotReviewed(at commit: String, in clone: String) throws -> (
   return (entries, unread)
 }
 
+/// The entries at each of `commits`, by two starts of git however many they are, with one text of the file in memory at a time. A
+/// commit whose tree the clone lacks is refused (`pathsNotReviewed`). A file that the tree names and the clone lacks is told as one
+/// that is not there, so whoever goes on by a commit with no entries asks for those by themselves.
+func entriesNotReviewed(atEachOf commits: [String], in clone: String) throws -> [String:
+  [PathNotReviewed]]
+{
+  try inFolder { scratch in
+    let given = "\(scratch)/names"
+    /// The file's object at each commit, where there is one.
+    var files: [String: String] = [:]
+    var withoutATree: [String] = []
+    try write(eachLineOf: commits, to: given) { "\($0)^{tree}\n\($0):\(descriptionFile)" }
+    try reading(
+      whatIsPrintedBy: git(["cat-file", "--batch-check=%(objecttype) %(objectname)"]), in: clone,
+      reading: given
+    ) { answers in
+      func next() throws -> String {
+        String(decoding: try answers.part(endedBy: UInt8(ascii: "\n")) ?? [], as: UTF8.self)
+      }
+      for commit in commits {
+        if try !next().hasPrefix("tree ") { withoutATree.append(commit) }
+        let file = try next()
+        if file.hasPrefix("blob ") { files[commit] = String(file.dropFirst("blob ".count)) }
+      }
+    }
+    for commit in withoutATree { _ = try pathsNotReviewed(at: commit, in: clone) }
+    let objects = Set(files.values).sorted()
+    var entries: [String: [PathNotReviewed]] = [:]
+    try write(eachLineOf: objects, to: given) { $0 }
+    try reading(
+      whatIsPrintedBy: git(["cat-file", "--batch", "--buffer"]), in: clone, reading: given
+    ) { answers in
+      for object in objects {
+        // id, type and size, then the file and the end of its line
+        let line = String(
+          decoding: try answers.part(endedBy: UInt8(ascii: "\n")) ?? [], as: UTF8.self)
+        guard let size = line.split(separator: " ").last.flatMap({ Int($0) }) else {
+          throw Refused("git cat-file gave no size of \(object) in \(clone), but \(line)")
+        }
+        let text = Data(try answers.take(size, keeping: size))
+        _ = try answers.take(1, keeping: 0)
+        entries[object] = entriesNotReviewed(in: text, at: object).entries
+      }
+    }
+    return Dictionary(
+      uniqueKeysWithValues: commits.map { ($0, files[$0].flatMap { entries[$0] } ?? []) })
+  }
+}
+
 /// What a range has to do with the entries of `"not-reviewed"`.
 struct RangeNotReviewed {
   /// The entries that count for it: those that stand at each commit it begins after and at its end. So no commit frees
@@ -57,7 +113,9 @@ struct RangeNotReviewed {
   let went: [String]
   /// The paths of those that count that a commit of it changes, and how many do.
   let passedOver: [(path: String, commits: Int)]
-  /// Whether its commits change nothing else, so that a reviewer has nothing of it to read.
+  /// Whether its commits change nothing else, and its end differs from each commit that it begins after in nothing else, so
+  /// that a reviewer has nothing of it to read. The first alone does not say so: git gives a merge's files without those that it took
+  /// from one parent as they were, by which it may take back what the other one had changed.
   let isNoneToReview: Bool
   /// What was taken for reviewed as its entry could not be read.
   let said: [String]
@@ -85,11 +143,12 @@ struct RangeNotReviewed {
       let count = commits.count { $0.contains(where: entry.holds) }
       return count > 0 ? (entry.path, count) : nil
     }
+    func areHeld(_ files: [String]) -> Bool {
+      files.allSatisfy { file in entries.contains { $0.holds(file) } }
+    }
     isNoneToReview =
-      !passedOver.isEmpty
-      && commits.allSatisfy { files in
-        files.allSatisfy { file in entries.contains { $0.holds(file) } }
-      }
+      try !passedOver.isEmpty && commits.allSatisfy(areHeld)
+      && range.excluded.allSatisfy { areHeld(try filesThatDiffer($0, range.tip, in: clone)) }
   }
 
   /// The lines that stand beside the range's own in its note, `reviewed` being the range's words. An older OneGate reads
@@ -121,11 +180,11 @@ struct NotReviewedLine: Equatable {
   let tip: String
   let path: String
 
-  /// nil where `line` is none, or another reviewer's.
-  init?(_ line: String, of reviewer: String) {
+  /// nil where `line` is none.
+  init?(_ line: String) {
     // the path is the rest of the line, as it may hold blanks
     let words = line.split(separator: " ", maxSplits: 4, omittingEmptySubsequences: false)
-    guard words.count == 5, words[0] == reviewer, let dots = words[3].range(of: "..") else {
+    guard words.count == 5, let dots = words[3].range(of: "..") else {
       return nil
     }
     excluded = words[3][..<dots.lowerBound].split(separator: ",").map(String.init)
@@ -141,6 +200,13 @@ struct NotReviewedLine: Equatable {
     default: return nil
     }
   }
+}
+
+/// The files in which the trees of two commits differ, by their paths.
+private func filesThatDiffer(_ one: String, _ other: String, in clone: String) throws -> [String] {
+  try answer(
+    git(["diff-tree", "-r", "--name-only", "-z", "--no-renames", one, other]), in: clone
+  ).split(separator: "\0").map(String.init)
 }
 
 /// The files that each commit of `range` changes, by their paths; of a merge those that it took from none of its parents

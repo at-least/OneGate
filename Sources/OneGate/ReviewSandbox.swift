@@ -281,8 +281,8 @@ func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [Str
   #endif
 }
 
-/// Under home, where each review's answer is kept, `<repository>/<commit>-<plan or range>-<reviewer>.txt` or, of a
-/// part of a path, `<repository>/<commit>-read-<i>-of-<k>-<time>-<reviewer>-<a word of its own>.txt`, and
+/// Under home, where each review's answer is kept, `<repository>/<commit>-plan-<reviewer>.txt` or, of a range or a part of a
+/// path, whose findings name it, in a file of that review alone (`nameOfARangesAnswer`, `nameOfATurnsAnswer`), and
 /// where one that runs has a folder of its own (`withAReviewsFolder`).
 package let reviewsFolderInHome = ".cache/one-gate/reviews"
 
@@ -372,6 +372,9 @@ private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
 /// What a reviewer gave: how its review ended, and what is kept of what its program wrote.
 struct ReviewersAnswer {
   let end: ReviewEnd
+  /// Whether OneGate ended its program at the bound of the review: by the end that the wait for it gives, which no program
+  /// can give itself, whatever its status, nor a signal or a stop of the sandbox's unit by another's hand.
+  let isAtTheBound: Bool
   /// The answer, its standard output alone, where it gave its points, as that is what is told; else `keptOfAFailure`.
   let kept: String
   /// The answer and what the program wrote on standard error, which tells why a review failed, each said where it is
@@ -383,6 +386,7 @@ struct ReviewersAnswer {
     _ ended: End, output: String, errors: String, quotaSpent: String,
     pointsAre place: PointsOfAReview
   ) {
+    isAtTheBound = ended.isAtABound
     end = reviewEnd(
       ended, answer: output, errors: errors, quotaSpent: quotaSpent, pointsAre: place)
     let answer =
@@ -397,16 +401,31 @@ struct ReviewersAnswer {
   }
 
   /// A failure of which `why` alone is kept, as what the program wrote may be read by nobody.
-  init(keepingNothingAs why: String) {
+  init(_ ended: End, keepingNothingAs why: String) {
+    isAtTheBound = ended.isAtABound
     (end, kept, keptOfAFailure) = (.failed(why), "\(why)\n", "\(why)\n")
   }
+}
+
+extension End {
+  fileprivate var isAtABound: Bool { if case .stopped = self { true } else { false } }
+}
+
+/// The reviewer was run, and nothing it wrote is to be read, as it is not known to have ended: its sandbox's unit was not
+/// stopped, so what it had started may still write.
+struct EndedUnread: Error, CustomStringConvertible {
+  /// Whether OneGate ended its program at the bound of the review.
+  let isAtTheBound: Bool
+  let description: String
 }
 
 /// The reviewer run in a sandbox of its own, for `bound` seconds at most, in `folder`, the review's: the `mounts`, the
 /// machine's `shown`, an /etc/hosts of its own where hosts are `closed` to it, and else the machine's, a home with a copy of its sign-in at the home folder's own path, where the machine's tools look for
 /// their own, and a /tmp. What it wrote is kept nowhere where either stream holds the value of a variable it was given. The
 /// two are read from files outside `folder`, of which the reviewer writes what its mounts show; where they cannot be
-/// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names. Where
+/// read, they stay in a folder this user alone can open, not looked through for such a value, which the refusal names; a
+/// reviewer that was ended at the bound has come to it all the same, whatever failed after that, and its points can be read. Nothing
+/// that it wrote is given, nor to be read by the caller, unless the sandbox's unit runs no more (`EndedUnread`). Where
 /// either is past `reviewersStreamBound` the review failed, and nothing of the two is read or kept.
 func runReviewer(
   _ reviewer: String, as agent: Agent, prompt: String, shown: [String], closed: ClosedHosts?,
@@ -457,32 +476,58 @@ func runReviewer(
     .passed(
       "one-gate review: \(reviewer) reviews in the sandbox \(sandbox.unit), for \(bound / 60) minutes at most"
     ))
-  let (ended, output, errors): (End, String, String)
+  let unit = "\(sandbox.unit).service"
+  var isStopped = false
+  var endOfItsProgram: End?
+  let ran: Result<(end: End, output: String, errors: String), any Error>
   do {
     // one that a bound or a signal ended runs on, as only its systemd-run was
     defer {
-      let stop = ["systemctl", "--user", "stop", "\(sandbox.unit).service"]
+      let stop = ["systemctl", "--user", "stop", unit]
       let end = attemptOfACleanup(stop, stoppingAfter: unitStopsWithin)?.end
-      if !endsOfAStopThatLeaveNoUnit.contains(where: { $0 == end }) {
+      isStopped = endsOfAStopThatLeaveNoUnit.contains { $0 == end }
+      if !isStopped {
         tellOfWhatIsLeft(
-          "the unit \(sandbox.unit).service, where the reviewer may still run: \(stop.joined(separator: " ")) stops it",
+          "the unit \(unit), where the reviewer may still run: \(stop.joined(separator: " ")) stops it",
           later: ", as a later review on this machine does once this run is gone", say: say)
       }
     }
-    (ended, output, errors) = try attemptWithErrorsApart(
-      words, environment: .ofThisProcess(adding: values), stoppingAfter: bound,
-      readingAtMost: reviewersStreamBound)
-  } catch let tooMuch as WroteTooMuch {
-    try refuseIfInterrupted()
-    return ReviewersAnswer(keepingNothingAs: "\(tooMuch), so nothing it wrote is kept")
+    ran = Result {
+      try attemptWithErrorsApart(
+        words, environment: .ofThisProcess(adding: values), stoppingAfter: bound,
+        readingAtMost: reviewersStreamBound, ended: { endOfItsProgram = $0 })
+    }
   }
   // the stop throws for no signal, and what follows here and in the caller starts no program
   try refuseIfInterrupted()
+  /// Refuses what is to be read of a reviewer that ended so where its unit may run on.
+  func refuseWhereItMayRunOn(_ ended: End) throws {
+    guard !isStopped else { return }
+    throw EndedUnread(
+      isAtTheBound: ended.isAtABound,
+      description:
+        "the reviewer's program ended with \(ended), and its unit \(unit) is not known to be stopped, as systemctl --user "
+        + "stop did not say so: the reviewer may still write, so nothing it wrote is read")
+  }
+  let (ended, output, errors): (End, String, String)
+  do { (ended, output, errors) = try ran.get() } catch let tooMuch as WroteTooMuch {
+    try refuseWhereItMayRunOn(tooMuch.end)
+    return ReviewersAnswer(
+      tooMuch.end, keepingNothingAs: "\(tooMuch), so nothing it wrote is kept")
+  } catch {
+    // the wait itself tells the end by its refusal, where it could not look for what the program left
+    guard let end = endOfItsProgram ?? (error as? Refused)?.end, end.isAtABound else { throw error }
+    try refuseWhereItMayRunOn(end)
+    let why = "nothing that it printed is kept, as \(said(of: error, withoutValuesOf: values))"
+    say(.failed("one-gate review: \(reviewer) came to the bound of its review, and \(why)"))
+    return ReviewersAnswer(end, keepingNothingAs: why)
+  }
+  try refuseWhereItMayRunOn(ended)
   for (stream, text) in [("answer", output), ("standard error", errors)] {
     guard let name = nameOfAValue(in: Data(text.utf8), of: values) else { continue }
     let why =
       "its \(stream) held the value of \(name), which it was given, so nothing it wrote is kept"
-    return ReviewersAnswer(keepingNothingAs: why)
+    return ReviewersAnswer(ended, keepingNothingAs: why)
   }
   return ReviewersAnswer(
     ended, output: output, errors: errors, quotaSpent: agent.quotaSpent, pointsAre: place)

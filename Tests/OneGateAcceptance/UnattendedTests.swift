@@ -467,13 +467,17 @@ private func refuseEachPush(to origin: String) throws {
       ran.text.contains(
         "did not pass: failed at src/unit; run once more, it ended so: failed at src/unit."),
       "\(ran.text)")
-    let printed = try #require(ran.text.components(separatedBy: " did not pass: ").first)
-    let message = try #require(ran.text.components(separatedBy: " did not pass: ").last)
-    #expect(printed.contains("the cause\n"), "\(printed)")
-    #expect(
-      message.contains("Commits since the last full pass, \(passed), the newest first:\n"),
-      "\(message)")
-    #expect(message.contains(" the commit that breaks it\n"), "\(message)")
+    // in their order
+    var last = ran.text.startIndex
+    for part in [
+      "\nCommits since the last full pass, \(passed), the newest first:\n",
+      " the commit that breaks it\n", "The first run printed last:\n", "the cause\n",
+      " did not pass: ",
+    ] {
+      let found = try #require(
+        ran.text.range(of: part, range: last..<ran.text.endIndex), "\(part): \(ran.text)")
+      last = found.upperBound
+    }
     #expect(sent.note("gate-failed")?.hasSuffix("\ngate: failed at src/unit") == true)
 
     let asked = try sent.oneGate("passed")
@@ -504,12 +508,17 @@ private func refuseEachPush(to origin: String) throws {
       let lines = ran.text.split(separator: "\n").map(String.init)
       let begun = try #require(lines.lastIndex { $0.contains(" did not pass: ") }, "\(ran.text)")
       let end = lines[begun...].joined(separator: "\n")
+      // the commits, or that none can be named, stand before what the runs printed
+      let printed = try #require(lines.firstIndex { $0.contains(" printed last:") }, "\(ran.text)")
+      #expect(
+        lines[..<printed].last?.hasPrefix("None of the last 1000 commits that this") == true,
+        "\(ran.text)")
       // whatever the length of the folder that the two paths in it are in
       #expect(end.replacing(sent.home, with: "~").count < 2500, "\(end)")
       var last = end.startIndex
       for part in [
-        wanted, "noted on the commit, refs/notes/gate-", "None of the last 1000 commits that this",
-        "\nAll it printed: ", "\ngate: ", "(exit status \(status))",
+        wanted, "noted on the commit, refs/notes/gate-", "\nAll it printed: ", "\ngate: ",
+        "(exit status \(status))",
       ] {
         let found = try #require(
           end.range(of: part, range: last..<end.endIndex), "\(part), in its order: \(end)")

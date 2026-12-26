@@ -120,7 +120,7 @@ import Testing
     }
   }
 
-  /// The reviewers of a plan have their turns one after another, each for up to an hour: a host that is closed while the first
+  /// A plan goes on to the next reviewer where the first failed, each for up to an hour: a host that is closed while the first
   /// reads is closed to the second.
   @Test func aHostThatIsClosedDuringOneReviewersTurnIsClosedToTheNext() throws {
     try withOne(.plan) { one in
@@ -134,7 +134,7 @@ import Testing
         "plan", one.commit,
         by: """
           cp "${hosts:-/dev/null}" "$home/hosts-of-$who"
-          [ "$who" != fake ] || git -C "\(elsewhere)" push --quiet origin HEAD:main || exit 9
+          [ "$who" != fake ] || { git -C "\(elsewhere)" push --quiet origin HEAD:main; exit 9; }
           echo 'Points raised: 0'
           """)
       #expect(end == .exited(0), "\(text)")

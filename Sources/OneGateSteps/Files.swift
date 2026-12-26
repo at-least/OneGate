@@ -57,6 +57,14 @@ package struct NotRead: Error, CustomStringConvertible {
   }
 }
 
+extension NotRead {
+  /// By the `error` that the system gave for the path.
+  init(path: String, answering error: Int32) {
+    self.init(
+      path: path, why: systemsWords(of: error), isGone: [ENOENT, ENOTDIR].contains(error))
+  }
+}
+
 package func bytes(ofFile path: String) throws(NotRead) -> Data {
   do { return try Data(contentsOf: URL(fileURLWithPath: path)) } catch {
     let isGone = [.ENOENT, .ENOTDIR].contains(systemsCode(of: error))
@@ -112,16 +120,22 @@ package func eachPiece(
   ofFile path: String, until look: (_ piece: ArraySlice<UInt8>) -> Bool
 ) throws(NotRead) {
   let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
+  guard descriptor >= 0 else { throw NotRead(path: path, answering: errno) }
+  defer { close(descriptor) }
+  try eachPieceOfAFile(descriptor, at: path, until: look)
+}
+
+/// As `eachPiece(ofFile:)`, by a descriptor of the file at `path`, which stays open.
+func eachPieceOfAFile(
+  _ descriptor: Int32, at path: String, until look: (_ piece: ArraySlice<UInt8>) -> Bool
+) throws(NotRead) {
   var block = [UInt8](repeating: 0, count: bytesReadAtOnce)
-  defer { if descriptor >= 0 { close(descriptor) } }
   while true {
-    let count = descriptor < 0 ? -1 : unsafe read(descriptor, &block, block.count)
+    let count = unsafe read(descriptor, &block, block.count)
     if count < 0 {
       let error = errno
       if error == EINTR { continue }
-      throw NotRead(
-        path: path, why: systemsWords(of: error),
-        isGone: [ENOENT, ENOTDIR].contains(error))
+      throw NotRead(path: path, answering: error)
     }
     if count == 0 || !look(block[..<count]) { return }
   }

@@ -200,13 +200,34 @@ below).
   `pushesOfOneChange` times (Sources/OneGate/Review.swift) at the most, here as for the findings and the notes of a review; a
   push that git ended as failed and that origin holds all the same is done, and not made again; a
   push that origin refuses for another reason closes nothing, and is refused with git's words.
-- `one-gate review plan <commit>`, in a checkout, reviews the plan a pushed commit of documents alone adds or changes
-  in `plans/`, by each reviewer in turn that the machine's file gives in its list `reviewers` (`Reviewer` in
-  Sources/OneGate/Reviewer.swift says the keys of one, and `Agent` there those of one that reviews on this machine; one
-  with `given-to` has a command make its reviews elsewhere: "Reviews given to a command", below), one review of a
-  repository by a reviewer at a time. An entry's `at-once` is how
+- The reviewers of the machine's file, its list `reviewers`, share the work: each plan, each range of commits and each part
+  of a path that is read whole is reviewed by one of them. A review goes to the first entry of the file that can have it:
+  the one that has a free place, whose quota is not spent, and that did not fail this very review before, within a day of a
+  range or a part. So of a file with two entries the first has every review while it has a place free, and the second those
+  that are due while the first's places are taken, its quota is spent, or it failed them; two entries the other way round
+  share the other way round. What is reviewed is read of the notes of every reviewer on origin, each ref under
+  `refs/notes/commit-review/`, one that no file names any more too, and never of the file: machines whose files differ
+  agree by origin alone, and a reviewer that is new, or that is taken away, changes nothing of what is still to be read.
+  - The next range begins after the last ranges that count, whoever reviewed them. A finished range counts once every commit
+    that it begins after counts, and first of all count the start lines before which no other start stands (`CountedCommits`
+    in Sources/OneGate/RangeReview.swift). So a start that is noted later, and a range behind commits that nobody read, hide
+    nothing: what lies between is in the next range, and such a range counts once that one is finished. A run says each line
+    that does not count, and why.
+  - Of the ranges and parts of one repository there is one review at a time on a machine, whoever makes it. A plan has
+    one reader at a time, and waits for no range.
+- `one-gate review plan <commit> [--reviewer <name>]`, in a checkout, reviews the plan a pushed commit of documents alone
+  adds or changes in `plans/`, by the first entry of `reviewers` that can, or by the one alone that `--reviewer` names. Where
+  one did not finish it, by a spent quota or a failure, one that a line on origin says already among them, it goes on to the
+  next, which is said, and the command ends well only where one of them finished: what did not finish is the answer of its
+  reviewer alone (`AnswerOnAPlan` in Sources/OneGate/PlanReview.swift), in a run of `one-gate review waiting` too. (`Reviewer` in
+  Sources/OneGate/Reviewer.swift says the keys of one, and `Agent` there those of one that reviews on this machine, whose
+  `words` give the program no limit of its own time, or one longer than `rangeReviewBound` (Sources/OneGate/RangeRun.swift):
+  by a shorter one it ends itself, which is a failure like any other, of which nothing is kept; one
+  with `given-to` has a command make its reviews elsewhere: "Reviews given to a command", below.) An entry's `at-once` is how
   many reviews of plans, of ranges and of parts of a path that reviewer has under way at the most in a run of `one-gate
-  review waiting` (below); a command by hand is not counted in it. Each runs in a sandbox of its own, a unit of the
+  review waiting` (below); a command by hand is not counted in it. An entry may have `range-commits`, the most commits
+  that one range of that reviewer holds, as a slow one reads fewer in the time that a review has; without it that is
+  `rangeCommitsBound` (Sources/OneGate/RangeReview.swift). Each runs in a sandbox of its own, a unit of the
   user's systemd that holds of the machine the system's programs, the tools the file's `shown`
   lists, and nothing else (`ReviewSandbox` in Sources/OneGate/ReviewSandbox.swift): it needs Linux, systemd 257 or later
   with a user manager, and Debian's packages catatonit, passt and util-linux, and is refused on a machine without them.
@@ -230,59 +251,94 @@ below).
   reviewer's program writes on standard output; what it writes on standard error is kept after it where the review did
   not finish. A spent quota, which a reviewer that ended by itself says in the last lines of either, of standard error
   alone where its answer had begun its points, is noted so and holds no work back; any other failure is noted in
-  OneGate's words and refused; either is noted once every reviewer has answered, so that no work goes on before the last
-  has read the plan. A value of `environment` on either is a failure of which nothing is kept.
-- `one-gate review range`, in a checkout, reviews by each reviewer in turn the commits of origin's default branch after
-  those its own finished reviews cover, now, due or not, with the words of the machine's file's `range-prompt`: in a
+  OneGate's words; either is noted once a review of the plan finished or no entry is left to ask, so that a spent quota lets
+  no work go on while another reviewer could still read the plan: where `--reviewer` left one unasked, it is noted nowhere,
+  and that is said. A value of `environment` on either is a failure of which nothing is kept.
+- `one-gate review range [--reviewer <name>]`, in a checkout, reviews the commits of origin's default branch after those that
+  the reviewers' finished ranges cover, by the first entry of `reviewers` that can, or by the one alone that `--reviewer`
+  names, and goes on to the next as `one-gate review plan` does, now, due or not, with the words of the machine's file's `range-prompt`: in a
   sandbox as a plan is, given a copy of its own to build and run tests in, of the range's history cut at its start, or,
   where the range is no line of single commits or a tree in it holds a path left out, of the tip's tree alone with each
   commit's patch beside it, each without those paths, and a folder it writes its points in. Each point becomes a
   finding, with its proofs, of the private repository of findings, and a review that failed one finding of its range,
-  closed as reviewed by the next review that holds its tip; the end is appended to the tip's note on origin. The paths
+  closed as reviewed by the next review that holds its tip, whoever makes that and whoever failed; the end is appended to the tip's note on origin.
+  A review that OneGate ends at its own bound, `rangeReviewBound`, is a failure whose points are kept, and the prompt tells
+  the reviewer how long it has and to write each point down as soon as it is checked. Each point it had written by then that
+  can be read becomes a finding, which says, in its text and by `bound-minutes` in its header, that the range was not read
+  whole. So it is whatever fails after the bound, as where what the reviewer printed cannot be read back or its answer cannot be kept; what cannot be read is named as left out, and where a value of `environment` stands in one, none is kept. Such an
+  end is told from every other by what the wait for the program gives, never by an exit status: a program that ends by itself
+  or by a signal, or whose sandbox was stopped by another's hand, has failed as any other has. Nothing that a reviewer wrote
+  is read before its sandbox's unit is known to be stopped: where `systemctl --user stop` does not say so, the review ends as
+  it did, at the bound or as a failure, with no point kept, of a part too. What it wrote is then looked at and read by one descriptor, with no link
+  followed (`OpenedFolder` in Sources/OneGateSteps/OpenedInPlace.swift). The range is not covered by
+  it, and is not made again as it was by any reviewer: until its last commit is reviewed, each range holds no more than half
+  of its commits, whoever has it and whoever came to the bound, one at the least, by the smallest such range where several stand
+  (`mostCommits` in Sources/OneGate/RangeReview.swift), each look says so and why, and the first of them is due at once. Its
+  prompt names the
+  titles of the points kept, not to be raised again. A range that cannot be smaller, as one commit, or one that merges many, is
+  made again a day later, as after any failure. Such a range alone (`canBeCut` there), once it came to its bound
+  `triesAtTheBound` times, whoever had it, is
+  given to nobody any more: the next range begins after it, and it stays unreviewed, which its failed finding says with its
+  commits, for whoever handles the finding to read; no later review closes that one. One of more commits is never passed
+  over, however often it came to the bound with two reviewers or on two machines. A line of an end at the bound whose
+  commits the branch does not hold any more counts for nothing.
+  A run that ended between its push of the findings and that of the note leaves findings with no line. The next
+  turn of that reviewer notes each such end first, whichever range it is asked for (`noteTheEndsThatStand` in
+  Sources/OneGate/RangeRun.swift), so what was read is not read again with a commit that came on top.
+  The paths
   that `"not-reviewed"` of `one-gate.json` names where the range begins and at its end alike, as the commits have it, stay
   in the reviewer's copy, which builds with them, and its prompt says that they are not reviewed, and why. A range whose
-  every commit changes such paths alone starts no reviewer and is noted as finished with 0 points. The note says beside a
+  every commit changes such paths alone, and whose end differs from each commit that it begins after in them alone, as a merge
+  may take back what was reviewed, starts no reviewer and is noted as finished with 0 points. The note says beside a
   range's end what was passed over and each entry that came or went (`RangeNotReviewed` in
-  Sources/OneGate/NotReviewed.swift). Where an entry went, no later range holds what was passed over, so each reviewer
-  reads its path whole, once, as it stood at that range's end: in parts of at most `partOfAPathBound` bytes
-  (Sources/OneGate/PathReads.swift), each a turn of its own with the whole tree, the list of its files and the patches of
+  Sources/OneGate/NotReviewed.swift), beside the last end at the bound of a range that is given to nobody any more
+  too. Where an entry went, no later range holds what was passed over, so its path is read whole, once, as
+  it stood at that range's end: in parts of at most `partOfAPathBound` bytes (Sources/OneGate/PathReads.swift), which the
+  reviewers share, each part a turn of its own with the whole tree, the list of its files and the patches of
   the commits that were passed over, the newest `patchesOfAPart` of them, noted on the same commit. A turn has to say
   which files it did not read whole. Where it names one, says nothing of them or fails, its points are kept, and the part
-  is due again a day later with those files alone; after `turnsOfAPart` turns that left the same files it is told to the repository's session and waits until
+  is due again with those files alone, at once for a reviewer that has not had it and a day later for the one that had; after `turnsOfAPart` turns that left the same files it is told to the repository's session and waits until
   someone asks. The command gives the next open part a turn, due or not, where the default branch's tip is reviewed. An
   entry that comes back ends the parts left of its files, and each run says how many are open, and how many
   findings that name files of the path were closed as not taken up. A range's spent quota is said and nothing of it is
   noted or filed, so the range stays due as it was, and is tried again by the next command by hand or, in a run of
   `one-gate review waiting`, as that says below; so it is with a part, but for the points it had written by then, which are
-  kept and noted. A repository the reviewer has reviewed no range of has a start
-  noted on its default branch's tip, and its ranges begin after it.
+  kept and noted. A repository in which no line of any reviewer counts has a start
+  noted on its default branch's tip, by the first entry, and its ranges begin after it; a reviewer that is new to a
+  repository where one counts has no start of its own.
   `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for a timer, reviews what waits in the
-  clones side by side, as many reviews of a reviewer at once as its `at-once` says; two reviewers may have the same
-  repository at once. It looks at the clones, gives each free place of a reviewer
-  what comes first, waits until a review ends and looks again, until nothing is under way and nothing begins. First come the
-  plans with no review by that reviewer noted (`plansToReview` in Sources/OneGate/PlanReview.swift says which are left to a
-  reviewer that is new there), then the range due longest (`rangeDue` in Sources/OneGate/RangeReview.swift says when one is,
-  which is at once where more commits wait than one review takes), then, where no due range could have the place, the part
-  of a path due longest, a day after the commit it is read at (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift
-  says each case). Each line of a review names its repository and its reviewer. One that a command by hand
-  has under way is waited for by another of the same reviewer and repository, and the other way round. What an error ended
-  is tried again in the same run: after an hour where no reviewer had been started, and where a review was made and its
+  clones side by side, as many reviews of a reviewer at once as its `at-once` says. It looks at the clones, gives what is due
+  to the first entry of the file that can have it, waits until a review ends and looks again, until nothing is under way
+  and nothing begins. An entry with all its places taken or without quota holds back nothing that another can have. First come
+  the plans that nobody finished a review of, for the entries that have no line on them (`plansToReview` in
+  Sources/OneGate/PlanReview.swift), then the range due longest, cut by the number of the entry that gets it (`rangeDue` in
+  Sources/OneGate/RangeReview.swift says when one is, which is at once where more commits wait than one range of that
+  reviewer holds, fewer after one that came to its bound with any reviewer). One whose review failed is due at once for each entry that has
+  not failed on its last commit, and for one that has a day after: where each has, the repository waits for that, which the
+  line on how far the reviews are behind says. Then come, where no due range could have the place, the part of a path due longest, a day after the commit it is read at
+  (`ReviewsUnderWay` in Sources/OneGate/ReviewsUnderWay.swift says each case). Each line of a review names its
+  repository and its reviewer. One that a command by hand has under way is waited for by another of the same repository, or
+  of the same plan, and the other way round. What an error ended is tried again in the same run: after an hour where no
+  reviewer had been started, and where a review was made and its
   end is on origin nowhere, as long after as one that failed (`RestsAfterAnError` in Sources/OneGate/ReviewsUnderWay.swift);
-  the next run, which knows nothing of it, tries it at once. A plan pushed during a run waits for a look and a free place, never for the run's end: a run
+  the next run, which knows nothing of it, tries it at once. What a run does know by the one before is what a command left
+  open that a review was given to ("Reviews given to a command", below). A plan pushed during a run waits for a look and a free place, never for the run's end: a run
   looks again after `lookAgainAfter` too (Sources/OneGate/ReviewWaiting.swift), though no review has ended. A reviewer whose
   quota is spent begins nothing for `quotaRest` (Sources/OneGate/ReviewsUnderWay.swift), then tries one review, and all of
   its places are free again once that says the quota is back; the others' reviews go on, and a run in which only such a
-  reviewer has anything left ends, so that the next one tries. The machine's
+  reviewer has anything left ends, so that the next one tries. But one goes on until then where that reviewer is still to
+  read a plan that another did not finish: a spent quota of that other is noted only once each entry has answered on this very
+  plan, by a run and by hand alike (`ReviewsUnderWay.unasked`), so that no work goes on unread for want of that wait. The machine's
   file and the list of the clones are read anew at each look; one that is refused by then has nothing more begin, and the
   run ends refused with it once what is under way has ended. So does a program's file that another version has replaced
   since the run began, and another `memory` in the machine's file, but that the run says so and ends well, so that the timer
   starts the next one, which is the new version or sets that bound.
   Nothing bounds a run but what is due, and a reviewer that answers nothing is ended after its review's own bound, as a
-  failure. A stop of the run (SIGTERM) ends each review under way with its sandbox and its folder, notes nothing of it and
-  begins nothing more.
-  How far each reviewer is behind is one line with the words `is behind by`, as the run begins, after each end and as its
-  last lines: all commits that wait for it, due or not, the first one's time, and what holds it up, as `at-once`, a spent
-  quota or an error (`howFarBehind` in Sources/OneGate/ReviewsUnderWay.swift says each).
+  failure, a range's as `one-gate review range` above says: the same run goes on with a smaller one. A stop of the run
+  (SIGTERM) ends each review under way with its sandbox and its folder, notes nothing of it and begins nothing more. How
+  far the work of the reviewers is behind is one line for all of them with the words `is behind by`, as the run begins, after
+  each end and as its last lines: all commits that wait, due or not, the first one's time, each repository whose next range
+  every reviewer failed, each pause after a command that gave no end of a review, or a false one, with its reason and its time, and for each reviewer its places and what holds it up, as a spent quota or an error (`howFarBehind` in Sources/OneGate/ReviewsUnderWay.swift says each).
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.
@@ -1711,9 +1767,11 @@ lacking is no failure of the commit:
 With no Swift on the `PATH` none of this is come to, and it ends the same way. All that the gate prints goes into files
 of `unattendedLogsInHome` in Sources/OneGate/Unattended.swift, named as each run begins, each with a file `<name>.stopped`
 beside it in which the gate says where it stopped, by which this run judges its end. After a failure what failed runs once
-more ("Where each try runs", below). The end of what each
-run printed comes first, so that a program that keeps the last lines alone has all that is to be known: what failed each
-time, what is wanted, where it is noted, the commits since the last pass noted, and the files with the whole output.
+more ("Where each try runs", below). The commits
+since the last pass noted come first, as they are many after some days with none, and the end of what each run printed
+after them (`charactersOfOutputTold` in Sources/OneGate/OutputOfARun.swift says how much), so that a program that keeps
+the last lines alone has what a mend begins with: what failed each time, what is wanted, where it is noted, and the files
+with the whole output.
 That line begins with `All it printed: `, and stands at every end once a run began, a pass too; the output before it may
 hold a line that begins so as well, so the last such line is the one. The very last line says how it ended. Its exit
 status says the same:
@@ -1840,19 +1898,25 @@ enough, on a machine as `one-gate review range` needs it. Each commit is given b
 the notes, looks whether exactly this review is still to be made, makes it as the others do, and ends. It takes no other in
 its place, and judges no time: whoever names a review has seen that it is due.
 
-- A range is still to be made while the reviewer's ranges begin after exactly the commits before the `..`, by its notes,
-  and origin's default branch holds the last commit, which the reviewer has not reviewed. That the branch moved on past it
-  changes nothing.
-- A plan is, while no line of the reviewer for a plan stands on the commit, which a branch of origin holds.
-- A part of a path that is read whole is, while it is open for the reviewer, one that waits until someone asks too.
+- A range is still to be made while the next range of the repository begins after exactly the commits before the `..`, by
+  the notes of every reviewer, and origin's default branch holds the last commit, which nobody has reviewed. That the branch moved on past it
+  changes nothing. It is made as it is named, whatever `range-commits` the file of the machine that makes it gives: the
+  machine that looks for what is due cut it, and that one's number is the one that counts. One of more commits than a range
+  holds since one came to its bound, whoever had it, is to be made no longer, unless it cannot be cut. One that comes to its bound ends
+  as any failed one does, with 81, and the line on origin says which it was: by that the machine that looks finds a smaller
+  range due, and names it next.
+- A plan is, while no finished review of it by anybody stands on the commit, nor a line of the reviewer for a plan, and a
+  branch of origin holds the commit.
+- A part of a path that is read whole is, while nobody has finished it, one that waits until someone asks too.
 
-The notes are fetched again just before anything of the review is written, and again before a push that another one came
+The notes are fetched again just before anything of the review is written, as of a range that any other command makes, and again before a push that another one came
 before. Where another machine noted a review of the same
-by then, one that failed too, nothing is written, noted or told, and it ends as one that was no longer to be made. One
-review of a repository by a reviewer is made at a time on a machine, those of the other commands counted.
+by then, by whichever reviewer and one that failed too, but of a plan another reviewer's failure, nothing is written, noted
+or told, and it ends as one that was no longer to be made. One review of the ranges and parts of a repository is made at a time on a machine, whoever
+makes it, and one of a plan, those of the other commands counted.
 
 A failed plan's review is noted at once. A plan's spent quota is noted by nobody: the check of plans takes such a note for
-an answer, so it is for the program that asked each reviewer to note it, once the last has answered.
+an answer, so it is for the program that asked the reviewers to note it, once none is left to ask.
 
 | exit status | how it ended |
 | --- | --- |
@@ -1893,27 +1957,45 @@ above. Of its own it has two more, which any such command is to use so, as by ne
 
 What a run makes of each status is said by `EndOfAGivenReview` in Sources/OneGate/TurnOfAReviewer.swift. By 3 and 5 the run
 does not fail, and the command is given nothing of that repository by that reviewer for `lookAgainAfter`
-(Sources/OneGate/ReviewWaiting.swift); a command by hand is refused by them, as nothing comes back to it. Any other status
+(Sources/OneGate/ReviewWaiting.swift). By 3 another entry of the file may have the review at once; by 5 nobody has it for as
+long, as it may go on, and after that an entry whose command answers comes first. A command by hand is refused by 5, as nothing comes back to it,
+and after 3 it goes on to the next entry. Any other status
 than those of the two tables, and a command that does not start, is a failure, after which the review is given to it again as
 after an error that came before a reviewer was started. A review that was ended by a signal where it is made is given again after as
-long. A status by which the review's end is on origin is taken for one that did not come there, where origin has none. The
-command has the review's own bound and `timeAroundAGivenReview` beside it, past which it is ended, as if by 5. A signal to
+long. Where a status says that the review's end is on origin, and origin has none, that end is a false one, and the run fails:
+the command may run a OneGate of another version, or a clone of another origin. That entry is given no range and no part of
+the repository, or not that plan, for as long as after a review whose end is lost (`RestsAfterAnError.ofALostEnd` in
+Sources/OneGate/ReviewsUnderWay.swift), and comes after the others there. The others may have the review at once, by hand too, as
+the command has ended, so that none goes on beside theirs.
+
+What a run knows by 5, by a command past its time or ended with the run by a signal, and by a false end, the next run knows too: until
+when what is given to whom no more, why, and who comes last. It stands on this machine in
+`~/.cache/one-gate/reviews/<repository>/pauses.json` (`PausesOfARepository` in Sources/OneGate/PausesOfARepository.swift),
+written as each such review ends. An entry comes last until a review by it there came to a known end, and the file is gone
+once that is so of each entry and no pause is left. Where the file cannot be read, the run says so and what to do, begins
+nothing of that repository and ends refused.
+
+The command has the review's own bound and `timeAroundAGivenReview` beside it, past which it is ended, as if by 5. A signal to
 the run ends the command, and waits for it; the review may go on where it is made, which the signal's last line says.
 
-What is due and in which order, how many are given out at once, one at a time of a repository, the start that is noted for a
-new reviewer and the wait after a spent quota are as with reviews that are made here. A range that asks nobody anything is
-noted here, by no command, and so is a spent quota of a plan, once each reviewer has answered. Each line that the command
+A range that came to its bound where it is made is known by its line on origin, as by the status it is a failure like
+another: the same run gives out the smaller one that is due then.
+
+What is due and in which order, which entry has it, how many are given out at once, one at a time of a repository's ranges and
+parts, the start that is noted where no line counts and the wait after a spent quota are as with reviews that are made here. A range that asks nobody anything is
+noted here, by no command, and so is a spent quota of a plan, once no reviewer is left to ask. Each line that the command
 prints is said with the review's repository and reviewer before it, one longer than `bytesReadAtOnce`
 (Sources/OneGateSteps/BytesRead.swift) in pieces.
 
 - The machine that gives reviews out needs its clones with git's sign-in to origin and to the repository of findings, the
-  command, and its file with `findings` and such entries. Of an entry with `given-to` the other keys but `name`, `model` and
-  `at-once` are refused, as they are of the machine that reviews. Where no entry reviews here the file needs no `shown` and
+  command, and its file with `findings` and such entries. Of an entry with `given-to` the other keys but `name`, `model`,
+  `at-once` and `range-commits` are refused, as they are of the machine that reviews. Where no entry reviews here the file needs no `shown` and
   no `memory`, and nothing is asked of systemd.
 - The machine that makes them needs all that `one-gate review one` does ("One review sent to a machine", above): a file with
   an entry of the same `name` and `model` that reviews there, its program, its sign-in and its prompts, `shown` and
-  `memory`, and the program that `tell` names, as the points of a plan are told from there. One whose entry has `given-to`
-  itself makes none, and says so as one on which something is missing.
+  `memory`, `words` with no limit of the program's own below the bound of a review, and the program that `tell` names,
+  as the points of a plan are told from there. One whose entry has `given-to` itself makes none, and says so as one on
+  which something is missing.
 
 A file may hold entries of both kinds. A plan's review that has a line on its commit already, as a failed one, is made by no
 command a second time, though `one-gate review plan` asks for it: that runs on the machine that makes the reviews.

@@ -38,19 +38,19 @@ import Testing
     }
   }
 
-  /// A reviewer has one review of a repository at a time on the machine, so that no two review one range, and a review of
-  /// another repository by it waits for none.
-  @Test func aReviewWaitsForTheOneOfItsReviewerAndRepositoryAlone() throws {
+  /// A repository has one review of its ranges and parts at a time on the machine, whoever makes it, so that no two review one
+  /// range, and a review of another repository waits for none.
+  @Test func aReviewWaitsForTheOneOfItsRepositoryAlone() throws {
     try withARange { reviewed, tip in
       let locks = "\(reviewed.home)/.cache/onegate/locks"
       let beside = try ranged(
-        reviewed, whileHeld: "\(locks)/review-fake@other.lock", by: "exit 9")
+        reviewed, whileHeld: "\(locks)/reviews@other.lock", by: "exit 9")
       #expect(beside.waiting == nil, "\(beside.text)")
       #expect(beside.end == .exited(1), "\(beside.text)")
       let same = try ranged(
-        reviewed, whileHeld: "\(locks)/review-fake@kite.lock", by: "echo 'Points raised: 0'")
+        reviewed, whileHeld: "\(locks)/reviews@kite.lock", by: "echo 'Points raised: 0'")
       let said = try #require(same.waiting, "\(same.text)")
-      #expect(said.contains("waiting for the reviews of kite by fake"), "\(said)")
+      #expect(said.contains("waiting for the reviews of kite"), "\(said)")
       #expect(!said.contains("one-gate review: the range"), "\(said)")
       #expect(same.end == .exited(0), "\(same.text)")
       #expect(try reviewed.noted(on: tip).last?.hasSuffix(" 0") == true)
