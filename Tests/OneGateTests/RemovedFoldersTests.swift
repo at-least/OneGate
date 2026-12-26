@@ -52,7 +52,13 @@ private func rights(of path: String) throws -> Int? {
 }
 
 /// The rights are given back where that is asked for alone, and the refusal names what is left and why.
-@Test func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may empty a folder whatever its rights, so none is refused: run this test as another user"
+  )
+)
+func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
   try inFolder { folder in
     let removed = "\(folder)/removed"
     try write(["locked/a": "a", "b": "b"], in: removed)

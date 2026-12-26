@@ -283,6 +283,10 @@ private struct LookForKeys {
         (at, isInAWord) = (at + 1, isOfAWord)
         continue
       }
+      if let last = lastHyphens(ofTheRowThatTheWordAt: at, beginsWithIn: bytes) {
+        (at, isInAWord) = (last, false)
+        continue
+      }
       var held = text
       var mayWait = false
       if case .toCome = text.rest {
@@ -319,6 +323,17 @@ private struct LookForKeys {
   }
 }
 
+/// Where the last five stand of more hyphens in a row that a word begins with, behind an escape too, nil where it begins
+/// with no more than five. A key that stands behind them is found from there as from the word's beginning, as the last five
+/// may be a private key's and no other's. So a row of any length is passed over once, and none of it is waited with, or
+/// counted among the bytes that a key is waited for.
+private func lastHyphens(
+  ofTheRowThatTheWordAt start: Int, beginsWithIn bytes: [UInt8]
+) -> Int? {
+  let row = bytes[(behindAnEscape(at: start, in: bytes) ?? start)...].prefix { $0 == dash }
+  return row.count > fiveDashes.count ? row.endIndex - fiveDashes.count : nil
+}
+
 /// The kind that begins at a word whose end is not held.
 private func kindBegun(atTheWordAt start: Int, in text: HeldOfAText) -> String {
   let bytes = text.bytes
@@ -336,23 +351,25 @@ private func kindBegun(atTheWordAt start: Int, in text: HeldOfAText) -> String {
 }
 
 /// The key a word begins with: after the characters of an escape (the `n` of `\n`, the `20` of `%20`) or of a terminal's
-/// colour, at its own beginning, or after the hyphens it begins with (a line a patch takes out), none of which is the key's; of the hyphens
-/// before a private key in PEM the last five are.
+/// colour, at its own beginning, or after the hyphens it begins with (a line a patch takes out), none of which is the key's; of
+/// the hyphens before a private key in PEM the last five are, and the word begins with no more (`lastHyphens`).
 private func keyOfAService(
   atTheWordAt start: Int, in text: HeldOfAText
 ) throws(GoesOnPastWhatIsHeld) -> (kind: String, bytes: Range<Int>)? {
   let bytes = text.bytes
-  let behindAnEscape =
-    start == 0
-    ? nil : escape(at: start - 1, in: bytes[...])?.endIndex ?? endOfAColour(at: start, in: bytes)
+  let behindAnEscape = behindAnEscape(at: start, in: bytes)
   if let behindAnEscape, let key = try keyOfAService(from: behindAnEscape, in: text) { return key }
   if let key = try keyOfAService(from: start, in: text) { return key }
   let begun = behindAnEscape ?? start
   guard begun < bytes.count, bytes[begun] == dash else { return nil }
   guard let afterItsHyphens = bytes[begun...].firstIndex(where: { $0 != dash }) else { return nil }
-  let ofPEM = afterItsHyphens - fiveDashes.count
-  if ofPEM > begun, let key = try keyOfAService(from: ofPEM, in: text) { return key }
   return try keyOfAService(from: afterItsHyphens, in: text)
+}
+
+/// Past the characters that a word begins with and that are an escape's or a terminal's colour's, nil where none are.
+private func behindAnEscape(at start: Int, in bytes: [UInt8]) -> Int? {
+  if start == 0 { return nil }
+  return escape(at: start - 1, in: bytes[...])?.endIndex ?? endOfAColour(at: start, in: bytes)
 }
 
 /// The key that begins at `start`: of two forms that stand there the longer, as one with more after a dot begins as one

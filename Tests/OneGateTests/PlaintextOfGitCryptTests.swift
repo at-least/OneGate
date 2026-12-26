@@ -237,6 +237,8 @@ private func inARepositoryOfSHA256Ids(_ work: (String) throws -> Void) throws {
     #expect(
       refused?.description.contains("is not known, as git cannot read it") == true,
       "\(String(describing: refused))")
-    #expect(refused?.description.contains(id) == true)
+    #expect(
+      refused?.description.hasSuffix("\(id) missing\n\(mendOfWhatNoOriginPromised)") == true,
+      "\(String(describing: refused))")
   }
 }
