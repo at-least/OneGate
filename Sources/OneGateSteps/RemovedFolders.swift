@@ -264,37 +264,71 @@ private func mount(of descriptor: Int32) throws -> UInt64 {
 /// Gives `look` each name in the folder that the descriptor is of, as the system has it, with the NUL at its end, until it
 /// answers false. A name need be no UTF-8.
 func eachName(inFolderOf descriptor: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
-  // a description of its own, which begins at the first name
-  let own = unsafe openat(descriptor, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-  guard own >= 0 else { throw DeniedByTheSystem.orRefused("it cannot be opened: ") }
-  try eachName(closing: own, look)
+  let names = try NamesBeingRead(inFolderOf: descriptor)
+  defer { names.end() }
+  while let name = try names.next() {
+    if !look(name) { return }
+  }
 }
 
 /// As `eachName(inFolderOf:)`, by a descriptor of the folder that nothing was read of, which it closes. It asks for the right
 /// to read the folder alone, where the other asks for that to look into it too.
 func eachName(closing own: Int32, _ look: (_ name: [CChar]) -> Bool) throws {
-  guard let listing = unsafe fdopendir(own) else {
-    let why = systemsWords()
-    close(own)
-    throw Refused("it cannot be listed: \(why)")
-  }
-  defer { unsafe closedir(listing) }
-  guard let toItsName = MemoryLayout<dirent>.offset(of: \dirent.d_name) else {
-    throw Refused("it cannot be listed, as Swift gives no place of a name in an entry (dirent)")
-  }
-  while true {
-    errno = 0
-    guard let entry = unsafe readdir(listing) else {
-      if errno != 0 { throw Refused("it cannot be listed to its end: \(systemsWords())") }
-      return
-    }
-    // read where it stands: a copy of the entry would read past the end of a short one
-    let start = unsafe UnsafeRawPointer(entry) + toItsName
-    let text = unsafe start.assumingMemoryBound(to: CChar.self)
-    let name = unsafe Array(UnsafeBufferPointer(start: text, count: strlen(text) + 1))
-    if name == [46, 0] || name == [46, 46, 0] { continue }
+  let names = try NamesBeingRead(closing: own)
+  defer { names.end() }
+  while let name = try names.next() {
     if !look(name) { return }
   }
+}
+
+/// The names in a folder, read one after another. Whoever made it ends it, once.
+@safe private struct NamesBeingRead {
+  #if os(Linux)
+    private let listing: OpaquePointer
+  #else
+    private let listing: UnsafeMutablePointer<DIR>
+  #endif
+  private let toItsName: Int
+
+  /// By a descriptor of the folder that nothing was read of, which `end` closes, and this itself where it throws.
+  init(closing own: Int32) throws {
+    guard let toItsName = MemoryLayout<dirent>.offset(of: \dirent.d_name) else {
+      close(own)
+      throw Refused("it cannot be listed, as Swift gives no place of a name in an entry (dirent)")
+    }
+    guard let listing = unsafe fdopendir(own) else {
+      let why = systemsWords()
+      close(own)
+      throw Refused("it cannot be listed: \(why)")
+    }
+    self.toItsName = toItsName
+    unsafe self.listing = listing
+  }
+
+  /// By a description of its own, which begins at the first name.
+  init(inFolderOf descriptor: Int32) throws {
+    let own = unsafe openat(descriptor, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    guard own >= 0 else { throw DeniedByTheSystem.orRefused("it cannot be opened: ") }
+    try self.init(closing: own)
+  }
+
+  /// As the system has it, with the NUL at its end; nil once all were read.
+  func next() throws -> [CChar]? {
+    while true {
+      errno = 0
+      guard let entry = unsafe readdir(listing) else {
+        if errno != 0 { throw Refused("it cannot be listed to its end: \(systemsWords())") }
+        return nil
+      }
+      // read where it stands: a copy of the entry would read past the end of a short one
+      let start = unsafe UnsafeRawPointer(entry) + toItsName
+      let text = unsafe start.assumingMemoryBound(to: CChar.self)
+      let name = unsafe Array(UnsafeBufferPointer(start: text, count: strlen(text) + 1))
+      if name != [46, 0] && name != [46, 46, 0] { return name }
+    }
+  }
+
+  func end() { unsafe closedir(listing) }
 }
 
 /// A name as `eachName` gives it, as text.
@@ -323,9 +357,52 @@ private struct SumOfNames: Equatable {
   }
 }
 
+/// A folder that a removal is in: opened, and read up to one of its names.
+private struct FolderBeingRemoved {
+  let descriptor: Int32
+  let name: [CChar]
+  let its: stat
+  /// What the removal had left before it went into this one, from which each reading of it tells anew.
+  let leftBefore: LeftByARemoval
+  /// The reading under way, and what became of the names it gave.
+  private(set) var names: NamesBeingRead
+  private(set) var stayed = SumOfNames()
+  private(set) var gone = 0
+  /// How many names the reading before this one gave, nil in the first.
+  private(set) var readBefore: Int?
+
+  /// By a descriptor of the folder, which is closed where this throws and else by whoever made it.
+  init(closing descriptor: Int32, name: [CChar], its: stat, leftBefore: LeftByARemoval) throws {
+    do { names = try NamesBeingRead(inFolderOf: descriptor) } catch {
+      close(descriptor)
+      throw error
+    }
+    self.descriptor = descriptor
+    self.name = name
+    self.its = its
+    self.leftBefore = leftBefore
+  }
+
+  mutating func add(_ name: [CChar], isGone: Bool) {
+    if isGone { gone += 1 } else { stayed.add(name) }
+  }
+
+  /// Once the reading before, of so many names, was ended.
+  mutating func readAnew(after read: Int) throws {
+    names = try NamesBeingRead(inFolderOf: descriptor)
+    (stayed, gone, readBefore) = (SumOfNames(), 0, read)
+  }
+}
+
 struct Removal {
-  /// How many folders deep it goes, as it holds each open and each takes of the stack: one that stands deeper is left, and
-  /// told of as one not looked into.
+  /// How many folders deep it goes, as it holds two descriptors of each that it is in, the folder's and that of its
+  /// reading: one that stands deeper is left, and told of as one not looked into.
+  ///
+  /// The limit of descriptors may end it sooner. Of 256, which macOS gives a program started from a shell as a rule
+  /// (`ulimit -n`), it goes some 120 folders deep; a gate raises its own to the hard limit as it begins (`raiseOpenFiles`).
+  /// Where none is left, the folder that cannot be opened is left and told of as one not looked into, with the system's
+  /// words (Too many open files), and all beside it and above it is gone through as ever, as each folder that it comes out
+  /// of gives its two back. Until then another thread of the process can open nothing either.
   static let deepest = 1000
 
   let givesRightsBack: Bool
@@ -335,8 +412,10 @@ struct Removal {
   private var hasBegun = false
   private(set) var left = LeftByARemoval()
   private(set) var namesRead = 0
-  /// How many folders it is in now.
-  private var depth = 0
+  /// The folders it is in now, each in the one before it.
+  private var folders: [FolderBeingRemoved] = []
+  /// The path of what it was given to remove, which every other begins with.
+  private var root = ""
 
   init(
     givesRightsBack: Bool, leavesWhatIsKept: Bool, mount: UInt64,
@@ -346,6 +425,13 @@ struct Removal {
     self.leavesWhatIsKept = leavesWhatIsKept
     self.mount = mount
     self.beforeTheFirst = beforeTheFirst
+  }
+
+  /// The path of `name`, which stands in the folder that it is in now.
+  private func path(of name: [CChar]) -> String {
+    if folders.isEmpty { return root }
+    return ([root] + folders.dropFirst().map { text(ofName: $0.name) } + [text(ofName: name)])
+      .joined(separator: "/")
   }
 
   /// Whether the call removed the name, or another had: else `errno` says why not.
@@ -359,10 +445,12 @@ struct Removal {
 
   /// Tells of one that `isUnlinked` has just failed at, and answers that it is not gone.
   private mutating func leaveAsNotUnlinked(
-    _ name: [CChar], _ its: stat, in parent: Int32, at path: String
+    _ name: [CChar], _ its: stat, in parent: Int32
   ) -> Bool {
     let code = errno
     let error = DeniedByTheSystem.orRefused()
+    // not before errno is read, which the making of a text may change
+    let path = path(of: name)
     // a file may be a mount, as one that docker gives a container is, and a folder may have become one since
     if code == EBUSY {
       do {
@@ -404,50 +492,99 @@ struct Removal {
   }
 
   /// Whether `name`, in the folder that `parent` is of, is gone after it. What stays by its mark is none that is left.
+  ///
+  /// The folders it is in stand in a list of its own, and no function here calls itself, so it takes no more of the stack
+  /// the deeper it goes: macOS gives each thread but the main one 512 KiB.
   mutating func remove(
     _ name: [CChar], only identity: IdentityOfAFolder? = nil, in parent: Int32, at path: String
   ) -> Bool {
+    root = path
+    if let isGone = isGoneUnlessGoneInto(name, only: identity, in: parent) { return isGone }
+    while true {
+      let innermost = folders.count - 1
+      let next = Result { try folders[innermost].names.next() }
+      if case .success(let name?) = next {
+        namesRead += 1
+        if let isGone = isGoneUnlessGoneInto(name, in: folders[innermost].descriptor) {
+          folders[innermost].add(name, isGone: isGone)
+        }
+        continue
+      }
+      // it is out of the folder from here on, so what is told of that stands in the one around it
+      var folder = folders.removeLast()
+      folder.names.end()
+      var isGone = false
+      do {
+        _ = try next.get()
+        switch try afterAReading(of: folder, in: folders.last?.descriptor ?? parent) {
+        case .isGone: isGone = true
+        case .stays: break
+        case .isToBeReadAgain(let read):
+          left = folder.leftBefore
+          try folder.readAnew(after: read)
+          folders.append(folder)
+          continue
+        }
+      } catch {
+        isGone = leave(
+          notAllSeen: self.path(of: folder.name), because: error, of: folder.its.st_uid)
+      }
+      close(folder.descriptor)
+      if folders.isEmpty { return isGone }
+      folders[folders.count - 1].add(folder.name, isGone: isGone)
+    }
+  }
+
+  /// Removes `name` where that is no folder. Answers whether it is gone, and nil where it is a folder that is gone into,
+  /// the last of `folders` then.
+  private mutating func isGoneUnlessGoneInto(
+    _ name: [CChar], only identity: IdentityOfAFolder? = nil, in parent: Int32
+  ) -> Bool? {
     var its = stat()
     guard unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0 else {
+      if errno == ENOENT { return true }
+      let error = Refused(systemsWords())
       // whose it is cannot be told
-      return errno == ENOENT
-        ? true : leave(notAllSeen: path, because: Refused(systemsWords()), of: geteuid())
+      return leave(notAllSeen: path(of: name), because: error, of: geteuid())
     }
     if let identity, identity != IdentityOfAFolder(its) { return true }
     guard its.st_mode & S_IFMT == S_IFDIR else {
-      return isUnlinked(name, in: parent, flags: 0)
-        || leaveAsNotUnlinked(name, its, in: parent, at: path)
+      return isUnlinked(name, in: parent, flags: 0) || leaveAsNotUnlinked(name, its, in: parent)
     }
     if leavesWhatIsKept, let mark = mark(of: name, in: parent) {
-      if case .itHasOne = mark { left.add(kept: path) }
+      if case .itHasOne = mark { left.add(kept: path(of: name)) }
       return false
     }
-    guard depth < Self.deepest else {
+    guard folders.count < Self.deepest else {
       return leave(
-        notAllSeen: path,
-        because: Refused("it stands \(depth) folders deep, and none deeper is looked into"),
+        notAllSeen: path(of: name),
+        because: Refused(
+          "it stands \(folders.count) folders deep, and none deeper is looked into"),
         of: its.st_uid)
     }
     do {
       switch try opened(name, its, in: parent) {
       case .none: return true
-      case .aMount: return leave(mount: path)
+      case .aMount: return leave(mount: path(of: name))
       case .guarded(let error):
-        left.add(guarded: path, because: error)
+        left.add(guarded: path(of: name), because: error)
         return false
-      case .folder(let folder):
-        depth += 1
-        defer {
-          depth -= 1
-          close(folder)
-        }
-        return try removeOpened(folder, name, its, in: parent, at: path)
+      case .folder(let descriptor):
+        folders.append(
+          try FolderBeingRemoved(closing: descriptor, name: name, its: its, leftBefore: left))
+        return nil
       }
-    } catch { return leave(notAllSeen: path, because: error, of: its.st_uid) }
+    } catch { return leave(notAllSeen: path(of: name), because: error, of: its.st_uid) }
   }
 
-  /// Removes what is in `folder`, the one of that name, and then itself, and answers whether it is gone. Each name is
-  /// removed as it is read, so none is held, however many there are.
+  private enum AfterAReading {
+    case isGone
+    case stays
+    case isToBeReadAgain(after: Int)
+  }
+
+  /// Removes `folder`, which stands in the one that `parent` is of, where all that was read in it is gone. Each name was
+  /// removed as it was read, so none is held, however many there are.
   ///
   /// A file system may pass over names as others are removed meanwhile, and names may come. So where something is still there
   /// though all that was read is gone, or where the names there are not those that stayed, the whole is gone through again
@@ -455,48 +592,32 @@ struct Removal {
   /// one before. Where nothing was removed, one reading was enough. So where all goes and where all stays each name is read
   /// once, and one that stays beside others that go twice. A name that comes as those that stayed are read the last time may
   /// be told by nothing; it stays with them, and goes when they do.
-  private mutating func removeOpened(
-    _ folder: Int32, _ name: [CChar], _ its: stat, in parent: Int32, at path: String
-  ) throws -> Bool {
-    let before = left
-    var readBefore: Int?
-    while true {
-      left = before
-      var stayed = SumOfNames()
-      var gone = 0
-      try read(folder) { removal, name in
-        if removal.remove(name, in: folder, at: "\(path)/\(text(ofName: name))") {
-          gone += 1
-        } else {
-          stayed.add(name)
-        }
+  private mutating func afterAReading(
+    of folder: FolderBeingRemoved, in parent: Int32
+  ) throws -> AfterAReading {
+    let read = folder.gone + folder.stayed.count
+    let isTheLast = folder.readBefore.map { read >= $0 } ?? false
+    if folder.stayed.count == 0 {
+      if isUnlinked(folder.name, in: parent, flags: AT_REMOVEDIR) { return .isGone }
+      if isTheLast || ![ENOTEMPTY, EEXIST].contains(errno) {
+        _ = leaveAsNotUnlinked(folder.name, folder.its, in: parent)
+        return .stays
       }
-      let read = gone + stayed.count
-      let isTheLast = readBefore.map { read >= $0 } ?? false
-      if stayed.count == 0 {
-        if isUnlinked(name, in: parent, flags: AT_REMOVEDIR) { return true }
-        if isTheLast || ![ENOTEMPTY, EEXIST].contains(errno) {
-          return leaveAsNotUnlinked(name, its, in: parent, at: path)
-        }
-      } else {
-        if gone == 0 { return false }
-        var there = SumOfNames()
-        try self.read(folder) { _, name in there.add(name) }
-        if there == stayed { return false }
-        if isTheLast { return leaveAsNamesCame(to: path, its) }
+    } else {
+      if folder.gone == 0 { return .stays }
+      var there = SumOfNames()
+      try eachName(inFolderOf: folder.descriptor) { name in
+        namesRead += 1
+        there.add(name)
+        return true
       }
-      readBefore = read
+      if there == folder.stayed { return .stays }
+      if isTheLast {
+        _ = leaveAsNamesCame(to: path(of: folder.name), folder.its)
+        return .stays
+      }
     }
-  }
-
-  private mutating func read(
-    _ folder: Int32, _ look: (_ removal: inout Removal, _ name: [CChar]) -> Void
-  ) throws {
-    try eachName(inFolderOf: folder) { name in
-      namesRead += 1
-      look(&self, name)
-      return true
-    }
+    return .isToBeReadAgain(after: read)
   }
 
   private enum Mark { case itHasOne, itIsOne }
