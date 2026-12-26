@@ -318,7 +318,7 @@ func aReviewersLinesAreReadWhateverTheUserHasSet(setting: String) throws {
   }
 }
 
-/// A finished line whose B is gone, or stands only on another branch, is passed over and said, so its commits are in
+/// A finished line whose B is gone, or stands only on another branch, is passed over, and one line says how many, so its commits are in
 /// the default branch's range; of two that count, the one the other reaches is left out of the A's.
 @Test func aFinishedLineOffTheDefaultBranchIsPassedOver() throws {
   try cloneWithCommits(["two", "three"]) { clone, commits in
@@ -331,12 +331,10 @@ func aReviewersLinesAreReadWhateverTheUserHasSet(setting: String) throws {
     try noted("fake m range \(commits[0])..\(side) 1", on: side, in: clone)
     let (alone, said) = try rangeToReview(in: clone, by: "fake", commitsAtMost: rangeCommitsBound)
     #expect(alone == .start(tip: commits[2]))
-    // in the order of the notes' files, which is the commits' hashes
     #expect(
-      Set(said) == [
-        "1234567890ab, after which a line has the ranges begin, is no commit of this clone, so it is passed over",
-        "\(side.prefix(12)), after which a line has the ranges begin, is no commit that refs/remotes/origin/main reaches, so it is passed "
-          + "over",
+      said == [
+        "2 commits on which reviewers noted a start or a finished range count for nothing, as refs/remotes/origin/main does not "
+          + "reach them, as after a rebase or of a branch that did not land: 1 of them is in this clone no more"
       ])
     try noted("fake m start \(commits[0])", on: commits[0], in: clone)
     try noted("fake m range \(commits[0])..\(commits[1]) 0", on: commits[1], in: clone)

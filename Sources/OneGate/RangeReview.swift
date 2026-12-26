@@ -455,9 +455,9 @@ struct CountedCommits: Equatable {
   let starts: [String]
   /// Every one, whole.
   let all: [String]
-  /// The lines that count for nothing, each said: one of a commit that the clone lacks or `tip` does not reach, as the old
-  /// program noted every branch and a branch rebased or deleted since holds commits the default branch does not, and one
-  /// before which commits stand that nobody read.
+  /// What counts for nothing. How many commits of lines the clone lacks or `tip` does not reach is one line: the old program
+  /// noted every branch, and a branch that never lands as it was reviewed leaves such a line for good. Each range before which
+  /// commits stand that nobody read is a line of its own.
   let said: [String]
   /// The ranges that are given to nobody any more, whether they count or not.
   let passedOver: [RangePassedOver]
@@ -468,21 +468,12 @@ struct CountedCommits: Equatable {
     let read = lines.compactMap { RangeLine($0) }
     let ancestry = try Ancestry(
       of: read.flatMap { $0.range.excluded + [$0.tip] }, reachedBy: tip, called: branch, in: clone)
-    /// The commit, whole, where `tip` reaches it, and else why it is passed over.
-    func onTheBranch(_ given: String) -> (commit: String?, whyNone: String) {
-      let its = "\(given.prefix(12)), after which a line has the ranges begin,"
-      return (
-        ancestry.commitOnTheBranch(given),
-        ancestry.commit(given) == nil
-          ? "\(its) is no commit of this clone, so it is passed over"
-          : "\(its) is no commit that \(branch) reaches, so it is passed over"
-      )
-    }
-    /// The last commit of a line, whole, and nil, which is said, where it is passed over.
+    var (gone, apart): (Set<String>, Set<String>) = ([], [])
+    /// The last commit of a line, whole, and nil, which is counted, where it is passed over.
     func lastCommit(_ given: String) -> String? {
-      let (commit, whyNone) = onTheBranch(given)
-      if commit == nil, !said.contains(whyNone) { said.append(whyNone) }
-      return commit
+      if let commit = ancestry.commitOnTheBranch(given) { return commit }
+      if let commit = ancestry.commit(given) { apart.insert(commit) } else { gone.insert(given) }
+      return nil
     }
     var starts: [String] = []
     for line in read where line.end == .start {
@@ -501,10 +492,20 @@ struct CountedCommits: Equatable {
     }
     for range in rangesFinished(lines: lines, passedOver: passedOver) {
       guard let last = lastCommit(range.tip) else { continue }
-      let after = range.excluded.compactMap { onTheBranch($0).commit }
+      let after = range.excluded.compactMap { ancestry.commitOnTheBranch($0) }
       finished.append(
         Finished(
           range: range, after: after, isWhole: after.count == range.excluded.count, tip: last))
+    }
+    let passed = gone.count + apart.count
+    if passed > 0 {
+      said.append(
+        "\(passed) commit\(passed == 1 ? "" : "s") on which reviewers noted a start or a finished range count\(passed == 1 ? "s" : "") "
+          + "for nothing, as \(branch) does not reach \(passed == 1 ? "it" : "them"), as after a rebase or of a branch that did "
+          + "not land"
+          + (gone.isEmpty
+            ? ""
+            : ": \(gone.count) of them \(gone.count == 1 ? "is" : "are") in this clone no more"))
     }
     func reaches(_ one: String, _ other: String) -> Bool {
       one != other && ancestry.reaches(one, other)

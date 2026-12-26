@@ -214,8 +214,9 @@ below).
   - The next range begins after the last ranges that count, whoever reviewed them. A finished range counts once every commit
     that it begins after counts, and first of all count the start lines before which no other start stands (`CountedCommits`
     in Sources/OneGate/RangeReview.swift). So a start that is noted later, and a range behind commits that nobody read, hide
-    nothing: what lies between is in the next range, and such a range counts once that one is finished. A run says each line
-    that does not count, and why.
+    nothing: what lies between is in the next range, and such a range counts once that one is finished. A run says each range
+    that does not count yet, and why, and in one line how many commits of start lines and finished ranges the default branch does
+    not reach, as those of a branch that never landed as it was reviewed.
   - Of the ranges and parts of one repository there is one review at a time on a machine, whoever makes it. A plan has
     one reader at a time, and waits for no range.
 - `one-gate review plan <commit> [--reviewer <name>]`, in a checkout, reviews the plan a pushed commit of documents alone

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Which of some commits a branch reaches and which of those reach which others, by two starts of git however many they are:
-/// the lines of the notes stand for good, and each look at a clone asks this of the commits of every one.
+/// Which of some commits a branch reaches and which of those reach which others, by three starts of git however many they are
+/// (one more for each `commitsAskedOfOneGit`): the lines of the notes stand for good, and each look at a clone asks this of the commits of every one.
 struct Ancestry {
   /// Each commit asked about that the clone holds, whole, by the name it was asked by.
   private var named: [String: String] = [:]
@@ -9,6 +9,8 @@ struct Ancestry {
   private var places: [String: Int] = [:]
   /// By that place, for each of them a bit at its own place where it reaches this one, as each reaches itself.
   private var reachedBy: [[UInt64]] = []
+  /// How many commits of the branch were looked at until each of those that it reaches was found.
+  private(set) var looked = 0
 
   /// Of the commits `names`, by the history of `tip`, which a refusal calls `branch`. A name that is none of a commit is
   /// refused as `commitNamed` refuses it, with the first of its digits.
@@ -22,25 +24,32 @@ struct Ancestry {
     named = try commitsNamed(names, in: clone)
     let wanted = Set(named.values)
     guard !wanted.isEmpty else { return }
+    let awaited = wanted.subtracting(try commitsApart(from: tip, among: wanted, in: clone))
+    var found = 0
     // what the commits seen so far say of their parents, dropped as each is seen: git gives a commit before its parents
     var ahead: [String: [UInt64]] = [:]
+    // one that is not awaited has its place too where it is met before the last that is
     let words = (wanted.count + 63) / 64
     do {
       try eachLine(
         printedBy: git(["rev-list", "--topo-order", "--parents", tip]), in: clone
       ) { line in
+        // with none awaited the history is listed all the same, so that one which git cannot read is refused
+        guard found < awaited.count else { return true }
         let ids = line.split(separator: " ").map(String.init)
         guard let commit = ids.first else { return false }
+        looked += 1
         var its = ahead.removeValue(forKey: commit)
         if wanted.contains(commit) {
           let place = places.count
           places[commit] = place
+          if awaited.contains(commit) { found += 1 }
           var bits = its ?? [UInt64](repeating: 0, count: words)
           bits[place / 64] |= 1 << UInt64(place % 64)
           reachedBy.append(bits)
           its = bits
         }
-        guard places.count < wanted.count else { return true }
+        guard found < awaited.count else { return true }
         guard let its else { return false }
         for parent in ids.dropFirst() {
           guard var bits = ahead.removeValue(forKey: parent) else {
@@ -74,6 +83,37 @@ struct Ancestry {
     guard let one = places[one], let other = places[other] else { return false }
     return reachedBy[other][one / 64] & 1 << UInt64(one % 64) != 0
   }
+}
+
+/// The most commits that one git is given in its words, which a system starts no program with more than a megabyte of.
+private let commitsAskedOfOneGit = 10_000
+
+/// Those of `commits`, whole and in `clone`, that `tip` does not reach, as of a branch that never landed as it was, by a walk
+/// that ends where they and the branch part. A line of the notes names such a one for good, and the walk of an `Ancestry` that
+/// waited for it would be read to the first commit of all at each look.
+///
+/// It saves that and decides nothing: git takes no notice here of a commit of the tip's history that it cannot read, and the walk
+/// does. So one that git takes for apart by a wrong date, though the tip reaches it, has its place
+/// all the same where the walk meets it, and where git cannot tell, as of a commit whose parents are gone, none is given and
+/// each is waited for.
+private func commitsApart(from tip: String, among commits: Set<String>, in clone: String) throws
+  -> Set<String>
+{
+  let all = commits.sorted()
+  var apart: Set<String> = []
+  for start in stride(from: 0, to: all.count, by: commitsAskedOfOneGit) {
+    let some = all[start..<min(start + commitsAskedOfOneGit, all.count)]
+    do {
+      try eachLine(printedBy: git(["rev-list"] + some + ["^\(tip)"]), in: clone) { commit in
+        if commits.contains(commit) { apart.insert(commit) }
+        return false
+      }
+    } catch is Refused {
+      try refuseIfInterrupted()
+      return []
+    }
+  }
+  return apart
 }
 
 /// Each of `names` that names a commit that `clone` holds, with that commit, whole. One start of git tells it of all; where that
