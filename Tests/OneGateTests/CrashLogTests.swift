@@ -33,6 +33,22 @@ private func told(_ text: String, of user: UInt32 = 501) throws -> CrashesInTheL
   #expect(log.underWay == [])
 }
 
+/// `log show` that is asked in the moment in which a line is written may give that line twice.
+@Test func aLineThatTheLogGivesTwiceTellsOfOneCrash() throws {
+  let lines = linesOfTheLog(ofACrashOf: "xctest", 411, writtenBy: 420)
+  let once = try told(answerOfTheLog(lines))
+  #expect(once.ended.map(\.number) == [411])
+  for at in lines.indices {
+    var twice = lines
+    twice.insert(lines[at], at: at)
+    #expect(try told(answerOfTheLog(twice)) == once, "\(lines[at])")
+  }
+  let begun = try told(answerOfTheLog([lines[0], lines[0]]))
+  #expect(begun.underWay == [411])
+  let ofRoot = linesOfTheLog(ofACrashOf: "xctest", 412, writtenBy: 421, of: 0)
+  #expect(try told(answerOfTheLog([ofRoot[0]] + ofRoot + lines)).ended == once.ended)
+}
+
 /// Root's ReportCrashService writes the report of an exit test that crashes as it is to.
 @Test func theCrashOfAnExitTestIsNoneOfTheUsers() throws {
   let lines =
@@ -123,6 +139,12 @@ private func asked(
     answerOfTheLog([
       linesOfTheLog(ofACrashOf: "xctest", 411, writtenBy: 420)[0],
       linesOfTheLog(ofACrashOf: "xctest", 412, writtenBy: 420)[0],
+    ]), "ReportCrashService 420 says otherwise than on macOS 27.3.1 which crash it reports: "
+  ),
+  (
+    answerOfTheLog([
+      linesOfTheLog(ofACrashOf: "xctest", 411, writtenBy: 420)[0],
+      linesOfTheLog(ofACrashOf: "xctest", 411, writtenBy: 420, at: "01.100001")[0],
     ]), "ReportCrashService 420 says otherwise than on macOS 27.3.1 which crash it reports: "
   ),
   (
