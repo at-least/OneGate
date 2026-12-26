@@ -155,6 +155,8 @@ struct RestsAfterAnError: Equatable, Sendable {
   /// Where the command that a review was given to started nothing, or its end did not come (`EndOfATurn.noEndCame`): so that
   /// the command is not asked without a pause.
   var ofNoEnd = TimeInterval(lookAgainAfter)
+  /// Where a reviewer's quota was found spent, for that reviewer.
+  var ofASpentQuota = quotaRest
 }
 
 /// What a run leaves alone for a while: once its time has come it is begun again.
@@ -560,7 +562,7 @@ struct ReviewsUnderWay: Equatable {
     }
     switch end {
     case .quotaSpent, .answered(.quotaSpent):
-      resting[reviewer] = now.addingTimeInterval(quotaRest)
+      resting[reviewer] = now.addingTimeInterval(rests.ofASpentQuota)
       trials[reviewer] = nil
       return
     case .notBegun: leaveAlone(by: reviewer, its, for: rests.ofNoReview)
@@ -585,25 +587,41 @@ struct ReviewsUnderWay: Equatable {
   }
 
   /// The plans of which what did not finish is to be noted now: a review of it finished, or none of `reviewers` is left to ask,
-  /// as each has answered that was to be asked and still can. One whose quota was spent on another review is not waited for, and
-  /// what it answers once it is tried again is noted then; nor is one that the machine's file gives no more. But one whose
-  /// review of the plan was given out and came to no end is.
+  /// as each has answered that was to be asked (`unasked`).
   func plansAnswered(by reviewers: [String]) -> [PlanOfARun] {
     plans.filter { plan in
       !plan.leftToNote.isEmpty && (plan.isFinished || unasked(of: plan, by: reviewers).isEmpty)
     }
   }
 
-  /// Those that are still to read `plan`, or read it now, by what this run knows.
+  /// Those that are still to read `plan`, or read it now, by what this run knows: each that has given no answer on this very
+  /// plan. So is one whose quota was found spent by another review, within its rest (`resting`) and after it: a spent quota that
+  /// is noted lets the work through with nobody having read the plan, and an hour is little beside that. The wait has an end, as
+  /// the run goes on until that one is tried again (`restsWaitedFor`), with a plan first. A command by hand (`reviewPlan`) goes by the same: of a
+  /// reviewer that it did not ask it says that it could still read the plan. One that the machine's file gives no more is not
+  /// waited for, unless its review of the plan was given out and came to no end.
   func unasked(of plan: PlanOfARun, by reviewers: [String]) -> [String] {
     if plan.isFinished { return [] }
     return plan.asked.filter { reviewer in
       let isUnderWay = turns.contains {
         $0.clone == plan.clone && $0.pair.reviewer == reviewer && $0.plan == plan.commit
       }
-      let isAskedNoMore = resting[reviewer] != nil || !reviewers.contains(reviewer)
       return plan.answers[reviewer] == nil
-        && (!isAskedNoMore || isUnderWay || plan.ofNoEnd.contains(reviewer))
+        && (reviewers.contains(reviewer) || isUnderWay || plan.ofNoEnd.contains(reviewer))
+    }
+  }
+
+  /// The plans with an answer that is to be noted and waits for those of `reviewers` whose rest after a spent quota was not over
+  /// at `look`, the last look, with when the first of them is tried again. The run goes on for these though nothing is under
+  /// way: the next one would know nothing of the rest nor of the answer, and could come to the same place each time.
+  func restsWaitedFor(by reviewers: [String], at look: Date) -> [(
+    plan: PlanOfARun, reviewers: [String], until: Date
+  )] {
+    plans.filter { !$0.leftToNote.isEmpty }.compactMap { plan in
+      let waited = unasked(of: plan, by: reviewers).filter { name in
+        resting[name].map { $0 > look } ?? false
+      }
+      return waited.compactMap { resting[$0] }.min().map { (plan, waited, $0) }
     }
   }
 

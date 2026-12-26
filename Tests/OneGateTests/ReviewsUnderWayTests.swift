@@ -586,31 +586,42 @@ func anEndThatACommandGaveIsAnAnswerOnAPlan(end: EndOfATurn, answer: AnswerOnAPl
   #expect(run.plansAnswered(by: bothOfThem).map(\.commit) == ["a"])
 }
 
-/// A reviewer whose quota was spent on another review is not waited for, as it does not read the plan in this run.
-@Test func aPlanDoesNotWaitForAReviewerWhoseQuotaIsSpent() {
+/// A reviewer whose quota was spent on another review is waited for, within its rest and after it, as it is still to read the
+/// plan: a spent quota that is noted before would let the work through unread. The run knows until when, and what it answers
+/// once it is tried again has all of it noted. One that the machine's file gives no more is not waited for.
+@Test(arguments: [
+  EndOfATurn.answered(.quotaSpent), .answered(.failed(why: "it broke", told: "it broke")),
+])
+func aPlanWaitsForAReviewerWhoseQuotaAnotherReviewSpent(ofTheFirst: EndOfATurn) {
   let waiting = [waits("x", for: bothOfThem, plans: ["a"])]
   let elsewhere = turn("y", .range, by: "other")
-  var run = ReviewsUnderWay([elsewhere, turn("x", .plan(commit: "a"))])
+  let own = turn("x", .plan(commit: "a"))
+  let both = places(1) + places(1, of: "other")
+  var run = ReviewsUnderWay([elsewhere])
   run.see(waiting)
-  run.end(
-    turn("x", .plan(commit: "a")), as: .answered(.failed(why: "it broke", told: "it broke")),
-    at: time(25))
-  #expect(run.plansAnswered(by: ["fake", "other"]) == [])
-  #expect(run.plansLeftUnnoted().map(\.commit) == ["a"])
-  // nor is one that the machine's file gives no more
-  #expect(run.plansAnswered(by: ["fake"]).map(\.commit) == ["a"])
   run.end(elsewhere, as: .quotaSpent, at: time(25))
-  #expect(run.plansAnswered(by: ["fake", "other"]).map(\.commit) == ["a"])
-  // tried again after its hour, it reads the plan too, and what it answers is noted by itself
-  let plan = run.plansAnswered(by: ["fake", "other"])[0]
-  run.setNoted(plan, at: time(25))
-  let late = turn("x", .plan(commit: "a"), by: "other")
-  #expect(
-    run.whatBegins(of: waiting, places: places(1, of: "other"), at: time(25 + quotaRest)) == [late])
-  run.begin(late)
-  run.end(late, as: .answered(.quotaSpent), at: time(26 + quotaRest))
-  #expect(
-    run.plansAnswered(by: ["fake", "other"]).map(\.leftToNote) == [["other": .quotaSpent]])
+  // the first is asked within the other's rest, or long after it
+  for asked in [30, 25 + 5 * quotaRest] {
+    var run = run
+    #expect(run.whatBegins(of: waiting, places: both, at: time(asked)) == [own])
+    run.begin(own)
+    run.end(own, as: ofTheFirst, at: time(asked))
+    #expect(run.plansAnswered(by: bothOfThem) == [])
+    #expect(run.plansLeftUnnoted().map(\.commit) == ["a"])
+    #expect(run.plansAnswered(by: ["fake"]).map(\.commit) == ["a"])
+    let rests = run.restsWaitedFor(by: bothOfThem, at: time(asked))
+    #expect(rests.map(\.reviewers) == (asked == 30 ? [["other"]] : []))
+    #expect(rests.map(\.until) == (asked == 30 ? [time(25 + quotaRest)] : []))
+    #expect(run.restsWaitedFor(by: ["fake"], at: time(asked)).isEmpty)
+    let late = turn("x", .plan(commit: "a"), by: "other")
+    let then = time(max(asked, 25 + quotaRest))
+    #expect(run.whatBegins(of: waiting, places: both, at: then) == [late])
+    run.begin(late)
+    #expect(run.plansAnswered(by: bothOfThem) == [])
+    run.end(late, as: .answered(.quotaSpent), at: then)
+    #expect(run.plansAnswered(by: bothOfThem).map { $0.leftToNote.keys.sorted() } == [bothOfThem])
+    #expect(run.restsWaitedFor(by: bothOfThem, at: then).isEmpty)
+  }
 }
 
 /// How far the work is behind is one line for all reviewers, with every commit that waits, due or not, under way or not; and

@@ -27,7 +27,8 @@ struct TimesOfARun: Sendable {
 /// as many of a reviewer at once as its `at-once` says. The thread that runs the command alone owns what is under way: it looks at the clones, begins
 /// what `ReviewsUnderWay.whatBegins` gives, waits until a review ends, or for `lookAgainAfter`, takes its end as a value and
 /// looks again, until nothing is under way and nothing begins. A spent quota has that reviewer begin nothing for
-/// `quotaRest`, and ends no review of another: the run neither ends for it nor waits for it alone.
+/// `quotaRest`, and ends no review of another: the run neither ends for it nor waits for it alone, but where it is still to read
+/// a plan that another did not finish (`ReviewsUnderWay.restsWaitedFor`).
 ///
 /// The machine's file is read anew at each look, and the clones are listed anew: where one is refused nothing more begins,
 /// and the run ends refused with it once what is under way has ended. Nor does anything begin where the program's own file is
@@ -140,6 +141,10 @@ private struct RunOfReviews {
   /// Whether a review ended since the last look.
   private var hasEnded = false
   private var looks = 0
+  /// When the last look began, nil before the first.
+  private var looked: Date?
+  /// What was said of the rests that the run waits for.
+  private var saidToWait: Set<String> = []
   /// How many turns each reviewer had, by what they were of.
   private var turnsHad: [String: [String: Int]] = [:]
   /// Each reviewer the machine's file gave at a look, as it gave it last, by when it first did.
@@ -184,7 +189,10 @@ private struct RunOfReviews {
         noteWhatWasAnswered()
       }
       // what a signal ends is waited for too, as each deletes what it made
-      guard !underWay.turns.isEmpty else { break }
+      guard !underWay.turns.isEmpty else {
+        guard waitForARest() else { break }
+        continue
+      }
       for one in ends.next(within: times.untilTheNextLook) { take(one.end, of: one.turn) }
       noteWhatWasAnswered()
     }
@@ -192,6 +200,27 @@ private struct RunOfReviews {
     if hasEnded { look() }
     if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
     try sayTheEnd()
+  }
+
+  /// With nothing under way, waits until a reviewer is tried again whose quota was spent and that is still to read a plan, or
+  /// for `lookAgainAfter`, and says why: false where there is none, or nothing more begins, or once a signal came.
+  private mutating func waitForARest() -> Bool {
+    guard stops == nil, !isInterrupted, let looked else { return false }
+    let waited = underWay.restsWaitedFor(by: given.reviewers.map(\.name), at: looked)
+    guard let first = waited.map(\.until).min() else { return false }
+    for (plan, reviewers, until) in waited {
+      let line =
+        "the run goes on until \(reviewTimeFormat().string(from: until)) with nothing under way, as the review of the plan "
+        + "\(plan.commit.prefix(12)) of \(plan.clone) by \(plan.leftToNote.keys.sorted().joined(separator: ", ")) did not "
+        + "finish, which is noted once \(reviewers.joined(separator: ", ")), tried again by then, has read it too"
+      if saidToWait.insert(line).inserted { say(.passed("one-gate review: \(line)")) }
+    }
+    let limit = min(first, Date().addingTimeInterval(TimeInterval(times.untilTheNextLook)))
+    // in short sleeps, as a signal ends the run at once
+    while Date() < limit, !isInterrupted {
+      Thread.sleep(forTimeInterval: min(0.2, max(0, limit.timeIntervalSinceNow)))
+    }
+    return !isInterrupted
   }
 
   /// What the machine gives is read again, and whether the program is still the one that runs. One that is not, another memory
@@ -296,7 +325,8 @@ private struct RunOfReviews {
     let (machine, reviewers, home, isTheFirst, now) = (
       given.machine, given.reviewers, home, looks == 1, Date()
     )
-    let looked = during("the look at the clones") {
+    looked = now
+    let found = during("the look at the clones") {
       eachOnAThread(given.clones, atMost: clonesLookedAtAtOnce) { clone in
         besideTheThreadThatSaysThePlace {
           OneGate.look(
@@ -307,7 +337,7 @@ private struct RunOfReviews {
     // what a signal ended says nothing of the clones
     if isInterrupted { return nil }
     var saidNow: Set<String> = []
-    for one in looked {
+    for one in found {
       for line in one.said where saidNow.insert(line).inserted && !saidLast.contains(line) {
         say(.passed("one-gate review: \(line)"))
       }
@@ -320,8 +350,8 @@ private struct RunOfReviews {
       }
     }
     saidLast = saidNow
-    waiting = looked.compactMap(\.waiting)
-    for one in looked {
+    waiting = found.compactMap(\.waiting)
+    for one in found {
       guard let repository = one.waiting?.repository, let its = one.kept else { continue }
       kept[repository] = its
       underWay.take(its, of: repository)

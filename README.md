@@ -319,7 +319,9 @@ below).
   looks again after `lookAgainAfter` too (Sources/OneGate/ReviewWaiting.swift), though no review has ended. A reviewer whose
   quota is spent begins nothing for `quotaRest` (Sources/OneGate/ReviewsUnderWay.swift), then tries one review, and all of
   its places are free again once that says the quota is back; the others' reviews go on, and a run in which only such a
-  reviewer has anything left ends, so that the next one tries. The machine's
+  reviewer has anything left ends, so that the next one tries. But one goes on until then where that reviewer is still to
+  read a plan that another did not finish: a spent quota of that other is noted only once each entry has answered on this very
+  plan, by a run and by hand alike (`ReviewsUnderWay.unasked`), so that no work goes on unread for want of that wait. The machine's
   file and the list of the clones are read anew at each look; one that is refused by then has nothing more begin, and the
   run ends refused with it once what is under way has ended. So does a program's file that another version has replaced
   since the run began, and another `memory` in the machine's file, but that the run says so and ends well, so that the timer

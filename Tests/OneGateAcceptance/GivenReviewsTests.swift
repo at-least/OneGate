@@ -77,15 +77,15 @@ import Testing
     }
 
     /// The times of a run made small: of a review and the command that is given it, of the wait for an end, and of the pause
-    /// after a command that gave none.
-    fileprivate func waiting(bound: Int = 900, around: Int = 0, pause: Int) throws -> (
-      end: End, text: String
-    ) {
+    /// after a command that gave none, and of a reviewer's rest after its quota was spent.
+    fileprivate func waiting(
+      bound: Int = 900, around: Int = 0, pause: Int, rest: Int = 3600, by script: String = "exit 9"
+    ) throws -> (end: End, text: String) {
       try started(
         [
           try besideTheTests("interrupted-gate"), "reviews-waiting", folder, "\(bound)", "1",
-          "3600", "\(pause)", "\(around)",
-        ], by: "exit 9")
+          "3600", "\(pause)", "\(around)", "\(rest)",
+        ], by: script)
     }
   }
 
@@ -420,6 +420,68 @@ import Testing
       if byHand {
         #expect(ran.text.contains("the gate lets the work on plans/a.md through"), "\(ran.text)")
       }
+    }
+  }
+
+  /// Both quotas are spent, that of the second on a range while the first has the plan. The first one's is not noted, as that
+  /// would let the work through while the second has not been asked about the plan: the run goes on until it is tried again, by
+  /// the plan, and what it answers decides.
+  @Test(arguments: [true, false])
+  func aSpentQuotaOfAPlanWaitsForTheRestOfTheNextReviewer(isBackByThen: Bool) throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      _ = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      let plan = try reviewed.pushed(["plans/a.md": "# A plan\n"], "A plan", daysAgo: 2)
+      let line = "other a-model plan \(plan)^..\(plan) "
+      let finishes =
+        "git --git-dir \"\(reviewed.folder)/kite.git\" -c user.name=other -c user.email=other@example.com notes --ref "
+        + "refs/notes/commit-review/other append --message \"\(line)0\" \(plan); exit 0"
+      for name in ["fake", "other"] {
+        try reviewed.give(
+          name,
+          to: """
+            if [ "$6" = range ]; then touch "$home/range"; exit 80; fi
+            if [ "$who" = fake ]; then \(until("[ -f \"$home/range\" ]")); sleep 1; exit 80; fi
+            git --git-dir "\(reviewed.folder)/kite.git" notes --ref refs/notes/commit-review/fake show \(plan) >"$home/before" 2>&1
+            \(isBackByThen ? finishes : "exit 80")
+            """)
+      }
+      let ran = try reviewed.waiting(pause: 3600, rest: 5)
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(
+        try !reviewed.lines(of: "before").contains { $0.contains("quota is spent") }, "\(ran.text)")
+      #expect(ran.text.contains("one-gate review: the run goes on until "), "\(ran.text)")
+      let ofTheOther = try reviewed.noted(on: plan, by: "other")
+      let ended = isBackByThen ? "0" : "failed: other's quota is spent"
+      #expect(ofTheOther == ["\(line)\(ended)"], "\(ran.text)")
+      #expect(
+        try reviewed.noted(on: plan) == [
+          "fake a-model plan \(plan)^..\(plan) failed: fake's quota is spent"
+        ], "\(ran.text)")
+    }
+  }
+
+  /// While the run waits for that hour alone, nothing is noted, and a signal ends it at once.
+  @Test func aSignalEndsTheWaitForAReviewerThatRests() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      _ = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      let plan = try reviewed.pushed(["plans/a.md": "# A plan\n"], "A plan", daysAgo: 2)
+      let waits = until("grep -q 'the run goes on until' \"$home/said\"")
+      for name in ["fake", "other"] {
+        try reviewed.give(
+          name,
+          to: """
+            if [ "$6" = range ]; then touch "$home/range"; exit 80; fi
+            \(until("[ -f \"$home/range\" ]")); sleep 1
+            { \(waits); kill -TERM "$PPID"; } >"$home/waited" 2>&1 &
+            exit 80
+            """)
+      }
+      let ran = try reviewed.waitingWhileItIsRead()
+      #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+      #expect(
+        ran.text.contains(" with nothing under way, as the review of the plan "), "\(ran.text)")
+      #expect(try reviewed.noted(on: plan) == [], "\(ran.text)")
+      #expect(try reviewed.noted(on: plan, by: "other") == [], "\(ran.text)")
     }
   }
 

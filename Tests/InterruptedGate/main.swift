@@ -550,16 +550,16 @@ if place == "review" {
 if place == "reviews-waiting" {
   // one-gate review waiting for the clones of the folder given, each review ended after so many seconds, one that a command is
   // given too, and the clones looked at again after so many; what an error ended before a reviewer was started waits for so
-  // many too, where a third is given, what a command gave no end of, where a fourth is, and the seconds that a command has
-  // beside the review's own, 0 where no fifth is
+  // many too, where a third is given, what a command gave no end of, where a fourth is, the seconds that a command has
+  // beside the review's own, 0 where no fifth is, and those that a reviewer of a spent quota rests, where a sixth is
   let words = Array(CommandLine.arguments.dropFirst(2))
   exit(
     saidWhenSignalled {
       exitOnError {
-        guard (3...6).contains(words.count), let bound = Int(words[1]), let next = Int(words[2])
+        guard (3...7).contains(words.count), let bound = Int(words[1]), let next = Int(words[2])
         else {
           throw Refused(
-            "reviews-waiting takes <folder of clones> <seconds> <seconds> [<seconds> [<seconds> [<seconds>]]]"
+            "reviews-waiting takes <folder of clones> <seconds> <seconds> [<seconds> [<seconds> [<seconds> [<seconds>]]]]"
           )
         }
         var times = TimesOfARun(
@@ -571,6 +571,7 @@ if place == "reviews-waiting" {
         if let rest = rests.first { times.afterAnError.ofNoReview = rest }
         if rests.count > 1 { times.afterAnError.ofNoEnd = rests[1] }
         if rests.count > 2 { times.aroundAGivenReview = Int(rests[2]) }
+        if rests.count > 3 { times.afterAnError.ofASpentQuota = rests[3] }
         try reviewWaiting(
           [words[0]], from: words[0], home: NSHomeDirectory(), times: times, say: say)
       }
