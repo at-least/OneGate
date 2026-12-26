@@ -1,0 +1,37 @@
+https://github.com/at-least/one-gate/actions/runs/51901448682
+-- Linux
+one-gate: unit failed after 262s: all it printed: /home/runner/.cache/one-gate/failures/gate-3288_48447ba670ba40-ae665bb8/one-gate-2026-12-26-052320-E893.txt
+one-gate test --all --note ended with exit status 1
+the whole output of each program that failed, whose path a line of this note names under /home/runner/.cache/one-gate/failures, is in this run's artifact failures-Linux
+-- its last lines
+93.txt
+(10270 of the 10290 lines printed are left out, 0 of them marked as a failure's)
+◇ Test case passing 2 arguments end → exit status 1, said → "a.swift:1:4: error: [Spacing] remove 1 space" to whatAFormatterFindsInAFileIsNotRefusedAsAFileNotRead(end:said:) started.
+", finding → "src/a.swift:2:1: error: [OnlyOneTrailingClosureArgument]" to whatNoFormatterMendsIsToldWithItsPlaceAndRuleAndTheFileStaysLaidOut(suffix:before:laidOut:finding:) started.
+◇ Test case passing 3 arguments end → exit status 1, said → "<unknown>: error: Unable to open a.swift: file is not readable or does not exist", what → "could not open a file, and ended with exit status 1" to aFormatterThatDidNotReadEachFileIsRefusedAsThat(end:said:what:) started.
+◇ Test case passing 3 arguments end → exit status 2, said → "error: Failed to read a.py: Permission denied (os error 13)", what → "could not open a file, and ended with exit status 2" to aFormatterThatDidNotReadEachFileIsRefusedAsThat(end:said:what:) started.
+◇ Test case passing 3 arguments end → exit status 1, said → "<unknown>: error: Unable to open a.swift: file is not readable or does not exist
+◇ Test case passing 3 arguments end → exit status 132, said → "Fatal error: Unexpected", what → "crashed, and ended with exit status 132" to aFormatterThatDidNotReadEachFileIsRefusedAsThat(end:said:what:) started.
+◇ Test case passing 3 arguments end → signal 4, said → "Fatal error: Unexpected", what → "crashed, and ended with signal 4" to aFormatterThatDidNotReadEachFileIsRefusedAsThat(end:said:what:) started.
+✘ Test aPipeIsNoFileAndIsNotWaitedFor() recorded an issue at OpenedInPlaceTests.swift:62:2: Time limit was exceeded: 60.000 seconds
+✘ Test aPipeIsNoFileAndIsNotWaitedFor() failed after 253.703 seconds with 1 issue.
+↳ /// A pipe with nobody who writes to it is no file, and holds nothing back.
+✔ Test aSecondTryOfTheStepsThatFailedRunsInNoOtherPlaceThanAContainer() passed after 237.571 seconds.
+✔ Test aRefusalForAPlansReviewIsToldAsThatLook() passed after 253.891 seconds.
+◇ Test gradlesInitScriptGivesOneGatesDetektConfiguration() started.
+✔ Test gradlesInitScriptGivesOneGatesDetektConfiguration() passed after 0.001 seconds.
+✔ Suite StandardFiles passed after 253.418 seconds.
+✔ Test aProductThatHoldsTheModuleOfTheToolchainsNameIsImportedByIt() passed after 237.918 seconds.
+✔ Test aNameThatIsAnOpenDefaultIsReadByAFunctionAsOpen() passed after 238.248 seconds.
+✘ Test run with 1451 tests in 1 suite failed after 254.759 seconds with 1 issue.
+Note: Some test targets reported failures:
+  - OneGateTests (Swift Testing)
+swift test ended with exit status 1: mend what failed, as each test target's tests were to run and pass, OneGateTests 1451
+the tests listed that the output does not show started, 1: OneGateTests.aFileWhoseMountRefusesTheRenameIsLeftAndToldInTheSystemsWords(). A test writes its lines to a file in blocks, so the last of them are lost when the run is ended: the one that ended it may be among these
+one-gate.json says why unit is there: its tests hold the README, the Makefile and the workflow GitHub runs to the code, and every file's words to its subcommands. Its git has none of the user's settings and makes up no name, so a machine shows what a container does
+one-gate: acceptance: its output holds no warning of its tests
+one-gate: acceptance: 639 tests ran, as swift test list lists them, 1 of them skipped: aReviewsFolderWithAMountIsLeftWithTheMountAloneAndSaid() (the reason given: the system lets this user make no mount of its own, as Docker's containers and Ubuntu do, and the test needs one: no whole gate on Linux runs it, as that is in a container, and one-gate test does on a Debian machine itself, by the step t
+one-gate: acceptance passed (363s)
+one-gate: on-a-simulator not run here, as it is left to macOS
+gate: failed at one-gate/unit
+gate: its times are noted on 73cd86cb292c, refs/notes/gate-times/linux: one-gate times compares them
