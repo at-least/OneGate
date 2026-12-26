@@ -109,8 +109,7 @@ package struct ToolsHere: Equatable, Sendable {
     (leavingOutTheUnknown || unknown.isEmpty) && differences(from: tools).isEmpty
   }
 
-  /// Whether a step's own end with `tools` was of these: its last one counts, a failure too, whatever version of one that
-  /// is not found here it names.
+  /// Whether a step's own pass with `tools` was of these, whatever version of one that is not found here it names.
   func are(those tools: Set<String>) -> Bool {
     let then = versionsByName(tools)
     return Set(then.keys) == notFound.union(known.keys).union(unknown.keys)

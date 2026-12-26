@@ -363,3 +363,49 @@ func aPassWithAToolOfNoKnownVersionServesNoLaterRunAndTheLineSaysWhy(
   #expect(here.notFound == ["p/lint's java", "p/web's node"])
   #expect(here.written == ["p/lint's java unknown", "p/web's node unknown"])
 }
+
+/// The container of a whole run has a Swift and a Java of its own, by whose versions no pass there serves a step here.
+@Test(arguments: [
+  ("Linux, Swift 6.4.4", "21.0.9"), ("Linux, Swift 6.4.3", "25.0.1"),
+  ("Linux, Swift 6.4.4", "25.0.1"),
+])
+func aStepThatFailedInTheContainerRunsHereWhateverSwiftAndJavaItHadThereUntilItPassed(
+  on: String, java: String
+) throws {
+  let step = StepOfARecord(
+    name: "p/unit", isACheck: false, kinds: [.gradleTest],
+    tools: [
+      ToolOfAStep(.java, for: "p/unit", askedBy: ["cat", "../java"], environment: [:], in: nil)
+    ], paths: ["a"], says: "its words")
+  func passes(in folder: String, on: String, java: String) throws -> StepPasses {
+    try write(["java": "openjdk version \"\(java)\"\n"], in: folderHolding(folder))
+    let repository = try Repository(holding: folder)
+    return try StepPasses(
+      of: try repository.writeTree().id, in: repository, on: on,
+      asking: VersionsOfTools(root: folder), program: "0123456789ab", recordingPasses: true)
+  }
+  func ends(passed: Bool, in folder: String, on: String, java: String) throws {
+    let its = try passes(in: folder, on: on, java: java)
+    try its.note(step, passed: passed)
+    _ = try its.record()
+  }
+  try inRepository(["a": "1"]) { here in
+    func lastEndHere() throws -> Bool? {
+      try passes(in: here, on: "Linux, Swift 6.4.3", java: "21.0.9").lastEnd(of: step)?.passed
+    }
+    try ends(passed: true, in: here, on: "Linux, Swift 6.4.3", java: "21.0.9")
+    #expect(try lastEndHere() == true)
+    try inRepository(["a": "1"]) { copy in
+      try ends(passed: false, in: copy, on: on, java: java)
+      let taken = try takeFailures(
+        from: try Repository(holding: copy), into: try Repository(holding: here))
+      #expect(taken == ["p/unit"])
+    }
+    #expect(try lastEndHere() == false)
+    // a pass by the others is none of these
+    try ends(passed: true, in: here, on: on, java: java)
+    #expect(try lastEndHere() == false)
+    try ends(passed: true, in: here, on: "Linux, Swift 6.4.3", java: "21.0.9")
+    #expect(try lastEndHere() == true)
+  }
+}

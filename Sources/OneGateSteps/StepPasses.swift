@@ -72,7 +72,7 @@ struct StepOfARecord {
 /// what `one-gate.json` says of it, on this system with this Swift and the tools it runs, by the counts of what every
 /// step, one of its kind and those it rests on go through (`countsOfSteps`). So a step that passed runs once for the
 /// same files, on whatever branch or worktree of the clone, after another step's failure and under a later OneGate that
-/// holds it to the same too, and one that failed runs until it passed. In git's folder, as the trees' passes are, a
+/// holds it to the same too, and one that failed, on whatever system and with whatever tools, runs until it passed here. In git's folder, as the trees' passes are, a
 /// file for each step in a folder for each part, a line for each end, the newest last.
 package final class StepPasses: ~Sendable {
   private let repository: Repository
@@ -110,8 +110,8 @@ package final class StepPasses: ~Sendable {
     ids = try repository.ids(in: tree)
   }
 
-  /// How the step ended when it last ran for the files it reads as they are, by the counts and with the tools of now; nil
-  /// when it never did, and where it passed with a tool whose version was not known.
+  /// How the step ended when it last ran for the files it reads as they are, by the counts of now, and, where it passed,
+  /// on this system with the tools of now; nil when it never did, and where it passed with a tool whose version was not known.
   func lastEnd(of step: StepOfARecord) throws -> StepEnd? {
     guard let what = what(step, in: ids), let end = try lastEnd(of: step, for: what) else {
       return nil
@@ -215,10 +215,13 @@ package final class StepPasses: ~Sendable {
     return text.split(separator: "\n").compactMap { StepEnd(line: String($0)) }
   }
 
+  /// A failure counts whatever system, Swift and tools it came with, as that of a whole run's container, which has its own
+  /// (`takeFailures`): the step is held to run until it passed here. A pass counts with those of now alone.
   private func lastEnd(of step: StepOfARecord, for what: String) throws -> StepEnd? {
     let (tools, counts) = (try versions.here(step.tools), counts.written(of: step.kinds))
     return try ends(of: step).last {
-      $0.on == on && tools.are(those: $0.tools) && $0.counts == counts && $0.what == what
+      $0.counts == counts && $0.what == what
+        && (!$0.passed || $0.on == on && tools.are(those: $0.tools))
     }
   }
 
