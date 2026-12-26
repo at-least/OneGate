@@ -298,23 +298,29 @@ private struct LookForPlaintext {
     if ids.isEmpty { return }
     let given = "\(scratch)/input"
     try Data(ids.map { "\($0)\n" }.joined().utf8).write(to: URL(fileURLWithPath: given))
-    let count = try reading(
-      whatIsPrintedBy: git(["cat-file", "--batch", "--buffer"]), in: repository, reading: given
-    ) { bytes in
-      var count = 0
-      // id, type and size, then the blob and the end of its line
-      while let line = try bytes.part(endedBy: UInt8(ascii: "\n")) {
-        let words = String(decoding: line, as: UTF8.self).split(separator: " ")
-        guard words.count == 3, let size = Int(words[2]) else {
-          throw Refused(
-            "whether a file that is given to git-crypt is committed in plaintext is not known, as git cannot read it: git "
-              + "cat-file answered \(String(decoding: line, as: UTF8.self))")
+    let count = try sayingWhatMends(
+      repository,
+      whereItIsNotKnown: "whether a file that is given to git-crypt is committed in plaintext"
+    ) {
+      try reading(
+        whatIsPrintedBy: git(["cat-file", "--batch", "--buffer"]), in: repository, reading: given
+      ) { bytes in
+        var count = 0
+        // id, type and size, then the blob and the end of its line
+        while let line = try bytes.part(endedBy: UInt8(ascii: "\n")) {
+          let words = String(decoding: line, as: UTF8.self).split(separator: " ")
+          guard words.count == 3, let size = Int(words[2]) else {
+            throw Refused(
+              "whether a file that is given to git-crypt is committed in plaintext is not known, as git cannot read it: git "
+                + "cat-file answered \(String(decoding: line, as: UTF8.self))\n\(mendOfWhatNoOriginPromised)"
+            )
+          }
+          take(String(words[0]), Data(try bytes.take(size, keeping: most)))
+          _ = try bytes.take(1, keeping: 0)
+          count += 1
         }
-        take(String(words[0]), Data(try bytes.take(size, keeping: most)))
-        _ = try bytes.take(1, keeping: 0)
-        count += 1
+        return count
       }
-      return count
     }
     guard count == ids.count else { throw notReadOfAttributes([], of: "cat-file") }
   }

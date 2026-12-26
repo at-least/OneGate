@@ -287,19 +287,23 @@ struct LookAtWhatIsPublished {
     try inFolder { scratch in
       let given = "\(scratch)/ids"
       try write(eachLineOf: ids, to: given) { $0 }
-      try reading(
-        whatIsPrintedBy: git(["cat-file", "--batch-check"]), in: repository,
-        environment: knowingToo(objects), reading: given
-      ) { answers in
-        for id in ids {
-          let answered = String(
-            decoding: try answers.part(endedBy: UInt8(ascii: "\n")) ?? [], as: UTF8.self)
-          let words = answered.split(separator: " ")
-          if words.count == 3, words[0] == id, words[1] == "blob", Int(words[2]) != nil { continue }
-          throw Refused(
-            "which files of a commit are text is not known, as git cannot read the .gitattributes \(id) that it holds: git "
-              + "cat-file answered \(answered.isEmpty ? "nothing" : answered)\n\(try mendOfWhatIsLacking(in: repository))"
-          )
+      try sayingWhatMends(repository, whereItIsNotKnown: "which files of a commit are text") {
+        try reading(
+          whatIsPrintedBy: git(["cat-file", "--batch-check"]), in: repository,
+          environment: knowingToo(objects), reading: given
+        ) { answers in
+          for id in ids {
+            let answered = String(
+              decoding: try answers.part(endedBy: UInt8(ascii: "\n")) ?? [], as: UTF8.self)
+            let words = answered.split(separator: " ")
+            if words.count == 3, words[0] == id, words[1] == "blob", Int(words[2]) != nil {
+              continue
+            }
+            throw Refused(
+              "which files of a commit are text is not known, as git cannot read the .gitattributes \(id) that it holds: git "
+                + "cat-file answered \(answered.isEmpty ? "nothing" : answered)\n\(mendOfWhatNoOriginPromised)"
+            )
+          }
         }
       }
     }
@@ -312,9 +316,11 @@ struct LookAtWhatIsPublished {
     printedBy words: [String], reading input: String = "/dev/null", knowing objects: String? = nil
   ) throws {
     guard try isAPartialClone(repository) else { return }
-    try write(
-      whatIsPrintedBy: git(words), to: "/dev/null", in: repository,
-      environment: knowingToo(objects), reading: input)
+    try sayingWhatMends(repository, whereItIsNotKnown: "what the files of a commit hold") {
+      try write(
+        whatIsPrintedBy: git(words), to: "/dev/null", in: repository,
+        environment: knowingToo(objects), reading: input)
+    }
   }
 
   private func knowingToo(_ objects: String?) -> ProgramEnvironment {
