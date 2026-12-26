@@ -54,6 +54,19 @@ private func besideStandIns(
   }
 }
 
+/// The bound that its caller gave, of a quarter of an hour, would hold the gate past the time in which it is told to have
+/// ended.
+@Test func aCleanupThatRunsAsASignalComesIsEndedInTheTimeOfTheGate() throws {
+  let (end, text) = try attemptInOneLog(
+    [try besideTheTests("interrupted-gate"), "cleans-up-past-its-time"],
+    stoppingAfter: .seconds(secondsUntilATestGivesUp))
+  #expect(end == .exited(0), "\(text)")
+  let after = try #require(
+    text.firstMatch(of: /the first was ended after (\d+) s/)?.output.1, "\(text)")
+  #expect((2...10).contains(try #require(Int(after))), "\(text)")
+  #expect(text.contains("the next was not started"), "\(text)")
+}
+
 private let unitOfAnEndedReview = "one-gate-review-2147483000-aaaaaaaa.service"
 
 private func names(in folder: String) throws -> [String] {

@@ -18,16 +18,30 @@ private func name(of signal: Int32) -> StaticString {
 /// before the cleanup is over; `saidWhenSignalled` says the rest.
 func reportSignalsByTheGate() { _ = toldByTheGate }
 
+/// When the first signal came, by the clock of `milliseconds`; 0 before that.
+// one-owner: signal-handler: the handler of the first signal stores it, for the programs of the cleanup, which are ended by it
+private let firstSignalCame = Atomic<Int64>(0)
+
+/// How long ago the first signal came; nil where none has.
+package func timeSinceTheSignal() -> Duration? {
+  let came = firstSignalCame.load(ordering: .sequentiallyConsistent)
+  return came == 0 ? nil : .milliseconds(milliseconds() - came)
+}
+
 private let toldByTheGate: Void = {
   // each made here, as making one in the handler would allocate or wait for the thread that makes it
   _ = placeNow()
   _ = placeAtTheSignal
+  _ = firstSignalCame
   _ = firstLine
   _ = secondLine
   unsafe setSignalReport(
     SignalReport(
       came: { signal, isFirst, info in
-        if isFirst { placeAtTheSignal.addPlace() }
+        if isFirst {
+          firstSignalCame.store(milliseconds(), ordering: .sequentiallyConsistent)
+          placeAtTheSignal.addPlace()
+        }
         let line = isFirst ? firstLine : secondLine
         line.add("gate: ")
         line.add(name(of: signal))

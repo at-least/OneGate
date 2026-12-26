@@ -144,6 +144,11 @@ package struct Running: ~Copyable, Sendable {
 
   static var timeToEnd: Duration { ProcessRunner.Running.timeToEnd }
 
+  /// The longest that ending a program takes, asked to end `grace` before it is killed.
+  static func mostTimeToEnd(endingWithin grace: Duration) throws -> Duration {
+    try ProcessRunner.Running.mostTimeToEnd(endingWithin: grace)
+  }
+
   private init(_ program: consuming ProcessRunner.Running) { self.program = program }
 
   package init(
@@ -192,6 +197,31 @@ package struct Running: ~Copyable, Sendable {
     switch try program.wait(upTo: time) {
     case .ended(let end): .ended(end)
     case .running(let still): .running(Running(still))
+    }
+  }
+
+  /// As `wait(stoppingAfter:)`, in turns, and no longer than a program of the cleanup's may run once a signal came to this
+  /// process, also where it ran by then (`timeForACleanup`); for one of the work's a signal ends the wait as ever. Before each
+  /// turn `eachTurn` is told how long it has run.
+  consuming func waitInTurns(
+    stoppingAfter bound: Duration, within grace: Duration = graceOfAGate,
+    eachTurn: (_ ran: Duration) -> Void = { _ in }
+  ) throws -> End {
+    let began = ContinuousClock.now
+    var program = self
+    while true {
+      let ran = began.duration(to: .now)
+      eachTurn(ran)
+      guard ran < bound else { return try program.stop().past(bound) }
+      guard
+        let left = try timeForACleanup(bound - ran, since: timeSinceTheSignal(), within: grace)
+      else {
+        return try program.stop().past(.seconds((ran / .seconds(1)).rounded(.up)))
+      }
+      switch try program.wait(upTo: min(left, .milliseconds(200))) {
+      case .ended(let end): return end
+      case .running(let still): program = still
+      }
     }
   }
 
@@ -266,6 +296,35 @@ extension Duration {
 /// program, then what that started in groups of its own, each asked and killed after `timeToEnd` (`mostTimeToEnd` of
 /// ProcessRunner's `Running` says how long that takes at the most), and deletes what it made.
 package let timeAGateHasToEnd = ProcessRunner.Running.timeToEnd * 5
+
+/// Within which a gate has ended once a signal came to it: who starts one gives it as long before it is killed, as
+/// `--unattended` does and README.md tells whoever writes a service. What it waits for by then is bounded: its work's
+/// programs by the time that each has to end, and those of its cleanup by what these leave (`timeForACleanup`). What a gate had no
+/// time for, or was killed over, is left: the next run in a container deletes the container, the image and the folder of
+/// a run whose process is gone (`removeWhatEndedRunsLeft`), the next on a simulator deletes the simulators of one
+/// (`deleteAbandoned`, `deleteHalfMade`), and the next of any subcommand that makes a temporary folder its own
+/// (`inAFolderOfItsOwn`). A ref that a note was built in (`pushNote`) stays, as no run looks for it.
+package let graceOfAGate: Duration = .seconds(120)
+
+/// What a program of the cleanup, ended as it ran past its bound, is given before it is killed: it hangs, and has nothing
+/// of its own to clean up.
+let timeACleanupHasToEnd: Duration = .seconds(1)
+
+/// Of `graceOfAGate`, what is kept for all that is no program: folders that are removed, and the last lines.
+let keptForTheLastLines: Duration = .seconds(5)
+
+/// How long a program of the cleanup may run from now on, given `bound` by its caller: no longer than until it can be
+/// ended within `grace` of the first signal, which came `since` ago, by the longest that its end may take. Nil where
+/// nothing is left of that, so that it is not started, or is ended.
+func timeForACleanup(
+  _ bound: Duration, since: Duration?, within grace: Duration = graceOfAGate
+) throws -> Duration? {
+  guard let since else { return bound }
+  let left =
+    try grace - keptForTheLastLines - since
+    - Running.mostTimeToEnd(endingWithin: timeACleanupHasToEnd)
+  return left > .zero ? min(bound, left) : nil
+}
 
 /// The Debian package that holds a program whose package has another name, as trixie names them: OneGate's own
 /// (node for basedpyright, java for detekt, pgrep for `one-gate running`) (MachineTests'
@@ -346,8 +405,11 @@ func answer(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   stoppingAfter bound: Duration, atASignal: AtASignal
 ) throws -> String {
-  let (end, output, errors) = try attempt(
-    words, in: folder, environment: environment, stoppingAfter: bound, atASignal: atASignal)
+  let (end, output, errors) =
+    atASignal == .runsAsCleanup
+    ? try attemptInTheCleanup(
+      words, in: folder, environment: environment, stoppingAfter: bound, within: graceOfAGate)
+    : try attempt(words, in: folder, environment: environment, stoppingAfter: bound)
   guard end == .exited(0) else { throw refusal(of: words, end, saying: errors, output) }
   return output
 }
@@ -410,19 +472,10 @@ package func attempt(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   stoppingAfter bound: Duration = programTimeBound
 ) throws -> (end: End, output: String, errors: String) {
-  try attempt(
-    words, in: folder, environment: environment, stoppingAfter: bound, atASignal: .endsAsWork)
-}
-
-/// The same of a program that may be the cleanup's, as `answer`'s.
-private func attempt(
-  _ words: [String], in folder: String?, environment: ProgramEnvironment,
-  stoppingAfter bound: Duration, atASignal: AtASignal
-) throws -> (end: End, output: String, errors: String) {
   let (end, output, errors) = try ofAGate(words, environment: environment) { environment in
     try keepingWhatIsNotReadBack {
       try ProcessRunner.attemptInBytes(
-        words, in: folder, environment: environment, stoppingAfter: bound, atASignal: atASignal)
+        words, in: folder, environment: environment, stoppingAfter: bound)
     }
   }
   return (end, trimmedText(of: Data(output)), errors)
@@ -439,14 +492,49 @@ package func attemptTellingItsEnd(
   reading input: String = "/dev/null", stoppingAfter bound: Duration = programTimeBound,
   readingAtMost most: Int = programOutputBound, ended: (End) -> Void = { _ in }
 ) throws -> (end: End, output: String, errors: String) {
-  try inFolder { scratch in
-    let output = "\(scratch)/output"
-    let errors = "\(scratch)/errors"
+  try attemptByFiles(words, readingAtMost: most) { output, errors in
     let end = try Running(
       words, in: folder, environment: environment, input: input, output: .file(output),
       errors: .file(errors)
     ).wait(stoppingAfter: bound)
     ended(end)
+    return end
+  }
+}
+
+/// As `attempt`, of a program of the cleanup's, which a signal neither keeps from its start nor ends: it runs until its bound,
+/// or for as long as `timeForACleanup` gives it once a signal came, and is refused where that is nothing.
+private func attemptInTheCleanup(
+  _ words: [String], in folder: String?, environment: ProgramEnvironment,
+  stoppingAfter bound: Duration, within grace: Duration
+) throws -> (end: End, output: String, errors: String) {
+  try refuseACleanupWithNoTimeLeft(words, within: grace)
+  return try attemptByFiles(words, readingAtMost: programOutputBound) { output, errors in
+    try Running(
+      words, in: folder, environment: environment, output: .file(output), errors: .file(errors),
+      endingWithin: timeACleanupHasToEnd, atASignal: .runsAsCleanup
+    ).waitInTurns(stoppingAfter: bound, within: grace)
+  }
+}
+
+func refuseACleanupWithNoTimeLeft(_ words: [String], within grace: Duration = graceOfAGate) throws {
+  if try timeForACleanup(programTimeBound, since: timeSinceTheSignal(), within: grace) != nil {
+    return
+  }
+  throw Refused(
+    "\(named(words)) is not started, as a gate has ended \(grace.inSeconds) after a signal, and too little is left of that"
+  )
+}
+
+/// What `run`, which starts the program with the files of its two streams and waits for it, gives as its end, with the two.
+private func attemptByFiles(
+  _ words: [String], readingAtMost most: Int,
+  run: (_ output: String, _ errors: String) throws -> End
+) throws -> (end: End, output: String, errors: String) {
+  try inFolder { scratch in
+    let output = "\(scratch)/output"
+    let errors = "\(scratch)/errors"
+    let end = try run(output, errors)
     for (stream, path) in [("output", output), ("error", errors)] {
       let size = try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber
       guard let bytes = size?.intValue else {
@@ -510,16 +598,17 @@ private func keepingWhatIsNotReadBack<Made>(_ work: () throws -> Made) throws ->
   }
 }
 
-/// A cleanup's program, by `attempt`: the first signal neither keeps it from its start nor ends it, so
-/// one that hangs runs until its bound, which each caller gives by what the program does. Nil where it gave no end, as
-/// one that did not start. It throws for no signal: work that goes on after it and starts no program calls
+/// A cleanup's program: the first signal neither keeps it from its start nor ends it, so
+/// one that hangs runs until its bound, which each caller gives by what the program does, but after a signal no longer than
+/// until it can be ended within `grace`, which is another in a test alone. Nil where it gave no end, as
+/// one that did not start, or for which that left no time. It throws for no signal: work that goes on after it and starts no program calls
 /// `refuseIfInterrupted()` first.
 package func attemptOfACleanup(
-  _ words: [String], in folder: String? = nil, stoppingAfter bound: Duration
+  _ words: [String], in folder: String? = nil, stoppingAfter bound: Duration,
+  within grace: Duration = graceOfAGate
 ) -> (end: End, output: String, errors: String)? {
-  try? attempt(
-    words, in: folder, environment: .ofThisProcess(), stoppingAfter: bound,
-    atASignal: .runsAsCleanup)
+  try? attemptInTheCleanup(
+    words, in: folder, environment: .ofThisProcess(), stoppingAfter: bound, within: grace)
 }
 
 package func passing(

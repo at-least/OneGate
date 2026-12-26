@@ -410,6 +410,21 @@ if place == "crashes-in-the-log" {
     exit(0)
   }
 #endif
+if place == "cleans-up-past-its-time" {
+  // a program of the cleanup's that hangs and signals this process, and one after it, both of a gate that has ended 29 s
+  // after a signal: of that 22 are the longest that the end of the first may take, and 5 are kept
+  reportSignalsByTheGate()
+  exitOnError { try handleSignals() }
+  let hung = attemptOfACleanup(
+    ["sh", "-c", "kill -TERM $PPID; exec sleep 900"], stoppingAfter: .seconds(900),
+    within: .seconds(29))
+  if case .stoppedByThisProcess(let stop) = hung?.end {
+    print("the first was ended after \(stop.after?.inSeconds ?? "no bound")")
+  }
+  let next = attemptOfACleanup(["true"], stoppingAfter: .seconds(900), within: .seconds(29))
+  print("the next \(next == nil ? "was not started" : "was started")")
+  exit(0)
+}
 if place == "makes-a-folder" {
   // one of a call, named for the folder this program starts in, and prints it
   exitOnError { try inFolder { print($0) } }
