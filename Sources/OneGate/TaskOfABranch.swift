@@ -24,9 +24,12 @@ func taskOfABranch(from descriptor: Int32, say: (Line) -> Void) throws -> Data {
   var isSaid = false
   while count <= countedOfATask {
     try refuseIfInterrupted()
-    var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
     // for so long alone, as a signal may come between the look above and this wait
-    guard unsafe poll(&ready, 1, 100) > 0 else {
+    let readiness = wait(for: .bytes, at: descriptor, upTo: .milliseconds(100))
+    if case .refused(let error) = readiness {
+      throw Refused("standard input cannot be read: \(systemsWords(of: error)): \(how)")
+    }
+    guard readiness == .ready else {
       if count == 0, !isSaid, ContinuousClock.now - began > .seconds(secondsOfSilence) {
         isSaid = true
         say(
