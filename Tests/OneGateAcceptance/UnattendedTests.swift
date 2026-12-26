@@ -1542,30 +1542,30 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     }
   }
 
-  /// The gate it starts is of the same checkout and traced with it, and is no test's, whose gate records its passes under
-  /// a tracer too.
-  @Test(.startsAStrace) func anUnattendedRunThatIsTracedRecordsNoPassOfAStep() throws {
-    // one that passes at the first run, which records each step's pass, beside one that fails there and has a second run
-    let gate = describedGate(
-      describedStep("counted", "echo ran >>\"$HOME\"/ran"),
-      describedStep("again", "[ -e ../again ] || { touch ../again; exit 1; }"))
-    try withAGate("true", files: ["one-gate.json": gate]) { sent in
-      let traced = try attempt(
-        [
-          "strace", "-f", "-o", "/dev/null", "\(try folderOfOneGate())/one-gate", "test", "--all",
-          "--note", "--unattended",
-        ], in: sent.clone,
-        environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
-      #expect(
-        traced.text.asOneLog.contains("gate: no record is read or written, as "),
-        "\(traced.text.asOneLog)")
-      #expect(sent.note("gate/linux") == nil, "\(traced.text.asOneLog)")
-      #expect(sent.note("gate-failed") == nil, "\(traced.text.asOneLog)")
-      #expect(traced.end == .exited(76), "\(traced.text.asOneLog)")
-      #expect(sent.timesRan() == 2, "\(traced.text.asOneLog)")
-      let untraced = try sent.oneGate("test")
-      #expect(untraced.end == .exited(0), "\(untraced.text.asOneLog)")
-      #expect(sent.timesRan() == 3, "\(untraced.text.asOneLog)")
+  /// Neither a pass nor times of a traced run may stand on the commit, nor an end that decides nothing of it: so no step
+  /// runs, and the pass that the clone holds of an untraced run is noted by none.
+  @Test(.startsAStrace, arguments: [["--note"], ["--note", "--unattended"]])
+  func aRunThatIsTracedIsAskedForNoNote(words: [String]) throws {
+    try withAGate("echo ran >>\"$HOME\"/ran") { sent in
+      for ran in 0...1 {
+        let traced = try attempt(
+          [
+            "strace", "-f", "-o", "/dev/null", "\(try folderOfOneGate())/one-gate", "test", "--all",
+          ] + words, in: sent.clone,
+          environment: .ofThisProcess(adding: ["ONE_GATE_CONTAINER": "a test", "HOME": sent.home]))
+        let text = traced.text.asOneLog
+        #expect(traced.end == .exited(77), "\(text)")
+        #expect(
+          text.contains(
+            /ran nothing and noted nothing: this process is traced by process [0-9]+ \(strace\), [^\n]*: run it where nothing traces it/
+          ),
+          "\(text)")
+        #expect(sent.timesRan() == ran, "\(text)")
+        #expect(try gitAnswer(["for-each-ref", "refs/notes"], in: sent.origin).isEmpty, "\(text)")
+        // a pass of the tree and its times stand in the clone at the second
+        let untraced = try sent.oneGate("test", "--all")
+        #expect(untraced.end == .exited(0), "\(untraced.text.asOneLog)")
+      }
     }
   }
 

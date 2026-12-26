@@ -745,6 +745,12 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
           )
           #expect(said.count == 1, "\(text.asOneLog)")
           #expect(ran("\(folder)/../ran") == count, "\(text.asOneLog)")
+          // they are not those of the steps, which a tracer slows
+          let times = "\(folder)/.git/gate-records/times"
+          #expect(!FileManager.default.fileExists(atPath: times), "\(text.asOneLog)")
+          #expect(
+            text.asOneLog.contains("gate: how long each step took is kept nowhere, as ")
+              == words.contains("--all"), "\(text.asOneLog)")
         }
         // a shell that a gate of another tracer left running holds that one's name
         let (end, text) = try attempt(
