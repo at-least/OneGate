@@ -606,12 +606,13 @@ func findingWritten(_ id: String, _ file: String) throws -> Finding {
 /// What a review of a range that ended as `end` writes: its points, and closed as reviewed each open failure, of
 /// whichever reviewer, whose range ended at a commit of this one; or its failure, as `why`, counted on from the one that stands
 /// for the same tip; or, where it came to its bound, that failure and the points it had written by then; or for a spent quota
-/// nothing. `standing` is what the repository's findings hold. Of a range that stands on another branch than the default one
-/// its points alone are written, whatever the end: no daily review is told of its failure, which says nothing of what that one
-/// has to read, and no finding is closed by it.
+/// nothing. `standing` is what the repository's findings hold. Of a range that stood on another branch than the default one
+/// its points alone are written where it did not finish: no daily review is told of its failure, which says nothing of what
+/// that one has to read. Nor does it close a failure but where the range `isOnTheDefaultBranch` by now, as one that landed while
+/// its review ran: a daily range that failed there is given to nobody again, as its commits count by this review.
 func findingsOfARange(
   _ review: RangeReviewed, end: RangeReviewEnd, why: String, given: FoundAnswer,
-  standing: [Finding]
+  isOnTheDefaultBranch: Bool, standing: [Finding]
 ) throws -> [Finding] {
   let name = review.reviewer.name
   let ofFailures = "\(review.repository)/failed-range-"
@@ -629,7 +630,6 @@ func findingsOfARange(
   }
   switch (review.stands, end) {
   case (_, .quotaSpent), (.onBranches, .failed): return []
-  case (.onBranches, .points): return try points(.finished(points: given.points.count))
   case (.onBranches, .atTheBound(_, let minutes)):
     return try points(.atTheBound(minutes: minutes, line: nil))
   case (_, .failed): return [try failedRangeFinding(review, why: why, failures: failures())]
@@ -644,6 +644,7 @@ func findingsOfARange(
     return try points(.atTheBound(minutes: minutes, line: line)) + [failed]
   case (_, .points):
     let points = try points(.finished(points: given.points.count))
+    guard isOnTheDefaultBranch else { return points }
     let mended = standing.filter { failed in
       guard failed.isOpen, failed.id.hasPrefix(ofFailures) else {
         return false

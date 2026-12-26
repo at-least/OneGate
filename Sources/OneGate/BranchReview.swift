@@ -231,7 +231,7 @@ func reviewBranch(
     /// Whether its points may be written: not once another machine finished this very range, which is said.
     func mayBeWritten() throws -> Bool {
       let line = try lookingAgain {
-        try fetchReviewNotes(repository: clone, bound: networkBound, say: say)
+        try fetchForReviews(clone, say: say)
         return lineOfAFinishedReview(of: named, among: try linesNoted(in: clone))
       }
       if let line {
@@ -243,6 +243,11 @@ func reviewBranch(
       }
       comes(to: stage.asItWrites)
       return true
+    }
+    /// By the fetch of that look.
+    func hasLanded() throws -> Bool {
+      let (main, last) = try defaultBranch(of: clone)
+      return try isReached(range.tip, by: last, called: main, in: clone)
     }
     let underReview = RangeUnderReview(
       range: range, clone: clone, repository: repository, reviewer: reviewer, agent: agent,
@@ -258,7 +263,7 @@ func reviewBranch(
         guard
           try underReview.writeFindings(
             of: answered, findings: findings, home: home, folder: folder, where: mayBeWritten,
-            say: say)
+            isOnTheDefaultBranch: hasLanded, say: say)
         else { return nil }
         return answered
       }

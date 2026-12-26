@@ -1990,7 +1990,9 @@ refused for want of one.
   beside it, in the same clone too.
 - Its points are findings as a range's are, pushed before the command says anything of them, with `branch: <branch>` in the
   header. The command names each by its id, its title and its file, or says that there is none. They are closed as any other, a
-  commit of the branch that is pushed being one that mends, and none is closed by a later review.
+  commit of the branch that is pushed being one that mends, and none is closed by a later review. Where the branch landed while
+  its review ran, and a daily range that ends at one of its commits failed meanwhile, the review closes that failure's finding,
+  as a daily range that holds the commit would.
 - Its end is noted as that of any range, by the same line on the branch's last commit, and by that it is found again: the same
   command once more names the findings and asks nobody. Once the default branch holds that commit by the same id, and all
   before the range counts, its commits are not read again by day. After a rebase or an amended commit they are others, which
