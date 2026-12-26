@@ -64,13 +64,14 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "dcbef75b41b75ee1c73d41846354d2e35848256d94637df4ec943821c5239f08"
+package let hashOfWhatRunsAStep = "a361d3e69c7baf82c4b1cdc46fa527c1e7a0d14fe590113706e9166cd1a95784"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "dcbef75b: "
+  "a361d3e6: "
+  + "a question to the machine after a step's work, and one for the version of a tool, is given ten minutes where it had one, and the refusal of one that is ended all the same says the load of the machine: what the answers are judged by is as before, so no sound step fails by a longer wait, and a run that the time of a busy machine refused may pass; "
   + "the names in a folder are asked of the system and not of Foundation, whose error on macOS is several lines: a folder that is not read is told in one line with its path and the words of the system, one whose names may be read and whose files may not be looked at has its names read on macOS as on Linux, where it was refused, and why a failure is kept nowhere is told so too: no step that passed met one; "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
