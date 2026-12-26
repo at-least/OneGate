@@ -137,6 +137,13 @@ struct EventStreamOfARun {
     }
   }
 
+  /// Whether `name`, as a line that is printed of a test has it, is that of `test`: its own name in quotes, or the last parts
+  /// of the function's, whole ones, as `data()` is no `a()`.
+  func isPrinted(_ test: String, as name: String) -> Bool {
+    test == name || test.hasSuffix(".\(name)") || test.hasSuffix("/\(name)")
+      || shown[test].map { "\"\($0)\"" } == name
+  }
+
   func notRun(of listed: [ListedSwiftTest]) -> [String] {
     var counted = ended
     for test in skipped { counted[test.name, default: 0] += 1 }
@@ -327,7 +334,7 @@ func saidOfFailuresNotPrinted(
       ?? (leftOut > 0 ? "has \(leftOut) issues more than are held of one" : nil)
   else { return said.joined(separator: "\n") }
   for test in testsWithIssuesNotPrinted(output)
-  where !stream.issues.contains(where: { $0.test.hasSuffix(test.name) }) {
+  where !stream.issues.contains(where: { stream.isPrinted($0.test, as: test.name) }) {
     let alone =
       test.name.hasPrefix("\"")
       ? "\(filterOfARunByHand) and a part of its function's name, which stands below this one in its file"
