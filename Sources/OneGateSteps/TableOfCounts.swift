@@ -40,7 +40,12 @@ package let countsOfSteps = CountsOfSteps(
         "an xcodebuild of its words that is given SWIFT_WARNINGS_AS_WARNINGS_GROUPS, by which a group of warnings is kept "
           + "from being errors, is refused as it starts",
         sha256: "cbe0b12c")
-    case .swiftTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .swiftTest:
+      StepCount(
+        2,
+        "a test left out for a reason that quotes a recorded warning is counted as skipped, where it was taken for one that "
+          + "passed: a run that skipped every test is refused then too",
+        sha256: "046eae8c")
     case .xcodebuildTest:
       StepCount(
         4,
@@ -56,11 +61,11 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "fd688629f7fe1770e0fc2ab49a3d42ed4389182caa6fd986b803bcc388407d5b"
+package let hashOfWhatRunsAStep = "3193f446841428aabe648b3760c3fc48e5d2a681a5e60b7391f4a60bef95ce92"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "fd688629: a \"prints-its-fix\" of an entry whose kind does not take the key is refused by the look at the kind alone, which refused "
-  + "it before as well: one refusal says less, and no description is refused or read otherwise"
+  "3193f446: the warnings and the skipped tests of a run are told by Swift Testing's own marks, and a run by its count of tests: a "
+  + "\"run\" tells fewer lines as warnings and is judged by none of them, and what a \"swift-test\" could fail by stands with its count"
