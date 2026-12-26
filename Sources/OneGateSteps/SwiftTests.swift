@@ -101,9 +101,11 @@ package func swiftTestsPassed(_ output: String, counts: [Int]) -> Bool {
 }
 
 /// `listed` are the tests the run was to run, as `swift test list` lists them, of which those that never started are
-/// named beside those that started and did not end.
+/// named beside those that started and did not end. `notPrinted` says what failed tests of which the output has no word, and
+/// is asked of a run that is refused alone.
 package func refuseSwiftTestsOtherThan(
-  _ counts: [String: Int], end: End, output: String, listed: [ListedSwiftTest]
+  _ counts: [String: Int], end: End, output: String, listed: [ListedSwiftTest],
+  notPrinted: () -> String = { "" }
 ) throws {
   RunTimer.current?.tests(in: output)
   if end == .exited(0), swiftTestsPassed(output, counts: Array(counts.values)) { return }
@@ -136,8 +138,9 @@ package func refuseSwiftTestsOtherThan(
   let named =
     end == .exited(0)
     ? "" : saidOfTestsNotEnded(output) + saidOfTestsNotStarted(output, listed: listed, end: end)
+  let lines = [why(output), notPrinted()].filter { !$0.isEmpty }.joined(separator: "\n")
   throw Refused(
-    failure(output, why: why(output), said: said + named), end: end == .exited(0) ? nil : end)
+    failure(output, why: lines, said: said + named), end: end == .exited(0) ? nil : end)
 }
 
 /// Empty where each that started ended.
@@ -167,7 +170,7 @@ func testsStartedAndNotEnded(_ output: String) -> [String] {
 }
 
 /// How many tests that never started are named; the list of all is swift test list's.
-private let notStartedNamed = 40
+let notStartedNamed = 40
 
 /// Empty where every test listed started, and where none did, as of a build that failed. A run ended from outside loses
 /// what it had not written yet: the test that hung may have no line at all.
@@ -204,26 +207,15 @@ func saidOfTestsNotStarted(_ output: String, listed: [ListedSwiftTest], end: End
     + "ended it may be among these"
 }
 
-/// Each test a run skipped, and each that cancelled itself. XCTest writes the reason on a line before the test's; the
-/// lines between the two are more of the reason, or what the test printed after it, which nothing tells apart.
+/// Each test a run of Swift Testing's skipped, and each that cancelled itself. One of XCTest's is in no such run, as a package
+/// that has any is refused before.
 func swiftTestsSkipped(_ output: String) -> [SkippedTest] {
   let lines = linesOfTests(in: output)
-  var saidByXCTest: [Substring: (reason: Substring, at: Int)] = [:]
-  var skipped: [SkippedTest] = []
-  for (at, line) in lines.enumerated() {
-    if line.contains(" : Test skipped"),
-      let said = line.firstMatch(of: /:[0-9]+: (.+?) : Test skipped(?: - |: )?(.*)$/)
-    {
-      saidByXCTest[said.1] = (said.2, at)
-    }
-    guard case .skipped(let name, let quoted)? = testLine(line) else { continue }
-    var reason = quoted.map { reasonOfSwiftTesting($0, before: lines[(at + 1)...]) }
-    if let said = saidByXCTest.removeValue(forKey: name[...]) {
-      reason = said.at == at - 1 ? String(said.reason) : "\(said.reason)\(mayGoOn)"
-    }
-    skipped.append(SkippedTest(name: name, reason: reason))
+  return lines.enumerated().compactMap { at, line in
+    guard case .skipped(let name, let quoted)? = testLine(line) else { return nil }
+    return SkippedTest(
+      name: name, reason: quoted.map { reasonOfSwiftTesting($0, before: lines[(at + 1)...]) })
   }
-  return skipped
 }
 
 /// Said after the first line of a reason, or of a warning, where the lines after it may be more of it.

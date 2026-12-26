@@ -21,6 +21,13 @@ import Testing
   #expect(!limitsOfARun(memory: nil).contains("--memory"))
 }
 
+/// Docker gives a container no limit of a core, and the file would be a new one of the checkout, for which a run whose every
+/// step passed is refused.
+@Test func aProgramThatCrashesInARunLeavesNoCore() {
+  let words = limitsOfARun(memory: nil)
+  #expect(zip(words, words.dropFirst()).contains { $0 == ("--ulimit", "core=0:0") }, "\(words)")
+}
+
 /// The limits of a cgroup /a/b/c and those it is in, as the files of a folder of the test's, by which the process stands in
 /// it.
 private func memoryLimit(_ limits: [String: String], listed: String = "0::/a/b/c\n") throws -> Int?
