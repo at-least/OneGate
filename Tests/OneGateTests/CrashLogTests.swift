@@ -148,10 +148,10 @@ func anAnswerOfTheLogThatIsNotWholeOrPastItsBoundsIsRefused(text: String, why: S
   try inFolder { folder in
     try write(
       [
-        "a/KiteTests-409E-1/scheduling.log": "2126-12-24 14:00:59 +0000: 4 tests to run\n"
+        "a/KiteTests-\(run)/scheduling.log": "2126-12-24 14:00:59 +0000: 4 tests to run\n"
           + worker(411, "finished bootstrapping") + worker(411, "finished successfully"),
-        "a/MoreTests-409E-1/scheduling.log": worker(412, "finished bootstrapping"),
-        "a/MoreTests-409E-1/session.log": worker(413, "finished bootstrapping"),
+        "a/MoreTests-\(run)/scheduling.log": worker(412, "finished bootstrapping"),
+        "a/MoreTests-\(run)/session.log": worker(413, "finished bootstrapping"),
       ], in: folder)
     #expect(
       try numbersOfTheTestsProcesses(of: ["KiteTests", "MoreTests"], toldIn: folder) == [411, 412])
@@ -191,21 +191,48 @@ func anAnswerOfTheLogThatIsNotWholeOrPastItsBoundsIsRefused(text: String, why: S
   #expect(numbers([1, 2], crash(1, 0)) == [1, nil])
 }
 
-/// A bundle's name may begin another's, whose folder is none of its own.
-@Test func theFolderOfARunIsOfTheBundleWithTheLongestNameThatFitsAlone() throws {
+/// What `xcresulttool` puts behind a bundle's name for each run of it.
+private let run =
+  "409EFDAB-6CEB-4B2E-8C4D-0A1B2C3D4E5F-Configuration-Test Scheme Action-Iteration-1"
+
+/// A bundle's name may begin another's, whose folder is none of its own, though that one has no result.
+@Test func theFolderOfARunIsOfTheBundleWhoseNameStandsBeforeTheRunsUUIDAlone() throws {
   let worker =
     "2126-12-24 14:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: 411, device: My Mac (4100)> finished bootstrapping\n"
   try inFolder { folder in
-    try write(["a/Kite-Tests-409E-1/scheduling.log": worker], in: folder)
+    try write(["a/Kite-Tests-\(run)/scheduling.log": worker], in: folder)
     #expect(try numbersOfTheTestsProcesses(of: ["Kite-Tests"], toldIn: folder) == [411])
-    let refused = try #require(throws: Refused.self) {
-      try numbersOfTheTestsProcesses(of: ["Kite", "Kite-Tests"], toldIn: folder)
+    for bundles in [["Kite", "Kite-Tests"], ["Kite"]] as [Set<String>] {
+      let refused = try #require(throws: Refused.self) {
+        try numbersOfTheTestsProcesses(of: bundles, toldIn: folder)
+      }
+      #expect(
+        "\(refused)".hasSuffix("names no process of the tests of Kite in a scheduling.log"),
+        "\(refused)")
     }
-    #expect(
-      "\(refused)".contains("names no process of the tests of Kite in a scheduling.log"),
-      "\(refused)")
-    try write(["a/Kite-409E-1/scheduling.log": worker.replacing("411", with: "412")], in: folder)
+    try write(["a/Kite-\(run)/scheduling.log": worker.replacing("411", with: "412")], in: folder)
     #expect(
       try numbersOfTheTestsProcesses(of: ["Kite", "Kite-Tests"], toldIn: folder) == [411, 412])
+  }
+}
+
+/// Whose tests it is of is not known then, so the numbers are not, and the refusal shows the name.
+@Test(arguments: [
+  "Kite", "Kite-1", "Kite-409EFDAB-Iteration-1", "409EFDAB-6CEB-4B2E-8C4D-0A1B2C3D4E5F",
+])
+func aFolderOfARunThatIsNamedOtherwiseIsOfNoBundleAndIsTold(name: String) throws {
+  try inFolder { folder in
+    try write(
+      [
+        "a/\(name)/scheduling.log":
+          "2126-12-24 14:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: 411, device: My Mac (4100)> finished bootstrapping\n"
+      ], in: folder)
+    let refused = try #require(throws: Refused.self) {
+      try numbersOfTheTestsProcesses(of: ["Kite"], toldIn: folder)
+    }
+    #expect(
+      "\(refused)".hasSuffix(
+        "names no process of the tests of Kite in a scheduling.log; whose a/\(name)/scheduling.log is, is not known, "
+          + "as its folder is not named by a bundle, a hyphen and the run's UUID"), "\(refused)")
   }
 }

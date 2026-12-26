@@ -49,11 +49,11 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "2f61cdb4")
     case .xcodebuildTest:
       StepCount(
-        6,
-        "a folder of the run's record tells the numbers of the processes of one bundle's tests, the one with the "
-          + "longest name that fits, where it counted for each whose name begins so and a run passed with those of "
-          + "one missing",
-        sha256: "5f3ecbf1")
+        7,
+        "a folder of the run's record tells the numbers of the processes of the bundle alone whose name stands before a "
+          + "hyphen and the run's UUID, where one of a bundle that has no result counted for another whose name begins its own, "
+          + "and a run passed with the numbers of that one missing",
+        sha256: "a146f925")
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .detekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
@@ -63,13 +63,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "972c73764baf484228bb4df27529fde6038b6b7086cdb7cfa8684c523713d4c8"
+package let hashOfWhatRunsAStep = "28ed992459576dda4d554ce1af939aecaae6e2f9f7ff1d97e6a5fd20a8bb78bc"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "972c7376: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
+  "28ed9924: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
   + "that a pass of before had skipped: how one is run and judged is as before; a later pass that came with "
   + "the system, the Swift and the tools of a failure ends it, so a step goes then by its passes as one that "
   + "never failed does: it may be skipped, and no pass serves it that did not before; "
@@ -79,6 +79,7 @@ package let whyNoOtherCountIsRaised =
   + "whole run's log calls alone: what a step printed is masked as before; an old report dated anew is "
   + "accounted for by a crash shortly before its date alone, for which the count of \"xcodebuild-test\" is "
   + "raised, and no other kind asks for reports; a folder of the numbers of the tests' processes belongs to "
-  + "one bundle, for which that count is raised once more; a build in a folder named swift, to which env -C "
+  + "the bundle alone that its name holds before the run's UUID, for which that count is raised twice more; "
+  + "a build in a folder named swift, to which env -C "
   + "goes in a shell's line, is seen as one-gate.json is read: a description is refused by it before any step "
   + "begins, and no step is run or judged otherwise"

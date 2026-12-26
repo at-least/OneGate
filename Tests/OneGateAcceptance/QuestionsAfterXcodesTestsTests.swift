@@ -1194,7 +1194,7 @@ private func ran(
   _ bundle: String = "KiteTests", in number: Int32?, on device: String = "My Mac", by run: Int = 1
 ) -> [String: String] {
   [
-    "diagnostics/0_Test/\(bundle)-409EFDAB-Configuration-Test Scheme Action-Iteration-\(run)/scheduling.log":
+    "diagnostics/0_Test/\(bundle)-409EFDAB-6CEB-4B2E-8C4D-0A1B2C3D4E5F-Configuration-Test Scheme Action-Iteration-\(run)/scheduling.log":
       "2126-12-24 06:00:59 +0000: 1 test to run\n"
       + (number.map {
         "2126-12-24 06:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: \($0), device: \(device) (4100)> finished bootstrapping\n"
