@@ -45,6 +45,13 @@
     }
   }
 
+  /// With its mend.
+  private func timesTheCauseIsSaid(in text: String) -> Int {
+    let causes = text.components(separatedBy: "(no file was left to open)").count - 1
+    let mends = text.components(separatedBy: "ulimit -n").count - 1
+    return max(causes, mends)
+  }
+
   /// The processes cannot be read then, so what the run started may still run: that is said beside its output, which is
   /// what tells why it hung.
   @Test func theOutputOfAHungRunIsAnsweredWhereWhatItStartedCannotBeLookedFor() throws {
@@ -56,6 +63,7 @@
       #expect(text.contains("look for it with ps "), "\(text)")
       #expect(
         text.contains("\nwhether they were still being printed is not known, as "), "\(text)")
+      #expect(timesTheCauseIsSaid(in: text) == 1, "\(text)")
     }
   }
 
@@ -133,8 +141,12 @@
     try endedWithNoFileLeft("unnamed") { end, text in
       #expect(end == .exited(0), "\(text)")
       #expect(text.contains("printed: the last line before it hung\n"), "\(text)")
-      #expect(text.contains("seen: no stack was read as it hung, as what the program "), "\(text)")
-      #expect(text.contains(" had started cannot be named, "), "\(text)")
+      #expect(
+        text.contains(
+          "seen: no stack was read as it hung, as the system's processes could not be read, for the cause told below"
+        ),
+        "\(text)")
+      #expect(timesTheCauseIsSaid(in: text) == 1, "\(text)")
       #expect(text.contains(" had started may still run, which is not known, as "), "\(text)")
       #expect(!text.contains("no process of its tests was running"), "\(text)")
     }
