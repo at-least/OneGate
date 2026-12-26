@@ -789,6 +789,33 @@ func recordsOfPasses(in folder: String) throws -> [String] {
       + "killed (what it had started in groups of its own may have been)")
 }
 
+/// Whichever way it ends: what the library says names arguments of its calls, which nobody has who runs a gate.
+@Test func aProgramThatPrintsMoreThanIsReadIsRefusedWithWhatItsReaderCanDo() throws {
+  let readAtMost = 64 << 20
+  let calls: [(String, Int, () throws -> Void)] = [
+    ("exit status 0", 4, { _ = try attemptInOneLog(["echo", "12345"], outputUpTo: 4) }),
+    (
+      "its stop past its bound of 4 bytes", 4,
+      { _ = try attemptInOneLog(["sh", "-c", "echo 12345; exec sleep 900"], outputUpTo: 4) }
+    ),
+    (
+      "", readAtMost,
+      { _ = try answer(["sh", "-c", "head -c \(readAtMost + 1) /dev/zero; exit 3"]) }
+    ),
+  ]
+  for (end, most, call) in calls {
+    let said = "\(try #require(throws: Refused.self, performing: call))"
+    #expect(said.contains(" ended with \(end)"), "\(said)")
+    #expect(
+      said.contains(
+        "more than the \(most) bytes that are read of what a program prints, and a part of it is not given as the whole: "
+          + "run it by hand"), "\(said)")
+    for argument in ["outputUpTo:", "stoppingAfter:", "endingWithin:", "output: ."] {
+      #expect(!said.contains(argument), "\(said)")
+    }
+  }
+}
+
 @Test func anAnswerKeepsTheErrorsApartAndARefusalSaysThemBeforeTheEnd() throws {
   #expect(try answer(["sh", "-c", "echo '{}'; echo warning >&2"]) == "{}")
   let refused = #expect(throws: Refused.self) {

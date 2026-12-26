@@ -70,13 +70,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "ab2ef62a29cd22483a75538d4ff26c3ba40e2167366fae9ebb77b95564edba94"
+package let hashOfWhatRunsAStep = "c398fd2f67d25682871f8c2fb34d9dad8bf36546c7a6c000a5ed594a5705c1ce"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "ab2ef62a: "
+  "c398fd2f: "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
   + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
@@ -126,4 +126,6 @@ package let whyNoOtherCountIsRaised =
   + "the library that starts programs is of a later version, by whose words an end is told with no advice that names arguments of its calls, and a program whose processes cannot be looked for as it is ended keeps its end, where it had none: a step's program has the bounds it had, a step that is ended at one is refused as before, and no log of a step's own program is bounded in length; what a tool of a step prints (detekt, git, java) is refused past 64 MiB, which none comes near in a run that passes; "
   + "what a signal's last line says of a program that may still run is told apart: that program, what it had started, or one whose end was taken elsewhere: no step is judged by a line of a run that a signal ended; "
   + "of a run that hung, the cause for which the system's processes could not be read is said once: it is refused as before, in fewer words; "
-  + "a program of the cleanup is ended in the time that a signal leaves the gate, and one that is asked to end there is killed 1 s later: no step is judged by a cleanup, and one that no signal shortens has its bounds as before"
+  + "a program of the cleanup is ended in the time that a signal leaves the gate, and one that is asked to end there is killed 1 s later: no step is judged by a cleanup, and one that no signal shortens has its bounds as before; "
+  + "the refusal of a step of any kind that was stopped at its bound names what it may wait for and \"stops-after\", and no test to mend where none is known to have failed; a tool that printed past 64 MiB is refused in other words, and a folder of what a program printed is kept whatever its path holds: each is refused as before; "
+  + "what else may run on is named beside a program that a signal killed: no step is judged by that line"

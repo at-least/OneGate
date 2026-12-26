@@ -470,15 +470,21 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
 #if os(Linux)
   /// The library leaves the folder that a program printed into where it cannot remove it, and tells how it is read. What the
   /// failure names is there after the run and after the next, and nothing beside it is.
-  @Test func theFolderThatAFailureNamesStaysPastTheRunsEnd() throws {
+  /// The path of the machine's temporary folder may hold a blank and a `'`.
+  @Test(arguments: ["tmpdir", "tmp dir", "one's tmp"])
+  func theFolderThatAFailureNamesStaysPastTheRunsEnd(name: String) throws {
     let step = describedStep(
-      "hides", #"mkdir $TMPDIR/left; chmod 500 "$(dirname "$(readlink /proc/$$/fd/1)")""#)
-    try onAMachine(describedGate(step)) { machine, repository in
+      "hides", #"mkdir "$TMPDIR/left"; chmod 500 "$(dirname "$(readlink /proc/$$/fd/1)")""#)
+    try onAMachine(describedGate(step)) { around, repository in
+      let machine = Machine(folder: "\(around.folder)/\(name)")
+      try FileManager.default.createDirectory(
+        atPath: machine.folder, withIntermediateDirectories: false)
       let run = try oneGate("test", "src", in: repository, environment: machine.environment)
       #expect(run.end == .exited(1), "\(run.log)")
       let named = try #require(
-        run.log.firstMatch(of: #/; and (\S+) cannot be removed: /#), "\(run.log)")
+        run.log.firstMatch(of: #/; and (\/.+?) cannot be removed: /#), "\(run.log)")
       let folder = String(named.output.1)
+      #expect(run.log.contains("gate: left the folder \(folder), which holds "), "\(run.log)")
       #expect(folder.hasPrefix("\(try realPath(machine.folder))/"), "\(folder)")
       #expect(isThere(folder), "\(run.log)")
       #expect(!isThere("\(folder)/../left"), "\(run.log)")

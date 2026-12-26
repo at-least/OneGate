@@ -474,9 +474,11 @@ package func attempt(
   stoppingAfter bound: Duration = programTimeBound
 ) throws -> (end: End, output: String, errors: String) {
   let (end, output, errors) = try ofAGate(words, environment: environment) { environment in
-    try keepingWhatIsNotReadBack {
-      try ProcessRunner.attemptInBytes(
-        words, in: folder, environment: environment, stoppingAfter: bound)
+    try sayingWhatIsReadAtMost(of: words, programOutputBound) {
+      try keepingWhatIsNotReadBack {
+        try ProcessRunner.attemptInBytes(
+          words, in: folder, environment: environment, stoppingAfter: bound)
+      }
     }
   }
   return (end, trimmedText(of: Data(output)), errors)
@@ -570,9 +572,11 @@ package func attemptInOneLog(
   outputUpTo bytes: Int = programOutputBound, stoppingAfter bound: Duration = programTimeBound
 ) throws -> (end: End, log: String) {
   let ended = try ofAGate(words, environment: environment) { environment in
-    try keepingWhatIsNotReadBack {
-      try ProcessRunner.attemptInOneLog(
-        words, in: folder, environment: environment, outputUpTo: bytes, stoppingAfter: bound)
+    try sayingWhatIsReadAtMost(of: words, bytes) {
+      try keepingWhatIsNotReadBack {
+        try ProcessRunner.attemptInOneLog(
+          words, in: folder, environment: environment, outputUpTo: bytes, stoppingAfter: bound)
+      }
     }
   }
   // an XCTest's alone has no reader of its own, as Swift Testing's counts have
@@ -580,14 +584,39 @@ package func attemptInOneLog(
   return ended
 }
 
+/// Has the refusal of a program that printed more than `most` bytes say what who runs a gate can do about it: the library's
+/// names arguments of its calls. It tells that refusal by no value where the program ended by itself, so by its words, which
+/// `aProgramThatPrintsMoreThanIsReadIsRefusedWithWhatItsReaderCanDo` holds.
+private func sayingWhatIsReadAtMost<Made>(
+  of words: [String], _ most: Int, _ work: () throws -> Made
+) throws -> Made {
+  do { return try work() } catch let refused as Refused {
+    let said = "\(refused)"
+    guard let bound = said.range(of: ", more than the \(most) of outputUpTo:, ") else {
+      throw refused
+    }
+    let howItEnded =
+      if case .stoppedByThisProcess(let stop) = refused.end {
+        "\(named(words)) ended with \(stop.whatHappened). It printed "
+      } else {
+        "\(said[..<bound.lowerBound]), "
+      }
+    throw refused.replacingDescription(
+      with:
+        "\(howItEnded)more than the \(most) bytes that are read of what a program prints, and a part of it is not given as "
+        + "the whole: run it by hand to see what it prints, and mend that, or have it print less, by its own settings or by "
+        + "fewer files that it looks at")
+  }
+}
+
 /// Where the library leaves the folder that a program printed into, as it could not be read or removed, its refusal tells how
 /// the folder is read. The run's own folder, in which it stands, is removed as the run ends: so it is marked as one that stays.
 private func keepingWhatIsNotReadBack<Made>(_ work: () throws -> Made) throws -> Made {
   do { return try work() } catch let refused as Refused {
     let said = "\(refused)"
-    let folders = said.matches(of: /\/[^\s']*\/process-runner-[A-Za-z0-9]{6}/).map {
-      String($0.output)
-    }
+    // a literal beginning, as the path may hold any character: a later version of the library gives the folder as a value
+    let beginning = FileManager.default.temporaryDirectory.appending(path: "process-runner-").path
+    let folders = said.ranges(of: beginning).map { beginning + said[$0.upperBound...].prefix(6) }
     guard let folder = folders.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
       throw refused
     }
