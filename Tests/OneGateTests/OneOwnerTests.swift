@@ -489,6 +489,15 @@ private func shape(
     // a value read in the arguments of another call
     shape(end: "return sorted(answers.withLock { $0 })"),
     shape(end: "return names.map { name in\n    let answers = name.count\n    return answers\n  }"),
+    // the closure's own once it is declared, by what a thread waited for read of the lock too
+    shape(
+      end:
+        "return names.map { name in\n    let answers = name.count\n    return { [answers] in hold(answers) }\n  }"
+    ),
+    shape(
+      call:
+        "DispatchQueue.concurrentPerform(iterations: 2) { at in\n    let answers = answers.withLock { $0.count }\n    hold(answers)\n  }"
+    ),
     shape(
       call:
         "if count > 1 {\n    DispatchQueue.concurrentPerform(iterations: 2, execute: { answers.withLock { $0[1] = $0 } })\n  }"
@@ -521,6 +530,14 @@ private func shape(
   shape(
     end: "later = { [kept = answers] in\n    let answers = kept.count\n    return answers\n  }"),
   shape(end: "later = { [kept = answers] answers in kept.add(answers) }"),
+  // what stands before the closure's own of the name, in its block or in one within it, and that one's initializer
+  shape(
+    end:
+      "Task { if count > 0 { answers.withLock { print($0) } }; let answers = 1; _ = answers }"),
+  shape(end: "Task { answers.withLock { print($0) }; let answers = 1; _ = answers }"),
+  shape(end: "Task { let work = { [answers] in 1 }; let answers = 1; _ = answers }"),
+  shape(end: "Task { let count = answers.withLock { $0.count }, answers = 1; _ = answers }"),
+  shape(end: "Task { let answers = answers.withLock { $0.count }; _ = answers }"),
   // the lock is another's already
   shape(lock: "let answers = registered(Mutex<[Int: Int]>([:]))"),
   shape(lock: "let answers: Mutex<[Int: Int]> = shared"),

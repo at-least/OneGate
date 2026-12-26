@@ -488,7 +488,7 @@ private final class UsesOfALock: SyntaxVisitor {
         clause.parameters.contains { ($0.secondName ?? $0.firstName).identifier?.name == name }
       case nil: false
       }
-    if !isCapturedAnew && !isNamedAnew && !declaresTheNameAnew(node) { return .visitChildren }
+    if !isCapturedAnew && !isNamedAnew { return .visitChildren }
     // what it captures is named outside it
     if let captured = node.signature?.capture { walk(captured) }
     return .skipChildren
@@ -498,27 +498,39 @@ private final class UsesOfALock: SyntaxVisitor {
   override func visit(_ node: ClosureCaptureSyntax) -> SyntaxVisitorContinueKind {
     let closure = node.parent?.parent?.parent?.parent?.as(ClosureExprSyntax.self)
     if node.initializer == nil, node.name.identifier?.name == name,
-      closure.map(isOfAThreadWaitedFor) != true
+      closure.map(isOfAThreadWaitedFor) != true, !isDeclaredAnew(before: node)
     {
       mayOutliveIt = true
     }
     return .visitChildren
   }
 
-  /// `{ let answers = 1; … }`, and not `{ let answers = answers; … }`.
-  private func declaresTheNameAnew(_ closure: ClosureExprSyntax) -> Bool {
-    closure.statements.contains { statement in
-      statement.item.as(VariableDeclSyntax.self)?.bindings.contains { binding in
-        OneGate.name(of: binding) == name
-          && binding.initializer?.tokens(viewMode: .sourceAccurate).contains {
-            $0.identifier?.name == name
-          } != true
-      } == true
+  /// Whether a closure around `node` has a name of its own there in place of the lock's, by a statement before it:
+  /// `{ let answers = 1; … }`. All that stands before that one still names the lock, as Swift 6.4.3 takes it, in the
+  /// closure's own block as in a block or a closure within it, and so does its initializer (`let answers = answers.load()`).
+  private func isDeclaredAnew(before node: some SyntaxProtocol) -> Bool {
+    var above = node.parent
+    while let here = above, here.id != function {
+      if let closure = here.as(ClosureExprSyntax.self), let begins = whereItsOwnNameBegins(closure),
+        node.position >= begins
+      {
+        return true
+      }
+      above = here.parent
     }
+    return false
+  }
+
+  private func whereItsOwnNameBegins(_ closure: ClosureExprSyntax) -> AbsolutePosition? {
+    let declared = closure.statements.lazy
+      .flatMap { $0.item.as(VariableDeclSyntax.self).map { Array($0.bindings) } ?? [] }
+      .first { OneGate.name(of: $0) == name }
+    return declared.map { $0.initializer?.endPosition ?? $0.pattern.endPosition }
   }
 
   override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
-    guard node.baseName.identifier?.name == name, !isAMember(node) else { return .visitChildren }
+    guard node.baseName.identifier?.name == name, !isAMember(node), !isDeclaredAnew(before: node)
+    else { return .visitChildren }
     var closures: [ClosureExprSyntax] = []
     var below = Syntax(node)
     var above = node.parent
