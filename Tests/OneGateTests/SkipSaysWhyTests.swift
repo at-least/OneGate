@@ -1,3 +1,4 @@
+import Foundation
 import OneGateFixtures
 import Testing
 
@@ -173,6 +174,30 @@ func aTestOfNodesLeftOutWithNoWordsIsFound(code: String, found: [String: String]
 func aSkipOfNodesIsReadByTheRulesOfJavaScript(code: String, lines: [Int]) {
   let found = testsOfNodeLeftOutWithNoWords(in: "import test from 'node:test'; \(code)\n")
   #expect(found.map(\.line) == lines, "\(found)")
+}
+
+/// `skip: ''` leaves nothing out, as node takes an empty text for no.
+@Test(
+  arguments: [
+    ("t.skip('')", "t.skip('')", "t.skip(\(words))"),
+    ("t.skip(\"  \")", "t.skip(\"  \")", "t.skip(\(words))"),
+    ("t.skip(` `)", "t.skip(` `)", "t.skip(\(words))"),
+    ("t.skip(\n  '',\n)", "t.skip('')", "t.skip(\(words))"),
+    ("test('a', { skip: '   ' }, f)", "skip: '   '", "skip: \(words)"),
+    ("test('a', { skip: \"\t\", only: 1 }, f)", "skip: \"\t\"", "skip: \(words)"),
+    ("test('a', { skip: ` ` }, f)", "skip: ` `", "skip: \(words)"),
+    ("test('a', { skip: '' }, f)", nil, ""), ("test('a', { skip: \"\" }, f)", nil, ""),
+    ("test('a', { skip: `` }, f)", nil, ""), ("t.skip('.')", nil, ""), ("t.skip(`${a}`)", nil, ""),
+    ("t.skip(' a ')", nil, ""), ("t.skip('\"')", nil, ""), ("t.skip('' + why)", nil, ""),
+    ("test('a', { skip: ' ' + why }, f)", nil, ""), ("const a = \"t.skip('')\"", nil, ""),
+  ] as [(String, String?, String)])
+func anEmptyTextIsNoReasonOfNodes(code: String, what: String?, fix: String) {
+  let found = testsOfNodeLeftOutWithNoWords(in: "import test from 'node:test'\n\(code)\n")
+  #expect(
+    found.map(\.what).map { $0.components(separatedBy: " leaves a test")[0] }
+      == [what].compactMap(\.self))
+  #expect(found.map(\.fix) == [what].compactMap(\.self).map { _ in "write \(fix)" })
+  #expect(found.allSatisfy { $0.line == 2 })
 }
 
 @Test func whatIsLeftOutInOtherLanguagesIsToldAmongWhatIsComing() throws {

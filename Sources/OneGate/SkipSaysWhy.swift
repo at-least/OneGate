@@ -139,26 +139,29 @@ func testsInKotlinLeftOutWithNoWords(in text: String) -> [FoundInSwift] {
 }
 
 /// In a file that names `node:test`: `skip: true`, or `skip: !hasPostgres`, which can be nothing but true or false, and
-/// a `t.skip()` with nothing in its brackets.
+/// a `t.skip()` with nothing in its brackets or an empty text. `skip: ''` leaves no test out, as node takes it for no, but
+/// `skip: ' '` does.
 func testsOfNodeLeftOutWithNoWords(in text: String) -> [FoundInSwift] {
   guard text.contains("node:test"), text.contains("skip") else { return [] }
   let code = withoutComments(text, of: .javaScript, writingStringsAs: "x")
-  let asked = /(?:^|[^\w.$?])(?<asked>skip:\s*(?<why>true|![\w.$]+(?:\(\))?))\s*(?=[,}])/
-  let called = /(?<test>[\w$]+)\.skip\(\s*\)/
+  let asked =
+    /(?:^|[^\w.$?])(?<asked>skip:\s*(?<why>true|![\w.$]+(?:\(\))?|'\s+'|"\s+"|`\s+`))\s*(?=[,}])/
+  let called = /(?<test>[\w$]+)\.skip\(\s*(?<given>'\s*'|"\s*"|`\s*`)?\s*,?\s*\)/
   let options = code.matches(of: asked).map { match -> FoundInSwift in
-    let why = String(match.output.why)
+    let why = onOneLineWithoutKeys(String(match.output.why))
     let words = "\"\(reasonToWrite)\""
     return (
       line(of: match.output.asked.startIndex, in: code),
       "skip: \(why) leaves a test out and gives no reason, so a run that does not hold it cannot say why",
-      "write skip: \(why == "true" ? words : "\(why) && \(words)")"
+      "write skip: \(why.hasPrefix("!") ? "\(why) && \(words)" : words)"
     )
   }
   let calls = code.matches(of: called).map { match -> FoundInSwift in
     let test = String(match.output.test)
+    let given = match.output.given.map { onOneLineWithoutKeys(String($0)) } ?? ""
     return (
       line(of: match.range.lowerBound, in: code),
-      "\(test).skip() leaves a test out and gives no reason, so a run that does not hold it cannot say why",
+      "\(test).skip(\(given)) leaves a test out and gives no reason, so a run that does not hold it cannot say why",
       "write \(test).skip(\"\(reasonToWrite)\")"
     )
   }

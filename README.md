@@ -620,11 +620,12 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     `.enabled { … }` and `.disabled { … }` whose closure answers, with none, among the arguments of a `@Test` or a
     `@Suite`; `Test.cancel()`; and `XCTSkip()`, `XCTSkipIf(…)` and `XCTSkipUnless(…)` with no message. An empty text is
     none. In Kotlin, JUnit's and kotlin.test's `@Ignore` and Jupiter's `@Disabled`, each by its import, with no words;
-    and in a file that names `node:test`, `skip: true`, `skip: !hasPostgres` and `t.skip()`. What a string, a template
-    and a regular expression of JavaScript hold is no code, but what stands in the `${…}` of a template is: a skip there
-    is found. The finding writes the call with a place for the reason, which says why the test is left out and which run
-    runs it, as `startsAStrace` in Tests/Fixtures/Traced.swift does. Not seen: a comment given by a name that holds
-    nothing, `.enabled(if:)` in a trait of one's own whose file imports neither, a `skip:` given by a name
+    and in a file that names `node:test`, `skip: true`, `skip: !hasPostgres` and `t.skip()`; an empty text is none there
+    too (`t.skip('')`, `skip: ' '`), but `skip: ''` leaves nothing out, as node takes it for no. What a string, a
+    template and a regular expression of JavaScript hold is no code, but what stands in the `${…}` of a template is: a
+    skip there is found. The finding writes the call with a place for the reason, which says why the test is left out
+    and which run runs it, as `startsAStrace` in Tests/Fixtures/Traced.swift does. Not seen: a comment given by a name
+    that holds nothing, `.enabled(if:)` in a trait of one's own whose file imports neither, a `skip:` given by a name
     (`skip: isAway`), as that may hold the reason, node's `test.skip("…")`, whose text is the test's name, JUnit's
     `assumeTrue(…)`, and in JavaScript what stands after an apostrophe, a backtick or a `//` in the text of a JSX tag,
     or after one in a regular expression that begins a statement behind a `)` or a `}`.
