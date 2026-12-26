@@ -76,18 +76,20 @@
     }
   }
 
-  /// The second begins once the first is done, as Swift reads much before it prints, and is waited for as that was.
-  @Test func theStacksOfEachProcessOfItsTestsAreWaitedFor() throws {
+  /// Swift reads much before it prints, so the second may begin a while after it is asked, and is waited for as the first was.
+  /// One that prints at once is asked only when the first is done, as the two print into one file.
+  @Test(arguments: [0, 1])
+  func theStacksOfEachProcessOfItsTestsAreWaitedForAndNotMixed(secondBeginsAfter: Int) throws {
+    let header = "*** Signal 3: Backtracing from 0x7f954409b247... done ***"
     func stacks(of name: String) -> String {
-      "echo '*** Signal 3: Backtracing from 0x7f954409b247... done ***'; echo 'Thread 0 \"\(name)\" crashed:'; "
-        + "./swift-backtrace 0.2; echo; echo 'Backtrace took 0.20s'"
+      "echo '\(header)'; echo 'Thread 0 \"\(name)\" crashed:'; ./swift-backtrace 0.2; echo; echo 'Backtrace took 0.20s'"
     }
     try endedWithNoFileLeft(
       "reads-files",
       before: """
         # in a group of its own, as `swift test` starts each, which is ended alone
         set -m
-        ( set +m; trap 'sleep 1; \(stacks(of: "second").replacing("'", with: #"'\''"#)); echo it went on' QUIT
+        ( set +m; trap 'sleep \(secondBeginsAfter); \(stacks(of: "second").replacing("'", with: #"'\''"#)); echo it went on' QUIT
           : >"$1.second"; while :; do sleep 0.05 & wait $!; done ) &
         set +m
         until [ -e "$1.second" ]; do sleep 0.02; done
@@ -97,12 +99,16 @@
       #expect(end == .exited(0), "\(text)")
       #expect(text.contains("printed: the last line before it hung\n"), "\(text)")
       #expect(!text.contains("the end of those stacks was not printed"), "\(text)")
+      #expect(!text.contains("not asked for"), "\(text)")
       let kept = try #require(
         text.firstMatch(of: /the stacks of every thread as it hung: .*?(\/.+)/)?.output.1, "\(text)"
       )
       let stacks = try String(contentsOfFile: String(kept), encoding: .utf8)
-      #expect(stacks.contains("\"first\""), "\(stacks)")
-      #expect(stacks.contains("\"second\""), "\(stacks)")
+      for name in ["first", "second"] {
+        #expect(
+          stacks.contains("\(header)\nThread 0 \"\(name)\" crashed:\n\nBacktrace took 0.20s"),
+          "\(stacks)")
+      }
     }
   }
 
