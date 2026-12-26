@@ -235,7 +235,7 @@ private struct LookForPlaintext {
       )
     }
     let held = try attributesHeld(by: trees, in: repository)
-    let ids = Set(held.values.flatMap(\.files.values))
+    let ids = idsOfAttributes(heldBy: held)
     // one of more bytes is taken as one that names git-crypt
     let most = 1024 * 1024
     var (encrypted, nameGitCrypt): (Set<String>, Set<String>) = ([], [])

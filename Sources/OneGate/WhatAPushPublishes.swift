@@ -282,7 +282,7 @@ struct LookAtWhatIsPublished {
   private func requireEach(
     of attributes: [String: AttributesHeld], knowing objects: String? = nil
   ) throws {
-    let ids = Set(attributes.values.flatMap(\.files.values))
+    let ids = idsOfAttributes(heldBy: attributes)
     if ids.isEmpty { return }
     try inFolder { scratch in
       let given = "\(scratch)/ids"
