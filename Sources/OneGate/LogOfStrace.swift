@@ -7,16 +7,9 @@ let mostBytesOfALogsLine = 32 * 1024 * 1024
 
 /// Words looked for among bytes by the system's own calls, as a log has thousands of millions of them.
 extension ArraySlice<UInt8> {
-  fileprivate func begins(with word: StaticString) -> Bool { holds(word, at: startIndex) }
-
-  fileprivate func ends(with word: StaticString) -> Bool {
-    holds(word, at: endIndex - word.utf8CodeUnitCount)
-  }
-
-  private func holds(_ word: StaticString, at place: Int) -> Bool {
-    guard place >= startIndex, place + word.utf8CodeUnitCount <= endIndex else { return false }
-    return self[place...].withUnsafeBytes { held in
-      guard let start = held.baseAddress else { return false }
+  fileprivate func begins(with word: StaticString) -> Bool {
+    withUnsafeBytes { held in
+      guard held.count >= word.utf8CodeUnitCount, let start = held.baseAddress else { return false }
       return unsafe memcmp(start, word.utf8Start, word.utf8CodeUnitCount) == 0
     }
   }

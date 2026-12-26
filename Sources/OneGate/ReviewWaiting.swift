@@ -23,11 +23,12 @@ struct TimesOfARun: Sendable {
 }
 
 /// `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for the timer of the machine that
-/// reviews: what waits in the clones is reviewed side by side, each review on a thread of its own, as many of a reviewer at
-/// once as its `at-once` says. The thread that runs the command alone owns what is under way: it looks at the clones, begins
+/// reviews: what waits in the clones is reviewed side by side, each review by one of the reviewers and on a thread of its own,
+/// as many of a reviewer at once as its `at-once` says. The thread that runs the command alone owns what is under way: it looks at the clones, begins
 /// what `ReviewsUnderWay.whatBegins` gives, waits until a review ends, or for `lookAgainAfter`, takes its end as a value and
 /// looks again, until nothing is under way and nothing begins. A spent quota has that reviewer begin nothing for
-/// `quotaRest`, and ends no review of another: the run neither ends for it nor waits for it alone.
+/// `quotaRest`, and ends no review of another: the run neither ends for it nor waits for it alone, but where it is still to read
+/// a plan that another did not finish (`ReviewsUnderWay.restsWaitedFor`).
 ///
 /// The machine's file is read anew at each look, and the clones are listed anew: where one is refused nothing more begins,
 /// and the run ends refused with it once what is under way has ended. Nor does anything begin where the program's own file is
@@ -135,9 +136,15 @@ private struct RunOfReviews {
   private var saidLast: Set<String> = []
   /// What waited at the last look.
   private var waiting: [WhatWaits] = []
+  /// What stands on this machine for the next run of each repository, by its name.
+  private var kept: [String: PausesOfARepository] = [:]
   /// Whether a review ended since the last look.
   private var hasEnded = false
   private var looks = 0
+  /// When the last look began, nil before the first.
+  private var looked: Date?
+  /// What was said of the rests that the run waits for.
+  private var saidToWait: Set<String> = []
   /// How many turns each reviewer had, by what they were of.
   private var turnsHad: [String: [String: Int]] = [:]
   /// Each reviewer the machine's file gave at a look, as it gave it last, by when it first did.
@@ -178,9 +185,14 @@ private struct RunOfReviews {
         // lines are the run's last
         if isTheFirst || hasEnded, !underWay.turns.isEmpty { sayHowFarBehind() }
         hasEnded = false
+        // of which the look may have found that no other is left to ask
+        noteWhatWasAnswered()
       }
       // what a signal ends is waited for too, as each deletes what it made
-      guard !underWay.turns.isEmpty else { break }
+      guard !underWay.turns.isEmpty else {
+        guard waitForARest() else { break }
+        continue
+      }
       for one in ends.next(within: times.untilTheNextLook) { take(one.end, of: one.turn) }
       noteWhatWasAnswered()
     }
@@ -188,6 +200,27 @@ private struct RunOfReviews {
     if hasEnded { look() }
     if let status = interruptedStatus { throw Refused("ended by a signal", end: .exited(status)) }
     try sayTheEnd()
+  }
+
+  /// With nothing under way, waits until a reviewer is tried again whose quota was spent and that is still to read a plan, or
+  /// for `lookAgainAfter`, and says why: false where there is none, or nothing more begins, or once a signal came.
+  private mutating func waitForARest() -> Bool {
+    guard stops == nil, !isInterrupted, let looked else { return false }
+    let waited = underWay.restsWaitedFor(by: given.reviewers.map(\.name), at: looked)
+    guard let first = waited.map(\.until).min() else { return false }
+    for (plan, reviewers, until) in waited {
+      let line =
+        "the run goes on until \(reviewTimeFormat().string(from: until)) with nothing under way, as the review of the plan "
+        + "\(plan.commit.prefix(12)) of \(plan.clone) by \(plan.leftToNote.keys.sorted().joined(separator: ", ")) did not "
+        + "finish, which is noted once \(reviewers.joined(separator: ", ")), tried again by then, has read it too"
+      if saidToWait.insert(line).inserted { say(.passed("one-gate review: \(line)")) }
+    }
+    let limit = min(first, Date().addingTimeInterval(TimeInterval(times.untilTheNextLook)))
+    // in short sleeps, as a signal ends the run at once
+    while Date() < limit, !isInterrupted {
+      Thread.sleep(forTimeInterval: min(0.2, max(0, limit.timeIntervalSinceNow)))
+    }
+    return !isInterrupted
   }
 
   /// What the machine gives is read again, and whether the program is still the one that runs. One that is not, another memory
@@ -231,12 +264,15 @@ private struct RunOfReviews {
   private func sayTheEnd() throws {
     for plan in underWay.plansLeftUnnoted() {
       let unfinished = plan.leftToNote.keys.sorted()
-      let left = plan.asked.filter { plan.answers[$0] == nil }
+      let left = underWay.unasked(of: plan, by: given.reviewers.map(\.name))
+      let why =
+        left.isEmpty
+        ? "the run ended before that" : "\(left.joined(separator: ", ")) has not read it yet"
       say(
         .passed(
           "one-gate review: that the review of the plan \(plan.commit.prefix(12)) of \(plan.clone) by "
-            + "\(unfinished.joined(separator: ", ")) did not finish is noted nowhere, as \(left.joined(separator: ", ")) "
-            + "has not read it yet: the next run has each of them review it"))
+            + "\(unfinished.joined(separator: ", ")) did not finish is noted nowhere, as \(why): the next run has it reviewed"
+        ))
     }
     let had = known.map { reviewer in
       let turns = (turnsHad[reviewer.name] ?? [:]).sorted { $0.key < $1.key }
@@ -261,20 +297,22 @@ private struct RunOfReviews {
     if !failed.contains(what) { failed.append(what) }
   }
 
-  /// One line for each reviewer.
+  /// One line for the work of all reviewers.
   private func sayHowFarBehind() {
     if isInterrupted { return }
-    for reviewer in given.reviewers {
-      let places = PlacesOfAReviewer(reviewer: reviewer.name, atOnce: reviewer.atOnce)
-      let behind = underWay.howFarBehind(places, waiting: waiting, at: Date())
-      say(.passed("one-gate review: \(behind)"))
-    }
+    say(
+      .passed(
+        "one-gate review: \(underWay.howFarBehind(places, waiting: waiting, at: Date()))"))
+  }
+
+  /// In the order of the machine's file.
+  private var places: [PlacesOfAReviewer] {
+    given.reviewers.map { PlacesOfAReviewer(reviewer: $0.name, atOnce: $0.atOnce) }
   }
 
   private mutating func lookAndBegin() {
     guard let now = look() else { return }
     underWay.see(waiting)
-    let places = given.reviewers.map { PlacesOfAReviewer(reviewer: $0.name, atOnce: $0.atOnce) }
     for turn in underWay.whatBegins(of: waiting, places: places, at: now) { begin(turn, at: now) }
   }
 
@@ -287,7 +325,8 @@ private struct RunOfReviews {
     let (machine, reviewers, home, isTheFirst, now) = (
       given.machine, given.reviewers, home, looks == 1, Date()
     )
-    let looked = during("the look at the clones") {
+    looked = now
+    let found = during("the look at the clones") {
       eachOnAThread(given.clones, atMost: clonesLookedAtAtOnce) { clone in
         besideTheThreadThatSaysThePlace {
           OneGate.look(
@@ -298,7 +337,7 @@ private struct RunOfReviews {
     // what a signal ended says nothing of the clones
     if isInterrupted { return nil }
     var saidNow: Set<String> = []
-    for one in looked {
+    for one in found {
       for line in one.said where saidNow.insert(line).inserted && !saidLast.contains(line) {
         say(.passed("one-gate review: \(line)"))
       }
@@ -311,8 +350,29 @@ private struct RunOfReviews {
       }
     }
     saidLast = saidNow
-    waiting = looked.flatMap(\.waiting)
+    waiting = found.compactMap(\.waiting)
+    for one in found {
+      guard let repository = one.waiting?.repository, let its = one.kept else { continue }
+      kept[repository] = its
+      underWay.take(its, of: repository)
+      keepPauses(of: repository)
+    }
     return now
+  }
+
+  /// Writes for the next run what this one knows of `repository`, where that is not what stands there: as each review ends, so
+  /// before the run can.
+  private mutating func keepPauses(of repository: String) {
+    let now = underWay.toKeep(
+      of: repository, among: given.reviewers.map(\.name), at: Date())
+    guard now != kept[repository, default: PausesOfARepository()] else { return }
+    do {
+      try now.write(of: repository, home: home)
+      kept[repository] = now
+    } catch {
+      say(.failed("one-gate review: \(error)"))
+      fails(PausesOfARepository.file(of: repository, home: home))
+    }
   }
 
   private mutating func begin(_ turn: ReviewTurn, at now: Date) {
@@ -342,14 +402,15 @@ private struct RunOfReviews {
   private mutating func take(_ end: EndOfATurn, of turn: ReviewTurn) {
     hasEnded = true
     underWay.end(turn, as: end, at: Date())
+    keepPauses(of: turn.pair.repository)
     switch end {
-    case .failed, .notBegun, .notNoted, .failedOnceNoted:
+    case .failed, .notBegun, .notNoted, .failedOnceNoted, .falseEnd:
       fails("\(turn.clone) by \(turn.pair.reviewer)")
-    case .done, .quotaSpent, .answered, .noEndCame: break
+    case .done, .quotaSpent, .answered, .nothingStarted, .noEndCame: break
     }
   }
 
-  /// What did not finish of each plan that every reviewer has answered is noted, by this thread, as that takes seconds.
+  /// What did not finish of each plan for which no reviewer is left to ask is noted, by this thread, as that takes seconds.
   private mutating func noteWhatWasAnswered() {
     if isInterrupted { return }
     for plan in underWay.plansAnswered(by: given.reviewers.map(\.name)) {
@@ -364,7 +425,8 @@ private struct RunOfReviews {
       do {
         let toReview = try PlanToReview(
           plan.commit, in: plan.clone, of: plan.repository)
-        let unfinished = try noteWhatDidNotFinish(of: toReview, answers, home: home, say: say)
+        let unfinished = try noteWhatDidNotFinish(
+          of: toReview, answers, unasked: [], home: home, say: say)
         for name in unfinished.failed { fails("\(plan.clone) by \(name)") }
         notNoted = unfinished.notNoted
         try sayWhatTheGateDoes(with: toReview, by: given.reviewers, say: say)
@@ -437,10 +499,18 @@ extension ReviewTurn {
       switch end
     {
     case .notBegun: ", so \(again(in: rests.ofNoReview))"
-    case .notNoted: "; the review's end is not on origin, so \(again(in: rests.ofALostEnd))"
-    case .noEndCame:
+    case .notNoted:
+      "; the review's end is not on origin, so \(again(in: rests.ofALostEnd))"
+    case .nothingStarted:
       "; the command is given nothing of \(pair.repository) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, or "
         + "until the next run where that begins before"
+    case .noEndCame:
+      "; the command is given nothing of \(pair.repository) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, and nobody "
+        + "else has this review for as long, by the next run neither; after that \(pair.reviewer) comes after the others there"
+    case .falseEnd:
+      "; the command is given \(plan == nil ? "no range and no part of \(pair.repository)" : "this plan") by \(pair.reviewer) for "
+        + "\(Int(rests.ofALostEnd / 60)) minutes, by the next run neither, and \(pair.reviewer) comes after the others there, "
+        + "who may have it at once"
     case .failedOnceNoted: "; its end is on origin, so it is not made again"
     case .done, .failed, .quotaSpent, .answered: ""
     }

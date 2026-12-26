@@ -22,7 +22,7 @@ let timeAroundAGivenReview = 30 * 60
 
 /// The one place where a turn of `reviewer` is had: made here by its agent, or given to its command, for every command that
 /// has a review made. nil, and said, where nothing is left of what is `asked` for. An error is thrown, and how far the turn
-/// came by then is told to `reaches`. A range that asks nobody anything is noted here for each reviewer, by no command.
+/// came by then is told to `reaches`. A range that asks nobody anything is noted here, by no command.
 func turnHad(
   _ asked: TurnAsked, of clone: String, by reviewer: Reviewer, shown: [String], home: String,
   times: TimesOfARun = TimesOfARun(), reaches: (StageOfATurn) -> Void = { _ in },
@@ -44,7 +44,7 @@ func turnHad(
       plan, by: reviewer, as: agent, shown: shown, home: home, how, bound: times.ofAPlan,
       reaches: reaches, say: say)
     guard let answer else { return nil }
-    // of one that others are asked for too it is said as it is noted, once each has answered
+    // of one that others may be asked for too it is said as it is noted, once none is left to ask
     if case .failed(_, let told) = answer, how == .alone {
       return TurnHad(end: .failed, failure: refusal(ofAFailedPlan: told))
     }
@@ -57,21 +57,44 @@ func turnHad(
   case (.command(let command), _):
     let repository = try reviewedName(of: clone)
     var notedHere: (range: RangeAsked, findings: String)?
-    let had = try inTurn(of: reviewer, repository, home: home, say: say) { () -> TurnHad? in
+    var turn = ReviewsInTurn.rangesAndParts
+    if case .plan(let plan, _) = asked { turn = .plan(commit: plan.commit) }
+    let had = try inTurn(turn, of: repository, home: home, say: say) { () -> TurnHad? in
       switch try asked.reviewToGive(of: clone, by: reviewer, say: say) {
       case .named(let named):
+        let before = Set(try linesNoted(in: clone))
         let had = try givenOut(
-          named, to: command, of: repository, in: clone, times: times, say: say)
+          named, to: command, of: repository, in: clone, times: times, reaches: reaches, say: say)
         guard had.end.saysThatItIsNoted else { return had }
-        reaches(.noted)
-        guard try asked.isStillDue(named, in: clone, by: reviewer) else { return had }
+        if case .plan(let plan, _) = asked {
+          // until origin has said it, whose review it was that ended is not known
+          reaches(.writing(isOfAReviewer: true))
+          let stands = try answerThatStands(on: plan, for: reviewer.name) { _ in }
+          if stands != nil { reaches(.noted) }
+          switch stands {
+          case .unfinishedAndNoted where had.end != .failed:
+            say(
+              .passed(
+                "one-gate review: origin has a line of \(reviewer.name) that its review of the plan did not finish, and "
+                  + "none that finished it, so the plan waits for the other reviewers"))
+            return TurnHad(end: .answered(.unfinishedAndNoted))
+          case .some: return had
+          case nil: break
+          }
+        } else {
+          reaches(.noted)
+          guard try asked.isStillDue(named, in: clone, by: reviewer, since: before) else {
+            return had
+          }
+        }
         return TurnHad(
-          end: .notNoted,
+          end: .falseEnd,
           failure:
             "the \(named.said) was given to \(OneGate.named(command)), which ended as where origin has the end of "
             + "that review, and origin has none: look at whether the command ends with the exit status of the one-gate it "
             + "runs, and whether the two machines have one origin")
       case .asksNobody(let next, let findings): notedHere = (next, findings)
+      case .answered(let answer): return TurnHad(end: .answered(answer))
       case .none: break
       }
       return nil
@@ -87,6 +110,8 @@ private enum ReviewToGive {
   case named(NamedReview)
   /// A range that is noted here.
   case asksNobody(RangeAsked, findings: String)
+  /// A plan of which a line of the reviewer says already that its review did not finish, which is said.
+  case answered(AnswerOnAPlan)
   /// Nothing, which is said.
   case none
 }
@@ -101,13 +126,15 @@ extension TurnAsked {
     }
     switch self {
     case .plan(let plan, let how):
-      if how != .now, try hasALine(plan, by: reviewer.name, say: say) { return .none }
+      if how != .now, let stands = try answerThatStands(on: plan, for: reviewer.name, say: say) {
+        return stands == .finished ? .none : .answered(stands)
+      }
       return named(.plan(commit: plan.commit))
     // asked for by one-gate review one alone, which gives none out
     case .range(.named(let range), _, _): return named(.range(range))
     case .range(.next(let dueAt), let findings, _):
       try fetchForReviews(clone, say: say)
-      let next = try nextRange(of: clone, by: reviewer.name, dueAt: dueAt, say: say)
+      let next = try nextRange(of: clone, by: reviewer, dueAt: dueAt, say: say)
       guard let next else { return .none }
       if try asksNobody(next, of: clone) {
         return .asksNobody(.next(dueAt: dueAt), findings: findings)
@@ -115,8 +142,8 @@ extension TurnAsked {
       return named(.range(NamedRange(excluded: next.excluded, tip: next.tip)))
     case .part(let asked, _):
       try fetchForReviews(clone, say: say)
-      let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
-      guard let (read, part) = partDueLongest(reads, asked) else {
+      let reads = try pathsBeingRead(in: clone).reads
+      guard let (read, part) = partDueLongest(reads, asked, for: reviewer.name) else {
         sayNoPart(of: clone, say: say)
         return .none
       }
@@ -126,26 +153,28 @@ extension TurnAsked {
 }
 
 extension TurnAsked {
-  /// Whether origin, asked now, has no end of the review `named`, so that the next look would find it due and give it out
-  /// again at once.
-  fileprivate func isStillDue(_ named: NamedReview, in clone: String, by reviewer: Reviewer) throws
-    -> Bool
-  {
+  /// Whether origin, asked now, has no end of the range or the part `named`, so that the next look would find it due and give it
+  /// out again at once. `before` are all the lines as it was given out.
+  fileprivate func isStillDue(
+    _ named: NamedReview, in clone: String, by reviewer: Reviewer, since before: Set<String>
+  ) throws -> Bool {
     let now = Date()
-    switch (self, named.kind) {
-    case (.plan(let plan, _), _):
-      return try !hasALine(plan, by: reviewer.name) { _ in }
-    case (_, .plan): return false
-    case (_, .range(let range)):
+    switch named.kind {
+    case .plan: return false
+    case .range(let range):
       try fetchForReviews(clone) { _ in }
-      // others may have been pushed after it by now
-      return try nextRange(of: clone, by: reviewer.name, dueAt: now) { _ in }?.excluded
-        == range.excluded
-    case (_, .part(let part)):
+      // by its own line, as after an end at the bound a smaller range that begins where it did is due at once, and as the
+      // machine that was named it judges it, which makes none that is to be cut smaller by now
+      guard case .toBeMade = try rangeNamed(range, in: clone, by: reviewer.name) else {
+        return false
+      }
+      return try whyNoLongerWritten(range, in: clone, by: reviewer.name, since: before) == nil
+    case .part(let part):
       try fetchForReviews(clone) { _ in }
-      let reads = try pathsBeingRead(in: clone, by: reviewer.name).reads
-      return partDueLongest(reads, .named(part)).map { !$0.part.isGivenUp && $0.part.due <= now }
-        ?? false
+      let reads = try pathsBeingRead(in: clone).reads
+      return partDueLongest(reads, .named(part), for: reviewer.name).map {
+        !$0.part.isGivenUp && $0.part.due(for: reviewer.name) <= now
+      } ?? false
     }
   }
 }
@@ -155,7 +184,8 @@ extension EndOfATurn {
   fileprivate var saysThatItIsNoted: Bool {
     switch self {
     case .done, .failed, .failedOnceNoted: true
-    case .quotaSpent, .notBegun, .notNoted, .answered, .noEndCame: false
+    case .quotaSpent, .notBegun, .notNoted, .answered, .nothingStarted, .noEndCame, .falseEnd:
+      false
     }
   }
 }
@@ -186,8 +216,8 @@ enum EndOfAGivenReview: Equatable {
     }
   }
 
-  /// What the turn comes to by it, where origin bears that out (`isStillDue`). A failure and a spent quota of a plan are as those of a range: the first is noted on
-  /// origin, and the second is this one's to note once each reviewer has answered.
+  /// What the turn comes to by it, where origin bears that out (`turnHad`). A failure and a spent quota of a plan are as those
+  /// of a range: the first is noted on origin, and the second is this one's to note once no other is left to ask.
   var ofTheTurn: EndOfATurn {
     switch self {
     case .ofTheReview(.reviewed), .ofTheReview(.noLongerToBeMade): .done
@@ -196,7 +226,8 @@ enum EndOfAGivenReview: Equatable {
     case .ofTheReview(.notToldAll): .failedOnceNoted
     case .ofTheReview(.notOnOrigin): .notNoted
     case .ofTheReview(.noReviewerStarted), .ofTheReview(.refused), .endedThere, .failed: .notBegun
-    case .ofTheCommand: .noEndCame
+    case .ofTheCommand(.nothingStarted): .nothingStarted
+    case .ofTheCommand(.noEndCame): .noEndCame
     }
   }
 
@@ -238,7 +269,7 @@ enum EndOfTheCommand: CaseIterable {
 /// go on elsewhere is told for the signal's last line.
 private func givenOut(
   _ named: NamedReview, to command: [String], of repository: String, in clone: String,
-  times: TimesOfARun, say: (Line) -> Void
+  times: TimesOfARun, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> TurnHad {
   let began = ContinuousClock.now
   let command = command.map { $0 == "{repository}" ? repository : $0 }
@@ -252,7 +283,11 @@ private func givenOut(
   do {
     end = try passingOn(
       whatIsPrintedBy: command + named.words, in: clone, stoppingAfter: bound,
-      endingWithin: secondsAGateHasToEnd, begun: { hasBegun = true },
+      endingWithin: secondsAGateHasToEnd,
+      begun: {
+        hasBegun = true
+        reaches(.withACommand)
+      },
       take: { line in
         if !line.allSatisfy(\.isWhitespace) { last = line }
         say(.passed(line.hasPrefix(reviewLineBegins) ? line : reviewLineBegins + line))
@@ -274,7 +309,7 @@ private func givenOut(
   case .done, .quotaSpent, .answered:
     say(.passed("\(reviewLineBegins)\(told)"))
     return TurnHad(end: turn)
-  case .failed, .failedOnceNoted, .notBegun, .notNoted, .noEndCame:
+  case .failed, .failedOnceNoted, .notBegun, .notNoted, .nothingStarted, .noEndCame, .falseEnd:
     let words =
       last.isEmpty
       ? "it printed nothing"

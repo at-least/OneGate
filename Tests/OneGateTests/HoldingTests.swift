@@ -306,8 +306,116 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   }
 }
 
+/// Its lines would tell an earlier place of the holder as the one it is in, with nobody told that they do.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may write a folder whatever its rights, so nothing is refused: run this test as another user"
+  )
+)
+func aHolderThatCannotSayWhatItDoesNowIsToldWhy() throws {
+  try inFolder { folder in
+    let path = "\(folder)/a.lock"
+    let work = HolderOfALock.Work(text: "in the step kite", since: Date(), inside: nil)
+    // of the locks that other tests of this process hold nothing is asked
+    func untold() -> [String] { tellThoseThatWait(work).filter { $0.contains(folder) } }
+    try whileHolding(path, what: "the kite", say: { _ in }) {
+      let files = try FilesOfALock(of: path)
+      func give(_ rights: Int) throws {
+        try FileManager.default.setAttributes([.posixPermissions: rights], ofItemAtPath: files.line)
+      }
+      #expect(untold() == [])
+      try give(0o500)
+      let why = untold()
+      try give(0o700)
+      #expect(why.count == 1, "\(why)")
+      #expect(why.first?.contains(": Permission denied: ") == true, "\(why)")
+      #expect(try files.theHolder()?.process == getpid(), "what was told before stays")
+    }
+  }
+}
+
+#if os(Linux)
+  /// A holder outside every container would be told as one of none of this run's processes, whose number names nothing here.
+  @Test func aHolderBesideWhichThisRunsOwnNumbersAreNotReadIsNotSaidToBeOfAnotherSet() throws {
+    try inFolder { proc in
+      let at = Date(timeIntervalSince1970: 1_000_000)
+      let holder = HolderOfALock(
+        command: "one-gate test", process: 7, numbers: "pid:[4026531836]", folder: "/a", since: at,
+        work: nil)
+      let begins = "since 1970-01-12T13:46:40Z, 0s ago, by one-gate test in /a, process 7"
+      #expect(
+        holder.said(at: at, toldIn: proc)
+          == "\(begins) (whether it is a number of here or of another container or sandbox is not known, as the system "
+          + "answered No such file or directory of \(proc)/self/ns/pid)")
+      try FileManager.default.createDirectory(
+        atPath: "\(proc)/self/ns", withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(proc)/self/ns/pid", withDestinationPath: "pid:[4026531836]")
+      #expect(holder.said(at: at, toldIn: proc) == begins)
+    }
+  }
+#endif
+
+@Test func aGateInsideAHolderWhoseWordsAreNotReadIsSaidToBeThere() throws {
+  try inFolder { folder in
+    let place = "\(folder)/place"
+    let work = HolderOfALock.Work(text: "in a try", since: Date(), inside: place)
+    #expect(work.saidInside.isEmpty)
+    // a folder is no file to be read
+    try write(["place/a": ""], in: folder)
+    #expect(
+      work.saidInside
+        == " (there, doing what \(place) says, which was not read, as the system answered Is a directory)"
+    )
+  }
+}
+
+#if os(Linux)
+  /// A look that is not read would tell a run that its holder has ended, and one that waits for the run which started it that
+  /// another holds the lock. One that has ended is where the way up ends.
+  @Test func aProcessAboveWhoseStarterIsNotReadIsNotTakenForTheFirst() throws {
+    try inFolder { proc in
+      let first = getppid()
+      #expect(try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) }) == [first])
+      // a name may hold a bracket and a space
+      try write(["\(first)/stat": "\(first) (a) b) S 4711 1 1 0\n"], in: proc)
+      #expect(
+        try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) }) == [first, 4711])
+      // a folder is no file to be read
+      try write(["4711/stat/a": ""], in: proc)
+      let refused = #expect(throws: NotRead.self) {
+        try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) })
+      }
+      #expect(refused?.path == "\(proc)/4711/stat")
+      try write(["\(first)/stat": ""], in: proc)
+      let unsaid = #expect(throws: Refused.self) {
+        try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) })
+      }
+      #expect(
+        unsaid?.description.hasPrefix(
+          "\(proc)/\(first)/stat does not say which process started \(first), ") == true)
+    }
+  }
+
+  /// As /proc mounted with hidepid answers for another user's.
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root may read a file whatever its rights, so none is hidden: run this test as another user"))
+  func aProcessThatTheSystemHidesEndsTheWayUp() throws {
+    try inFolder { proc in
+      let first = getppid()
+      try write(["\(first)/stat": "\(first) (a) S 4711\n"], in: proc)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0], ofItemAtPath: "\(proc)/\(first)/stat")
+      #expect(try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) }) == [first])
+    }
+  }
+#endif
+
 @Test func theProcessesAboveThisOneAreTheOnesThatStartedIt() throws {
-  let above = processesAbove()
+  let above = try processesAbove()
   #expect(above.first == getppid())
   // the next, as another program of the system tells it
   #if os(Linux)
@@ -330,8 +438,8 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   ] as [(Int32, [Int32: Int32], [Int32])])
 func theProcessesAboveOneGoUpToTheFirstOfItsContainer(
   starter: Int32, starters: [Int32: Int32], above: [Int32]
-) {
-  #expect(processesAbove(from: starter, startedBy: { starters[$0] }) == above)
+) throws {
+  #expect(try processesAbove(from: starter, startedBy: { starters[$0] }) == above)
 }
 
 /// A number of another container or sandbox names another process here, one above this run too.

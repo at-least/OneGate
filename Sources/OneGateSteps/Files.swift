@@ -43,6 +43,12 @@ package func folderHolding(_ path: String) -> String {
   return folder.isEmpty ? "/" : String(Substring(folder))
 }
 
+/// The path of what stands at `parts`, each a path in the one before it, as git lists it: with no `.` in it, as which
+/// SwiftPM tells of a target whose folder is its package's own. "" where all of them are the root.
+package func pathAsGitListsIt(_ parts: String...) -> String {
+  parts.flatMap { $0.split(separator: "/") }.filter { $0 != "." }.joined(separator: "/")
+}
+
 /// A file whose bytes the system did not give, with the system's own words, which alone tell the cause (its rights, the
 /// volume it is on): the machine is to be mended and no file, so it ends the run and is no finding about the file.
 package struct NotRead: Error, CustomStringConvertible {
@@ -54,6 +60,14 @@ package struct NotRead: Error, CustomStringConvertible {
   package var description: String {
     "\(path) was not read, as the system answered \(why): nothing is known of what the file holds, so mend what keeps this "
       + "process from it, its rights or the volume it is on, and run the command again"
+  }
+}
+
+extension NotRead {
+  /// By the `error` that the system gave for the path.
+  init(path: String, answering error: Int32) {
+    self.init(
+      path: path, why: systemsWords(of: error), isGone: [ENOENT, ENOTDIR].contains(error))
   }
 }
 
@@ -106,22 +120,30 @@ package func namesIfThere(inFolder path: String) throws(NotRead) -> [String]? {
   return names
 }
 
-/// Gives `look` the bytes of a file of any length piece by piece, `bytesReadAtOnce` in memory at once, until it answers
-/// false: the rest is then not read.
+/// Gives `look` the bytes of a file of any length piece by piece, `most` in memory at once, until it answers false: the
+/// rest is then not read.
 package func eachPiece(
-  ofFile path: String, until look: (_ piece: ArraySlice<UInt8>) -> Bool
+  ofFile path: String, ofAtMost most: Int = bytesReadAtOnce,
+  until look: (_ piece: ArraySlice<UInt8>) -> Bool
 ) throws(NotRead) {
   let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
-  var block = [UInt8](repeating: 0, count: bytesReadAtOnce)
-  defer { if descriptor >= 0 { close(descriptor) } }
+  guard descriptor >= 0 else { throw NotRead(path: path, answering: errno) }
+  defer { close(descriptor) }
+  try eachPieceOfAFile(descriptor, at: path, ofAtMost: most, until: look)
+}
+
+/// As `eachPiece(ofFile:)`, by a descriptor of the file at `path`, which stays open.
+func eachPieceOfAFile(
+  _ descriptor: Int32, at path: String, ofAtMost most: Int = bytesReadAtOnce,
+  until look: (_ piece: ArraySlice<UInt8>) -> Bool
+) throws(NotRead) {
+  var block = [UInt8](repeating: 0, count: most)
   while true {
-    let count = descriptor < 0 ? -1 : unsafe read(descriptor, &block, block.count)
+    let count = unsafe read(descriptor, &block, block.count)
     if count < 0 {
       let error = errno
       if error == EINTR { continue }
-      throw NotRead(
-        path: path, why: systemsWords(of: error),
-        isGone: [ENOENT, ENOTDIR].contains(error))
+      throw NotRead(path: path, answering: error)
     }
     if count == 0 || !look(block[..<count]) { return }
   }
@@ -254,10 +276,18 @@ package func isLink(_ path: String) throws -> Bool {
   }
 }
 
-/// The lines its first 512 bytes hold.
-package func firstLines(ofFile file: String) -> [Substring] {
-  guard let handle = FileHandle(forReadingAtPath: file) else { return [] }
-  defer { try? handle.close() }
-  let start = String(decoding: (try? handle.read(upToCount: 512)) ?? Data(), as: UTF8.self)
+/// The lines its first 512 bytes hold, none where nothing stands at the path. One that stands there and is not read is an
+/// error, as no lines would tell its reader that it is no script, or that no generator says that it wrote it.
+package func firstLines(ofFile file: String) throws(NotRead) -> [Substring] {
+  var start = ""
+  do throws(NotRead) {
+    try eachPiece(ofFile: file, ofAtMost: 512) { piece in
+      start = String(decoding: piece, as: UTF8.self)
+      return false
+    }
+  } catch {
+    if error.isGone { return [] }
+    throw error
+  }
   return start.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
 }

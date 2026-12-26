@@ -184,7 +184,7 @@ let npmInstall = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
 
 /// The file `program` of `home/unpacked`, which `unpack` fills once, in a folder beside it that takes that name when
 /// whole, so a run ended on the way leaves none half filled.
-private func kept(_ program: String, in home: String, unpack: (_ folder: String) throws -> Void)
+func kept(_ program: String, in home: String, unpack: (_ folder: String) throws -> Void)
   throws -> String
 {
   let files = FileManager.default
@@ -194,8 +194,14 @@ private func kept(_ program: String, in home: String, unpack: (_ folder: String)
   try files.createDirectory(atPath: unpacking, withIntermediateDirectories: true)
   defer { try? files.removeItem(atPath: unpacking) }
   try unpack(unpacking)
-  // another run may have filled it meanwhile, with the same
-  try? files.moveItem(atPath: unpacking, toPath: "\(home)/unpacked")
+  do { try files.moveItem(atPath: unpacking, toPath: "\(home)/unpacked") } catch {
+    // another run may have filled it meanwhile, with the same
+    if try attributesIfThere(at: "\(home)/unpacked") == nil {
+      throw Refused(
+        "\(home)/unpacked, which is to hold \(program), cannot be made of what was unpacked beside it: "
+          + "\(systemsWords(of: error)): mend that, as the rights to \(home), and run again")
+    }
+  }
   guard files.fileExists(atPath: kept) else {
     throw Refused("\(home)/unpacked holds no \(program): delete \(home) and run again")
   }

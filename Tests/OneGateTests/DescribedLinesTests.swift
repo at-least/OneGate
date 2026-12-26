@@ -66,6 +66,30 @@ private func refusal(_ lines: DescribedLines) -> String? {
   }
 }
 
+/// The link is there and stays, so nobody deleted a file meanwhile, and the same command run again would say the same.
+@Test func aLinkThatLeadsNowhereIsAFileOfNoText() throws {
+  try inFolder { folder in
+    try write(["text": "a\n"], in: folder)
+    for (link, destination) in [("nowhere", "missing"), ("beneath", "text/missing")] {
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(folder)/\(link)", withDestinationPath: destination)
+    }
+    let files = ["beneath", "nowhere", "text"]
+    let refused = #expect(throws: Refused.self) {
+      try DescribedLines(pattern: "b", among: ["."]).refuse(in: files, of: folder, fix: "f")
+    }
+    #expect(
+      refused?.description.hasPrefix(
+        """
+        \(folder)/beneath is a link to text/missing, where nothing stands
+        \(folder)/nowhere is a link to missing, where nothing stands
+        whether the files above hold what b takes cannot be told
+        """) == true, "\(String(describing: refused))")
+    try DescribedLines(pattern: "b", among: ["."], except: ["beneath", "nowhere"]).refuse(
+      in: files, of: folder, fix: "f")
+  }
+}
+
 /// Taken for one that is gone, it would be passed over with whatever it holds.
 @Test(
   .enabled(

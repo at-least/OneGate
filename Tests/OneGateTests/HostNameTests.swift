@@ -18,6 +18,7 @@ private func found(in text: String, of file: String = "Sources/A/A.swift") -> [S
 func theMachinesNameAskedOfFoundationIsFound(read: String) throws {
   let one = try #require(found(in: "let a = \(read)").first)
   #expect(one.contains(":\(read.contains("\n") ? 3 : 1): "))
+  #expect(one.contains(": \(read.filter { !$0.isWhitespace }) asks the network"))
   #expect(one.contains("write [shortHostName()] in") == read.hasSuffix("names"))
 }
 

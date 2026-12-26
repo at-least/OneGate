@@ -418,7 +418,7 @@ import Testing
     }
   }
 
-  /// A range that begins where the reviewer's ranges do no more, or ends at a commit that the default branch does not hold,
+  /// A range that begins where the ranges do no more, or ends at a commit that the default branch does not hold,
   /// is left, and no other is reviewed in its place.
   @Test func aRangeThatBeginsOrEndsElsewhereIsLeft() throws {
     try withOne(.range) { one in
@@ -429,7 +429,7 @@ import Testing
       let aside = try one.reviewed.committed(["side.txt": "x\n"], "Aside")
       try git(["push", "--quiet", "origin", "side"], in: one.reviewed.checkout)
       for (range, why) in [
-        ("\(start)..\(next)", "the ranges of fake begin after \(one.commit.prefix(12)) now"),
+        ("\(start)..\(next)", "the ranges begin after \(one.commit.prefix(12)) now"),
         ("\(start),\(one.commit)..\(next)", "begin after \(one.commit.prefix(12)) now"),
         ("\(one.commit)..\(aside)", "does not hold its last commit, \(aside.prefix(12))"),
         (
@@ -523,11 +523,13 @@ import Testing
     }
   }
 
-  /// The review is made under the lock that the other commands take, by which a reviewer has one of a repository at a time.
+  /// The review is made under the lock that the other commands take: that of the ranges and parts of the repository, or that of
+  /// the one plan.
   @Test(arguments: KindOfReview.allCases)
   func oneReviewHoldsTheLockOfTheOthers(kind: KindOfReview) throws {
     try withOne(kind) { one in
-      let lock = "\(one.reviewed.home)/.cache/onegate/locks/review-fake@kite.lock"
+      let name = kind == .plan ? "review-plan-\(one.commit.prefix(12))" : "reviews"
+      let lock = "\(one.reviewed.home)/.cache/onegate/locks/\(name)@kite.lock"
       let ran = try one.made(
         by:
           "[ -f \"\(lock)\" ] || exit 8; flock --nonblock \"\(lock)\" true || echo held >\"$home/lock\"\n"

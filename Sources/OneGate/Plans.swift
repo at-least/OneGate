@@ -28,7 +28,6 @@ let reviewNotesFetched = "refs/notes/one-gate-commit-review/"
 package func refuseWorkOnPlansNotReviewed(
   repository: String, fetchBound: Int = networkBound, say: (Line) -> Void
 ) throws {
-  let began = ContinuousClock.now
   guard let commits = try unpublishedCommits(repository: repository),
     let published = try publishedBranch(of: repository)
   else {
@@ -142,7 +141,7 @@ package func refuseWorkOnPlansNotReviewed(
               + "is committed alone, then push that commit before the work it plans"))
       continue
     }
-    let fetched = try notes ?? NotesOfOrigin(fetchedInto: repository, bound: fetchBound)
+    let fetched = try notes ?? NotesOfOrigin(fetchedInto: repository, bound: fetchBound, say: say)
     notes = fetched
     let lines = try reviewLines(of: added, repository: repository)
     let failed: [String]
@@ -188,13 +187,13 @@ package func refuseWorkOnPlansNotReviewed(
     say(
       .passed(
         "gate: a plan stands with no review, which holds nothing back as its reviewer's quota is spent: \(plan); ask "
-          + "another reader about it before it is built (\(seconds(since: began))s)"))
+          + "another reader about it before it is built"))
   }
   if !reviewed.isEmpty {
     say(
       .passed(
         "gate: each \(unreviewed.isEmpty ? "" : "other ")plan in \(plansFolder) has a finished plan review noted on the "
-          + "commit that added it: \(reviewed.joined(separator: ", ")) (\(seconds(since: began))s)"
+          + "commit that added it: \(reviewed.joined(separator: ", "))"
           + (notes?.whyNotFetched.map { "; origin was not asked for newer notes: \($0)" } ?? ""))
     )
   }
@@ -271,7 +270,7 @@ private struct NotesOfOrigin {
   /// Nil where they were fetched.
   let whyNotFetched: String?
 
-  init(fetchedInto repository: String, bound: Int) throws {
+  init(fetchedInto repository: String, bound: Int, say: (Line) -> Void) throws {
     do {
       try fetchReviewNotes(repository: repository, bound: bound, say: say)
       whyNotFetched = nil

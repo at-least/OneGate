@@ -90,6 +90,17 @@
     ]).contains(commit)
   }
 
+  /// The file that keeps the answer of the one review that was made in `home`, of a range that ends at `tip`: the only thing
+  /// that is kept of it there.
+  private func theAnswerKept(in home: String, ofTheRangeEndingAt tip: String) throws -> String {
+    let reviews = "\(home)/.cache/one-gate/reviews"
+    let kept = try FileManager.default.subpathsOfDirectory(atPath: reviews).sorted()
+    try #require(kept.count == 3, "\(kept)")
+    try #require(kept.prefix(2) == [".running", "kite"], "\(kept)")
+    try #require(kept[2].hasPrefix("kite/\(tip)-range-"), "\(kept)")
+    return "\(reviews)/\(kept[2])"
+  }
+
   /// The file at `path` of the findings' main, nil where there is none.
   private func findingsFile(_ path: String, beside checkout: String) throws -> String? {
     let findings = "\((checkout as NSString).deletingLastPathComponent)/findings.git"
@@ -177,10 +188,7 @@
       #expect(try findingsFile("\(id)/.gitignore", beside: checkout) == "*")
       #expect(try findingsFile("\(id)/proof.sh", beside: checkout) == "grep -q string string.txt")
       #expect(try findingsFile("\(id)/passwd", beside: checkout) == nil)
-      let kept = try FileManager.default.subpathsOfDirectory(
-        atPath: "\(home)/.cache/one-gate/reviews")
-      #expect(
-        kept.sorted() == [".running", "kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
+      _ = try theAnswerKept(in: home, ofTheRangeEndingAt: tip)
       let again = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(again.end == .exited(0), "\(again.text)")
@@ -249,8 +257,7 @@
       let (end, text) = try oneGate("review", "range", in: checkout, environment: environment)
       #expect(end == .exited(0), "\(text)")
       let answer = try String(
-        contentsOfFile: "\(home)/.cache/one-gate/reviews/kite/\(tip)-range-fake.txt",
-        encoding: .utf8)
+        contentsOfFile: try theAnswerKept(in: home, ofTheRangeEndingAt: tip), encoding: .utf8)
       let wanted =
         asked.flatMap { ["4 \($0) 0.0.0.0 refused", "6 \($0) :: refused"] }
         + ["localhost is 127.0.0.1", "Points raised: 0"]
@@ -304,30 +311,39 @@
     }
   }
 
-  /// Where findings of the tip and the reviewer stand with no note, as a run ended between its two pushes, the note
-  /// is written from them and the reviewer is not run.
+  /// Where the findings of a review stand with no note, as a run ended between its two pushes, the note is written from them and
+  /// the reviewer is not run. The finding is OneGate's own, of a review whose note origin refused.
   @Test func findingsWithNoNoteAreNotedAndNotReviewedAgain() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
+      let environment = ProgramEnvironment.ofThisProcess(adding: ["HOME": home])
       let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
-      try requirePassed(
-        oneGate(
-          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
+      try requirePassed(try oneGate("review", "range", in: checkout, environment: environment))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
-      let folder = (checkout as NSString).deletingLastPathComponent
-      let seed = "\(folder)/findings-seed"
+      let hooks = "\((checkout as NSString).deletingLastPathComponent)/kite.git/hooks"
       try write(
-        [
-          "kite/range-\(tip.prefix(12))-fake-1.md":
-            "---\nstate: closed\nkind: range\nreviewer: fake\n---\n# A point\n\nIt was.\n"
-        ], in: seed)
-      try commit("a finding", in: seed)
-      try git(["push", "--quiet", "\(folder)/findings.git", "main"], in: seed)
+        ["update": "#!/bin/sh\n[ \"$1\" != refs/notes/commit-review/fake ]\n"], in: hooks)
+      try FileManager.default.setAttributes(
+        [.posixPermissions: 0o755], ofItemAtPath: "\(hooks)/update")
+      try reviewer(
+        """
+        printf '# A point\\n\\nIt was.\\n' > /review/found/1.md
+        echo 'Points raised: 1'
+
+        """, in: home)
+      let cut = try oneGate("review", "range", in: checkout, environment: environment)
+      #expect(cut.end == .exited(1), "\(cut.text)")
+      #expect(try !hasANoteOnOrigin(tip, of: "fake", in: checkout), "\(cut.text)")
+      let id = "kite/range-\(tip.prefix(12))-fake-1"
+      let finding = try #require(try findingsFile("\(id).md", beside: checkout), "\(cut.text)")
+      #expect(finding.contains("\nreviewed: \(start)..\(tip)\n"), "\(finding)")
+
+      try FileManager.default.removeItem(atPath: "\(hooks)/update")
       try reviewer("echo it ran\nexit 1\n", in: home)
-      let (end, text) = try oneGate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      let (end, text) = try oneGate("review", "range", in: checkout, environment: environment)
       #expect(end == .exited(0), "\(text)")
-      #expect(!text.contains("it ran"))
+      #expect(!text.contains("reviews in the sandbox"), "\(text)")
       #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 1")
+      #expect(try findingsFile("\(id).md", beside: checkout) == finding)
     }
   }
 
@@ -364,34 +380,71 @@
     }
   }
 
-  /// An answer that cannot be read, here for a folder the reviewer took the rights of, is the range's failure like any
-  /// other: noted, with none of the machine's folders in the note, so that the range waits a day and holds no other
-  /// back; and nothing of the review's folder stays.
-  @Test func anAnswerThatCannotBeReadIsNotedAsAFailure() throws {
+  /// A folder of one point's proofs that cannot be read, as the reviewer took its rights, is left out of the answer by its name,
+  /// and nothing else is: the review ends well, its point is a finding that names what was left out, the note counts it and names
+  /// no folder of the machine, and nothing of the review's folder stays.
+  @Test func aFolderOfProofsThatCannotBeReadIsLeftOutAndItsPointStands() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
-      try requirePassed(
-        oneGate(
-          "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home])))
+      let environment = ProgramEnvironment.ofThisProcess(adding: ["HOME": home])
+      let start = try answer(["git", "-C", checkout, "rev-parse", "HEAD"])
+      try requirePassed(try oneGate("review", "range", in: checkout, environment: environment))
       let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       try reviewer(
         """
         printf '# A point\\n' > /review/found/1.md
-        mkdir -p /review/found/1/deep && chmod 000 /review/found/1
+        mkdir -p /review/found/1/deep && chmod 000 /review/found/1 || exit 1
         echo 'Points raised: 1'
+
         """, in: home)
-      let (end, text) = try oneGate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
+      let (end, text) = try oneGate("review", "range", in: checkout, environment: environment)
+      #expect(end == .exited(0), "\(text)")
+      // the whole note, so no folder of the machine is in it
+      #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 1")
+      let short = tip.prefix(12)
+      let finding = try #require(
+        try findingsFile("kite/range-\(short)-fake-1.md", beside: checkout), "\(text)")
+      #expect(finding.contains("# A point"), "\(finding)")
+      #expect(
+        finding.contains(
+          "Left out of the answer: found/1/, which cannot be read: Permission denied."),
+        "\(finding)")
+      #expect(try findingsFile("kite/failed-range-\(short)-fake.md", beside: checkout) == nil)
+      _ = try theAnswerKept(in: home, ofTheRangeEndingAt: tip)
+    }
+  }
+
+  /// An answer that cannot be read as a whole, as the reviewer took the rights of the folder of its points or of a point's own
+  /// file, is the range's failure like any other: noted, with none of the machine's folders in the note, so that the range waits
+  /// a day and holds no other back, and one open finding, which says what could not be read; and nothing of the review's folder
+  /// stays.
+  @Test(arguments: [
+    (taken: "/review/found", why: "/found was not read, as the system answered Permission denied"),
+    (taken: "/review/found/1.md", why: "found/1.md, which cannot be read: Permission denied"),
+  ])
+  func anAnswerThatCannotBeReadIsNotedAsAFailure(taken: String, why: String) throws {
+    try withARepositoryToReview(secrets: false) { checkout, home in
+      let environment = ProgramEnvironment.ofThisProcess(adding: ["HOME": home])
+      try requirePassed(try oneGate("review", "range", in: checkout, environment: environment))
+      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
+      try reviewer(
+        """
+        printf '# A point\\n' > /review/found/1.md
+        chmod 000 \(taken) || exit 1
+        echo 'Points raised: 1'
+
+        """, in: home)
+      let (end, text) = try oneGate("review", "range", in: checkout, environment: environment)
       #expect(end == .exited(1), "\(text)")
       let note = try noteOnOrigin(of: tip, in: checkout)
       #expect(note.contains(" failed at "), "\(note)")
       #expect(!note.contains(home), "\(note)")
-      let finding = try findingsFile(
-        "kite/failed-range-\(tip.prefix(12))-fake.md", beside: checkout)
-      #expect(finding?.contains("state: open") == true)
-      let kept = try FileManager.default.subpathsOfDirectory(
-        atPath: "\(home)/.cache/one-gate/reviews")
-      #expect(
-        kept.sorted() == [".running", "kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
+      let short = tip.prefix(12)
+      let finding = try #require(
+        try findingsFile("kite/failed-range-\(short)-fake.md", beside: checkout), "\(text)")
+      #expect(finding.contains("state: open"), "\(finding)")
+      #expect(finding.contains(why), "\(finding)")
+      #expect(try findingsFile("kite/range-\(short)-fake-1.md", beside: checkout) == nil)
+      _ = try theAnswerKept(in: home, ofTheRangeEndingAt: tip)
     }
   }
 
@@ -485,9 +538,9 @@
     }
   }
 
-  /// Each of two reviewers has notes and ranges of its own, one's spent quota leaving the other its turn, and a variable
-  /// a reviewer is given reaches it alone.
-  @Test func eachReviewerReviewsTheRangeAndIsGivenItsOwnVariables() throws {
+  /// Of two reviewers one reviews a range, which goes on to the second where the first's quota is spent, and the range after it
+  /// begins there whoever has it; a variable a reviewer is given reaches it alone.
+  @Test func aRangeGoesOnToTheNextReviewerAndEachIsGivenItsOwnVariables() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let folder = (checkout as NSString).deletingLastPathComponent
       try withASecondReviewer("echo 'QUOTA SPENT until Monday'; exit 1", in: home)
@@ -505,28 +558,28 @@
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(spent.end == .exited(0), "\(spent.text)")
       #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 0")
-      func noteOfOther() throws -> String {
-        try answer([
-          "git", "--git-dir", "\(folder)/kite.git", "notes", "--ref",
-          "refs/notes/commit-review/other", "show", tip,
-        ])
-      }
       #expect(spent.text.contains("other's quota is spent, so the range "), "\(spent.text)")
       #expect(try !hasANoteOnOrigin(tip, of: "other", in: checkout))
       try withASecondReviewer(
         "[ \"$OTHER_KEY\" = a-value-of-its-own ] || { echo no key; exit 1; }\necho 'Points raised: 0'",
         in: home)
+      let next = try pushed(["kite.txt": "a red kite\n"], "Paint the kite", in: checkout)
       let given = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
       #expect(given.end == .exited(0), "\(given.text)")
-      #expect(try noteOfOther().hasSuffix("other a-model range \(start)..\(tip) 0"))
+      let noteOfOther = try answer([
+        "git", "--git-dir", "\(folder)/kite.git", "notes", "--ref",
+        "refs/notes/commit-review/other", "show", next,
+      ])
+      #expect(noteOfOther == "other a-model range \(tip)..\(next) 0")
+      #expect(try !hasANoteOnOrigin(next, of: "fake", in: checkout))
       #expect(!given.text.contains("a-value-of-its-own"))
     }
   }
 
-  /// A failure of one reviewer leaves the other its turn, and the command ends refused; a reviewer whose variable the
+  /// The range that one reviewer failed goes on to the next, and the command ends well once that one made it; a reviewer whose variable the
   /// command was not started with is refused before any reviews.
-  @Test func aReviewersFailureLeavesTheOtherItsTurn() throws {
+  @Test func aRangeThatOneReviewerFailedGoesOnToTheNext() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
       let environment = ["HOME": home, "KEY_OF_OTHER": "a-value-of-its-own"]
       try withASecondReviewer("exit 3", in: home)
@@ -546,8 +599,11 @@
       #expect(!without.text.contains("reviews in the sandbox"), "\(without.text)")
       let failed = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
-      #expect(failed.end == .exited(1), "\(failed.text)")
-      #expect(failed.text.contains("failed by other, each said above"), "\(failed.text)")
+      #expect(failed.end == .exited(0), "\(failed.text)")
+      #expect(
+        failed.text.contains("other did not make it, so the range goes on to fake"),
+        "\(failed.text)")
+      #expect(try hasANoteOnOrigin(tip, of: "other", in: checkout))
       #expect(try noteOnOrigin(of: tip, in: checkout) == "fake a-model range \(start)..\(tip) 0")
     }
   }
@@ -621,12 +677,14 @@
           "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
       _ = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout)
       let found = try oneGate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
+        "review", "range", "--reviewer", "other", in: checkout,
+        environment: .ofThisProcess(adding: environment))
       #expect(found.end == .exited(1), "\(found.text)")
       _ = try pushed(["kite.txt": "a red kite\n"], "Paint the kite", in: checkout)
       try withASecondReviewer("echo \"$OTHER_KEY\"; echo 'Points raised: 0'", in: home)
       let printed = try oneGate(
-        "review", "range", in: checkout, environment: .ofThisProcess(adding: environment))
+        "review", "range", "--reviewer", "other", in: checkout,
+        environment: .ofThisProcess(adding: environment))
       #expect(printed.end == .exited(1), "\(printed.text)")
       #expect(printed.text.contains("held the value of OTHER_KEY"), "\(printed.text)")
       let findings = "\((checkout as NSString).deletingLastPathComponent)/findings.git"
@@ -682,7 +740,7 @@
     }
   }
 
-  /// A stop of the timer's run with a review of each reviewer under way, one of which answers nothing and heeds no signal: both
+  /// A stop of the timer's run with a review of each reviewer under way, each of a repository of its own, one of which answers nothing and heeds no signal: both
   /// sandboxes end, no note is written, no folder stays, and the run has ended within a minute.
   @Test func aStopOfTheRunEndsTheSandboxOfEachReview() throws {
     try withARepositoryToReview(secrets: false) { checkout, home in
@@ -693,7 +751,14 @@
       try requirePassed(
         oneGate(
           "review", "range", in: checkout, environment: .ofThisProcess(adding: environment)))
-      let tip = try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2)
+      // another repository beside it, whose ranges have begun by the notes that the mirror holds
+      let reed = "\(folder)/reed"
+      try git(["clone", "--quiet", "--mirror", "\(folder)/kite.git", "\(reed).git"], in: folder)
+      try git(["clone", "--quiet", "\(reed).git", reed], in: folder)
+      let tips = [
+        try pushed(["kite.txt": "a kite\n"], "Add a kite", in: checkout, daysAgo: 2),
+        try pushed(["reed.txt": "a reed\n"], "Add a reed", in: reed, daysAgo: 2),
+      ]
       try reviewer("\(begins)sleep 900\n", in: home)
       let running = "\(home)/.cache/one-gate/reviews/.running"
       let ended = try attempt(
@@ -711,8 +776,14 @@
       let lines = ended.text.split(separator: "\n")
       #expect(lines.contains("units 2 folders 2"), "\(ended.text)")
       #expect(lines.last == "143 1 units 0 folders 0", "\(ended.text)")
-      for reviewer in ["fake", "other"] {
-        #expect(try !hasANoteOnOrigin(tip, of: reviewer, in: checkout), "\(ended.text)")
+      for (repository, tip) in zip(["kite", "reed"], tips) {
+        for reviewer in ["fake", "other"] {
+          let noted = try attempt([
+            "git", "--git-dir", "\(folder)/\(repository).git", "notes", "--ref",
+            "refs/notes/commit-review/\(reviewer)", "show", tip,
+          ])
+          #expect(noted.end != .exited(0), "\(noted.text)")
+        }
       }
     }
   }

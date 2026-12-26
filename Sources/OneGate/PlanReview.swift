@@ -139,81 +139,46 @@ func planPrompt(
 /// How long a plan's turn may run.
 let reviewBound = 45 * 60
 
-/// The names of the reviewers of a plan whose quota is spent, and of those whose review failed, each said before.
+/// The names of the reviewers of a plan whose review failed, each said before.
 struct ReviewersThatDidNotFinish {
-  var quotaSpent: [String] = []
   var failed: [String] = []
-  /// Those of both of whose end no note is on origin.
+  /// Those of them, and of those whose quota was spent, of whose end no note is on origin.
   var notNoted: [String] = []
-}
-
-/// `one-gate review plan <commit>`, in a checkout of the repository: the plan the pushed commit adds or changes, in a
-/// commit of documents alone, reviewed by each of the machine's reviewers in turn. A review that finished is noted at
-/// once on origin's `refs/notes/commit-review/<reviewer>` and its points told to the repository's session. One that
-/// failed, or whose quota is spent, is noted once every reviewer has answered, as the gate takes a spent quota for an
-/// answer where no other note says otherwise, and would let the work through before the next reviewer has read the plan.
-func reviewPlan(
-  _ given: String, in folder: String, by reviewers: [Reviewer], shown: [String], home: String,
-  say: (Line) -> Void
-) throws -> ReviewersThatDidNotFinish {
-  let root = try Repository(holding: folder).root
-  let repository = try reviewedName(of: root)
-  let fetched = try holdingTheRefsOfReviews(of: root, say: say) {
-    try attempt(git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
-  }
-  guard fetched.end == .exited(0) else {
-    throw Refused(
-      "git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text.asOneLog)); a plan is reviewed as origin "
-        + "holds it, so mend the fetch and run the command again")
-  }
-  let plan = try PlanToReview(given, in: root, of: repository)
-  try refuseWhatIsMissing(for: reviewers, shown: shown, home: home)
-  var answers: [(reviewer: Reviewer, answer: AnswerOnAPlan)] = []
-  var unfinished = ReviewersThatDidNotFinish()
-  unfinished.failed = try failing(of: reviewers, say: say) { reviewer in
-    var stage = StageOfATurn.beforeTheReviewer
-    let had: TurnHad?
-    do {
-      had = try turnHad(
-        .plan(plan, .now), of: root, by: reviewer, shown: shown, home: home,
-        reaches: { stage = $0 }, say: say)
-    } catch {
-      answers.append((reviewer, stage == .noted ? .finished : .notNoted))
-      throw error
-    }
-    guard let had else { return }
-    // one whose end did not come here may have answered or not
-    answers.append((reviewer, had.end.answerOnAPlan ?? .notNoted))
-    if let why = had.failure { throw Refused(why) }
-  }
-  let ends = try noteWhatDidNotFinish(of: plan, answers, home: home, say: say)
-  try sayWhatTheGateDoes(with: plan, by: reviewers, say: say)
-  unfinished.failed += ends.failed
-  unfinished.quotaSpent = ends.quotaSpent
-  return unfinished
 }
 
 /// What one reviewer gave of a plan, and what of it is on origin.
 enum AnswerOnAPlan: Equatable, Sendable {
   /// Noted, whether or not its points were told.
   case finished
+  /// It did not finish, and a line of the reviewer on origin says so already, by whichever machine: the plan waits for the
+  /// others.
+  case unfinishedAndNoted
   /// It may have finished, and is on origin in no note.
   case notNoted
-  /// Noted nowhere yet, as each reviewer has to answer first.
+  /// Noted nowhere yet, as no other reviewer may be left to ask first.
   case quotaSpent
   /// Alike: `why` as the note says it, and as a person is `told`.
   case failed(why: String, told: String)
+
+  /// Whether it says that a review did not finish, and nothing on origin says so yet.
+  var isToBeNoted: Bool {
+    switch self {
+    case .quotaSpent, .failed: true
+    case .finished, .unfinishedAndNoted, .notNoted: false
+    }
+  }
 }
 
 /// How a reviewer is asked to review a plan: what of its notes is looked at, and what is noted here.
 enum PlanAsked {
   /// Someone asks for it, whatever is noted.
   case now
-  /// Where no line of the reviewer for a plan stands on the commit, once the lock is held.
+  /// Where on the commit stands no line of the reviewer for a plan, and none of another's review that finished, once the lock
+  /// is held.
   case unlessNoted
-  /// Alike, and as another machine may review it too, nothing is noted or told where a line of the reviewer stands in what
-  /// origin holds as the note is written, which is looked at anew for each push of it (`appendNote`). A failure is noted here, as it holds the work back in any
-  /// case, and a spent quota by nobody: the gate takes its note for an answer, which it is once each reviewer gave one.
+  /// Alike, and as another machine may review it too, nothing is noted or told where such a line stands on origin as the note
+  /// is written; the reviewer's own are looked at anew for each push of it (`appendNote`). A failure is noted here, as it holds the work back in any
+  /// case, and a spent quota by nobody: the gate takes its note for an answer, which it is once no reviewer is left to ask.
   case alone
 
   /// What is run again where origin did not take the note.
@@ -224,20 +189,29 @@ enum PlanAsked {
   }
 }
 
-/// The plan reviewed by one reviewer, under its lock, and a review that finished noted at once, its points then told to the
-/// repository's session. An error past a review that finished is thrown: `PointsNotTold` where the note says so already, and
-/// else one of the note; how far it came is told to `reaches`. nil, and said, where by the way it is `asked` for the
-/// reviewer's line on the commit leaves nothing to do.
+/// The plan reviewed by one reviewer, under the plan's lock, and a review that finished noted at once, its points then told to
+/// the repository's session. An error past a review that finished is thrown: `PointsNotTold` where the note says so already,
+/// and else one of the note; how far it came is told to `reaches`. Where by the way it is `asked` for the lines on the commit
+/// leave this reviewer nothing to do, that is said, and nil where a review of the plan finished.
 func answerOnAPlan(
   _ plan: PlanToReview, by reviewer: Reviewer, as agent: Agent, shown: [String], home: String,
   _ asked: PlanAsked, bound: Int, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> AnswerOnAPlan? {
-  try inTurn(of: reviewer, plan.repository, home: home, say: say) {
-    if asked != .now, try hasALine(plan, by: reviewer.name, say: say) { return nil }
+  try inTurn(.plan(commit: plan.commit), of: plan.repository, home: home, say: say) {
+    if asked != .now, let stands = try answerThatStands(on: plan, for: reviewer.name, say: say) {
+      return stands == .finished ? nil : stands
+    }
     let answer = plan.answer(of: reviewer, home: home)
     /// Whether it was noted, which one that is `alone` is not where another machine's line stands by then.
     func note(_ end: ReviewEnd) throws -> Bool {
       reaches(.writing(isOfAReviewer: true))
+      if asked == .alone, let line = try lineThatAnswers(plan, for: reviewer.name, say: say) {
+        say(
+          .passed(
+            "one-gate review: nothing of this review is noted or told, as another machine noted it meanwhile: \(line); the "
+              + "answer of this one is \(answer)"))
+        return false
+      }
       let isNoted = try OneGate.note(
         end, on: plan, by: reviewer, home: home, again: asked.command(of: plan, by: reviewer),
         unless: asked == .alone ? { isOfAPlan($0, by: reviewer.name) } : { _ in false }, say: say)
@@ -288,20 +262,31 @@ func answerOnAPlan(
   }
 }
 
-private func isOfAPlan(_ line: String, by reviewer: String) -> Bool {
+func isOfAPlan(_ line: String, by reviewer: String) -> Bool {
   isOfAPlan(line) && line.hasPrefix("\(reviewer) ")
 }
 
-/// Whether origin's notes, fetched for it, have a line of `reviewer` for the plan, which is said.
-func hasALine(_ plan: PlanToReview, by reviewer: String, say: (Line) -> Void) throws -> Bool {
+/// The line of origin's notes, fetched for it, that leaves `reviewer` nothing to do about the plan: one of a review of it that
+/// anybody finished, or else one of its own for it.
+private func lineThatAnswers(_ plan: PlanToReview, for reviewer: String, say: (Line) -> Void) throws
+  -> String?
+{
   try fetchReviewNotes(repository: plan.root, bound: networkBound, say: say)
   let lines = try reviewLines(of: plan.commit, repository: plan.root)
-  guard let line = lines.first(where: { isOfAPlan($0, by: reviewer) }) else { return false }
+  return lines.first(where: isAFinishedPlanReview) ?? lines.last { isOfAPlan($0, by: reviewer) }
+}
+
+/// What such a line says, which is said: `.finished`, by whichever reviewer, or that this one's did not finish, which leaves
+/// the plan to the others. nil where none stands.
+func answerThatStands(on plan: PlanToReview, for reviewer: String, say: (Line) -> Void) throws
+  -> AnswerOnAPlan?
+{
+  guard let line = try lineThatAnswers(plan, for: reviewer, say: say) else { return nil }
   say(
     .passed(
-      "one-gate review: a line of \(reviewer) for the plan of \(plan.commit) stands already, so it is not "
-        + "reviewed again: \(line)"))
-  return true
+      "one-gate review: a line for the plan of \(plan.commit) stands already, so \(reviewer) does not review it: \(line)"
+    ))
+  return isAFinishedPlanReview(line) ? .finished : .unfinishedAndNoted
 }
 
 /// The refusal of a run whose review of a plan failed, once that is noted.
@@ -309,11 +294,12 @@ func refusal(ofAFailedPlan told: String) -> String {
   "the review failed, which is noted, as \(told)"
 }
 
-/// Notes what each reviewer's review of a plan ended with that did not finish, once each that was asked has given one of
-/// `answers`: the failures first, then each spent quota, where no review is without a note that it would speak for.
+/// Notes what each reviewer's review of a plan ended with that did not finish, once no other is left to ask: the failures
+/// first, then each spent quota, where no review is without a note that it would speak for. `unasked` are those that could
+/// still read the plan, of which none is left where one finished it: while there is one, a spent quota is noted nowhere.
 func noteWhatDidNotFinish(
-  of plan: PlanToReview, _ answers: [(reviewer: Reviewer, answer: AnswerOnAPlan)], home: String,
-  say: (Line) -> Void
+  of plan: PlanToReview, _ answers: [(reviewer: Reviewer, answer: AnswerOnAPlan)],
+  unasked: [String], home: String, say: (Line) -> Void
 ) throws -> ReviewersThatDidNotFinish {
   var unfinished = ReviewersThatDidNotFinish()
   var unnoted = answers.filter { $0.answer == .notNoted }.map(\.reviewer.name)
@@ -331,8 +317,18 @@ func noteWhatDidNotFinish(
   unfinished.notNoted = answers.filter {
     $0.answer != .notNoted && failedWithoutANote.contains($0.reviewer.name)
   }.map(\.reviewer.name)
-  for (reviewer, answer) in answers where answer == .quotaSpent {
-    unfinished.quotaSpent.append(reviewer.name)
+  let spent = answers.filter { $0.answer == .quotaSpent }.map(\.reviewer)
+  if !unasked.isEmpty {
+    for reviewer in spent {
+      unfinished.notNoted.append(reviewer.name)
+      say(
+        .passed(
+          "one-gate review: \(reviewer.name)'s quota is spent, which is not noted, as the gate would let the work through "
+            + "by it while \(unasked.joined(separator: ", ")) could still read the plan"))
+    }
+    return unfinished
+  }
+  for reviewer in spent {
     unfinished.notNoted.append(reviewer.name)
     unfinished.failed += try failing(of: [reviewer], say: say) {
       let again = PlanAsked.now.command(of: plan, by: $0)
@@ -379,7 +375,7 @@ func sayWhatTheGateDoes(
       say(
         .failed(
           "one-gate review: the gate holds the work on \(path) back, as no finished review is noted on \(short), which "
-            + "added it: once what is said above is mended, one-gate review plan \(added) has each reviewer review it\(exceptThose)"
+            + "added it: once what is said above is mended, one-gate review plan \(added) has it reviewed\(exceptThose)"
         ))
     }
   }
@@ -463,7 +459,7 @@ struct PlanToReview {
 }
 
 /// The names of `reviewers` whose `work` failed, each in its turn: a failure is said and leaves the others theirs.
-func failing(
+private func failing(
   of reviewers: [Reviewer], say: (Line) -> Void, _ work: (_ reviewer: Reviewer) throws -> Void
 ) throws -> [String] {
   var failed: [String] = []
@@ -481,17 +477,32 @@ func failing(
   return failed
 }
 
-/// `work` as the one review of `repository` by `reviewer` at a time on this machine, so that a call by hand and the timer's
-/// run never review one range twice. Reviews of other repositories go on beside it.
+/// What has one review at a time on a machine, whichever reviewer makes it.
+enum ReviewsInTurn {
+  /// The ranges of a repository and the parts of its paths, together: the next one is told by what the last one noted.
+  case rangesAndParts
+  /// One plan, which waits for no range.
+  case plan(commit: String)
+}
+
+/// `work` as the one review of its kind of `repository` at a time on this machine, so that a call by hand and the timer's run
+/// never review one range twice. Reviews of other repositories go on beside it.
 func inTurn<Made>(
-  of reviewer: Reviewer, _ repository: String, home: String, say: (Line) -> Void,
+  _ reviews: ReviewsInTurn, of repository: String, home: String, say: (Line) -> Void,
   _ work: () throws -> Made
 ) throws -> Made {
   let locks = "\(home)/\(locksFolderInHome)"
   try FileManager.default.createDirectory(atPath: locks, withIntermediateDirectories: true)
-  return try whileHolding(
-    "\(locks)/review-\(reviewer.name)@\(repository).lock",
-    what: "the reviews of \(repository) by \(reviewer.name)", say: say, work)
+  let (lock, what) =
+    switch reviews {
+    case .rangesAndParts: ("reviews", "the reviews of \(repository)")
+    case .plan(let commit):
+      (
+        "review-plan-\(commit.prefix(12))",
+        "the reviews of the plan \(commit.prefix(12)) of \(repository)"
+      )
+    }
+  return try whileHolding("\(locks)/\(lock)@\(repository).lock", what: what, say: say, work)
 }
 
 /// Refuses, before any review is begun, what is wrong with the machine for every one of them.
@@ -521,8 +532,10 @@ func refuseFilesThatAreMissing(for reviewers: [Reviewer], shown: [String], home:
 /// Refuses a machine on which no sandbox starts, or whose sandbox lacks a program that a reviewer's first line names, by one
 /// sandbox that is started for it, and none where none of them reviews here.
 func refuseProgramsThatNoSandboxHolds(for reviewers: [Reviewer], shown: [String]) throws {
-  let named = reviewers.compactMap { reviewer in
-    reviewer.agent.map { (reviewer.name, $0.program, programsNamedToRun(theScript: $0.program)) }
+  let named = try reviewers.compactMap { reviewer in
+    try reviewer.agent.map {
+      (reviewer.name, $0.program, try programsNamedToRun(theScript: $0.program))
+    }
   }
   guard !named.isEmpty else { return }
   let missing = try programsNotInASandbox(Set(named.flatMap(\.2)).sorted(), shown: shown)
@@ -539,8 +552,8 @@ func refuseProgramsThatNoSandboxHolds(for reviewers: [Reviewer], shown: [String]
 /// The programs a script's first line names to run it: the one after `#!` and, where that is env, the one env is to look
 /// for on the PATH, but behind an option of env's other than -S, as an option may take the word after it. None for a
 /// program that is no script.
-func programsNamedToRun(theScript file: String) -> [String] {
-  guard let first = firstLines(ofFile: file).first, first.hasPrefix("#!") else { return [] }
+func programsNamedToRun(theScript file: String) throws -> [String] {
+  guard let first = try firstLines(ofFile: file).first, first.hasPrefix("#!") else { return [] }
   let words = first.dropFirst(2).split { $0 == " " || $0 == "\t" }.map(String.init)
   guard let program = words.first else { return [] }
   guard (program as NSString).lastPathComponent == "env",
@@ -833,46 +846,17 @@ private func fetchBranches(of clone: String, say: (Line) -> Void) throws {
   }
 }
 
-/// The commits of a clone that add a plan standing on a branch of origin, in a commit of documents alone, each with
-/// those of `reviewers` that have no plan's review of it noted, finished or failed, in origin's notes as
-/// `fetchForReviews` fetched them. A failed review is not run again here, as its failure is to be mended first, nor one
-/// whose quota was spent, which holds no work back, as each run would note it again while the quota stays spent.
-///
-/// A reviewer added to the machine's file has reviewed nothing yet, and the plans that stand may be built long since: one
-/// from before its ranges begin that another reviewer finished is not reviewed by it, and is said in `said`, as the
-/// history of its ranges waits for someone to ask. It is one the start reaches, or one committed before the start was
-/// noted, as on a branch that is not merged: every plan that stands is, while no start is noted, and the look after says
-/// the same of it. One that nobody finished is reviewed, whenever it was made.
-func plansToReview(in clone: String, by reviewers: [String]) throws -> (
-  plans: [(commit: String, by: [String])], said: [String]
-) {
+/// The commits of a clone that add a plan standing on a branch of origin, in a commit of documents alone, whose review nobody
+/// finished, each with those of `reviewers` that have no line of one noted, by origin's notes as `fetchForReviews` fetched
+/// them. One that failed is not asked again here, as its failure is to be mended first, nor one whose quota was spent, which
+/// holds no work back, as each run would note it again while the quota stays spent.
+func plansToReview(in clone: String, by reviewers: [String]) throws -> [(
+  commit: String, by: [String]
+)] {
   let branches = try answer(
     git(["for-each-ref", "--format=%(refname)", "refs/remotes/origin/"]), in: clone
   ).split(separator: "\n").map(String.init).filter { $0 != "refs/remotes/origin/HEAD" }
-  let starts = try Dictionary(
-    uniqueKeysWithValues: reviewers.map { ($0, try startOfItsRanges(by: $0, in: clone)) })
-  // by the start's line, read once from the notes' history for all the plans
-  var noted: [String: Date] = [:]
-  func isBeforeTheStart(_ commit: String, of reviewer: String) throws -> Bool {
-    switch starts[reviewer] {
-    case .atTheTip?: return true
-    case .after(let ofTheReviewer)?:
-      return try ofTheReviewer.contains { start in
-        if try isReached(
-          commit, by: start.tip,
-          called: "the start \(start.tip.prefix(12)) of the ranges of \(reviewer)", in: clone)
-        {
-          return true
-        }
-        let time = try noted[start.line] ?? timeNoted(start.line, by: reviewer, in: clone)
-        noted[start.line] = time
-        return try timeCommitted(commit, in: clone) < time
-      }
-    case nil: return false
-    }
-  }
   var plans: [(commit: String, by: [String])] = []
-  var before: [String: Int] = [:]
   var looked: Set<String> = []
   for branch in branches {
     let standing = try answer(
@@ -892,38 +876,11 @@ func plansToReview(in clone: String, by reviewers: [String]) throws -> (
       ).split(separator: "\0").map(String.init)
       // a merge, or a commit beside code, is refused by the gate with its own fix, and reviewed as no plan
       guard parents <= 1, !files.isEmpty, files.allSatisfy(isADocument) else { continue }
-      let lines = try reviewLines(of: added, repository: clone).filter(isOfAPlan)
-      let isFinished = lines.contains(where: isAFinishedPlanReview)
-      var left: [String] = []
-      for name in reviewers where !lines.contains(where: { $0.hasPrefix("\(name) ") }) {
-        if isFinished, try isBeforeTheStart(added, of: name) {
-          before[name, default: 0] += 1
-        } else {
-          left.append(name)
-        }
-      }
+      let lines = try reviewLines(of: added, repository: clone)
+      if lines.contains(where: isAFinishedPlanReview) { continue }
+      let left = reviewers.filter { name in !lines.contains { isOfAPlan($0, by: name) } }
       if !left.isEmpty { plans.append((added, left)) }
     }
   }
-  let said = reviewers.compactMap { name in
-    before[name].map {
-      "\($0) plans that another reviewer finished are from before the ranges of \(name) begin, so it does not review them"
-    }
-  }
-  return (plans, said)
-}
-
-/// Where a reviewer's ranges of a repository begin.
-private enum StartOfItsRanges {
-  /// It has not begun (`hasBegunItsRanges`): they will begin at the tip.
-  case atTheTip
-  /// After the commit of each of these start lines (`startsNoted`): none where its first range was the repository's whole
-  /// history.
-  case after([StartNoted])
-}
-
-private func startOfItsRanges(by reviewer: String, in clone: String) throws -> StartOfItsRanges {
-  let lines = try linesNoted(by: reviewer, in: clone)
-  guard try hasBegunItsRanges(reviewer, lines: lines, in: clone) else { return .atTheTip }
-  return .after(try startsNoted(by: reviewer, lines: lines, in: clone))
+  return plans
 }

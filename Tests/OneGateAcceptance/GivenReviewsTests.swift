@@ -65,16 +65,27 @@ import Testing
         ], by: "exit 9")
     }
 
+    /// The file that a run of `one-gate review waiting` leaves the next one of kite.
+    fileprivate var pauses: String { "\(home)/.cache/one-gate/reviews/kite/pauses.json" }
+
+    /// Has each pause of it be over by now.
+    fileprivate func endThePauses() throws {
+      let text = try String(contentsOfFile: pauses, encoding: .utf8)
+      let ended = text.replacing(/"until" : "[^"]*"/, with: "\"until\" : \"2026-01-01T00:00:00Z\"")
+      try #require(ended != text)
+      try Data(ended.utf8).write(to: URL(fileURLWithPath: pauses))
+    }
+
     /// The times of a run made small: of a review and the command that is given it, of the wait for an end, and of the pause
-    /// after a command that gave none.
-    fileprivate func waiting(bound: Int = 900, around: Int = 0, pause: Int) throws -> (
-      end: End, text: String
-    ) {
+    /// after a command that gave none, and of a reviewer's rest after its quota was spent.
+    fileprivate func waiting(
+      bound: Int = 900, around: Int = 0, pause: Int, rest: Int = 3600, by script: String = "exit 9"
+    ) throws -> (end: End, text: String) {
       try started(
         [
           try besideTheTests("interrupted-gate"), "reviews-waiting", folder, "\(bound)", "1",
-          "3600", "\(pause)", "\(around)",
-        ], by: "exit 9")
+          "3600", "\(pause)", "\(around)", "\(rest)",
+        ], by: script)
     }
   }
 
@@ -176,7 +187,7 @@ import Testing
     Date.ISO8601FormatStyle(timeZoneSeparator: .omitted, timeZone: .current))
 
   /// A status by which the end is on origin, where origin has none, is no end: the review would be given out again at each look,
-  /// without a pause. By hand it is refused.
+  /// without a pause, in this run and in the next. By hand it is refused.
   @Test(arguments: KindOfReview.allCases, ["exit 0", "exit 79", "exit 81", "exit 82"])
   func anEndThatOriginDoesNotHaveIsNone(kind: KindOfReview, ends: String) throws {
     try withOne(kind, daysAgo: 3) { one in
@@ -186,14 +197,112 @@ import Testing
       #expect(try one.reviewed.lines(of: "given").count == 1, "\(ran.text)")
       #expect(
         ran.text.contains(
-          "; the review's end is not on origin, so it is tried again in 1440 minutes"),
+          "by fake for 1440 minutes, by the next run neither, and fake comes after"),
         "\(ran.text)")
+      let next = try one.reviewed.waiting()
+      #expect(next.end == .exited(0), "\(next.text)")
+      #expect(try one.reviewed.lines(of: "given").count == 1, "\(next.text)")
+      #expect(next.text.contains(" said that "), "\(next.text)")
+      #expect(next.text.contains(" had ended, and origin has no end of it"), "\(next.text)")
       #expect(ran.text.contains(", and origin has none: "), "\(ran.text)")
       let byHand =
         try kind == .plan ? one.reviewed.review("plan", one.commit) : one.reviewed.review("range")
       #expect(byHand.end == .exited(1), "\(byHand.text)")
       #expect(byHand.text.contains(", and origin has none: "), "\(byHand.text)")
       #expect(try one.noted() == [], "\(byHand.text)")
+    }
+  }
+
+  /// Two entries, of which the command of the first gives no end of a review, or a false one: the second has that review, in a run
+  /// of its own too, after a false end at once and after none once the pause is over; and the first is asked once alone.
+  @Test(arguments: KindOfReview.allCases, ["exit 5", "exit 0"])
+  func theNextReviewerHasInTheNextRunWhatTheCommandOfTheFirstGaveNoEndOf(
+    kind: KindOfReview, ends: String
+  ) throws {
+    try withOne(kind, daysAgo: 3) { one in
+      try one.reviewed.give(to: ends)
+      let first = try one.reviewed.waiting(pause: 3600)
+      #expect(try one.reviewed.lines(of: "given").count == 1, "\(first.text)")
+      try one.reviewed.give(
+        "other", to: "\(one.anothers("0").replacing("fake", with: "other"))\nexit 0")
+      let paused = try one.reviewed.waiting(pause: 3600)
+      let isPaused = ends == "exit 5"
+      let given = try one.reviewed.lines(of: "given")
+      #expect(given.count == (isPaused ? 1 : 2), "\(given)\n\(paused.text)")
+      #expect(paused.text.contains("it is not given "), "\(paused.text)")
+      #expect(paused.end == .exited(0), "\(paused.text)")
+      if isPaused {
+        #expect(paused.text.contains("; nobody is given "), "\(paused.text)")
+        try one.reviewed.endThePauses()
+        let over = try one.reviewed.waiting(pause: 3600)
+        #expect(over.end == .exited(0), "\(over.text)")
+      }
+      #expect(
+        try one.reviewed.lines(of: "given").map { $0.contains(" --reviewer other ") }
+          == [false, true])
+    }
+  }
+
+  /// By hand too a review goes on to the next reviewer after a false end, as that command has ended, and not after none.
+  @Test(arguments: [KindOfReview.range, .plan], ["exit 5", "exit 0"])
+  func byHandAFalseEndGoesOnToTheNextReviewer(kind: KindOfReview, ends: String) throws {
+    try withOne(kind) { one in
+      let ofTheOther = one.anothers("0").replacing("fake", with: "other")
+      for name in ["fake", "other"] {
+        try one.reviewed.give(name, to: "[ \"$who\" != fake ] || \(ends)\n\(ofTheOther)\nexit 0")
+      }
+      let ran =
+        try kind == .plan ? one.reviewed.review("plan", one.commit) : one.reviewed.review("range")
+      #expect(ran.end == .exited(ends == "exit 0" ? 0 : 1), "\(ran.text)")
+      #expect(
+        try one.reviewed.lines(of: "given").count == (ends == "exit 0" ? 2 : 1), "\(ran.text)")
+    }
+  }
+
+  /// What a run keeps of an entry for the next ones is gone once a review by it came to an end that is known.
+  @Test func whatIsKeptOfAnEntryIsGoneOnceAReviewByItCameToAnEnd() throws {
+    try withOne(.range, daysAgo: 3) { one in
+      try one.reviewed.give(to: "exit 5")
+      _ = try one.reviewed.waiting(pause: 3600)
+      #expect(FileManager.default.fileExists(atPath: one.reviewed.pauses))
+      try one.reviewed.endThePauses()
+      try one.reviewed.give(to: "\(one.anothers("0"))\nexit 0")
+      let ran = try one.reviewed.waiting(pause: 3600)
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(try one.noted() == ["\(one.line)0"], "\(ran.text)")
+      #expect(!FileManager.default.fileExists(atPath: one.reviewed.pauses), "\(ran.text)")
+    }
+  }
+
+  /// What the runs before kept and cannot be read is never taken for nothing: the run says which file and what to do, begins
+  /// nothing of that repository and ends refused.
+  @Test(arguments: ["", "{}", "{\"last\":[],\"pauses\":[{\"what\":\"a kite\"}]}"])
+  func whatTheRunsBeforeKeptAndCannotBeReadIsRefused(holds: String) throws {
+    try withOne(.range, daysAgo: 3) { one in
+      try one.reviewed.give(to: "exit 5")
+      _ = try one.reviewed.pushed(["plans/a.md": "# A plan\n"], "A plan")
+      try write(
+        [String(one.reviewed.pauses.dropFirst(one.reviewed.home.count + 1)): holds],
+        in: one.reviewed.home)
+      let ran = try one.reviewed.waiting()
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(try one.reviewed.lines(of: "given") == [], "\(ran.text)")
+      #expect(ran.text.contains("\(one.reviewed.pauses), which says"), "\(ran.text)")
+      #expect(ran.text.contains("delete the file: rm \(one.reviewed.pauses)"), "\(ran.text)")
+    }
+  }
+
+  /// A signal that ends the run ends the command and not the review that it had made elsewhere: the next run leaves that alone
+  /// for as long as after a command that gave no end.
+  @Test func aReviewThatASignalLeftGoingOnIsLeftAloneByTheNextRun() throws {
+    try withOne(.range, daysAgo: 3) { one in
+      try one.reviewed.give(to: "kill -TERM $PPID; sleep 60")
+      let ran = try one.reviewed.waiting()
+      #expect(ran.end == .exited(143), "\(ran.text)")
+      let next = try one.reviewed.waiting()
+      #expect(next.end == .exited(0), "\(next.text)")
+      #expect(try one.reviewed.lines(of: "given").count == 1, "\(next.text)")
+      #expect(next.text.contains("as its command gave no end of a review"), "\(next.text)")
     }
   }
 
@@ -240,8 +349,8 @@ import Testing
     }
   }
 
-  /// A plan of two reviewers whose reviews are given out: the spent quota of the first is noted here once the second has
-  /// answered, and not before; where the second gave no end, or its end is on origin nowhere, it is noted by nobody.
+  /// A plan that is given out goes to the second reviewer where the first has no quota, whose spent quota is noted here once the
+  /// second has answered, and not before; where the second gave no end, or its end is on origin nowhere, it is noted by nobody.
   @Test(arguments: [
     (other: "exit 0", notes: true, isNoted: true), ("exit 81", true, true),
     ("exit 80", false, true),
@@ -283,6 +392,96 @@ import Testing
         #expect(
           ran.text.contains(" is noted nowhere, as other has not read it yet: "), "\(ran.text)")
       }
+    }
+  }
+
+  /// A plan whose review by the first reviewer failed, by a line that its command had noted or by one that stands already, goes
+  /// to the second in the same run, and by hand alike: what failed is the answer of the first alone.
+  @Test(arguments: ["exit 81", "exit 79"], [true, false])
+  func aPlanGoesOnToTheNextReviewerWhereACommandSaysThatItFailed(ends: String, byHand: Bool) throws
+  {
+    try withOne(.plan, daysAgo: 3) { one in
+      try one.reviewed.add(reviewer: "other", atOnce: 1)
+      try one.reviewed.give(to: "\(one.anothers("failed: it broke"))\n\(ends)")
+      try one.reviewed.change { machine in
+        machine["reviewers"] = Array(
+          try #require(machine["reviewers"] as? [[String: Any]]).reversed())
+      }
+      let ran =
+        try byHand
+        ? one.reviewed.started(
+          [try besideTheTests("one-gate"), "review", "plan", one.commit], by: nothingFound)
+        : one.reviewed.waiting(by: nothingFound)
+      #expect(try one.reviewed.lines(of: "given").count == 1, "\(ran.text)")
+      #expect(try one.noted() == ["\(one.line)failed: it broke"], "\(ran.text)")
+      #expect(
+        try one.reviewed.noted(on: one.commit, by: "other").map { $0.hasSuffix(" 0") } == [true],
+        "\(ran.text)")
+      if byHand {
+        #expect(ran.text.contains("the gate lets the work on plans/a.md through"), "\(ran.text)")
+      }
+    }
+  }
+
+  /// Both quotas are spent, that of the second on a range while the first has the plan. The first one's is not noted, as that
+  /// would let the work through while the second has not been asked about the plan: the run goes on until it is tried again, by
+  /// the plan, and what it answers decides.
+  @Test(arguments: [true, false])
+  func aSpentQuotaOfAPlanWaitsForTheRestOfTheNextReviewer(isBackByThen: Bool) throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      _ = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      let plan = try reviewed.pushed(["plans/a.md": "# A plan\n"], "A plan", daysAgo: 2)
+      let line = "other a-model plan \(plan)^..\(plan) "
+      let finishes =
+        "git --git-dir \"\(reviewed.folder)/kite.git\" -c user.name=other -c user.email=other@example.com notes --ref "
+        + "refs/notes/commit-review/other append --message \"\(line)0\" \(plan); exit 0"
+      for name in ["fake", "other"] {
+        try reviewed.give(
+          name,
+          to: """
+            if [ "$6" = range ]; then touch "$home/range"; exit 80; fi
+            if [ "$who" = fake ]; then \(until("[ -f \"$home/range\" ]")); sleep 1; exit 80; fi
+            git --git-dir "\(reviewed.folder)/kite.git" notes --ref refs/notes/commit-review/fake show \(plan) >"$home/before" 2>&1
+            \(isBackByThen ? finishes : "exit 80")
+            """)
+      }
+      let ran = try reviewed.waiting(pause: 3600, rest: 5)
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(
+        try !reviewed.lines(of: "before").contains { $0.contains("quota is spent") }, "\(ran.text)")
+      #expect(ran.text.contains("one-gate review: the run goes on until "), "\(ran.text)")
+      let ofTheOther = try reviewed.noted(on: plan, by: "other")
+      let ended = isBackByThen ? "0" : "failed: other's quota is spent"
+      #expect(ofTheOther == ["\(line)\(ended)"], "\(ran.text)")
+      #expect(
+        try reviewed.noted(on: plan) == [
+          "fake a-model plan \(plan)^..\(plan) failed: fake's quota is spent"
+        ], "\(ran.text)")
+    }
+  }
+
+  /// While the run waits for that hour alone, nothing is noted, and a signal ends it at once.
+  @Test func aSignalEndsTheWaitForAReviewerThatRests() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      _ = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      let plan = try reviewed.pushed(["plans/a.md": "# A plan\n"], "A plan", daysAgo: 2)
+      let waits = until("grep -q 'the run goes on until' \"$home/said\"")
+      for name in ["fake", "other"] {
+        try reviewed.give(
+          name,
+          to: """
+            if [ "$6" = range ]; then touch "$home/range"; exit 80; fi
+            \(until("[ -f \"$home/range\" ]")); sleep 1
+            { \(waits); kill -TERM "$PPID"; } >"$home/waited" 2>&1 &
+            exit 80
+            """)
+      }
+      let ran = try reviewed.waitingWhileItIsRead()
+      #expect(ran.end == .exited(128 + SIGTERM), "\(ran.text)")
+      #expect(
+        ran.text.contains(" with nothing under way, as the review of the plan "), "\(ran.text)")
+      #expect(try reviewed.noted(on: plan) == [], "\(ran.text)")
+      #expect(try reviewed.noted(on: plan, by: "other") == [], "\(ran.text)")
     }
   }
 
@@ -328,18 +527,18 @@ import Testing
   }
 
   /// A plan that has a line already is made anew by hand where it is made, and not by a command that is given it: the last
-  /// lines say so to whoever mends a failed one.
+  /// lines say so to whoever mends a failed one, and the command ends as one by which nobody finished it.
   @Test func aFailedPlanIsMadeAnewOnTheMachineThatMakesIt() throws {
     try withOne(.plan) { one in
       try one.reviewed.give(to: "\(one.anothers("failed: it broke"))\nexit 79")
       let ran = try one.reviewed.review("plan", one.commit)
-      #expect(ran.end == .exited(0), "\(ran.text)")
+      #expect(ran.end == .exited(1), "\(ran.text)")
       #expect(ran.text.contains("the gate holds the work on plans/a.md back"), "\(ran.text)")
       #expect(ran.text.contains("so run it on the machine that makes them"), "\(ran.text)")
       // whether it is made anew is for that machine to say, which is asked though the line stands here
       try one.reviewed.give(to: "exit 79")
       let again = try one.reviewed.review("plan", one.commit)
-      #expect(again.end == .exited(0), "\(again.text)")
+      #expect(again.end == .exited(1), "\(again.text)")
       #expect(try one.reviewed.lines(of: "given").count == 2, "\(again.text)")
     }
   }
@@ -405,17 +604,16 @@ import Testing
     }
   }
 
-  /// A file may have one reviewer review here and give out the reviews of another: each has its own of every range.
+  /// A file may have one reviewer review here and give out the reviews of another: a range goes from the one, whose quota is
+  /// spent, to the command of the other.
   @Test func aFileMayHoldReviewersOfBothKinds() throws {
     try withOne(.range, daysAgo: 3) { one in
       try one.reviewed.add(reviewer: "here", atOnce: 1)
-      try #require(try one.reviewed.review("range").end == .exited(1))
-      _ = try one.reviewed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 3)
       try one.reviewed.give(to: "exit 80")
-      // which the run by hand had set, of two reviewers of this machine
+      // which the start of the ranges had set, of a reviewer of this machine
       try FileManager.default.removeItem(atPath: "\(one.reviewed.home)/slice")
       let ran = try one.reviewed.waiting(
-        by: "echo \"$who\" >>\"$home/read\"; echo 'Points raised: 0'")
+        by: "echo \"$who\" >>\"$home/read\"; echo 'QUOTA SPENT'; exit 1")
       #expect(ran.end == .exited(0), "\(ran.text)")
       #expect(try one.reviewed.lines(of: "read") == ["here"], "\(ran.text)")
       let given = try one.reviewed.lines(of: "given")

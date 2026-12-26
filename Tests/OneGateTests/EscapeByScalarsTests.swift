@@ -38,6 +38,7 @@ private func split(_ quote: String, _ replacement: String) -> String {
   (#".replacing("'", with: "")"#, split(#""'""#, "")),
   (#".replacingOccurrences(of: "\"", with: "\"\"")"#, split(#""\"""#, #""\"\"""#)),
   (#".replacingOccurrences(of: "\"", with: "", options: [])"#, split(#""\"""#, "")),
+  (#".replacingOccurrences(of: "\"", with: "", options: [ ])"#, split(#""\"""#, "")),
   // each way a literal is written, and each quote
   (##".replacing(#"""#, with: x)"##, split(#""\"""#, "x")),
   (#".replacing("\u{27}", with: x)"#, split(#""'""#, "x")),
@@ -302,6 +303,7 @@ func aNameDeclaredWhereTheLoopCannotSeeItIsNotTheLoops(text: String) {
 
 @Test(arguments: [
   "func f(scalars: String) { g { \(loop) } }",
+  "func f(scalars: Swift\n  .String) { \(loop) }",
   "func f(scalars: String) {\n  func g(scalars: [Character]) {}\n  \(loop)\n}",
   "func f() {\n  let scalars: String = b\n  if a { g() } else { \(loop) }\n}",
   "func f(scalars: String) {\n  if let scalars = b { g(scalars) }\n  \(loop)\n}",

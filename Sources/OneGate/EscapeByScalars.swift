@@ -90,7 +90,7 @@ private func isAnArray(_ expression: ExprSyntax?) -> Bool {
   }
   let type = called.as(GenericSpecializationExprSyntax.self)?.expression ?? called
   return type.is(ArrayExprSyntax.self)
-    || ["Array", "ContiguousArray"].contains(type.trimmedDescription)
+    || ["Array", "ContiguousArray"].contains(chainOnOneLine(type))
 }
 
 /// One call of a row of replacements.
@@ -131,7 +131,7 @@ private struct Replacement {
     // options: [] says nothing; .literal and .regularExpression find each quote, and a call with a bound or a range is
     // passed over
     let given = call.arguments.filter {
-      $0.label?.text != "options" || $0.expression.trimmedDescription != "[]"
+      $0.label?.text != "options" || chainOnOneLine($0.expression) != "[]"
     }
     guard call.trailingClosure == nil, let first = given.first, let last = given.last,
       given.map({ $0.label?.text }) == [name.text == "replacingOccurrences" ? "of" : nil, "with"],
@@ -262,7 +262,7 @@ private final class QuotesEscaped: SyntaxVisitor {
       above = here.parent
       if name == "self" {
         if let extended = here.as(ExtensionDeclSyntax.self)?.extendedType {
-          return textTypes.contains(extended.trimmedDescription)
+          return textTypes.contains(chainOnOneLine(extended))
         }
         if here.asProtocol((any DeclGroupSyntax).self) != nil { return false }
         continue
@@ -325,7 +325,7 @@ private final class Declarations: SyntaxAnyVisitor {
     guard declared.text == name else { return }
     // inout, borrowing and their like stand before the type
     let bare = type?.as(AttributedTypeSyntax.self)?.baseType ?? type
-    areTexts.append(bare.map { textTypes.contains($0.trimmedDescription) } ?? false)
+    areTexts.append(bare.map { textTypes.contains(chainOnOneLine($0)) } ?? false)
   }
 
   override func visit(_ node: IdentifierPatternSyntax) -> SyntaxVisitorContinueKind {

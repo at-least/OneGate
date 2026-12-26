@@ -19,54 +19,78 @@ import Testing
       """
   }
 
-  /// `fake` has two reviews at once and `other` one: both repositories are with `fake` while one is with `other` too, which
-  /// has the second only once its first has ended; and each line a review says names its reviewer and its repository.
-  @Test func theReviewsOfARunAreUnderWaySideBySide() throws {
+  /// `fake` and `other` have one review at once each: the range due longest goes to the first of the file and the next to the
+  /// second beside it, the third to whoever has a free place first, and each is reviewed by one alone. Each line that a review
+  /// says names its reviewer and its repository.
+  @Test func theRangesOfARunAreSharedAndUnderWaySideBySide() throws {
     try withAReviewedRepository { kite in
-      try kite.add(reviewer: "fake", atOnce: 2)
       try kite.add(reviewer: "other", atOnce: 1)
       try #require(try kite.review("range").end == .exited(0))
       let reed = try kite.another("reed")
-      let older = try kite.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
-      let newer = try reed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 2)
+      let hay = try kite.another("hay")
+      let tips = [
+        try kite.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 4),
+        try reed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 3),
+        try hay.pushed(["hay.txt": "hay\n"], "Add hay", daysAgo: 2),
+      ]
       let (end, text) = try kite.waiting(
         by: """
-          mkdir -p "$home/begun"; echo "$who $of" >>"$home/order"; touch "$home/begun/$who-$of"
-          if [ "$who-$of" != other-reed ]; then
-            \(until("[ -f \"$home/begun/fake-kite\" ] && [ -f \"$home/begun/fake-reed\" ] && [ -f \"$home/begun/other-kite\" ]"))
-            [ ! -f "$home/begun/other-reed" ] || touch "$home/too-many"
-          fi
-          echo "$who $of ended" >>"$home/order"
+          touch "$home/begun-$who-$of"
+          case "$who-$of" in
+          fake-kite)
+            \(until("[ -f \"$home/begun-other-hay\" ]")) ;;
+          other-reed)
+            \(until("[ -f \"$home/begun-fake-kite\" ]")) ;;
+          esac
           echo 'Points raised: 0'
           """)
       #expect(end == .exited(0), "\(text)")
-      for (repository, commit) in [(kite, older), (reed, newer)] {
-        for reviewer in ["fake", "other"] {
-          #expect(
-            try repository.noted(on: commit, by: reviewer).last?.hasSuffix(" 0") == true,
-            "\(reviewer): \(text)")
-        }
-      }
-      let order = try kite.lines(of: "order")
-      let begun = try #require(order.firstIndex(of: "other reed"), "\(order)")
-      #expect(order.firstIndex(of: "other kite ended").map { $0 < begun } == true, "\(order)")
-      #expect(!FileManager.default.fileExists(atPath: "\(kite.home)/too-many"), "\(order)")
-      let sandboxes = text.split(separator: "\n").filter { $0.contains(" in the sandbox ") }
-      #expect(sandboxes.count == 4, "\(text)")
-      for (reviewer, repository) in [
-        ("fake", "kite"), ("fake", "reed"), ("other", "kite"), ("other", "reed"),
+      for (repository, commit, reviewer, another) in [
+        (kite, tips[0], "fake", "other"), (reed, tips[1], "other", "fake"),
+        (hay, tips[2], "other", "fake"),
       ] {
-        let begins = "one-gate review: \(repository) by \(reviewer): "
-        #expect(sandboxes.count { $0.hasPrefix(begins) } == 1, "\(text)")
+        #expect(
+          try repository.noted(on: commit, by: reviewer).last?.hasSuffix(" 0") == true, "\(text)")
+        #expect(try repository.noted(on: commit, by: another) == [], "\(text)")
       }
-      #expect(text.contains("fake: ranges 2; other: ranges 2 ("), "\(text)")
+      let sandboxes = text.split(separator: "\n").filter { $0.contains(" in the sandbox ") }
+      #expect(sandboxes.count == 3, "\(text)")
+      for begins in ["kite by fake", "reed by other", "hay by other"] {
+        #expect(sandboxes.count { $0.hasPrefix("one-gate review: \(begins): ") } == 1, "\(text)")
+      }
+      #expect(text.contains("fake: ranges 1; other: ranges 2 ("), "\(text)")
     }
   }
 
-  /// A reviewer whose quota is spent, or whose review fails, while another reviews leaves that one its reviews, the one under
-  /// way and those after it.
+  /// Two reviewers whose numbers differ share the ranges of one repository, one after the other: each range begins where the
+  /// last one ended, whoever made it, and is cut by the number of the reviewer that has it.
+  @Test func aRangeBeginsWhereAnotherReviewersEndedAndIsCutByItsOwnNumber() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, start in
+      try reviewed.add(reviewer: "other", atOnce: 1)
+      try reviewed.cutRanges(at: 1)
+      let commits = try reviewed.pushed(commits: 4, daysAgo: 3)
+      // the first has its quota spent once it has made one range
+      let (end, text) = try reviewed.waiting(
+        by: """
+          if [ "$who" = fake ] && [ -f "$home/made" ]; then echo 'QUOTA SPENT'; exit 1; fi
+          touch "$home/made"; echo 'Points raised: 0'
+          """)
+      #expect(end == .exited(0), "\(text)")
+      #expect(
+        try reviewed.ranges(on: commits) == ["fake a-model range \(start)..\(commits[0]) 0"],
+        "\(text)")
+      #expect(
+        try reviewed.ranges(on: commits, by: "other") == [
+          "other a-model range \(commits[0])..\(commits[3]) 0"
+        ], "\(text)")
+      #expect(try reviewed.noted(on: start, by: "other") == [], "\(text)")
+    }
+  }
+
+  /// The range of the first reviewer whose quota is spent, or whose review fails, goes to the second in the same run, and so
+  /// does the range after it where the quota was spent. The failed finding of the first is closed by the second's finished range.
   @Test(arguments: ["echo 'QUOTA SPENT'; exit 1", "exit 3"])
-  func theEndOfOneReviewersReviewLeavesTheOtherIts(script: String) throws {
+  func whatTheFirstReviewerDoesNotFinishGoesToTheSecond(script: String) throws {
     try withAReviewedRepository { kite in
       try kite.add(reviewer: "other", atOnce: 1)
       try #require(try kite.review("range").end == .exited(0))
@@ -75,55 +99,58 @@ import Testing
       let newer = try reed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 2)
       let (end, text) = try kite.waiting(
         by: """
-          if [ "$who" = other ]; then touch "$home/ended"; \(script); fi
-          \(until("[ -f \"$home/ended\" ]"))
+          if [ "$who" = fake ]; then \(script); fi
           echo 'Points raised: 0'
           """)
-      #expect(try kite.noted(on: older).last?.hasSuffix(" 0") == true, "\(text)")
-      #expect(try reed.noted(on: newer).last?.hasSuffix(" 0") == true, "\(text)")
+      #expect(try kite.noted(on: older, by: "other").last?.hasSuffix(" 0") == true, "\(text)")
+      #expect(try reed.noted(on: newer, by: "other").last?.hasSuffix(" 0") == true, "\(text)")
       if script == "exit 3" {
         #expect(end == .exited(1), "\(text)")
+        #expect(text.contains("failed: \(kite.checkout) by fake"), "\(text)")
+        #expect(try kite.noted(on: older).last?.contains(" failed at ") == true, "\(text)")
+        let failed = "kite/failed-range-\(older.prefix(12))-fake"
+        #expect(try kite.idsOfTheFindings() == [failed], "\(text)")
         #expect(
-          text.contains("failed: \(kite.checkout) by other, \(reed.checkout) by other, each said"),
+          try !kite.ofTheFindings("show", "main:\(failed).md").hasPrefix("---\nstate: open\n"),
           "\(text)")
       } else {
         #expect(end == .exited(0), "\(text)")
-        #expect(try kite.noted(on: older, by: "other") == [], "\(text)")
-        #expect(text.contains("other: ranges 1, and its quota is spent"), "\(text)")
+        #expect(try kite.noted(on: older) == [], "\(text)")
+        #expect(text.contains("fake: ranges 1, and its quota is spent"), "\(text)")
       }
+      let behind = text.split(separator: "\n").last { $0.contains("is behind by") }
+      #expect(behind?.hasSuffix(" is behind by nothing") == (script == "exit 3"), "\(text)")
     }
   }
 
-  /// Both reviewers read a plan at once, before the range that is due; the failure of the first is noted once the second has
-  /// answered, and is no reason to review the plan again in the run.
-  @Test func aPlanIsReadByEachReviewerAtOnceAndAFailureNotedOnceBothAnswered() throws {
+  /// One reviewer reads a plan, while the other has the range that is due, and the next one where the first failed: what the first said is
+  /// noted once the second has answered, and is no reason to review the plan again in the run.
+  @Test(arguments: [true, false])
+  func aPlanGoesToTheNextReviewerAndTheFailureIsNotedOnceItHasAnswered(isRead: Bool) throws {
     try withAReviewedRepository { kite in
       try kite.add(reviewer: "other", atOnce: 1)
       try #require(try kite.review("range").end == .exited(0))
       let plan = try kite.pushed(["plans/a.md": "# A plan\n"], "A plan", daysAgo: 2)
+      let origin = "\(kite.folder)/kite.git"
       let (end, text) = try kite.waiting(
         by: """
           if [ -n "$copy" ]; then echo "$who range" >>"$home/order"; echo 'Points raised: 0'; exit 0; fi
-          echo "$who plan" >>"$home/order"; touch "$home/$who"
-          \(until("[ -f \"$home/fake\" ] && [ -f \"$home/other\" ]"))
-          [ "$who" = other ] || { touch "$home/failed"; exit 3; }
-          \(until("[ -f \"$home/failed\" ]"))
-          echo 'Points raised: 0'
+          echo "$who plan" >>"$home/order"
+          [ "$who" = other ] || exit 3
+          git --git-dir "\(origin)" notes --ref refs/notes/commit-review/fake show \(plan) \\
+            >>"$home/before" 2>/dev/null
+          \(isRead ? "echo 'Points raised: 0'" : "exit 4")
           """)
       #expect(end == .exited(1), "\(text)")
-      let last = try #require(text.range(of: "other ended, its answer"), "\(text)")
-      let noted = try #require(
-        text.range(of: "noted on origin's refs/notes/commit-review/fake: fake a-model plan"),
-        "\(text)")
-      #expect(last.lowerBound < noted.lowerBound, "\(text)")
       let order = try kite.lines(of: "order")
-      #expect(order.count { $0.hasSuffix(" plan") } == 2, "\(order)")
-      #expect(order.prefix(2).allSatisfy { $0.hasSuffix(" plan") }, "\(order)")
+      #expect(order.filter { $0.hasSuffix(" plan") } == ["fake plan", "other plan"], "\(order)")
+      #expect(try !kite.lines(of: "before").contains { $0.contains(" plan ") }, "\(text)")
       #expect(
         try kite.noted(on: plan).contains { $0.contains(" plan ") && $0.contains(" failed: ") },
         "\(text)")
-      #expect(try kite.noted(on: plan, by: "other").contains { $0.contains(" plan ") }, "\(text)")
-      #expect(text.contains("the gate lets the work on plans/a.md through"), "\(text)")
+      let ofTheOther = try kite.noted(on: plan, by: "other").first { $0.contains(" plan ") }
+      #expect(ofTheOther?.hasSuffix(" 0") == isRead, "\(text)")
+      #expect(text.contains("the gate lets the work on plans/a.md through") == isRead, "\(text)")
     }
   }
 
@@ -151,7 +178,7 @@ import Testing
   private let hangs = "trap '' TERM; while :; do sleep 1; done"
 
   /// A reviewer that hangs is ended at its review's bound, and that is noted as a failure like any other, while the other
-  /// reviewer goes on from its first review to its next.
+  /// reviewer goes on from its first review to what is left, the range that the first did not read among it.
   @Test func aReviewerThatHangsEndsAtItsBoundAndTheOtherGoesOn() throws {
     try withAReviewedRepository { kite in
       try kite.add(reviewer: "other", atOnce: 1)
@@ -162,21 +189,24 @@ import Testing
       let (end, text) = try kite.started(
         [try besideTheTests("interrupted-gate"), "reviews-waiting", kite.folder, "20", "900"],
         by: """
-          if [ "$who-$of" = other-kite ]; then touch "$home/hangs"; \(hangs); fi
+          if [ "$who" = fake ]; then touch "$home/hangs"; \(hangs); fi
           \(until("[ -f \"$home/hangs\" ]"))
           echo "$who $of" >>"$home/order"
           echo 'Points raised: 0'
           """)
       #expect(end == .exited(1), "\(text)")
-      let noted = try kite.noted(on: older, by: "other").last ?? ""
+      let noted = try kite.noted(on: older).last ?? ""
       #expect(noted.contains(" failed at "), "\(text)")
-      #expect(noted.hasSuffix("the reviewer ended with \(End.stopped(after: 20))"), "\(noted)")
-      for (repository, commit) in [(kite, older), (reed, newer)] {
-        #expect(try repository.noted(on: commit).last?.hasSuffix(" 0") == true, "\(text)")
-      }
-      #expect(try reed.noted(on: newer, by: "other").last?.hasSuffix(" 0") == true, "\(text)")
       #expect(
-        try kite.lines(of: "order") == ["fake kite", "fake reed", "other reed"], "\(text)")
+        noted.hasSuffix(
+          ": OneGate ended the review at its bound of 0 minutes, before the range was read whole"),
+        "\(noted)")
+      for (repository, commit) in [(kite, older), (reed, newer)] {
+        #expect(
+          try repository.noted(on: commit, by: "other").last?.hasSuffix(" 0") == true, "\(text)")
+      }
+      #expect(try reed.noted(on: newer) == [], "\(text)")
+      #expect(try kite.lines(of: "order") == ["other reed", "other kite"], "\(text)")
     }
   }
 
@@ -186,15 +216,17 @@ import Testing
     try withAReviewedRepository { kite in
       try kite.add(reviewer: "other", atOnce: 1)
       try #require(try kite.review("range").end == .exited(0))
+      let reed = try kite.another("reed")
       _ = try kite.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      _ = try reed.pushed(["reed.txt": "a reed\n"], "Add a reed", daysAgo: 2)
       let (_, text) = try kite.started(
         [
           "bash", "-c",
           """
           locks="$HOME/.cache/onegate/locks"; mkdir -p "$locks"
-          exec 9>"$locks/review-fake@kite.lock" && flock 9 || exit
+          exec 9>"$locks/reviews@kite.lock" && flock 9 || exit
           "$@" >"$HOME/said" 2>&1 9>&- & pid=$!
-          until [ -f "$HOME/begun" ] && grep -q "waiting for the reviews of kite by fake" "$HOME/said"; do
+          until [ -f "$HOME/begun" ] && grep -q "waiting for the reviews of kite" "$HOME/said"; do
             kill -0 $pid && [ $SECONDS -lt 60 ] || break; sleep 0.05
           done
           kill -TERM $pid; wait $pid; cat "$HOME/said"

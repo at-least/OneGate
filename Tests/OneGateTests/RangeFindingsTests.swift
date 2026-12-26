@@ -28,7 +28,9 @@ private func read(
     try write(files, in: found)
     try more(found)
     do {
-      return .answer(try foundAnswer(in: found, raised: count, withoutValuesOf: [:]))
+      return .answer(
+        try foundAnswer(
+          in: found, takingProofsTo: "\(folder)/taken", raised: count, withoutValuesOf: [:]))
     } catch let refused as Refused {
       return .refused("\(refused)")
     }
@@ -60,6 +62,54 @@ private func read(
       "found/1/passwd, which is no regular file, or a repository of its own",
       "found/3/, of no point",
     ])
+}
+
+/// What the system does not give of one point's proofs is left out by its name, and every point is kept with its other proofs,
+/// whether the review finished or was cut short. A point's file that it does not give is left out of one that was cut short,
+/// and is no point of a finished one, whose last line it contradicts.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is kept from it: run this test as another user"
+  ))
+func whatCannotBeReadOfOnePointLeavesTheOthers() throws {
+  try inFolder { folder in
+    let found = "\(folder)/found"
+    try write(
+      [
+        "1.md": "# One\n", "1/a.sh": "a\n", "1/closed.sh": "c\n", "1/shut/b.sh": "b\n",
+        "2.md": "# Two\n", "2/c.sh": "c\n", "3.md": "# Three\n", "3/d.sh": "d\n",
+      ], in: found)
+    func setRights(_ rights: Int, of paths: [String]) throws {
+      for path in paths {
+        try FileManager.default.setAttributes(
+          [.posixPermissions: rights], ofItemAtPath: "\(found)/\(path)")
+      }
+    }
+    func answer(raised count: Int?) throws -> FoundAnswer {
+      try foundAnswer(
+        in: found, takingProofsTo: "\(folder)/taken", raised: count, withoutValuesOf: [:])
+    }
+    let closed = ["1/closed.sh", "1/shut", "2"]
+    try setRights(0, of: closed)
+    // or the folder of the call could not be removed
+    defer { try? setRights(0o700, of: closed + ["2.md"]) }
+    let why = "which cannot be read: Permission denied"
+    for count in [3, nil] {
+      let given = try answer(raised: count)
+      #expect(given.points.map(\.title) == ["One", "Two", "Three"])
+      #expect(given.points.map(\.proofs) == [["a.sh"], [], ["d.sh"]])
+      #expect(
+        given.leftOut
+          == ["found/1/closed.sh, \(why)", "found/1/shut, \(why)", "found/2/, \(why)"])
+    }
+    try setRights(0, of: ["2.md"])
+    let cutShort = try answer(raised: nil)
+    #expect(cutShort.points.map(\.title) == ["One", "Three"])
+    #expect(cutShort.leftOut.contains("found/2.md, \(why)"), "\(cutShort.leftOut)")
+    let refused = #expect(throws: Refused.self) { _ = try answer(raised: 3) }
+    #expect(refused.map { "\($0)" } == "found/2.md, \(why)")
+  }
 }
 
 /// An answer whose last line's count is not its point files, or a point with no title line, is refused with why; a
@@ -111,8 +161,13 @@ private let range = ReviewRange(
   branch: "refs/remotes/origin/main", tip: "3ed36bb0bf64470f4d70035c627361ee76b38ff2",
   excluded: ["244223365163da12f8783f36063c0f72a01228f6"],
   commits: ["3ed36bb0bf64470f4d70035c627361ee76b38ff2"], due: Date(timeIntervalSince1970: 0),
+  failedOnTip: [:],
   behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0)))
-private func aReview(ofCommits commits: [String]) -> RangeReviewed {
+private func aReview(
+  ofCommits commits: [String], followsTheBound: WhatFollowsTheBound = .theSameRange
+)
+  -> RangeReviewed
+{
   RangeReviewed(
     repository: "tool", range: range,
     reviewer: Reviewer(
@@ -122,7 +177,7 @@ private func aReview(ofCommits commits: [String]) -> RangeReviewed {
       tell: ["t", "{repository}", "{message}"], atOnce: 1),
     form: .history, commits: commits, machine: "a-machine",
     answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
-    raised: "2026-12-22T07:00:00+0800")
+    raised: "2026-12-22T07:00:00+0800", followsTheBound: followsTheBound)
 }
 private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 
@@ -131,7 +186,8 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 @Test func aRangesPointIsAFindingWithItsProofsAndHowToCloseIt() throws {
   let point = FoundPoint(number: 1, title: "A fault", text: "Where: a.swift", proofs: ["run.sh"])
   let finding = try rangeFinding(
-    point, of: 2, reviewed, leftOut: ["found/1/link, which is no regular file"])
+    "tool/range-3ed36bb0bf64-fake-1", of: point, .finished(points: 2), reviewed,
+    leftOut: ["found/1/link, which is no regular file"])
   #expect(finding.id == "tool/range-3ed36bb0bf64-fake-1")
   #expect(finding.title == "A fault")
   #expect(finding.isOpen)
@@ -141,6 +197,67 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   #expect(finding.file.contains("- `tool/range-3ed36bb0bf64-fake-1/run.sh`"))
   #expect(finding.file.contains("Left out of the answer: found/1/link, which is no regular file."))
   #expect(finding.file.contains(closingCommands(finding.id)))
+}
+
+/// The points of a review that came to its bound say that the range was not read whole, to a program and to a reader, and hold
+/// the line that is to be noted. Their ids are none of a finished review's, and two tries keep theirs apart.
+@Test func thePointsOfAReviewAtItsBoundSayThatItWasNotReadWhole() throws {
+  let given = FoundAnswer(
+    points: [
+      FoundPoint(number: 1, title: "A fault", text: "Where: a.swift", proofs: ["run.sh"]),
+      FoundPoint(number: 3, title: "Another", text: "Where: b.swift", proofs: []),
+    ], leftOut: ["found/2.md begins with no title line # <title>"])
+  let end = RangeReviewEnd.atTheBound(at: "2026-12-22T07:00:00+0800", minutes: 90)
+  let first = try findingsOfARange(reviewed, end: end, why: "", given: given, standing: [])
+  let ids = [1, 2, 3, 4].map { "tool/bound-range-3ed36bb0bf64-fake-\($0)" }
+  let failed = "tool/failed-range-3ed36bb0bf64-fake"
+  #expect(first.map(\.id) == [ids[0], ids[1], failed])
+  let line =
+    "fake a-model range \(range.words) failed at 2026-12-22T07:00:00+0800: OneGate ended the review at its bound of 90 "
+    + "minutes, before the range was read whole"
+  for finding in first {
+    #expect(finding["bound-minutes"] == "90")
+    #expect(finding["note"] == line)
+    #expect(finding.isOpen)
+  }
+  let point = first[1]
+  #expect(point["kind"] == "range")
+  #expect(point["point"] == "3")
+  #expect(point.file.contains("\nPoint 3 of the review by fake (a-model) of the range "))
+  #expect(
+    point.file.contains(
+      "\n**The review was ended at its bound of 90 minutes, so the range was not read whole: more points may be in it, and "
+        + "the last file that the reviewer wrote may not have been finished.**\n"), "\(point.file)")
+  #expect(first[0].file.contains("- `\(ids[0])/run.sh`"), "\(first[0].file)")
+  #expect(
+    point.file.contains("Left out of the answer: found/2.md begins with no title line # <title>."))
+  #expect(
+    first[2].file.contains("`\(ids[0])`, `\(ids[1])`. Left out of what it had"), "\(first[2])")
+  for told in [
+    "none that begins where it does is smaller: fake is given it once more, a day after 2026-12-22T07:00:00+0800",
+    "It holds, newest first:\n\n- 3ed36bb0bf64 Add a thing\n",
+  ] {
+    #expect(first[2].file.contains(told), "\(first[2].file)")
+  }
+  let cut = try findingsOfARange(
+    aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], followsTheBound: .smallerRanges), end: end,
+    why: "", given: given, standing: [])
+  #expect(cut[2].file.contains("each range holds 1 at the most, whoever reviews it"), "\(cut[2])")
+  #expect(!cut[2].file.contains("given to nobody"), "\(cut[2].file)")
+
+  let second = try findingsOfARange(
+    aReview(ofCommits: ["3ed36bb0bf64 Add a thing"], followsTheBound: .nobody), end: end, why: "",
+    given: given, standing: first)
+  #expect(second.map(\.id) == [ids[2], ids[3], failed])
+  #expect(second[2]["failures"] == "2")
+  for told in [
+    "this range was given to a reviewer 2 times and read whole neither time",
+    "It is not given to one again: the ranges begin after 3ed36bb0bf64.",
+    "The range is not reviewed, and no later review closes this finding.",
+    "for whoever handles the finding to read:\n\n- 3ed36bb0bf64 Add a thing\n",
+  ] {
+    #expect(second[2].file.contains(told), "\(second[2].file)")
+  }
 }
 
 /// A failed review is one finding of its range, which says why and when it is tried again, and is closed as reviewed
@@ -173,8 +290,8 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   #expect(noText == .refused("found/1.md is no UTF-8 text"))
 }
 
-/// A finished review writes its points and closes the open failures of its own reviewer whose tip it holds, and no
-/// other's; a failed one counts on from the failure of the same tip; a spent quota writes nothing.
+/// A finished review writes its points and closes the open failures whose tip it holds, whoever failed, and those of no other
+/// tip; a failed one counts on from the failure of the same tip; a spent quota writes nothing.
 @Test func aRangesEndDecidesWhatIsWrittenAndClosed() throws {
   func failure(tip: String, by reviewer: String, failures: Int = 1, state: String = "open") throws
     -> Finding
@@ -196,8 +313,11 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
     reviewed, end: .points(1), why: "", given: FoundAnswer(points: [point], leftOut: []),
     standing: standing)
   #expect(
-    finished.map(\.id) == ["tool/range-3ed36bb0bf64-fake-1", "tool/failed-range-3ed36bb0bf64-fake"])
-  #expect(finished.map(\.isOpen) == [true, false])
+    finished.map(\.id) == [
+      "tool/range-3ed36bb0bf64-fake-1", "tool/failed-range-3ed36bb0bf64-fake",
+      "tool/failed-range-3ed36bb0bf64-other",
+    ])
+  #expect(finished.map(\.isOpen) == [true, false, false])
   let closedAlready = try findingsOfARange(
     reviewed, end: .points(0), why: "", given: FoundAnswer(points: [], leftOut: []),
     standing: [try failure(tip: "3ed36bb0bf64", by: "fake", state: "closed")])
@@ -214,6 +334,20 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   #expect(spent == [])
 }
 
+/// Two ranges of one reviewer may end at one tip, where a gap before the second was closed after it: the points of the one keep
+/// their files, and those of the other are numbered on.
+@Test func thePointsOfAnotherRangeOfTheSameTipAreKept() throws {
+  let point = FoundPoint(number: 1, title: "A fault", text: "It is.", proofs: [])
+  let given = FoundAnswer(points: [point], leftOut: [])
+  let own = try findingsOfARange(
+    reviewed, end: .points(1), why: "", given: given, standing: [])
+  let file = own[0].file.replacing(range.words, with: "\(range.tip)..\(range.tip)")
+  let standing = [try #require(Finding(id: own[0].id, file: file))]
+  let after = try findingsOfARange(
+    reviewed, end: .points(1), why: "", given: given, standing: standing)
+  #expect(after.map(\.id) == ["tool/range-3ed36bb0bf64-fake-2"])
+}
+
 /// What would be written to the findings' repository, a point's words, its proofs or their names, holds no value of a
 /// variable the reviewer was given; an answer without one is taken.
 @Test func aPointThatHoldsAValueTheReviewerWasGivenIsRefused() throws {
@@ -228,11 +362,13 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
     // of which the refusal of what stands beside no point would name the file
     (["the-key": "\n"], 0, true),
   ] {
-    try inFolder { found in
+    try inFolder { folder in
+      let found = "\(folder)/found"
       try write(files, in: found)
       var said = ""
       do {
-        _ = try foundAnswer(in: found, raised: raised, withoutValuesOf: values)
+        _ = try foundAnswer(
+          in: found, takingProofsTo: "\(folder)/taken", raised: raised, withoutValuesOf: values)
       } catch { said = "\(error)" }
       #expect(said.contains("held the value of A_KEY") == held, "\(files)")
       #expect(!said.contains("the-key"))
@@ -276,7 +412,8 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   let review = aReview(ofCommits: ["3ed36bb0bf64 Take \(madeUpToken)"])
   let point = FoundPoint(
     number: 1, title: "\(madeUpToken) is a key", text: "a.swift: \(madeUpToken)", proofs: [])
-  let finding = try rangeFinding(point, of: 1, review, leftOut: [])
+  let finding = try rangeFinding(
+    "tool/range-3ed36bb0bf64-fake-1", of: point, .finished(points: 1), review, leftOut: [])
   #expect(finding.title == "<a GitHub token> is a key")
   #expect(finding.file.contains("\n- 3ed36bb0bf64 Take <a GitHub token>\n"))
   #expect(finding.file.contains("\na.swift: <a GitHub token>\n"))

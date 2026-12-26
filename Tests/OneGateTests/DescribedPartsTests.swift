@@ -365,6 +365,44 @@ func aNewTestInATargetOfAStepOfTheRunOfAllAloneIsToldByTheRunOfTheChangedSteps(r
   }
 }
 
+/// The list is judged of the whole package, whichever build system it is read of.
+@Test func aPackagesTestsAreListedAgainOnceAnEntryOfAnotherBuildSystemIsTakenOut() throws {
+  func part(_ name: String, _ target: String, _ system: (words: String, key: String)) -> String {
+    """
+    {"part": "\(name)", "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"\(system.words)], "in": "server",
+      "reads": ["server"], "fix": "f"}],
+      "steps": [{"step": "\(target)", "swift-test": {"package": "server", "targets": ["\(target)"]\(system.key)}, "reads": ["server"]}]}
+    """
+  }
+  func file(_ parts: String...) -> String {
+    "{\"systems\": [\"linux\", \"macOS\"], \"parts\": [\(parts.joined(separator: ",\n"))]}\n"
+  }
+  let byTheDefault = part("p", "ATests", ("", ""))
+  let byNative = part(
+    "q", "BTests", (#", "--build-system", "native""#, #", "build-system": "native""#))
+  try inRepository([
+    "server/Package.swift":
+      "// swift-tools-version: 6.2\nimport PackageDescription\nlet package = Package(name: \"server\", "
+      + "targets: [.testTarget(name: \"ATests\"), .testTarget(name: \"BTests\")])\n",
+    "server/Tests/ATests/a.swift": "import Testing\n@Suite struct A { @Test func a() {} }\n",
+    "server/Tests/BTests/b.swift": "import Testing\n@Suite struct B { @Test func b() {} }\n",
+    ".gitignore": ".build/\nPackage.resolved\n", descriptionFile: file(byTheDefault, byNative),
+  ]) { folder in
+    let first = try run(folder)
+    try #require(first.status == 0, "\(first.said)")
+    let second = try entriesSaid(in: folder)
+    #expect(
+      second.first?.hasPrefix("p: skipped build ATests test-list-server, ") == true, "\(second)")
+    try write([descriptionFile: file(byTheDefault)], in: folder)
+    let (status, said) = try run(folder)
+    #expect(status == 1)
+    #expect(
+      entries(said).contains {
+        $0.contains("the target BTests: 1 tests of the package server that no \"swift-test\" of ")
+      }, "\(said)")
+  }
+}
+
 @Test func aStepWhoseNeedFailedIsNotRunAndFailsThePart() throws {
   let failing =
     "{\"step\": \"build\", \"run\": [\"false\"], \"reads\": [\"a\"], \"fix\": \"mend the build\"}"
