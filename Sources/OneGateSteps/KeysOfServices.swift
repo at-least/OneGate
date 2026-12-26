@@ -767,7 +767,7 @@ package func replacingKeys(
 
 /// `text` as it may be printed: a key in it, as in a path or in what git answered, is told by its kind.
 /// It is given a text whole: of a part of a key that was cut before, nothing tells what it is (`cutWithoutKeys`). Whatever
-/// goes through `say` is masked there; what goes elsewhere (a message, an alert, a finding) where it goes.
+/// goes through `say` is masked there; what goes elsewhere (a message, a finding) where it goes.
 package func withoutKeys(_ text: String) -> String {
   replacingKeys(in: text) { kind, _ in "<\(kind)>" }.text
 }
@@ -778,9 +778,9 @@ package func onOneLineWithoutKeys(_ text: String) -> String {
   withoutKeys(text).split(whereSeparator: \.isNewline).joined(separator: " ")
 }
 
-/// Which part of a text too long to tell whole is told. A character is counted as UTF-16 counts it, as Telegram does, and
-/// one of two units that the cut falls in is left out at the end of a part and kept at its beginning; a line that is empty
-/// is not counted, and not told.
+/// Which part of a text too long to tell whole is told. A character is counted as UTF-16 counts it, and one of two units
+/// that the cut falls in is left out at the end of a part and kept at its beginning; a line that is empty is not counted,
+/// and not told.
 package enum PartOfAText {
   case firstCharacters(Int)
   case lastCharacters(Int)

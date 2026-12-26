@@ -1970,7 +1970,7 @@ or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGateSte
 form; a body that is one character over and over (`xxxx`) is a placeholder and none either. Keys are refused before any
 name, and a refusal of one names its place and its kind, never the key, and says how it is mended; nothing in
 `one-gate.json` and no comment lets one pass. What one-gate says itself (a commit's subject, a line of a file or the end
-of a program's output that it quotes), on the terminal, in a message to a session, in an alert or in a finding, has a
+of a program's output that it quotes), on the terminal, in a message to a session or in a finding, has a
 key of these kinds written as its kind too, and a review's proof that holds one, or whose path does, is left out, as its
 finding says. Left as they were written are whatever a program that one-gate starts, for whichever command, prints
 straight to the terminal (as Gradle, docker, git and xcodegen may), the patches and the tree a reviewer is given, and

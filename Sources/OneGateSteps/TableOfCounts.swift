@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "934142c1f8484b1a5251e3b4fd8f8f5001f5e27b21d13cfa18dbef302d576d68"
+package let hashOfWhatRunsAStep = "b6b7e0907c842c573b8b401ef61cd3044f6117fa429259d9758267b4b9f1121d"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "934142c1: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
+  "b6b7e090: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
   + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
   + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
   + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
@@ -77,4 +77,5 @@ package let whyNoOtherCountIsRaised =
   + "a failure that the record of an \"xcodebuild-test\" holds more often than xcodebuild printed it is told of each test "
   + "that failed by it, in the refusal of a run that is refused already; "
   + "the function that reads a path from a folder on (fromTheRoot) stands outside the reader of the description, for the "
-  + "rules on schemes too, and answers as before"
+  + "rules on schemes too, and answers as before; "
+  + "two comments on the keys in a text no longer name an alert and Telegram, and no code changed"
