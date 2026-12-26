@@ -118,7 +118,7 @@ func wholeRun(
   }
   // ended at its bound, it is not given as long again
   if case .stoppedByThisProcess(let stop) = first.end {
-    let bound = "its bound of \((stop.after ?? longestRun).inSeconds), where it was ended"
+    let bound = nameOfTheBound(of: stop.after)
     let failure = Failure(
       key: bound, told: bound, isSaidByItsOutput: false, run: first)
     return WholeRun(
@@ -149,8 +149,15 @@ func wholeRun(
     logs: logs)
 }
 
-/// What the gate's last lines say of its end, read by `saidIn` in the file of all it printed; where a signal, the machine
-/// or the bound ended it, what it printed last holds a time or a size, and the end alone is the same each time.
+/// By this a run is said to have failed that its bound ended: the same each time, where the end's own words hold the numbers of
+/// processes.
+private func nameOfTheBound(of bound: Duration?) -> String {
+  "its bound of \((bound ?? longestRun).inSeconds), where it was ended"
+}
+
+/// What the gate's last lines say of its end, read by `saidIn` in the file of all it printed; where a signal or the machine
+/// ended it, what it printed last holds a time or a size, and the end alone is the same each time. One that its bound ended
+/// is told by the end's words, which are another each time (`nameOfTheBound`).
 func whatFailed(_ run: GateRun, saidIn: (_ log: String) -> String) -> String {
   run.ownStatus == nil
     ? "\(noStepNamed), as it ended with \(run.end.whatHappened)" : saidIn(run.log)
@@ -178,6 +185,11 @@ struct Failure {
 private func failure(of run: GateRun) -> Failure {
   if let why = run.didAtTheEnd {
     return Failure(key: why.said, told: why.said, isSaidByItsOutput: true, run: run)
+  }
+  if case .stoppedByThisProcess(let stop) = run.end {
+    return Failure(
+      key: nameOfTheBound(of: stop.after), told: whatFailed(run) { _ in noStepNamed },
+      isSaidByItsOutput: false, run: run)
   }
   var isSaidByItsOutput = false
   let key = whatFailed(run) { log in

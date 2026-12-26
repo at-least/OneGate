@@ -26,8 +26,8 @@ private func ran(
   }
 }
 
-/// A first run that hung until its bound is not given as long again. A second one is told by how it ended, as each that
-/// did not end by itself.
+/// A first run that hung until its bound is not given as long again. A second one is told by how it ended, and kept by the
+/// same words as the first, as those of its end hold numbers of processes.
 @Test func theBoundIsNamedOfTheFirstRunAloneAndEndsTheWholeRun() throws {
   let first = try ran([.pastItsBound(of: 9)])
   #expect(first.began == 1)
@@ -35,11 +35,22 @@ private func ran(
   #expect(first.run.failures.map(\.told) == ["its bound of 9 s, where it was ended"])
 
   let second = try ran(
-    [.exited(1), .pastItsBound(of: 9)], stopped: [.parts(["failed at p/a"])])
+    [
+      .exited(1),
+      .stoppedByThisProcess(
+        Stop(
+          after: .seconds(9), isKilled: true,
+          mayStillRun: MayStillRun(program: 7, groups: [.init(number: 7)]))),
+    ], stopped: [.parts(["failed at p/a"])])
   #expect(second.began == 2)
-  let ended = "no step it names, as it ended with \(End.pastItsBound(of: 9).whatHappened)"
-  #expect(second.run.end == .failed(at: ended))
-  #expect(second.run.failures.map(\.told) == ["failed at p/a", ended])
+  #expect(second.run.end == first.run.end)
+  let told = second.run.failures.map(\.told)
+  #expect(told.first == "failed at p/a")
+  #expect(
+    told.last?.hasPrefix("no step it names, as it ended with its stop past its bound of 9 s: ")
+      == true,
+    "\(told)")
+  #expect(told.last?.contains("group 7 was still there ") == true, "\(told)")
 }
 
 /// What failed is compared with a later commit's by this, so it names neither the file nor the error.
