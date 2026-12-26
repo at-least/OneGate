@@ -3,6 +3,24 @@ import OneGate
 import OneGateFixtures
 import Testing
 
+#if os(macOS)
+  private let isMacOS = true
+#else
+  private let isMacOS = false
+#endif
+
+extension Trait where Self == ConditionTrait {
+  /// Given to each test that stops `swift test` by a SIGSTOP and lets it go on.
+  fileprivate static var stopsSwiftTest: Self {
+    .disabled(
+      if: isMacOS,
+      """
+      it stops swift test by SIGSTOP and lets it go on, and ProcessRunner 0.9.0 takes a program that is stopped for one \
+      that ended by signal 17 on macOS, which its version 0.13.0 mends: this trait goes as Package.swift takes that version
+      """)
+  }
+}
+
 /// How a run of the one part ended, what it said, and all the program of its step printed, by the file its refusal names.
 private func refusedAndKept(in folder: String) throws -> (end: End, said: String, kept: String) {
   let ran = try attempt([try besideTheTests("one-gate"), "test", "p"], in: folder)
@@ -95,7 +113,7 @@ private let writesOnBothStreams = """
 /// within a character, as one of these does whatever stands before them, since 4096 bytes are no multiple of three; and a
 /// program that a test starts sets O_NONBLOCK on the errors of the tests' process, whose writes then fail while the pipe
 /// is full, as it is once swift test stands still.
-@Test func theWordsThatSwiftTestLosesAreToldOfTheTestThatFailed() throws {
+@Test(.stopsSwiftTest) func theWordsThatSwiftTestLosesAreToldOfTheTestThatFailed() throws {
   let long = String(repeating: "界", count: 6000)
   try inRepository([
     ".gitignore": ".build/\n",
@@ -160,7 +178,7 @@ private let writesOnBothStreams = """
 /// A run that passed, of which swift test drops the last piece, with the end of a test that left itself out and the run's
 /// last line: it stands still until the process of the tests has ended, and reads 4096 bytes at once then. Both of its
 /// pieces hold bytes of what is planted, each of which is a character's inner byte alone, wherever the piece begins.
-@Test func aRunThatPassedPassesThoughSwiftTestDropsItsLastLines() throws {
+@Test(.stopsSwiftTest) func aRunThatPassedPassesThoughSwiftTestDropsItsLastLines() throws {
   try inRepository([
     ".gitignore": ".build/\n",
     "Package.swift": """
