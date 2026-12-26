@@ -137,7 +137,7 @@ func runInAContainer(
       return (status, on, times)
     }
     throw Refused(
-      "the container \(name) ended with \(end)\(try saidOfThePlace(in: inside.place)): where that is a step that ran for too "
+      "the container \(name) ended with \(end)\(saidOfThePlace(in: inside.place)): where that is a step that ran for too "
         + "long, give its entry in \(descriptionFile) a \"\(DescriptionKey.stopsAfter.rawValue)\", which ends its program "
         + "alone and tells what it printed; where it is not, look at docker events and at the kernel's log (journalctl -k) for what "
         + "ended it, as no fix is known")
@@ -1218,6 +1218,19 @@ private func removeRunsFolder(_ folder: String, say: (Line) -> Void) -> Bool {
 /// How long a booted container's systemd has to give its root cgroup the controllers and start the user's manager.
 private let systemdStartsWithin = 60
 
+/// `isLeft` by the label `ownerLabel` of a container or an image: one that names no process is said, as no run ever deletes
+/// that thing.
+private func isLeft(
+  _ thing: String, byItsLabel maker: Substring, deletedBy command: String, say: (Line) -> Void
+) -> Bool {
+  if MakerOfAThing(maker) != nil { return isLeft(thing, by: maker, say: say) }
+  say(
+    .failed(
+      "gate: \(thing) stays, as its label \(ownerLabel) names no process that made it, but \"\(maker)\": \(command) deletes "
+        + "it once no gate runs"))
+  return false
+}
+
 /// A run the kernel killed deletes neither its container, its image nor its folder.
 func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
   let listed = try answer([
@@ -1225,10 +1238,12 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
     "{{.Names}} {{.Label \"\(ownerLabel)\"}}",
   ])
   for line in listed.split(separator: "\n") {
-    let words = line.split(separator: " ")
-    guard words.count == 2, isLeft("the container \(words[0])", by: words[1], say: say) else {
-      continue
-    }
+    let words = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+    guard
+      isLeft(
+        "the container \(words[0])", byItsLabel: words.dropFirst().first ?? "",
+        deletedBy: "docker rm --force --volumes \(words[0])", say: say)
+    else { continue }
     // another run may have deleted it meanwhile
     let (end, said) = try attempt(["docker", "rm", "--force", "--volumes", String(words[0])])
     say(
@@ -1243,19 +1258,22 @@ func removeWhatEndedRunsLeft(say: (Line) -> Void) throws {
     "docker", "images", "--all", "--quiet", "--no-trunc", "--filter", "label=\(ownerLabel)",
   ])
   for image in Set(images.split(separator: "\n").map(String.init)) {
-    let (asked, owner) = try attempt([
+    let (asked, owner, errors) = try attemptWithErrorsApart([
       "docker", "image", "inspect", "--format", "{{index .Config.Labels \"\(ownerLabel)\"}}", image,
     ])
     guard asked == .exited(0) else {
       // another run may have deleted it meanwhile
-      if owner.asOneLog.localizedCaseInsensitiveContains("no such image") { continue }
+      if errors.localizedCaseInsensitiveContains("no such image") { continue }
       say(
         .failed(
-          "gate: the image \(image) stays, as docker did not say which run made it: \(owner.asOneLog): docker rmi "
+          "gate: the image \(image) stays, as docker did not say which run made it: \(errors.isEmpty ? "it ended with \(asked)" : errors): docker rmi "
             + "\(image) deletes it once no gate runs"))
       continue
     }
-    guard isLeft("the image \(image)", by: owner.asOneLog[...], say: say) else { continue }
+    guard
+      isLeft(
+        "the image \(image)", byItsLabel: owner[...], deletedBy: "docker rmi \(image)", say: say)
+    else { continue }
     let (end, said) = try attempt(["docker", "rmi", image])
     if end == .exited(0) {
       say(.passed("gate: deleted the image \(image), whose run is gone"))

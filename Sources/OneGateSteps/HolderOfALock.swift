@@ -76,10 +76,17 @@ struct HolderOfALock: Codable, Equatable, Sendable {
 }
 
 /// Where a gate that has ended stood, by the `file` it said its place in: `, as its gate was in the step app/unit`, and what
-/// the one that it started itself said.
-package func saidOfThePlace(in file: String) throws -> String {
-  guard let place = try textIfThere(ofFile: file) else {
-    return ", before its gate said what it was doing"
+/// the one that it started itself said. A file that cannot be read is said in that place, as this stands in a refusal that
+/// tells more than it.
+package func saidOfThePlace(in file: String) -> String {
+  let place: String
+  do throws(NotRead) {
+    guard let text = try textIfThere(ofFile: file) else {
+      return ", before its gate said what it was doing"
+    }
+    place = text
+  } catch {
+    return ", and what its gate was doing is not known, as \(file) cannot be read: \(error.why)"
   }
   let work = HolderOfALock.Work(text: place, since: Date(), inside: placeFurtherIn(than: file))
   return ", as its gate was \(onOneLineWithoutKeys(place))\(work.saidInside)"

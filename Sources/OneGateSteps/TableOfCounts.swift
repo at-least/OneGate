@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "dc14b1d8d90964b6b05f1c3a406345677618e575dcd9a46b55cb2cadf2f4d0ea"
+package let hashOfWhatRunsAStep = "3b1f7bacc5de3fb09d75bff46c7d4aec479f144916aff9c8fe00c99cf746462d"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "dc14b1d8: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
+  "3b1f7bac: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
   + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
   + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
   + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
@@ -80,4 +80,5 @@ package let whyNoOtherCountIsRaised =
   + "a gate whose starter has ended before it looks for it the first time ends, as one whose starter ends later did, so it runs no step; "
   + "a gate that a step of process 1 starts in the same checkout is refused, where it waited for itself without end, so no step passed so; "
   + "a place in the line for a lock is left where it cannot be held to the end, and of several stopped waits the first is named; "
-  + "of the entries that a step left what is not known of them is said, in a line that fails nothing"
+  + "of the entries that a step left what is not known of them is said, in a line that fails nothing; "
+  + "the place of a gate that ended is told as not read where its file cannot be, in a refusal that is thrown all the same"

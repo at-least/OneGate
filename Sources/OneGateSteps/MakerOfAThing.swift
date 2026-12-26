@@ -12,7 +12,7 @@ package struct MakerOfAThing: Equatable, Sendable {
   init(process: Int32, start: String?) { (self.process, self.start) = (process, start) }
 
   /// Of its text; nil for one that names no process, whose thing is nobody's.
-  init?(_ text: Substring) {
+  package init?(_ text: Substring) {
     let words = text.split(separator: "_", maxSplits: 1, omittingEmptySubsequences: false)
     guard let process = words.first.flatMap({ Int32($0) }) else { return nil }
     self.init(process: process, start: words.count == 2 ? String(words[1]) : nil)
