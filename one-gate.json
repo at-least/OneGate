@@ -47,6 +47,15 @@
           "fix": "call attempt(words, stoppingAfter: …), or attemptTellingItsEnd(…) for one that is given an input, of Sources/OneGateSteps/Programs.swift, and judge the end, the output and the errors it answers; one that keeps what was printed as a file of its own names that file for what it holds"
         },
         {
+          "check": "an-end-is-told-by-what-happened",
+          "why": "an End's own words advise a programmer: they name arguments of ProcessRunner's calls (stoppingAfter:, endingWithin:), which nobody has who runs a gate. It names a value called end, or by a name that ends so, behind the words ended with, and one that begins a text of its own line. It does not see: an end by another name, or elsewhere in a text",
+          "refuse-lines": {
+            "pattern": "ended with \\\\\\((\\w+\\.)*(end|\\w+End|ended)\\)|^\\s*(\\+ )?\"\\\\\\((\\w+\\.)*(end|\\w+End)\\)",
+            "among": ["Sources"]
+          },
+          "fix": "write \\(end.whatHappened); the refusal of a step's program that was stopped names the key of one-gate.json too, by whatHappenedInAStep(mend:), of Sources/OneGateSteps/DescribedParts.swift"
+        },
+        {
           "check": "no-file-is-cut-to-be-written",
           "why": "a file cut to nothing and then written is lost where the run is killed or the disk is full between the two, and Data.write(to:) with no .atomic cuts it so. This names that one where the line, or the line that begins with its to:, holds \\(repository) alone, not a path under a variable's name. Simulator.swift writes a lock's file so, as a new file in its place would not be the one that is locked",
           "refuse-lines": {

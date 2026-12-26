@@ -344,7 +344,8 @@ private func lines(ofTheNotesIn ref: String, of clone: String) throws -> [String
   if end == .exited(1), lines.isEmpty, errors.isEmpty { return [] }
   guard end == .exited(0) else {
     throw Refused(
-      "\(why(errors))\n\(named(words)) over \(ref) in \(clone) ended with \(end)", end: end)
+      "\(why(errors))\n\(named(words)) over \(ref) in \(clone) ended with \(end.whatHappened)",
+      end: end)
   }
   return lines.split(separator: "\n").map(String.init)
 }

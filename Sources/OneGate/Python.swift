@@ -426,7 +426,7 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
     default:
       throw Refused(
         "\(lockSaid)\nwhether \(named).venv is what \(named)uv.lock names is not known, as uv lock --check ended with "
-          + "\(lockEnd): mend what uv says above, in \(place)")
+          + "\(lockEnd.whatHappened): mend what uv says above, in \(place)")
     }
   }
   guard
