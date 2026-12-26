@@ -503,21 +503,34 @@ private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws
       case .running(let still):
         if let ended {
           // which holds a signal back until every process it traces is gone, and takes them with it (--kill-on-exit)
-          do { _ = try still.stopByAKill() } catch let refused as Refused {
+          var mayStillRun: MayStillRun?
+          do { mayStillRun = try still.stopByAKill().mayStillRun } catch let refused as Refused
+            where refused.mayStillRun != nil
+          {
             try refuseIfInterrupted()
-            // the traced gate's end is known and stands: the system ends what strace traced, looked for or not
-            say(
-              .passed(
-                "gate: the processes could not be looked through as strace was ended. Nothing need be looked for, as strace's "
-                  + "--kill-on-exit ends all it traced: what follows says why they could not be, and its advice to look for "
-                  + "what may still run does not hold here: \(refused)"
-              ))
+            mayStillRun = refused.mayStillRun
           }
+          // the traced gate's end is known and stands
+          if let mayStillRun { say(.passed(saidOfStraceEnded(leaving: mayStillRun))) }
           return (.exited(ended.ends.isEmpty ? 0 : 1), ended)
         }
         if ContinuousClock.now > limit { return (try still.stop().past(programTimeBound * 3), nil) }
         running = still
       }
     }
+  }
+
+  /// What is said where not all that strace had started is known to be ended, by the cause that it was. All that strace traces the
+  /// system ends with it (--kill-on-exit), so only what is known to be there still is to be looked at.
+  func saidOfStraceEnded(leaving mayStillRun: MayStillRun) -> String {
+    if !mayStillRun.groups.isEmpty { return "gate: strace was ended. \(mayStillRun)" }
+    let cause =
+      mayStillRun.isEndTakenElsewhere
+      ? "another wait of this process took strace's end before this one did"
+      : "the system's processes could not be read"
+        + (mayStillRun.notKnown.map { " (\($0.why))" } ?? "")
+    return
+      "gate: strace was ended, and what it had started was not looked for, as \(cause). Nothing need be looked for, as "
+      + "strace's --kill-on-exit ends all it traced"
   }
 #endif
