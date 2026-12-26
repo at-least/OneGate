@@ -988,6 +988,22 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
   }
 }
 
+/// A reviewer can keep to the bounds of what is read of found/ only where it is told of them (`foundAnswer`).
+@Test func thePromptOfARangeSaysTheBoundsOfWhatIsRead() throws {
+  try inRepository(["a": "1"]) { folder in
+    let tip = try gitAnswer(["rev-parse", "HEAD"], in: folder)
+    let prompt = try howToReviewInACopy(of: tip, in: folder, closed: nil, bound: rangeReviewBound)
+    for told in [
+      " more than \(pointsOfFoundBound) points, by the numbers of the files <n>.md and the folders <n>/, fail the review. ",
+      " A point is lost whose file is more than \(proofsBound) bytes, or with which the files of all points, in the order of "
+        + "their numbers, are more than \(textsOfPointsBound). ",
+      " A point's folder is left out whole where its files are more than \(proofsBound) bytes, or where with it the proofs of "
+        + "all points are more than \(namesOfProofsBound) files and folders, or their paths more than \(pathsOfProofsBound) "
+        + "bytes. ",
+    ] { #expect(prompt.contains(told), "\(prompt)") }
+  }
+}
+
 /// A full disk leaves a ref's file empty. Told as one that names no branch, its reader would run git remote set-head, which
 /// stops at the same ref; what the refusal says instead is run here as it stands.
 @Test(arguments: ["HEAD", "main"])
