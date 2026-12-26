@@ -618,14 +618,15 @@ private final class DescribedRun {
         failure(output, why: lines, said: said + ofTheRecord), end: end == .exited(0) ? nil : end)
     }
     func record(_ part: [String], within seconds: Int) throws -> Data {
-      Data(
+      let printed = try askingTheMachine {
         try answer(
           ["xcrun", "xcresulttool", "get", "test-results"] + part + [
             "--path", bundle, "--compact",
           ],
           environment: .ofThisProcess(adding: environment),
-          stoppingAfter: seconds
-        ).utf8)
+          stoppingAfter: seconds)
+      }
+      return Data(printed.utf8)
     }
     // before the tests that failed, which it may be the cause of
     let settings = refusalOfBuildSettings(givenToTheRunOf: output)
@@ -739,12 +740,14 @@ private final class DescribedRun {
           numbers: {
             try inFolder { scratch in
               let diagnostics = "\(scratch)/diagnostics"
-              _ = try answer(
-                [
-                  "xcrun", "xcresulttool", "export", "diagnostics", "--path", bundle,
-                  "--output-path", diagnostics,
-                ], environment: .ofThisProcess(adding: environment),
-                stoppingAfter: questions.secondsForTheRecord)
+              _ = try askingTheMachine {
+                try answer(
+                  [
+                    "xcrun", "xcresulttool", "export", "diagnostics", "--path", bundle,
+                    "--output-path", diagnostics,
+                  ], environment: .ofThisProcess(adding: environment),
+                  stoppingAfter: questions.secondsForTheRecord)
+              }
               return try numbersOfTheTestsProcesses(of: whatRan.bundles, toldIn: diagnostics)
             }
           }, asking: questions,
@@ -913,16 +916,20 @@ private func stacksOfTheApps(builtIn derivedData: String, on udid: String?, fold
     let built = URL(fileURLWithPath: derivedData).resolvingSymlinksInPath().path
     let places =
       ["\(built)/Build/Products/"] + (udid.map { ["/\($0)/data/Containers/Bundle/"] } ?? [])
-    let apps = try answer(["ps", "-axww", "-o", "pid=,comm="], stoppingAfter: 60)
-      .split(separator: "\n").filter { line in places.contains { line.contains($0) } }
+    let apps = try askingTheMachine {
+      try answer(["ps", "-axww", "-o", "pid=,comm="], stoppingAfter: secondsForAQuestion)
+    }
+    .split(separator: "\n").filter { line in places.contains { line.contains($0) } }
     if apps.isEmpty { return "no app of the run was running, so no stack was taken" }
     return try apps.map { line in
       let pid = String(line.drop { $0 == " " }.prefix { $0 != " " })
       let name = line.split(separator: "/").last ?? ""
       let file = "\(folder)/\(pid).sample"
-      let (end, said) = try attempt(["sample", pid, "2", "-file", file], stoppingAfter: 60)
+      let (end, said) = try attempt(
+        ["sample", pid, "2", "-file", file], stoppingAfter: secondsForAQuestion)
       guard end == .exited(0) else {
-        return "the stacks of \(name) (process \(pid)) were not taken: \(said.asOneLog)"
+        return
+          "the stacks of \(name) (process \(pid)) were not taken, as sample ended with \(end)\(saidOfTheLoad(where: end)): \(said.asOneLog)"
       }
       let stacks: String
       do { stacks = String(decoding: try bytes(ofFile: file), as: UTF8.self) } catch {

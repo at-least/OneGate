@@ -44,12 +44,17 @@ private func permissionQuestionsWaiting(atASignal: AtASignal) throws -> [Permiss
     "subsystem == \"com.apple.TCC\" AND (eventMessage BEGINSWITH \"AUTHREQ_PROMPTING\" "
     + "OR eventMessage BEGINSWITH \"AUTHREQ_RESULT\")"
   return permissionQuestionsWaiting(
-    inLog: try answer(
-      ["log", "show", "--last", "boot", "--style", "compact", "--predicate", asked],
-      stoppingAfter: logBound, atASignal: atASignal)
+    inLog: try askingTheMachine {
+      try answer(
+        ["log", "show", "--last", "boot", "--style", "compact", "--predicate", asked],
+        stoppingAfter: logBound, atASignal: atASignal)
+    }
   ).filter { !isGone(process: $0.asker[...]) }
 }
 
+/// Less than another question is given (`secondsForAQuestion`): it is asked once a simctl hung, by a run that is refused
+/// for that or cleans up after a signal, while the gates of other repositories wait for their turn on the simulators, and
+/// without its answer the refusal says one cause less.
 private let logBound = 60
 
 /// What this process last found of the cause, and when: simctl hangs at each try of one deletion, for one cause.
