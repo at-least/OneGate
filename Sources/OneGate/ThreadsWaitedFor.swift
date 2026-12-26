@@ -114,7 +114,7 @@ private func groupMade(by statement: CodeBlockItemSyntax) -> String? {
     variable.bindingSpecifier.text == "let", variable.bindings.count == 1,
     let binding = variable.bindings.first,
     let call = binding.initializer?.value.as(FunctionCallExprSyntax.self),
-    ["DispatchGroup", "Dispatch.DispatchGroup"].contains(call.calledExpression.trimmedDescription)
+    ["DispatchGroup", "Dispatch.DispatchGroup"].contains(chainOnOneLine(call.calledExpression))
   else { return nil }
   return binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.identifier?.name
 }
@@ -185,7 +185,7 @@ private final class ThreadsStarted: SyntaxVisitor {
       "Thread", "Thread.init", "Thread.detachNewThread", "Foundation.Thread",
       "Foundation.Thread.init", "Foundation.Thread.detachNewThread",
     ]
-    if let called = callGiven(node)?.calledExpression.trimmedDescription, started.contains(called) {
+    if let called = callGiven(node)?.calledExpression, started.contains(chainOnOneLine(called)) {
       closures.append(node)
     }
     return .skipChildren

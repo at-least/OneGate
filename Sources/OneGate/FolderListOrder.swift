@@ -391,8 +391,9 @@ private final class Comparisons: SyntaxVisitor {
 private func typeCastTo(by call: FunctionCallExprSyntax) -> String? {
   let closure =
     call.trailingClosure ?? call.arguments.first?.expression.as(ClosureExprSyntax.self)
-  return (closure?.statements.trimmedDescription.wholeMatch(of: /\$0 as\? (String|URL)/)?.output.1)
-    .map(String.init)
+  return
+    (closure.map { chainOnOneLine($0.statements) }?.wholeMatch(of: /\$0 as\? (String|URL)/)?
+    .output.1).map(String.init)
 }
 
 /// Whether what a list is compared with has an order that the system's is held to: two names or more as they are written,
@@ -409,7 +410,8 @@ private func isInAnExpectation(_ node: Syntax) -> Bool {
   var above = node.parent
   while let here = above, !here.is(CodeBlockItemSyntax.self) {
     if here.is(MacroExpansionExprSyntax.self) { return true }
-    if here.as(FunctionCallExprSyntax.self)?.calledExpression.trimmedDescription == "Issue.record" {
+    let called = here.as(FunctionCallExprSyntax.self)?.calledExpression
+    if called.map(chainOnOneLine) == "Issue.record" {
       return true
     }
     above = here.parent
@@ -573,7 +575,7 @@ private func use(byTheNameGivenTo value: Syntax, isCast: Bool) -> Use? {
     let member = $0.parent?.as(MemberAccessExprSyntax.self)
     return member?.base?.id == $0.id
       && (member?.declName.baseName.text == "count"
-        || member?.parent?.parent?.trimmedDescription.hasSuffix(".dropFirst().isEmpty") == true)
+        || (member?.parent?.parent).map(chainOnOneLine)?.hasSuffix(".dropFirst().isEmpty") == true)
   }
   if isCounted { return nil }
   return reader.found.lazy.compactMap { use(of: $0, wasCast: isCast) }.first

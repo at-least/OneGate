@@ -162,6 +162,8 @@ private func namedInTestSupport(_ text: String, by rules: [SwiftRule]) -> [Strin
   ("func fly() throws { queue.async { STOP } }", false),
   ("func fly() throws { defer { STOP } }", false), ("final class A { deinit { STOP } }", false),
   ("func fly() throws(KiteError) { STOP }", false), ("func fly() throws(any Error) { STOP }", true),
+  ("func fly() throws(any Swift\n.Error) { STOP }", true),
+  ("struct A: Swift\n.Sendable { func fly() { STOP } }", true),
   ("func fly(_ by: () throws -> Void) rethrows { STOP }", false),
   ("func fly(_ n: Int = { STOP }()) {}", false),
 ])

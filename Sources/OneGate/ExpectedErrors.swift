@@ -36,7 +36,7 @@ private final class AnyErrorExpected: SyntaxVisitor {
     if let type = node.arguments.first(where: { $0.label?.text == "throws" })?.expression,
       isAnyError(type), !isRead(Syntax(node)), !mayBeAnotherError(type)
     {
-      let any = type.trimmedDescription
+      let any = chainOnOneLine(type)
       add(
         node, "\(macro)(throws: \(any))",
         fix:
@@ -85,7 +85,7 @@ private final class AnyErrorExpected: SyntaxVisitor {
 /// Whether a bare `Error` may be another than Swift's: the file names a type of its own so, or an extension stands around
 /// it, whose type may hold one.
 private func mayBeAnotherError(_ expression: ExprSyntax) -> Bool {
-  guard expression.trimmedDescription.wholeMatch(of: /\(*Error\)*\.self/) != nil else {
+  guard chainOnOneLine(expression).wholeMatch(of: /\(*Error\)*\.self/) != nil else {
     return false
   }
   var above = expression.parent
@@ -145,7 +145,7 @@ private func isAnyError(_ expression: ExprSyntax) -> Bool {
   guard let member = expression.as(MemberAccessExprSyntax.self),
     member.declName.baseName.text == "self", let type = member.base
   else { return false }
-  return type.trimmedDescription.wholeMatch(of: /\(*\s*(?:any\s+)?(?:Swift\.)?Error\s*\)*/) != nil
+  return chainOnOneLine(type).wholeMatch(of: /\(*(?:any )?(?:Swift\.)?Error\)*/) != nil
 }
 
 /// `{ _ in true }` and `{ _ in return true }`.
@@ -164,11 +164,11 @@ private func isABareReturn(_ item: CodeBlockItemSyntax.Item) -> Bool {
 /// `Issue.record(…)` and `#expect(Bool(false), …)`.
 private func isARecordedIssue(_ item: CodeBlockItemSyntax.Item) -> Bool {
   if let call = item.as(FunctionCallExprSyntax.self) {
-    return call.calledExpression.trimmedDescription == "Issue.record"
+    return chainOnOneLine(call.calledExpression) == "Issue.record"
   }
   let macro = item.as(MacroExpansionExprSyntax.self)
   return macro.map { ["expect", "require"].contains($0.macroName.text) } == true
-    && ["false", "Bool(false)"].contains(macro?.arguments.first?.expression.trimmedDescription)
+    && ["false", "Bool(false)"].contains((macro?.arguments.first?.expression).map(chainOnOneLine))
 }
 
 /// Whether something may read the value of the expression: it is given a name or to a call, returned, or the one

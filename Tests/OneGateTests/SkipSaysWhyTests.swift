@@ -64,6 +64,16 @@ func aTestLeftOutWithNoWordsIsFoundWithWhatToWrite(code: String, what: String, f
 }
 
 /// The mark is at the line of the trait, and not of what it stands behind.
+@Test func aCallWhoseNameStandsOnSeveralLinesIsFoundByTheWholeOfIt() {
+  #expect(
+    leftOut("@Test func fly() throws { try Testing\n.Test\n.cancel() }")
+      == [finding("Testing.Test.cancel(…)", "Test.cancel(\(words))", at: 4)])
+  let trait = "Testing.ConditionTrait.disabled"
+  #expect(
+    leftOut("let mayFly = Testing\n.ConditionTrait\n.disabled()")
+      == [finding("\(trait)(…)", "\(trait)(\(words))", at: 4)])
+}
+
 @Test func aConditionOfManyLinesIsFoundAtItsOwnLine() {
   let code = "@Test(\n  .tags(.a),\n  .enabled(\n    if: a)\n) func fly() {}"
   #expect(leftOut(code) == [finding(".enabled(…)", ".enabled(if: a, \(words))", at: 4)])

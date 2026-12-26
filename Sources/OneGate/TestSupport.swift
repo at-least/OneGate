@@ -115,7 +115,7 @@ func anErrorMayLeave(_ node: some SyntaxProtocol) -> Bool {
   func mayThrow(_ declaration: some SyntaxProtocol, _ effects: ThrowsClauseSyntax?) -> Bool {
     guard let effects else { return !mayBeHeldToNotThrow(declaration) }
     return effects.throwsSpecifier.tokenKind == .keyword(.throws)
-      && ["any Error", "any Swift.Error", nil].contains(effects.type?.trimmedDescription)
+      && ["any Error", "any Swift.Error", nil].contains(effects.type.map(chainOnOneLine))
   }
   var above = node.parent
   while let here = above {
@@ -167,7 +167,7 @@ private func mayBeHeldToNotThrow(_ function: some SyntaxProtocol) -> Bool {
 private func asksForNoFunction(_ type: TypeSyntax) -> Bool {
   if type.is(SuppressedTypeSyntax.self) { return true }
   let named = type.as(AttributedTypeSyntax.self)?.baseType ?? type
-  return ["Sendable", "Swift.Sendable"].contains(named.trimmedDescription)
+  return ["Sendable", "Swift.Sendable"].contains(chainOnOneLine(named))
 }
 
 /// Those of `files`, Swift files of `repository`, that are of a target which tests alone are built of, by the name of that

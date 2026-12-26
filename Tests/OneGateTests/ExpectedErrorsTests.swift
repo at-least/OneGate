@@ -27,6 +27,9 @@ private func found(in body: String, isInATest: Bool = true) -> [String] {
   "do { try f(); Issue.record(\"nothing was thrown\") } catch {}",
   "do { try f(); Issue.record(\"nothing was thrown\"); return } catch {}",
   "do { try f(); #expect(Bool(false), \"nothing was thrown\") } catch { /* as it should */ }",
+  "do { try f(); Issue\n.record(\"nothing was thrown\") } catch {}",
+  "#expect(throws: (any Swift\n.Error)\n.self) { try f() }",
+  "#expect(\"must fail\") { try f() } throws: { _ in true }",
 ])
 func anExpectationOfAnyErrorIsFound(body: String) {
   #expect(found(in: body).count == 1)

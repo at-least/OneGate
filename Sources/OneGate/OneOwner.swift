@@ -573,7 +573,7 @@ private final class UsesOfALock: SyntaxVisitor {
   }
 
   private func isOfAThreadWaitedFor(_ closure: ClosureExprSyntax) -> Bool {
-    let called = callGiven(closure)?.calledExpression.trimmedDescription
+    let called = (callGiven(closure)?.calledExpression).map(chainOnOneLine)
     return threads.closures.contains(closure.id)
       || called == "DispatchQueue.concurrentPerform"
       || called == "Dispatch.DispatchQueue.concurrentPerform"
@@ -689,7 +689,7 @@ private final class ValuesOfLocks: SyntaxVisitor {
     if let wrapped = type.as(OptionalChainingExprSyntax.self)?.expression {
       return isAType(wrapped)
     }
-    let generic = type.as(GenericSpecializationExprSyntax.self)?.expression.trimmedDescription
+    let generic = (type.as(GenericSpecializationExprSyntax.self)?.expression).map(chainOnOneLine)
     return ["Optional", "Swift.Optional", "Result", "Swift.Result"].contains(generic)
   }
 

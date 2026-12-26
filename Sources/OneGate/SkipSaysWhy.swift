@@ -29,7 +29,7 @@ private final class TestsLeftOut: SyntaxVisitor {
     let called = node.calledExpression
     let member = called.as(MemberAccessExprSyntax.self)
     let name = member?.declName.baseName.text ?? called.trimmedDescription
-    let type = member?.base?.trimmedDescription
+    let type = (member?.base).map(chainOnOneLine)
     let given = Array(node.arguments)
     let first = given.first
     let unlabelled = given.filter { $0.label == nil && !$0.expression.is(ClosureExprSyntax.self) }
@@ -66,7 +66,7 @@ private final class TestsLeftOut: SyntaxVisitor {
 
   private func shortened(_ call: FunctionCallExprSyntax) -> String {
     let text = call.trimmedDescription
-    return text.contains("\n") ? "\(call.calledExpression.trimmedDescription)(…)" : text
+    return text.contains("\n") ? "\(chainOnOneLine(call.calledExpression))(…)" : text
   }
 
   /// `nil`, `""` and `" "`.
@@ -81,7 +81,7 @@ private final class TestsLeftOut: SyntaxVisitor {
   /// Whether the call is one of the arguments of `@Test(…)` or `@Suite(…)`, as another type may have a `disabled()`.
   private func isATraitOfATest(_ call: FunctionCallExprSyntax) -> Bool {
     let attribute = call.parent?.parent?.parent?.as(AttributeSyntax.self)
-    let name = attribute?.attributeName.trimmedDescription.split(separator: ".").last
+    let name = (attribute?.attributeName).map(chainOnOneLine)?.split(separator: ".").last
     return name == "Test" || name == "Suite"
   }
 }

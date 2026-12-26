@@ -140,6 +140,11 @@ private let urls = "files.contentsOfDirectory(at: u, includingPropertiesForKeys:
     "for url in try \(urls) where url.standardizedFileURL.pathExtension == \"a\" { print(url) }",
     "a loop prints its names"
   ),
+  ("print(try \(names)\n.dropFirst()\n.last ?? \"\")", "a part of the list is taken by its place"),
+  (
+    "let a = files.enumerator(atPath: p)?.compactMap { $0\nas? String }.first",
+    "the first of the list is taken"
+  ),
   ("let all = try \(names)\nlet other = 1\nprint(all)", "the list is printed in line 4"),
   ("guard let all = try? \(names) else { return }\nprint(all)", "the list is printed in line 3"),
   ("if let all = try? \(names) {\nprint(all)\n}", "the list is printed in line 3"),
@@ -158,6 +163,7 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "let a = try \(names).filter { $0 == \"a\" }.first", "#expect(try \(names) == [\"a\"])",
   "#expect(try \(names) == [])", "#expect(try Set(\(names)) == [\"a\", \"b\"])",
   "#expect(a, \"\\(try \(names))\")", "Issue.record(\"left: \\(try \(names))\")",
+  "Issue\n.record(\"left: \\(try \(names))\")",
   "let all = try \(names).joined()\n#expect(all.contains(\"a\"))\n#expect(!all.contains(\"b\"), \"\\(all)\")",
   "let files = try \(names)\nlet all = try files.map(text).joined()\nif all.contains(\"a\") { g() }",
   "if (try? \(names))?.joined().contains(\"a\") == true { g() }",
@@ -200,6 +206,7 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "guard try \(names).first != nil else { return }", "let a = try \(names).dropFirst().isEmpty",
   "let all = try \(names)\nif let first = all.first, all.dropFirst().isEmpty { print(first) }",
   "var all = try \(names)\nall.sort()\nprint(all)",
+  "let all = try \(names)\nif let first = all.first, all\n.dropFirst()\n.isEmpty { print(first) }",
   "let all = try \(names)\n#expect(all.count == 1)\nprint(all[0])",
   "let all = try \(names)\nlet g = { (all: [Int]) in print(all) }",
   "let all = try \(names) + more\nprint(all)",
