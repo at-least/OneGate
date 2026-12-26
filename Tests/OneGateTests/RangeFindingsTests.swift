@@ -436,3 +436,20 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
   let closed = finding.closed(.noFault(why: "\(madeUpToken) is made up"), at: "2026-12-24")
   #expect(!showsAnyOfTheToken(failed.file + closed.file))
 }
+
+/// What a reviewer said of its quota is told once it was looked through for what the reviewer was given, as a failure's words
+/// are, the whole line and not what is left of it after the cut.
+@Test func whatAReviewerSaidOfItsQuotaIsToldWithoutItsValues() {
+  let values = ["A_KEY": "a-value-of-its-own"]
+  func said(_ answer: String) -> String {
+    saidOfTheQuota(in: answer, by: "QUOTA SPENT", withoutValuesOf: values)
+  }
+  #expect(said("QUOTA SPENT\nQUOTA SPENT until noon\nbye") == "QUOTA SPENT until noon")
+  #expect(said("the QUOTA\nSPENT") == "")
+  #expect(said("QUOTA SPENT " + String(repeating: "x", count: 900)).count == 400)
+  let held =
+    "the reviewer's words on its quota held the value of A_KEY, which the reviewer was given, so they are kept nowhere"
+  #expect(said("QUOTA SPENT for a-value-of-its-own") == held)
+  let atTheCut = "QUOTA SPENT " + String(repeating: "x", count: 380) + "a-value-of-its-own"
+  #expect(said(atTheCut) == held)
+}
