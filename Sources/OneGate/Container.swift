@@ -486,15 +486,10 @@ func placesOfReads(_ paths: [String], repository: Repository, onGitHub: Bool) th
     // given on stdin and said with a zero after each of <the file that ignores it> <its line> <its pattern> <the path>,
     // as any of them may hold a colon or a tab
     let (end, said) = try inFolder { scratch in
-      try Data("\(asked)\0".utf8).write(to: URL(fileURLWithPath: "\(scratch)/asked"))
-      let end = try Running(
-        git(["check-ignore", "--verbose", "--stdin", "-z"]), in: repository.root,
-        input: "\(scratch)/asked", output: .file("\(scratch)/said"),
-        errors: .file("\(scratch)/said")
-      ).wait()
-      // a pattern or a path may hold bytes that are no UTF-8, which git -z writes as they are
-      let bytes = try Data(contentsOf: URL(fileURLWithPath: "\(scratch)/said"))
-      return (end, String(decoding: bytes, as: UTF8.self))
+      let given = "\(scratch)/asked"
+      try Data("\(asked)\0".utf8).write(to: URL(fileURLWithPath: given))
+      return try attemptInOneLog(
+        git(["check-ignore", "--verbose", "--stdin", "-z"]), in: repository.root, input: given)
     }
     let fields = said.split(separator: "\0", omittingEmptySubsequences: false)
     // a pattern that takes the path back (!rom.bin) is named too, and git ends with 0 for it; its first byte is read,

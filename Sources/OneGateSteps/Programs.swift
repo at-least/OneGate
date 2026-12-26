@@ -468,37 +468,35 @@ package func eachLine(
 /// How a program ended, what it wrote on its output, and apart from that what it wrote on its errors, which may be a warning beside
 /// an answer: the library's `attemptInBytes`, of a program that a gate may start. The output is a text all the same, which has
 /// U+FFFD in place of bytes that are no UTF-8, as a path or a message that git lists may hold them. A program that writes
-/// more than the library's `programOutputBound` on either is ended and refused.
+/// more than the library's `programOutputBound` on either is ended and refused. `input` is the path of the file that it reads.
 package func attempt(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter bound: Duration = programTimeBound
+  input: String = "/dev/null", stoppingAfter bound: Duration = programTimeBound
 ) throws -> (end: End, output: String, errors: String) {
   let (end, output, errors) = try ofAGate(words, environment: environment) { environment in
     try sayingWhatIsReadAtMost(of: words, programOutputBound) {
       try keepingWhatIsNotReadBack {
         try ProcessRunner.attemptInBytes(
-          words, in: folder, environment: environment, stoppingAfter: bound)
+          words, in: folder, environment: environment, input: input, stoppingAfter: bound)
       }
     }
   }
   return (end, trimmedText(of: Data(output)), errors)
 }
 
-/// As `attempt`, for what the library's own call does not do: `input` is the file that the program has as its standard input, and
-/// how the program ended is told whatever it wrote. `attempt` refuses a stream past its bound with no end where the
-/// program had ended by itself, and by no word that a caller could tell that refusal by: here, where either is longer than
+/// As `attempt`, for what the library's own call does not do: a program that writes much runs on to an end of its own or to
+/// its bound of time, and a caller knows a stream that is too long from every other refusal. The library ends a program that
+/// writes past its bound, and says by no value that this is why it refuses one that had ended by itself. Here, where either is longer than
 /// `most` bytes, neither is read, and `WroteTooMuch` is thrown with the end, the stream and its length. `ended` is given the end
 /// before anything of the two is read: what fails after that, as a stream that cannot be read back or the folder that cannot
 /// be removed, is thrown with no end, for a caller to which the end says something all the same.
 package func attemptTellingItsEnd(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  reading input: String = "/dev/null", stoppingAfter bound: Duration = programTimeBound,
-  readingAtMost most: Int = programOutputBound, ended: (End) -> Void = { _ in }
+  stoppingAfter bound: Duration, readingAtMost most: Int, ended: (End) -> Void
 ) throws -> (end: End, output: String, errors: String) {
   try attemptByFiles(words, readingAtMost: most) { output, errors in
     let end = try Running(
-      words, in: folder, environment: environment, input: input, output: .file(output),
-      errors: .file(errors)
+      words, in: folder, environment: environment, output: .file(output), errors: .file(errors)
     ).wait(stoppingAfter: bound)
     ended(end)
     return end
@@ -569,13 +567,15 @@ package struct WroteTooMuch: Error, CustomStringConvertible {
 /// `answerWhereItPasses`'s to give.
 package func attemptInOneLog(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  outputUpTo bytes: Int = programOutputBound, stoppingAfter bound: Duration = programTimeBound
+  input: String = "/dev/null", outputUpTo bytes: Int = programOutputBound,
+  stoppingAfter bound: Duration = programTimeBound
 ) throws -> (end: End, log: String) {
   let ended = try ofAGate(words, environment: environment) { environment in
     try sayingWhatIsReadAtMost(of: words, bytes) {
       try keepingWhatIsNotReadBack {
         try ProcessRunner.attemptInOneLog(
-          words, in: folder, environment: environment, outputUpTo: bytes, stoppingAfter: bound)
+          words, in: folder, environment: environment, input: input, outputUpTo: bytes,
+          stoppingAfter: bound)
       }
     }
   }

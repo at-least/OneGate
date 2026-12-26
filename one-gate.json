@@ -44,7 +44,7 @@
             "pattern": "output: \\.file\\(output\\), errors: \\.file\\(errors\\)",
             "among": ["Sources/OneGate"]
           },
-          "fix": "call attempt(words, stoppingAfter: …), or attemptTellingItsEnd(…) for one that is given an input, of Sources/OneGateSteps/Programs.swift, and judge the end, the output and the errors it answers; one that keeps what was printed as a file of its own names that file for what it holds"
+          "fix": "call attempt(words, input: …, stoppingAfter: …), of Sources/OneGateSteps/Programs.swift, and judge the end, the output and the errors it answers; one that keeps what was printed as a file of its own names that file for what it holds"
         },
         {
           "check": "an-end-is-told-by-what-happened",
