@@ -95,6 +95,32 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
 }
 
 #if os(Linux)
+  /// Nor is it read any further than the piece that passes the bound: of two streams past it, the one of 512 MB more costs less
+  /// than a twentieth of that.
+  @Test(arguments: ["1", "2"])
+  func theMemoryOfAReviewDoesNotFollowWhatItsReviewerPrinted(on stream: String) throws {
+    func held(byAStreamOf bytes: Int) throws -> Int {
+      var most: Int?
+      try besideTheStandIns { checkout, home, environment in
+        // a sparse file, which takes no room on the disk
+        try write(["reviewer": "truncate -s \(bytes) \"/proc/$$/fd/\(stream)\"\n"], in: home)
+        let (end, text) = try attempt(
+          [try besideTheTests("interrupted-gate"), "review"], in: checkout,
+          environment: .ofThisProcess(adding: environment), stoppingAfter: secondsUntilATestGivesUp)
+        try #require(end == .exited(0), "\(text.asOneLog)")
+        try #require(
+          text.asOneLog.contains(" than the 16777216 bytes that are read, "), "\(text.asOneLog)")
+        let line = text.asOneLog.split(separator: "\n").first { $0.hasPrefix("held at most ") }
+        most = line.flatMap { Int($0.dropFirst("held at most ".count)) }
+      }
+      return try #require(most)
+    }
+    let (short, long) = (
+      try held(byAStreamOf: 17 << 20), try held(byAStreamOf: (17 + 512) << 20)
+    )
+    #expect(long - short < 24_000_000, "\(short) bytes, then \(long)")
+  }
+
   /// The sandbox's unit may run on once its systemd-run has ended, and writes until it is stopped, here in the moment of its
   /// stop. That is before either stream is looked at, so what it wrote is read with the rest, and is held to the bound; and
   /// it is stopped once, however the call ends.

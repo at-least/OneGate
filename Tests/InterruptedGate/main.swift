@@ -536,7 +536,8 @@ if place == "whole-run-in-a-container" || place == "test" {
   exit(ran.status)
 }
 if place == "review" {
-  // of nothing, in a review's folder of the home, by the systemd-run and the systemctl the PATH holds
+  // of nothing, in a review's folder of the home, by the systemd-run and the systemctl the PATH holds, with the
+  // most memory by then
   exit(
     saidWhenSignalled {
       let answered = exitOnError {
@@ -549,6 +550,8 @@ if place == "review" {
           return answer
         }
       }
+      // before the end, after which stands what is kept and no more
+      say(.passed("held at most \(mostMemoryHeld())"))
       // at once, as what a signal's last line stands after
       say(.passed("ended: \(answered.end)"))
       say(.passed("kept: \(answered.kept)"))
