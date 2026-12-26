@@ -141,6 +141,42 @@ private func setTheBranch(to commit: String, in clone: String) throws {
   }
 }
 
+/// Which commits reach which is told of more than a machine's word has bits, on both sides of a merge, and of no commit that the
+/// branch does not reach or the clone lacks.
+@Test func oneLookAtTheHistoryTellsWhichCommitsReachWhich() throws {
+  try cloneWithCommits((1...70).map { "c\($0)" }) { clone, commits in
+    try git(["switch", "--quiet", "--create", "side", commits[2]], in: clone)
+    try write(["side.txt": "side\n"], in: clone)
+    try commit("side", in: clone)
+    let side = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try git(["switch", "--quiet", "--create", "not-merged"], in: clone)
+    try write(["other.txt": "other\n"], in: clone)
+    try commit("not merged", in: clone)
+    let notMerged = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try git(["switch", "--quiet", "main"], in: clone)
+    try git(["merge", "--quiet", "--no-ff", "--message", "merge", "side"], in: clone)
+    let merge = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    let gone = "1234567890abcdef1234567890abcdef12345678"
+    let ancestry = try Ancestry(
+      of: commits + [String(side.prefix(12)), side, notMerged, merge, gone], reachedBy: merge,
+      called: "main", in: clone)
+    let wrong = commits.indices.flatMap { one in
+      commits.indices.filter {
+        ancestry.reaches(commits[one], commits[$0]) != (one >= $0)
+      }.map { "\(one) \($0)" }
+    }
+    #expect(wrong == [])
+    #expect(commits.allSatisfy { ancestry.reaches(merge, $0) })
+    #expect(commits.map { ancestry.reaches(side, $0) } == commits.indices.map { $0 <= 2 })
+    #expect(!commits.contains { ancestry.reaches($0, side) })
+    #expect(ancestry.commitOnTheBranch(String(side.prefix(12))) == side)
+    #expect(ancestry.commit(notMerged) == notMerged)
+    #expect(ancestry.commitOnTheBranch(notMerged) == nil)
+    #expect(!ancestry.reaches(notMerged, side))
+    #expect(ancestry.commit(gone) == nil)
+  }
+}
+
 /// An old range of a side branch that was merged after the first start says nothing of the commits before it, whatever reviewer
 /// starts after the merge: that one's start reaches the range's end, and the first does not.
 @Test func theStartOfALaterReviewerHidesNothingOfASideBranch() throws {

@@ -447,8 +447,7 @@ func theRangesHaveBegunOnceOneEndedWithACount(lines: [String], hasBegun: Bool) t
   }
 }
 
-/// `git merge-base --is-ancestor` ends with 0 or 1 where it answers: what it ends with where it cannot read the history
-/// is no answer that the default branch does not reach the commit.
+/// What git rev-list ends with where it cannot read the history is no answer that the default branch does not reach the commit.
 @Test func aHistoryGitCannotReadIsNoAnswerThatAReviewerHasNotBegun() throws {
   try inRepository(["a": "1"]) { folder in
     func next(_ text: String) throws -> String {
@@ -470,9 +469,9 @@ func theRangesHaveBegunOnceOneEndedWithACount(lines: [String], hasBegun: Bool) t
     }
     let text = refused?.description ?? ""
     #expect(
-      text.contains("whether refs/remotes/origin/main reaches \(first.prefix(12)) is not known"),
+      text.contains("which commits refs/remotes/origin/main reaches is not known in "),
       "\(text)")
-    #expect(text.contains("ended with exit status 128: "), "\(text)")
+    #expect(text.contains("ended with exit status 128"), "\(text)")
     #expect(text.contains("\ngit fsck run there names what the clone lacks"), "\(text)")
 
     // nor is it where the branch's last commit is lacking or cannot be read, which no other default branch mends

@@ -197,15 +197,27 @@ private func filesToRead(of path: String, at commit: String, in clone: String) t
     }
 }
 
-/// Where the next range begins in a clone, and the entries of `"not-reviewed"` that stand at each commit it begins after.
+/// Where the next range begins in a clone, the entries of `"not-reviewed"` that stand at each commit it begins after, and which
+/// commits of the lines reach which.
 private struct WhereEntriesStand {
   let begin: WhereRangesBegin
   let entries: [(commit: String, paths: [PathNotReviewed])]
+  let ancestry: Ancestry
 
-  init(in clone: String) throws {
+  /// `changes` are the lines of every reviewer that tell of entries, and `commits` others that are asked about.
+  init(in clone: String, _ changes: [NotReviewedLine], and commits: [String] = []) throws {
     let begin = try WhereRangesBegin(in: clone)
     self.begin = begin
     entries = try begin.excluded.map { ($0, try pathsNotReviewed(at: $0, in: clone).entries) }
+    ancestry = try Ancestry(
+      of: changes.filter { $0.kind != .came }.map(\.tip) + begin.counted.all + begin.excluded
+        + [begin.last] + commits,
+      reachedBy: begin.last, called: begin.branch, in: clone)
+  }
+
+  /// The commit that a reviewer's line gives as `given`, whole, nil where the clone lacks it or `tip` does not reach it.
+  func commit(_ given: String, reachedBy tip: String) -> String? {
+    ancestry.commitOnTheBranch(given).flatMap { ancestry.reaches(tip, $0) ? $0 : nil }
   }
 }
 
@@ -229,7 +241,7 @@ private func entriesThatWent(
   var went: [EntryThatWent] = []
   var said: [String] = []
   for line in lines where line.kind == .went {
-    guard let commit = try commit(line.tip, reachedBy: branch.tip, in: clone) else {
+    guard let commit = place.commit(line.tip, reachedBy: branch.tip) else {
       said.append(
         "\(line.path) went from \"not-reviewed\" in \(line.tip.prefix(12)), which \(branch.name) does not reach, so it "
           + "is not read whole there")
@@ -239,37 +251,31 @@ private func entriesThatWent(
     if !went.contains(one) { went.append(one) }
   }
   var told: Set<String> = []
+  var atThoseThatCount: [String: [PathNotReviewed]]?
   // nearly all are told by an entry that stands still
   for line in lines
   where line.kind == .passedOver && told.insert("\(line.tip) \(line.path)").inserted {
     for (counted, entries) in place.entries
     where !entries.contains(where: { $0.encloses(line.path) }) {
-      guard let tip = try commit(line.tip, reachedBy: counted, in: clone) else { continue }
-      let isTold = try went.contains {
-        try $0.entry.encloses(line.path)
-          && isReached(tip, by: $0.commit, called: $0.commit, in: clone)
+      guard let tip = place.commit(line.tip, reachedBy: counted) else { continue }
+      let isTold = went.contains {
+        $0.entry.encloses(line.path) && place.ancestry.reaches($0.commit, tip)
       }
       if isTold { continue }
-      if let first = try place.begin.firstThatCounts(
-        after: tip,
-        where: {
-          try !pathsNotReviewed(at: $0, in: clone).entries.contains { $0.encloses(line.path) }
-        })
-      {
-        went.append(EntryThatWent(path: line.path, commit: first))
+      let all =
+        try atThoseThatCount ?? entriesNotReviewed(atEachOf: place.begin.counted.all, in: clone)
+      atThoseThatCount = all
+      let after = place.begin.counted.all.sorted().filter { commit in
+        place.ancestry.reaches(commit, tip)
+          && !all[commit, default: []].contains { $0.encloses(line.path) }
       }
+      let first = after.first { one in
+        !after.contains { $0 != one && place.ancestry.reaches(one, $0) }
+      }
+      if let first { went.append(EntryThatWent(path: line.path, commit: first)) }
     }
   }
   return (went, said)
-}
-
-/// The commit that a reviewer's line gives as `given`, whole, nil where `clone` lacks it or `tip` does not reach it.
-private func commit(_ given: String, reachedBy tip: String, in clone: String) throws -> String? {
-  let asked = "whether \(given.prefix(12)) of a reviewer's line is a commit"
-  guard let commit = try commitNamed(given, whichTells: asked, in: clone),
-    try isReached(commit, by: tip, called: String(tip.prefix(12)), in: clone)
-  else { return nil }
-  return commit
 }
 
 /// Whether `lines` hold a finished turn of every part of `path` at `commit`, however many those were when they were read, as
@@ -332,23 +338,23 @@ func pathsBeingRead(in clone: String) throws -> (reads: [PathBeingRead], said: [
   let changes = noted.compactMap { NotReviewedLine($0) }
   // before the default branch is asked for, which only a path that was passed over or went needs
   guard changes.contains(where: { $0.kind != .came }) else { return ([], []) }
-  let place = try WhereEntriesStand(in: clone)
+  let place = try WhereEntriesStand(in: clone, changes)
   let (branch, tip) = (place.begin.branch, place.begin.last)
   let (went, said) = try entriesThatWent(
     changes, in: clone, reachedBy: (branch, tip), where: place)
   guard !went.isEmpty else { return ([], said) }
-  func isAfter(_ other: String, _ commit: String) throws -> Bool {
-    try other != commit && isReached(commit, by: other, called: other, in: clone)
+  func isAfter(_ other: String, _ commit: String) -> Bool {
+    other != commit && place.ancestry.reaches(other, commit)
   }
   let lines = noted.compactMap { PartLine($0) }
   let entries = try pathsNotReviewed(at: tip, in: clone).entries
   var reads: [PathBeingRead] = []
   for one in went where !isReadWhole(one.path, at: one.commit, lines: lines) {
     let (path, commit) = (one.path, one.commit)
-    let wentLater = try went.filter { try isAfter($0.commit, commit) }.map(\.entry)
+    let wentLater = went.filter { isAfter($0.commit, commit) }.map(\.entry)
     if wentLater.contains(where: { $0.encloses(path) }) { continue }
     // by these the range that takes the entry away says so, which one that no such commit has may never do
-    let standing = try place.entries.filter { try isAfter($0.commit, commit) }.flatMap(\.paths)
+    let standing = place.entries.filter { isAfter($0.commit, commit) }.flatMap(\.paths)
     let parts = partsOfAPath(try filesToRead(of: path, at: commit, in: clone))
     func isNamedNow(_ file: String) -> Bool { entries.contains { $0.holds(file) } }
     let (open, finished) = openParts(
@@ -450,26 +456,26 @@ struct CommitsPassedOver: Equatable {
     let lines = try linesNoted(in: clone)
     let changes = lines.compactMap { NotReviewedLine($0) }
     let parts = lines.compactMap { PartLine($0) }
-    let place = try WhereEntriesStand(in: clone)
+    let place = try WhereEntriesStand(in: clone, changes, and: [read.commit])
     var readBefore: [String] = []
     for one in try entriesThatWent(
       changes, in: clone, reachedBy: (read.commit, read.commit), where: place
     ).went {
       guard one.entry.encloses(read.path), one.commit != read.commit,
-        try commit(one.commit, reachedBy: read.commit, in: clone) != nil,
+        place.ancestry.reaches(read.commit, one.commit),
         isReadWhole(one.path, at: one.commit, lines: parts)
       else { continue }
       readBefore.append(one.commit)
     }
     for start in place.begin.counted.first
-    where try commit(start, reachedBy: read.commit, in: clone) != nil
-      && readBefore.allSatisfy({ try commit(start, reachedBy: $0, in: clone) == nil })
+    where place.ancestry.reaches(read.commit, start)
+      && !readBefore.contains(where: { place.ancestry.reaches($0, start) })
     {
       notKnownBefore.append(start)
     }
     var ranges: [(entry: PathNotReviewed, excluded: [String], tip: String)] = []
     for line in changes where line.kind == .passedOver {
-      guard let tip = try commit(line.tip, reachedBy: read.commit, in: clone) else { continue }
+      guard let tip = place.commit(line.tip, reachedBy: read.commit) else { continue }
       ranges.append((PathNotReviewed(path: line.path, why: ""), line.excluded, tip))
     }
     let timed = try ranges.map { (range: $0, at: try timeCommitted($0.tip, in: clone)) }

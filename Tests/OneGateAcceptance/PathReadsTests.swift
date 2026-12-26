@@ -544,6 +544,47 @@ import Testing
     }
   }
 
+  /// The notes stand for good, and a run looks again all the while: a look starts git as often after many ranges that had a path
+  /// passed over as after one, whether a line says that its entry went or nothing but the commits do.
+  @Test(arguments: [true, false])
+  func aLookStartsGitAsOftenHoweverManyLinesTheNotesHold(aLineSaysThatItWent: Bool) throws {
+    /// How often one look starts git where so many ranges passed the port over before its entry went.
+    func starts(afterRanges count: Int) throws -> Int {
+      var starts = 0
+      try withRangesBegun(notReviewing: [port]) { reviewed, start in
+        var last = start
+        for number in 1...count {
+          let next = try reviewed.pushed(["port/a.txt": "\(number)\n"], "Port \(number)")
+          try reviewed.note("fake m range \(last)..\(next) 0", on: next)
+          try reviewed.note("fake m not-reviewed \(last)..\(next) 1 port/", on: next)
+          last = next
+        }
+        let opened = try reviewed.pushed(
+          ["one-gate.json": describedGate(notReviewing: [])], "The port is opened")
+        try reviewed.note("fake m range \(last)..\(opened) 0", on: opened)
+        if aLineSaysThatItWent {
+          try reviewed.note("fake m not-reviewed-went \(last)..\(opened) port/", on: opened)
+        }
+        let real = try answer(["sh", "-c", "command -v git"], in: reviewed.home)
+          .trimmingCharacters(in: .newlines)
+        try write(
+          ["bin/git": "#!/bin/sh\necho \"$*\" >>\"${0%/bin/*}/asked\"\nexec \(real) \"$@\"\n"],
+          in: reviewed.home)
+        try makeExecutable("\(reviewed.home)/bin/git")
+        let ran = try reviewed.waiting()
+        #expect(ran.end == .exited(0), "\(ran.text)")
+        #expect(
+          ran.text.contains(
+            "port/ went from \"not-reviewed\" in \(opened.prefix(12)) and is read whole"),
+          "\(ran.text)")
+        starts = try reviewed.lines(of: "asked").count
+        try #require(starts > 0)
+      }
+      return starts
+    }
+    #expect(try starts(afterRanges: 1) == starts(afterRanges: 9))
+  }
+
   /// The parts of a path are shared: the entry that one reviewer noted as gone is read by whoever has the part, each part by one
   /// alone, and a turn that left a file is followed by another's, which is told of the points that the first raised.
   @Test func thePartsOfAPathAreSharedAndEachIsFinishedByWhoeverFinishedIt() throws {

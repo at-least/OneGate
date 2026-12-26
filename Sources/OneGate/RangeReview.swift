@@ -450,30 +450,28 @@ struct CountedCommits: Equatable {
   /// Of the clone that has `tip` as the last commit of `branch`.
   init(lines: [String], in clone: String, branch: String, tip: String) throws {
     var said: [String] = []
-    var known: [String: (commit: String?, whyNone: String)] = [:]
+    let read = lines.compactMap { RangeLine($0) }
+    let ancestry = try Ancestry(
+      of: read.flatMap { $0.range.excluded + [$0.tip] }, reachedBy: tip, called: branch, in: clone)
     /// The commit, whole, where `tip` reaches it, and else why it is passed over.
-    func onTheBranch(_ given: String) throws -> (commit: String?, whyNone: String) {
-      if let found = known[given] { return found }
+    func onTheBranch(_ given: String) -> (commit: String?, whyNone: String) {
       let its = "\(given.prefix(12)), after which a line has the ranges begin,"
-      var found: (commit: String?, whyNone: String) = (
-        try commitNamed(given, whichTells: "whether \(its) is a commit", in: clone),
-        "\(its) is no commit of this clone, so it is passed over"
+      return (
+        ancestry.commitOnTheBranch(given),
+        ancestry.commit(given) == nil
+          ? "\(its) is no commit of this clone, so it is passed over"
+          : "\(its) is no commit that \(branch) reaches, so it is passed over"
       )
-      if let commit = found.commit, try !isReached(commit, by: tip, called: branch, in: clone) {
-        found = (nil, "\(its) is no commit that \(branch) reaches, so it is passed over")
-      }
-      known[given] = found
-      return found
     }
     /// The last commit of a line, whole, and nil, which is said, where it is passed over.
-    func lastCommit(_ given: String) throws -> String? {
-      let (commit, whyNone) = try onTheBranch(given)
+    func lastCommit(_ given: String) -> String? {
+      let (commit, whyNone) = onTheBranch(given)
       if commit == nil, !said.contains(whyNone) { said.append(whyNone) }
       return commit
     }
     var starts: [String] = []
-    for line in lines.compactMap({ RangeLine($0) }) where line.end == .start {
-      if let start = try lastCommit(line.tip), !starts.contains(start) { starts.append(start) }
+    for line in read where line.end == .start {
+      if let start = lastCommit(line.tip), !starts.contains(start) { starts.append(start) }
     }
     /// One finished range: `after` are its A's that the branch reaches, whole, all of them where `isWhole`.
     struct Finished {
@@ -487,16 +485,16 @@ struct CountedCommits: Equatable {
       try canBeCut($0, of: branch, endingAt: tip, in: clone)
     }
     for range in rangesFinished(lines: lines, passedOver: passedOver) {
-      guard let last = try lastCommit(range.tip) else { continue }
-      let after = try range.excluded.compactMap { try onTheBranch($0).commit }
+      guard let last = lastCommit(range.tip) else { continue }
+      let after = range.excluded.compactMap { onTheBranch($0).commit }
       finished.append(
         Finished(
           range: range, after: after, isWhole: after.count == range.excluded.count, tip: last))
     }
-    func reaches(_ one: String, _ other: String) throws -> Bool {
-      try one != other && isReached(other, by: one, called: String(one.prefix(12)), in: clone)
+    func reaches(_ one: String, _ other: String) -> Bool {
+      one != other && ancestry.reaches(one, other)
     }
-    // one that begins right after another's end reaches that, which spares git the question for nearly all
+    // one that begins right after another's end reaches that
     let ends = Set(starts + finished.map(\.tip))
     var roots = starts
     for one in finished where !roots.contains(one.tip) {
@@ -505,13 +503,11 @@ struct CountedCommits: Equatable {
         && ends.contains(one.after[0])
       if !isBehindAnother { roots.append(one.tip) }
     }
-    let firstStarts = try starts.filter { one in
-      try !starts.contains { try reaches(one, $0) }
-    }
+    let firstStarts = starts.filter { one in !starts.contains { reaches(one, $0) } }
     var first: [String] = []
-    for root in roots where try !roots.contains(where: { try reaches(root, $0) }) {
-      if try starts.isEmpty || starts.contains(root)
-        || firstStarts.contains(where: { try reaches($0, root) })
+    for root in roots where !roots.contains(where: { reaches(root, $0) }) {
+      if starts.isEmpty || starts.contains(root)
+        || firstStarts.contains(where: { reaches($0, root) })
       {
         first.append(root)
       }
@@ -537,7 +533,7 @@ struct CountedCommits: Equatable {
     while isAdded, !left.isEmpty {
       isAdded = false
       for commit in Set(left.filter(\.isWhole).flatMap(\.after)).subtracting(before).sorted()
-      where try isReached(commit, byAnyOf: all, in: clone) {
+      where all.contains(where: { ancestry.reaches($0, commit) }) {
         isAdded = true
         before.insert(commit)
       }
@@ -550,20 +546,6 @@ struct CountedCommits: Equatable {
     }
     (self.first, self.all, self.said, self.passedOver) = (first, all, said, passedOver)
   }
-}
-
-/// Whether one of `commits` reaches `commit`, all of them whole and of `clone`.
-private func isReached(_ commit: String, byAnyOf commits: [String], in clone: String) throws -> Bool
-{
-  guard !commits.isEmpty else { return false }
-  let words = git(["rev-list", "--max-count=1", commit, "--not"] + commits)
-  let (end, text) = try attempt(words, in: clone)
-  guard end == .exited(0) else {
-    throw Refused(
-      "whether a commit that counts as reviewed reaches \(commit.prefix(12)) is not known in \(clone), as git rev-list "
-        + "ended with \(end): \(text.asOneLog)\n\(try mendOfWhatIsLacking(in: clone))")
-  }
-  return text.asOneLog.isEmpty
 }
 
 /// The commits of `range`, nil where `clone` holds one of those it begins after or its last no more, or `tip`, which a refusal
@@ -631,19 +613,6 @@ struct WhereRangesBegin {
       ? []
       : try answer(git(["merge-base", "--independent"] + counted.all), in: clone)
         .split(separator: "\n").map(String.init).sorted()
-  }
-
-  /// Of the commits that count, reach `commit` and are as `isWanted` says, the one that reaches no other of them, nil where
-  /// there is none.
-  func firstThatCounts(after commit: String, where isWanted: (_ commit: String) throws -> Bool)
-    throws -> String?
-  {
-    let after = try counted.all.sorted().filter {
-      try isReached(commit, by: $0, called: $0, in: clone) && isWanted($0)
-    }
-    return try after.first { one in
-      try !after.contains { try $0 != one && isReached($0, by: one, called: one, in: clone) }
-    }
   }
 
   /// The commits after those up to `commit`, the oldest first, or those of its own line alone.
