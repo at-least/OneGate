@@ -63,11 +63,10 @@ struct EventStreamOfARun {
       {
         isLastUnread = false
         let data = Data(line)
-        // of the records of a long run most are of the cases of its tests' arguments
-        guard
-          line.count == Self.mostBytesOfARecord
-            || Self.marksOfThoseRead.contains(where: { data.range(of: $0) != nil })
-        else { continue }
+        // of the records of a long run most are of the cases of its tests' arguments, of any length, and nothing of one is read
+        let kinds = Self.kindsNamed(in: data)
+        let mayLackItsKind = kinds.isEmpty && line.count == Self.mostBytesOfARecord
+        guard mayLackItsKind || !kinds.isDisjoint(with: Self.kindsRead) else { continue }
         guard let event = try? JSONDecoder().decode(EventRecord.self, from: data).payload else {
           (unread, isLastUnread) = (unread + 1, true)
           continue
@@ -122,10 +121,29 @@ struct EventStreamOfARun {
     }
   }
 
-  private static let marksOfThoseRead = [
-    "runStarted", "runEnded", "issueRecorded", "testStarted", "testEnded", "testSkipped",
-    "displayName",
-  ].map { Data("\"\($0)\"".utf8) }
+  /// Of the payloads that `init` reads something of, a test function's own among them.
+  private static let kindsRead: Set<String> = [
+    "function", "runStarted", "runEnded", "issueRecorded", "testStarted", "testEnded",
+    "testSkipped",
+  ]
+  /// Of the records themselves, each of which has a payload with a kind of its own.
+  private static let kindsOfRecords: Set<String> = ["event", "test"]
+  private static let beginningOfAKind = Data(#""kind":""#.utf8)
+
+  /// The kinds of the payloads that begin in `line`, which may be the beginning of a record alone: Swift Testing writes the
+  /// kind before the messages, whose length nothing bounds. It is more than one where a process ended within a record and
+  /// another's follows on the same line. The words of a message are none, as each quote in a string of JSON is escaped.
+  private static func kindsNamed(in line: Data) -> Set<String> {
+    var kinds: Set<String> = []
+    var rest = line[...]
+    while let key = rest.range(of: beginningOfAKind) {
+      rest = rest[key.upperBound...]
+      guard let end = rest.firstIndex(of: UInt8(ascii: "\"")) else { break }
+      kinds.insert(String(decoding: rest[..<end], as: UTF8.self))
+      rest = rest[end...]
+    }
+    return kinds.subtracting(kindsOfRecords)
+  }
 
   /// The names of `listed` whose tests are fewer in `counted`, each as often as it lacks one.
   private func lacking(_ counted: [String: Int], of listed: [ListedSwiftTest]) -> [String] {

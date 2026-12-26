@@ -147,6 +147,49 @@ private func inAStream<Made>(
   #expect(others.notListed.count == EventStreamOfARun.mostNotListed)
 }
 
+/// The records of a test's cases hold its arguments, and nothing of them is read: what an argument quotes is not either.
+@Test(arguments: [0, 3_800_000])
+func aCaseWhoseArgumentQuotesARecordLeavesTheEventStreamWhole(signs: Int) throws {
+  let quoted = [
+    try issue("b()", at: 5, ["the kite"]), record(of: "b()", shownAs: "the kite"), begun,
+    "displayName",
+  ].joined(separator: "\n")
+  let words = try inJSON(
+    "Test case passing 1 argument text → \"\(quoted)\(String(repeating: "a", count: signs))\"")
+  let ofACase = """
+    {"kind":"event","payload":{"kind":"testCaseStarted","messages":[{"symbol":"default","text":\(words)}],\
+    "testID":"KiteTests.a()\\/Kites.swift:3:4"},"version":"6.3.0"}
+    """
+  try inAStream([begun, ofACase] + ofTwoTargets.dropFirst(), of: three) { stream in
+    #expect(stream.amiss == nil)
+    #expect(stream.issues.isEmpty)
+    #expect(!stream.saysATestFailed)
+    #expect(stream.shown == [:])
+    #expect(stream.notRun(of: three) == [])
+  }
+}
+
+/// What it says is not known then, so no count is taken from the stream.
+@Test func aRecordLongerThanIsHeldIsUnreadWhereItsKindIsReadOrIsNotSaid() throws {
+  let long = String(repeating: "a", count: 3_800_000)
+  for record in [
+    try issue("a()", at: 5, [long]), event("testEnded", "a()", long),
+    #"{"kind":"event","payload":{"messages":[{"text":"\#(long)"}],"kind":"testCaseStarted"}}"#,
+  ] {
+    try inAStream(ofTwoTargets + [begun, record, ended], of: three) {
+      #expect($0.amiss?.hasPrefix("has 1 records that are longer") == true, "\(record.prefix(120))")
+    }
+  }
+}
+
+/// The end of a process within a case's record, and the next one's beginning on the same line.
+@Test func aRecordThatFollowsATornOneOnItsLineIsNotPassedOver() throws {
+  let torn = String(event("testCaseStarted", "a()", "Test case").prefix(70))
+  try inAStream([begun, torn + begun, ended], of: three) {
+    #expect($0.amiss?.hasPrefix("has 1 records") == true, "\($0)")
+  }
+}
+
 #if os(Linux)
   /// In a process of its own, as the tests beside it hold memory too.
   @Test func anEventStreamIsNotHeldInMemory() async {
