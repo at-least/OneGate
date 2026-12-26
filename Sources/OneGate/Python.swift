@@ -433,7 +433,7 @@ private func installPythonPackages(ofLockIn lock: String, repository: String) th
       "\(named).venv is not in .gitignore: add .venv/ there, as the gate installs the packages whose types it reads"
     )
   }
-  try installingWhole("\(folder)/.venv", named: "\(named).venv") {
+  try installingWhole("\(folder)/.venv", named: "\(named).venv", say: say) {
     try passing(
       uv + sync, in: folder, environment: environment,
       fix: "the packages of \(named)uv.lock were not installed, for what uv says above")

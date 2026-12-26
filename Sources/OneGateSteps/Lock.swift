@@ -23,7 +23,7 @@ private struct Lock {
 /// It is taken after the checkout's (`holdTheCheckout`) by every run that takes both, so no two wait for each other.
 package func holdTheGateLock(
   named name: String, givingWay gives: Bool, sayingEach period: Duration = .seconds(60),
-  say: (Line) -> Void = say
+  say: (Line) -> Void
 ) throws {
   try holdTheGateLock(
     named: name, in: "\(NSHomeDirectory())/\(locksFolderInHome)", givingWay: gives,
@@ -33,7 +33,7 @@ package func holdTheGateLock(
 package func holdTheGateLock(
   named name: String, in folder: String, givingWay gives: Bool,
   sayingEach period: Duration = .seconds(60),
-  say: (Line) -> Void = say
+  say: (Line) -> Void
 ) throws {
   if let why = nameRefusal(name, of: "gate lock") { throw Refused(why) }
   try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -97,7 +97,7 @@ package struct HolderForATry {
 /// this one, that is nobody's end: it is refused with the system's words, or, once it runs, ended with them.
 package func holdTheCheckout(
   _ root: String, givingWay gives: Bool, sayingEach period: Duration = .seconds(60),
-  say: (Line) -> Void = say
+  say: (Line) -> Void
 ) throws {
   let folder = try answer(git(["rev-parse", "--absolute-git-dir"]), in: root)
   func lock(_ file: String, _ what: String) -> Lock {

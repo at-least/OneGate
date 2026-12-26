@@ -1,5 +1,6 @@
 import Foundation
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGate
@@ -537,4 +538,52 @@ private func manifest(_ name: String, _ rest: String) -> String {
     try pluginsOfTargets(dumped: Data("{}".utf8), of: ".")
   }
   #expect(refused?.description.contains(" wrote nothing as its targets: ") == true)
+}
+
+/// The wait for the gate's lock is told where all else of the run is, and not to this process's own output.
+@Test func aRunByHandTellsItsWaitForTheLockWhereItTellsAllElse() throws {
+  let name = "test-\(UUID().uuidString)"
+  let path = lockPath(ofTheGate: name)
+  let gate = #"""
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "steps": [{"step": "a", "run": ["true"], "always-runs": true, "fix": "f"}]}]}
+
+    """#
+  try inRepository([descriptionFile: gate]) { folder in
+    let held = Held(try takeTheLock(path))
+    defer {
+      held.letGo()
+      removeTheLock(ofTheGate: name)
+    }
+    // where the wait is told elsewhere nothing here lets go, so the run is let on for the test to end and say so
+    Thread.detachNewThread {
+      sleep(20)
+      held.letGo()
+    }
+    let described = try description(
+      reading: Data(gate.utf8), files: Repository(holding: folder).files())
+    var said: [String] = []
+    let status = try #require(
+      try RunByHand(asked: ["test", RunByHand.step, "p/a"], of: described)
+    ).run(in: folder, lock: name) {
+      said.append("\($0)")
+      if said.last?.contains("waiting for the lock of the gate \(name)") == true { held.letGo() }
+    }
+    #expect(status == 0, "\(said)")
+    for line in ["one-gate: waiting for", "one-gate: waited "] {
+      #expect(said.contains { $0.contains(line) }, "\(said)")
+    }
+  }
+}
+
+/// A descriptor that holds a lock, closed once by whichever thread comes first.
+private final class Held: Sendable {
+  private let descriptor: Mutex<Int32?>
+  init(_ descriptor: Int32) { self.descriptor = Mutex(descriptor) }
+  func letGo() {
+    descriptor.withLock {
+      if let open = $0 { close(open) }
+      $0 = nil
+    }
+  }
 }
