@@ -225,15 +225,19 @@ private struct EventRecord: Decodable {
 private var placeInAnID: Regex<Substring> { /\/[^\/]+\.swift:[0-9]+:[0-9]+$/ }
 
 /// Refuses a run that was to run `listed`, by the one source that its tests are counted from: its event stream where that is
-/// whole, and else what `swift test` printed (`refuseSwiftTestsOtherThan`), of which SwiftPM may have dropped a piece. Answers
-/// the tests it skipped, and what is said of the source where it is the second.
+/// whole, and else what `swift test` printed (`refuseSwiftTestsOtherThan`), of which SwiftPM may have dropped a piece. A failure
+/// that either of the two tells of refuses it whichever that source is. Answers the tests it skipped, and what is said of the
+/// source where it is the second.
 func skippedOfSwiftTestsThatPassed(
   _ listed: [ListedSwiftTest], end: End, output: String, events: EventStreamOfARun, step: String
 ) throws -> (tests: [SkippedTest], source: String) {
   let notPrinted = { saidOfFailuresNotPrinted(in: output, events: events, step: step) }
   let counts = Dictionary(grouping: listed, by: \.target).mapValues(\.count)
+  let failedByTheOutput = testsPrintedAsFailed(output, of: listed, shown: events.shown)
+  let failedWithNoError =
+    end == .exited(0) && (events.saysATestFailed || !failedByTheOutput.isEmpty)
   // what the tests of a run that was ended did is told by a stream that is cut too, as each record is written at once
-  if events.notRead != nil || events.isCut && end == .exited(0) {
+  if !failedWithNoError, events.notRead != nil || events.isCut && end == .exited(0) {
     try refuseSwiftTestsOtherThan(
       counts, end: end, output: output, listed: listed, notPrinted: notPrinted)
     return (
@@ -242,16 +246,15 @@ func skippedOfSwiftTestsThatPassed(
     )
   }
   let notRun = events.notRun(of: listed)
-  let failedByTheOutput = testsPrintedAsFailed(output, of: listed, shown: events.shown)
   let said: String
-  if end != .exited(0) || events.saysATestFailed || !failedByTheOutput.isEmpty {
+  if end != .exited(0) || failedWithNoError {
     said =
       "swift test ended with \(end)"
       + (end != .exited(0)
         ? ""
         : events.saysATestFailed
           ? " and a test failed"
-          : ", and its output says what its event stream does not know, "
+          : ", and its output says what its event stream\(events.amiss.map { ", which \($0)," } ?? "") does not know, "
             + "\(namedInPart(failedByTheOutput))")
       + ": mend what failed, as each test target's tests were to run and pass, "
       + counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")

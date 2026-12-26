@@ -512,8 +512,9 @@ is `true` is left out where it is not so.
     `swift test` may lose what the tests' process wrote (Sources/OneGateSteps/EventsOfSwiftTesting.swift says how), so
     the run writes Swift Testing's event stream too, in the run's temporary folder, where `"under"` is to let it
     write. Which tests ran, which were skipped and why, and whether one failed is read there. Where that stream is not
-    whole, the tests are counted by what was printed, and the step's line says so; what is printed of a test that
-    failed refuses the run by either. An issue that failed a test and was not printed is told from the stream. Where
+    whole, the tests are counted by what was printed, and the step's line says so. Whether it is whole or not, a run that
+    ended with 0 is refused where the stream holds a failure, or a printed line says that a test of the list failed: one
+    with a display name is known by it where the stream holds that name. An issue that failed a test and was not printed is told from the stream. Where
     neither has its words, the refusal says which test failed by how many such issues, and the command that runs it
     alone.
   - `"xcodebuild-test"` builds a scheme's tests, lists them, and refuses a test that no entry runs or a name that names
