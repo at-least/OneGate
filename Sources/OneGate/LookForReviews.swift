@@ -69,13 +69,19 @@ func look(
   }
   var read: [(path: String, commit: String)] = []
   tried(clone) {
-    let (reads, said) = try pathsBeingRead(in: clone)
+    let (reads, _, said) = try pathsBeingRead(in: clone)
     one.openParts = reads.map(\.open.count).reduce(0, +)
+    for read in reads {
+      if let reviewer = read.onlyBy { one.openOfABaseline[reviewer] = read.open.count }
+    }
     for reviewer in reviewers.map(\.name) {
       one.partsDue[reviewer] =
         partDueLongest(reads, .due(at: .distantFuture), for: reviewer)?.part.due(for: reviewer)
     }
-    for path in reads where !path.open.isEmpty && !read.contains(where: { $0.path == path.path }) {
+    for path in reads
+    where !path.open.isEmpty && path.onlyBy == nil
+      && !read.contains(where: { $0.path == path.path })
+    {
       read.append((path.path, path.commit))
     }
     return (said + saidOfTheParts(of: reads, for: reviewers.map(\.name))).map { "\(clone): \($0)" }

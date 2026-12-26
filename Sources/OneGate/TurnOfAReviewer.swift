@@ -175,7 +175,7 @@ extension TurnAsked {
       try fetchForReviews(clone, say: say)
       let reads = try pathsBeingRead(in: clone).reads
       guard let (read, part) = partDueLongest(reads, asked, for: reviewer.name) else {
-        sayNoPart(of: clone, say: say)
+        sayNoPart(of: clone, as: whyNoTurn(reads, asked, for: reviewer.name), say: say)
         return .none
       }
       return named(.part(NamedPart(path: read.path, commit: read.commit, part: part.part)))

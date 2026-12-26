@@ -10,7 +10,7 @@ private let reviewer = Reviewer(
   environment: [:], planPrompt: "", rangePrompt: "", quotaSpent: "QUOTA SPENT", tell: [],
   atOnce: 1)
 
-/// Each line of what is not reviewed and of a path's parts, as OneGate writes them beside the ranges'.
+/// Each line of what is not reviewed, of a path's parts and of a baseline, as OneGate writes them beside the ranges'.
 private func newLines() throws -> [String] {
   let part = RangePart(index: 2, of: 12)
   func line(_ end: PartEnd) throws -> String {
@@ -24,6 +24,7 @@ private func newLines() throws -> [String] {
     try line(.points(3)), try line(.quotaSpent(at: "2026-12-21T00:44:05+0800")),
     try line(.failed(at: "2026-12-21T00:44:05+0800", why: "x", unread: nil)),
     try line(.failed(at: "2026-12-21T00:44:05+0800", why: "x", unread: ["a port/x"])),
+    BaselineLine.written(reviewer, at: commit),
   ]
 }
 
@@ -134,7 +135,7 @@ private let day: TimeInterval = 24 * 60 * 60
   let part = RangePart(index: 1, of: 2)
   func open(
     after ends: [PartEnd], ofOther: [PartEnd] = [], isNobodys: (String) -> Bool = { _ in false }
-  ) throws -> (open: [OpenPart], finished: Int) {
+  ) throws -> (open: [OpenPart], finished: Int, ended: [RangePart]) {
     let turns = try (ends.map { ("fake", $0) } + ofOther.map { ("other", $0) }).map { name, end in
       try #require(
         PartLine(

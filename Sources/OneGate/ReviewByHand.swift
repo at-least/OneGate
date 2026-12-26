@@ -5,7 +5,7 @@ import Foundation
 struct ReviewersAsked {
   /// Each that the machine's file gives.
   let all: [Reviewer]
-  let inOrder: [Reviewer]
+  private(set) var inOrder: [Reviewer]
 
   init(_ name: String?, of machine: ReviewMachineFile) throws {
     all = try machine.reviewersWithinTheMemory()
@@ -15,6 +15,13 @@ struct ReviewersAsked {
     }
     inOrder = all.filter { $0.name == name }
     guard !inOrder.isEmpty else { throw Self.unknown(name, among: all, of: machine) }
+  }
+
+  /// Those of them alone that `can` have what is asked for.
+  func only(whereEach can: (Reviewer) -> Bool) -> ReviewersAsked {
+    var some = self
+    some.inOrder.removeAll { !can($0) }
+    return some
   }
 
   /// The refusal of a name that the file of `machine` does not give, but those of `all`.
@@ -75,7 +82,7 @@ private func byTheFirstThatCan(
 /// `one-gate review range [--reviewer <name>]`, in a checkout: the range that nobody has reviewed, reviewed now by the first of
 /// the reviewers that can, due or not, after the fetch of origin and its notes. Where no line of any reviewer counts on the
 /// default branch a start line is noted on its tip and nothing is reviewed, and where the tip is reviewed the next open part of
-/// a path that is read whole has its turn, due or not. A failed review is noted, and a range's written as a finding, and a
+/// a path that is read whole has its turn, due or not, by those that may read one: a baseline's are its reviewer's alone. A failed review is noted, and a range's written as a finding, and a
 /// range's spent quota is said alone (`reviewRange`). Given are the names of those that failed, each said, where none made it.
 func reviewRangeOfACheckout(
   in folder: String, by asked: ReviewersAsked, shown: [String], findings: String, home: String,
@@ -92,6 +99,7 @@ func reviewRangeOfACheckout(
     return []
   }
   let isARange = try !begin.waiting(upTo: begin.last).isEmpty
+  var asked = asked
   if !isARange {
     let isPassedOver = begin.passedOver.contains { $0.range.tip == begin.last }
     say(
@@ -99,7 +107,16 @@ func reviewRangeOfACheckout(
         "one-gate review: \(begin.last.prefix(12)), the default branch's tip, "
           + (isPassedOver
             ? "is not reviewed, and nothing waits up to it" : "is reviewed already")))
-    guard try pathsBeingRead(in: root).reads.contains(where: { !$0.open.isEmpty }) else {
+    let reads = try pathsBeingRead(in: root).reads.filter { !$0.open.isEmpty }
+    guard !reads.isEmpty else { return [] }
+    let named = asked.inOrder.map(\.name).joined(separator: ", ")
+    asked = asked.only { partDueLongest(reads, .anyNow, for: $0.name) != nil }
+    guard !asked.inOrder.isEmpty else {
+      say(
+        .passed(
+          "one-gate review: no part is read, as each that is open is of the baseline of "
+            + "\(Set(reads.compactMap(\.onlyBy)).sorted().joined(separator: ", ")) alone, and asked was \(named)"
+        ))
       return []
     }
   }

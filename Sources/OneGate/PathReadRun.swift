@@ -14,9 +14,13 @@ private struct PartUnderReview {
   /// The file its answer is kept in, and after it what a turn that was cut short left unread.
   let answer: String
 
-  /// `part 3 of 12 of port/ at 1234567890ab`
-  var words: String {
-    "part \(part.part.index) of \(part.part.of) of \(read.path) at \(read.commit.prefix(12))"
+  var words: String { read.words(of: part.part) }
+}
+
+extension PathBeingRead {
+  /// `part 3 of 12 of port/ at 1234567890ab`, or `part 3 of 12 of the baseline at 1234567890ab`
+  fileprivate func words(of part: RangePart) -> String {
+    "part \(part.index) of \(part.of) of \(called) at \(commit.prefix(12))"
   }
 }
 
@@ -36,44 +40,65 @@ private func nameOnALine(_ file: String) throws -> String {
   return String(decoding: try encoder.encode(file), as: UTF8.self)
 }
 
+/// What a prompt says of the commits that changed the files of a part while nobody reviewed them.
+private func saidOf(_ passedOver: CommitsPassedOver) -> String {
+  let count = passedOver.commits.count
+  let changes =
+    count == 0
+    ? "The notes of the reviews name no commit that changed these files while nobody reviewed them."
+    : "/review/part/commits holds what changed these files while nobody reviewed them, a <n>-<commit>.patch for each of "
+      + "\(count) commit\(count == 1 ? "" : "s") with its message, the oldest first: they say how the files came "
+      + "to be as they are."
+      + (passedOver.leavesOutOlder
+        ? " Those are the newest: older ones changed these files too, and are in no patch." : "")
+  if passedOver.notKnownBefore.isEmpty { return changes }
+  return changes
+    + " What was reviewed before \(passedOver.notKnownBefore.map { String($0.prefix(12)) }.joined(separator: ", ")) "
+    + "the notes do not say, so these files may hold changes from before it that nobody reviewed and that are in no patch."
+}
+
 /// The prompt of a part: the machine's words for a range, then what the part is, what is given of it, and how to answer.
+/// `passedOver` is nil of a baseline, which has none.
 private func partPrompt(
-  own: String, _ review: PartUnderReview, _ passedOver: CommitsPassedOver, bound: Int
+  own: String, _ review: PartUnderReview, _ passedOver: CommitsPassedOver?, bound: Int
 ) throws -> String {
   let (read, part) = (review.read, review.part)
   func counted(_ count: Int, _ thing: String) -> String {
     "\(count) \(thing)\(count == 1 ? "" : "s")"
   }
-  let changes =
-    passedOver.commits.isEmpty
-    ? "The notes of the reviews name no commit that changed these files while nobody reviewed them."
-    : "/review/part/commits holds what changed these files while nobody reviewed them, a <n>-<commit>.patch for each of "
-      + "\(counted(passedOver.commits.count, "commit")) with its message, the oldest first: they say how the files came "
-      + "to be as they are."
-      + (passedOver.leavesOutOlder
-        ? " Those are the newest: older ones changed these files too, and are in no patch." : "")
-  let notKnown =
-    passedOver.notKnownBefore.isEmpty
-    ? ""
-    : " What was reviewed before \(passedOver.notKnownBefore.map { String($0.prefix(12)) }.joined(separator: ", ")) "
-      + "the notes do not say, so these files may hold changes from before it that nobody reviewed and that are in no patch."
+  let isWhole = part.files.count == read.parts[part.part.index - 1].count
+  let what: String
+  let others: String
+  let changes: String
+  if let passedOver {
+    what =
+      "Its path \(read.path) was reviewed by nobody while \"\(DescriptionKey.notReviewed.rawValue)\" of \(descriptionFile) "
+      + "named it. It is reviewed again, and so it is read whole, once, as it stands at \(read.commit), in "
+      + "\(counted(read.parts.count, "part"))."
+    others =
+      "each of which an earlier turn read or an entry names again, or a read of the whole repository has"
+    changes = " " + saidOf(passedOver)
+  } else {
+    what =
+      "The daily reviews read each commit that lands, and what stood before the first of them was read by nobody. So the "
+      + "whole repository is read once, as it stands at \(read.commit), in \(counted(read.parts.count, "part"))."
+    others =
+      "each of which an earlier turn read, or is left out of this read, as one that is no text or is made by a program"
+    changes = ""
+  }
   let again =
-    part.files.count == read.parts[part.part.index - 1].count
-    ? ""
-    : " The part holds other files too, each of which an earlier turn read or an entry names again: they are not yours."
+    isWhole ? "" : " The part holds other files too, \(others): they are not yours."
   let raised =
     review.raised.isEmpty
     ? ""
     : " /review/part/raised.txt holds the titles of the points that earlier turns raised of the part: raise none of them "
       + "again."
   return own.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + """
-    The repository is \(review.repository), and what you review is no range of its commits. Its path \(read.path) was \
-    reviewed by nobody while "\(DescriptionKey.notReviewed.rawValue)" of \(descriptionFile) named it. It is reviewed \
-    again, and so it is read whole, once, as it stands at \(read.commit), in \(counted(read.parts.count, "part")). Yours \
+    The repository is \(review.repository), and what you review is no range of its commits. \(what) Yours \
     is part \(part.part.index): \(counted(part.files.count, "file")), which /review/part/files.txt lists, a path a \
     line.\(again) What is said above of a range's commits holds of these files. Your working folder, \
     /review/repository/\(review.repository), is the whole tree of that commit; the paths that may hold secrets are left \
-    out (\(leftOutOfAReview.joined(separator: " "))). \(changes)\(notKnown)\(raised)
+    out (\(leftOutOfAReview.joined(separator: " "))).\(changes)\(raised)
 
     Read each file of the list from its first line to its last. A tool that prints a file may cut it short and say so in \
     a line alone: look at how many lines a file has, and go on until you have had them all. Then raise what is wrong in \
@@ -136,16 +161,18 @@ extension PartUnderReview {
         try Data((lines.joined(separator: "\n") + "\n").utf8)
           .write(to: URL(fileURLWithPath: "\(beside)/\(name)"))
       }
-      let passedOver = try CommitsPassedOver(
-        of: part.files, in: read, in: clone)
-      say(
-        .passed(
-          "one-gate review: \(passedOver.commits.count) commits passed over changed those files"
-            + (passedOver.leavesOutOlder ? ", and older ones that are left out" : "")))
-      if !passedOver.commits.isEmpty {
-        try writePatches(
-          of: passedOver.commits, in: clone, into: "\(beside)/commits", ofPathsAsWritten: true,
-          words: ["--"] + part.files)
+      let passedOver =
+        read.onlyBy == nil ? try CommitsPassedOver(of: part.files, in: read, in: clone) : nil
+      if let passedOver {
+        say(
+          .passed(
+            "one-gate review: \(passedOver.commits.count) commits passed over changed those files"
+              + (passedOver.leavesOutOlder ? ", and older ones that are left out" : "")))
+        if !passedOver.commits.isEmpty {
+          try writePatches(
+            of: passedOver.commits, in: clone, into: "\(beside)/commits", ofPathsAsWritten: true,
+            words: ["--"] + part.files)
+        }
       }
       let prompt = try partPrompt(
         own: try String(contentsOfFile: agent.rangePrompt, encoding: .utf8), self, passedOver,
@@ -279,6 +306,10 @@ extension PartUnderReview {
     let proofs =
       point.proofs.isEmpty ? ["None taken."] : point.proofs.map { "- `\(id)/\($0)`" }
     let machine = shortHostName()
+    let what =
+      read.onlyBy == nil
+      ? "`\(read.path)` of \(repository), which is read whole as it stood at \(read.commit), where it was reviewed again"
+      : "\(repository), which was read whole, once, as it stood at \(read.commit)"
     let file = """
       ---
       state: open
@@ -295,8 +326,7 @@ extension PartUnderReview {
       ---
       # \(point.title)
 
-      A point of the review by \(reviewer.name) (\(reviewer.model)) of `\(read.path)` of \(repository), which is read \
-      whole as it stood at \(read.commit), where it was reviewed again: of part \(part.part.index) of \(part.part.of), \
+      A point of the review by \(reviewer.name) (\(reviewer.model)) of \(what): of part \(part.part.index) of \(part.part.of), \
       given the whole tree of that commit. The whole answer is on \(machine) at `\(answer)`.
 
       **The reviewer could build and run tests, and the point says what it ran, or that it ran nothing. Check it in the \
@@ -401,7 +431,7 @@ func readNextPart(
       }
       sayNoPart(
         of: clone,
-        as: asked.isOfOne ? "the one that is named is not open any more" : nil,
+        as: whyNoTurn(reads, asked, for: reviewer.name),
         say: say)
       return nil
     }
@@ -494,8 +524,11 @@ func readNextPart(
       say: say)
     say(
       .passed("one-gate review: the answer is \(review.answer) (\(seconds(since: began))s)"))
-    // of a part that was named, its end is all that is asked for
-    if !asked.isOfOne { try sayWhatIsLeft(of: read, in: clone, by: reviewer, say: say) }
+    // of a part that was named, its end is all that is asked for, but that a baseline is finished is said by whatever ended it
+    if !asked.isOfOne || read.onlyBy != nil {
+      try sayWhatIsLeft(
+        of: read, in: clone, by: reviewer, asked, findings: findings, home: home, say: say)
+    }
     return PartTurn(
       words: review.words, end: answered.end, failure: answered.failure,
       isGivenUp: unread != nil && part.cutShort + 1 >= turnsOfAPart)
@@ -589,9 +622,12 @@ private func noteTheTurnsThatStand(
       answer: nil, again: asked.command(of: reviewer), reaches: reaches, say: say)
     if case .points(let count) = turn.end {
       finished = PartTurn(
-        words:
-          "part \(turn.part.index) of \(turn.part.of) of \(turn.path) at \(turn.commit.prefix(12))",
+        words: read.words(of: turn.part),
         end: .points(count), failure: "", isGivenUp: false)
+      if read.onlyBy != nil {
+        try sayWhatIsLeft(
+          of: read, in: clone, by: reviewer, asked, findings: findings, home: home, say: say)
+      }
     } else {
       // the part is open, and has another turn
       reaches(.beforeTheReviewer)
@@ -601,28 +637,49 @@ private func noteTheTurnsThatStand(
   return finished
 }
 
-/// Says how much of `read` is open once a turn of it is noted.
+/// Says how much of `read` is open once a turn of it is noted, and of a baseline that is finished how many points its turns
+/// raised together, each a finding, those too that were closed since. Where that cannot be told it is an error, but of a part that
+/// was named, whose review came to its end all the same, a line.
 private func sayWhatIsLeft(
-  of read: PathBeingRead, in clone: String, by reviewer: Reviewer, say: (Line) -> Void
+  of read: PathBeingRead, in clone: String, by reviewer: Reviewer, _ asked: PartsAsked,
+  findings: String, home: String, say: (Line) -> Void
 ) throws {
-  let reads: [PathBeingRead]
+  let now: PathBeingRead?
+  var points = 0
   do {
     try fetchForReviews(clone, say: say)
-    reads = try pathsBeingRead(in: clone).reads
+    now = try pathsBeingRead(in: clone).reads.first {
+      $0.path == read.path && $0.commit == read.commit
+    }
+    if read.onlyBy != nil, now?.open.isEmpty ?? true {
+      let repository = try reviewedName(of: clone)
+      points = try withFindings(at: findings, home: home, say: say) { findings in
+        try findings.of(repository).count {
+          $0["kind"] == "path" && $0["reviewed"] == "\(read.path) at \(read.commit)"
+        }
+      }
+    }
   } catch {
     try refuseIfInterrupted()
-    throw Refused(
-      "the turn is noted, as said above, and how much of \(read.path) is open is not known, as \(error)"
-    )
+    let why =
+      "the turn is noted, as said above, and how much of \(read.called) is open is not known, as \(error)"
+    guard asked.isOfOne else { throw Refused(why) }
+    return say(.passed("one-gate review: \(why)"))
   }
-  guard let now = reads.first(where: { $0.path == read.path && $0.commit == read.commit }) else {
-    say(
-      .passed(
-        "one-gate review: \(read.path) is read whole as it stood at \(read.commit.prefix(12))"
-      ))
-    return
+  let short = read.commit.prefix(12)
+  if let reviewer = read.onlyBy {
+    // where an entry took the parts that are left, no turn is to come either
+    if now?.open.isEmpty ?? true {
+      say(
+        .passed(
+          "one-gate review: the baseline of \(reviewer) at \(short) is finished: the repository is read whole as it "
+            + "stood there, and its turns raised \(points) point\(points == 1 ? "" : "s") together")
+      )
+    }
+  } else if now == nil {
+    say(.passed("one-gate review: \(read.path) is read whole as it stood at \(short)"))
   }
-  for line in saidOfTheParts(of: [now], for: [reviewer.name]) {
+  for line in saidOfTheParts(of: now.map { [$0] } ?? [], for: [reviewer.name]) {
     say(.passed("one-gate review: \(clone): \(line)"))
   }
 }
@@ -636,7 +693,7 @@ private func tell(
   let more = unread.count - filesTold
   let place = answer.map { "the end of \($0) there names each" }
   let message = withoutKeys(
-    "Part \(part.index) of \(part.of) of \(read.path) of \(repository), which is read whole as it stood at "
+    "Part \(part.index) of \(part.of) of \(read.called) of \(repository), which is read whole as it stood at "
       + "\(read.commit.prefix(12)), had \(turnsOfAPart) turns, the last by \(reviewer.name) (\(reviewer.model)), that each left "
       + "these files unread, so it is given no other until someone asks, from one-gate review on \(shortHostName()):\n\n- \(names)"
       + (more > 0 ? "\n- and \(more) more\(place.map { ": \($0)" } ?? "")" : "")

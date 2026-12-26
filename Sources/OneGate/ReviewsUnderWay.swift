@@ -16,6 +16,8 @@ struct WhatWaits: Equatable, Sendable {
   var behind: CommitsBehind?
   /// The parts of paths that are read whole and are open, those that wait for someone to ask too.
   var openParts = 0
+  /// How many of those are of the repository's baseline, by the name of the reviewer who alone reads them.
+  var openOfABaseline: [String: Int] = [:]
   /// Its plans that nobody has finished a review of.
   var plans: [PlanThatWaits] = []
   /// The next range as each reviewer would have it, by its name.
@@ -379,7 +381,13 @@ struct ReviewsUnderWay: Equatable {
   func howFarBehind(_ places: [PlacesOfAReviewer], waiting: [WhatWaits], at now: Date) -> String {
     let behind = waiting.compactMap(\.behind)
     let parts = waiting.map(\.openParts).reduce(0, +)
-    let saidOfParts = "\(parts) open part\(parts == 1 ? "" : "s") of paths that are read whole"
+    let ofBaselines = Dictionary(waiting.flatMap(\.openOfABaseline), uniquingKeysWith: +)
+      .filter { $0.value > 0 }.sorted { $0.key < $1.key }
+    let saidOfParts =
+      "\(parts) open part\(parts == 1 ? "" : "s") of paths that are read whole"
+      + (ofBaselines.isEmpty
+        ? ""
+        : ", of which baselines have \(ofBaselines.map { "\($0.value) for \($0.key) alone" }.joined(separator: " and "))")
     func time(_ date: Date) -> String { reviewTimeFormat().string(from: date) }
     var said: [String] = []
     if let oldest = behind.map(\.since).min() {

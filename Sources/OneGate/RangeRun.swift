@@ -503,8 +503,8 @@ func sayWhatIsToBeRead(
   in clone: String, by reviewers: [Reviewer], findings: String, home: String,
   wentIn ofARange: String? = nil, say: (Line) -> Void
 ) throws {
-  let (all, said) = try pathsBeingRead(in: clone)
-  let reads = all.filter { ofARange == nil || $0.commit == ofARange }
+  let (all, _, said) = try pathsBeingRead(in: clone)
+  let reads = all.filter { ofARange == nil || $0.commit == ofARange && $0.onlyBy == nil }
   for read in reads where ofARange != nil && read.parts.isEmpty {
     say(
       .passed(
@@ -515,7 +515,10 @@ func sayWhatIsToBeRead(
     say(.passed("one-gate review: \(clone): \(line)"))
   }
   var paths: [(path: String, commit: String)] = []
-  for read in reads where !read.open.isEmpty && !paths.contains(where: { $0.path == read.path }) {
+  for read in reads
+  where !read.open.isEmpty && read.onlyBy == nil
+    && !paths.contains(where: { $0.path == read.path })
+  {
     paths.append((read.path, read.commit))
   }
   try sayPointsNotTakenUp(of: paths, in: clone, findings: findings, home: home, say: say)
