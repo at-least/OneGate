@@ -466,7 +466,7 @@ extension DescriptionReader {
           let hasItsName = at > 0 && ["$0", "${0}"].contains(words[at - 1])
           let own = words[..<(hasItsName ? at - 1 : at)]
           let handed = hasItsName ? behind : Array(behind.dropFirst())
-          if own.last == "swift" {
+          if own.last == "swift", SwiftWords(handed) != nil {
             words = own + handed
           } else {
             if let its, let here = placeThatEnvGoesTo(by: own, from: its) {
@@ -475,7 +475,10 @@ extension DescriptionReader {
             words = Array(own)
           }
         }
-        let at = words.firstIndex(of: "swift")
+        // a folder that `env -C swift` goes to may have the program's name
+        let at = words.indices.first {
+          words[$0] == "swift" && SwiftWords(Array(words[($0 + 1)...])) != nil
+        }
         if let its, let here = placeThatEnvGoesTo(by: words[..<(at ?? words.count)], from: its) {
           let swift = at.flatMap { SwiftWords(Array(words[($0 + 1)...])) }
           let others =

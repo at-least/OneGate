@@ -321,12 +321,24 @@ func aQuestionForTheReportBeingWrittenThatHasNoAnswerFailsNoStep(
 
 /// So may an old report be dated anew as the tests run already: the log tells of the crash it was for, and when that was.
 @Test func anOldReportThatIsDatedAnewLateForACrashBeforeTheTestsRefusesNoRun() throws {
-  let dated = ["reports/\(old)": ofTheTests, "run-does": #"touch "$state/reports/\#(old)""#]
+  let touch = "TZ=UTC-8 touch -t"
+  let dated = [
+    "reports/\(old)": ofTheTests,
+    "build-does": #"\#(touch) 202501010000 "$state/reports/\#(old)""#,
+    "run-does": #"\#(touch) 202512241401.02 "$state/reports/\#(old)""#,
+  ]
   let crashed = tells(411).mapValues { $0.replacing("2126-12-24", with: "2025-12-24") }
   let ran = try run(dated.merging(crashed) { $1 })
   #expect(ran.end == .exited(0), "\(ran.text)")
   #expect(ran.says("and tells of 0\n"), "\(ran.text)")
   #expect(try run(dated).end == .exited(1))
+  // it accounts for no date long after it, which macOS gave for another
+  let later = dated.merging([
+    "run-does": #"\#(touch) 202512241421 "$state/reports/\#(old)""#
+  ]) { $1 }
+  let refused = try run(later.merging(crashed) { $1 })
+  #expect(refused.end == .exited(1), "\(refused.text)")
+  #expect(refused.says("as it dated an old one anew, which names KiteTests: "), "\(refused.text)")
 }
 
 @Test func aReportStillBeingWrittenIsToldAndFailsNoStep() throws {
@@ -1182,7 +1194,7 @@ private func ran(
   _ bundle: String = "KiteTests", in number: Int32?, on device: String = "My Mac", by run: Int = 1
 ) -> [String: String] {
   [
-    "diagnostics/0_Test/\(bundle)-409EFDAB-Configuration-Test Scheme Action-Iteration-\(run)/scheduling.log":
+    "diagnostics/0_Test/\(bundle)-409EFDAB-6CEB-4B2E-8C4D-0A1B2C3D4E5F-Configuration-Test Scheme Action-Iteration-\(run)/scheduling.log":
       "2126-12-24 06:00:59 +0000: 1 test to run\n"
       + (number.map {
         "2126-12-24 06:01:00 +0000: Worker <XCTHTestRunner: 0x7b4fa3c000, PID: \($0), device: \(device) (4100)> finished bootstrapping\n"
