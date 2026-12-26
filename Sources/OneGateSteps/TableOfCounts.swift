@@ -56,10 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "774ebf8c9a651357925312247c10590d3f33296d8a0365be08d65a853976a86d"
+package let hashOfWhatRunsAStep = "dc5b4d43f9ae67b23b40acac31c5358c275bea6d91144f2be43fff2c95a26f98"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "774ebf8c: the comment on the reports of a crash names the test that holds the case of a process that crashes as it exits, and no code changed"
+  "dc5b4d43: the comment on the reports of a crash names the test that holds the case of a process that crashes as it exits, and no code changed; "
+  + "a text that is searched for keys piece by piece ends where more of its lines are left out than may stand in a private key "
+  + "before its body, which only the look at what a push would publish does: a text that is held whole, as what a step "
+  + "printed is, is read as before"
