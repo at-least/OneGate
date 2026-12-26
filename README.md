@@ -1383,7 +1383,10 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
 - A run that was killed leaves its folder. The next run of any repository removes it, and `one-gate test` alone says
   how many it removed, as another subcommand's errors may be a program's to read. One that cannot be removed whole, as
   a container left a file of root's in it, is told by each `one-gate test`, with the command that removes it, until
-  somebody runs that. What runs there are is told by a folder beside theirs, `one-gate-runs`, on Linux with a hyphen and
+  somebody runs that. On macOS 27 a folder `TemporaryItems` in it, which Foundation makes to write a file whole, may be
+  listed and removed by a program with Full Disk Access alone, its own or that of the program it was started by (Terminal,
+  or sshd where Remote Login gives it to remote users). A run without it leaves the folder with that one in it, says so once,
+  and the first later run that has it removes it. What runs there are is told by a folder beside theirs, `one-gate-runs`, on Linux with a hyphen and
   the user's number after it, as all users have one `/tmp`: it has a file for each run, which the run holds by a lock
   that the kernel lets go as the run ends, with the device and the inode of the folder that the run made. That folder
   alone is removed. One of its name that is another by them, a program's or the run's own after a restart that numbered
