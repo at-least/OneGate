@@ -156,3 +156,81 @@ private let writesOnBothStreams = """
     #expect(said.contains("all of \(long)"), "\(said)")
   }
 }
+
+/// A run that passed, of which swift test drops the last piece, with the end of a test that left itself out and the run's
+/// last line: it stands still until the process of the tests has ended, and reads 4096 bytes at once then. Both of its
+/// pieces hold bytes of what is planted, each of which is a character's inner byte alone, wherever the piece begins.
+@Test func aRunThatPassedPassesThoughSwiftTestDropsItsLastLines() throws {
+  try inRepository([
+    ".gitignore": ".build/\n",
+    "Package.swift": """
+    // swift-tools-version: 6.2
+    import PackageDescription
+
+    let package = Package(name: "Kite", targets: [.testTarget(name: "KiteTests")])
+    """,
+    "Tests/KiteTests/KiteTests.swift": """
+    import Foundation
+    import Testing
+
+    /// Closed as this process ends, and not before.
+    private let untilTheEnd = Pipe()
+
+    /// Whether ps shows each thread of the process stopped; macOS stops them as one.
+    private func standsStill(_ process: pid_t) throws -> Bool {
+      #if os(Linux)
+        let ofThreads = ["-L"]
+      #else
+        let ofThreads: [String] = []
+      #endif
+      let ps = Process()
+      ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+      ps.arguments = ofThreads + ["-o", "stat=", "-p", "\\(process)"]
+      let printed = Pipe()
+      ps.standardOutput = printed
+      try ps.run()
+      let states = String(decoding: printed.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+      ps.waitUntilExit()
+      let each = states.split(separator: "\\n")
+      return !each.isEmpty && each.allSatisfy { $0.hasPrefix("T") }
+    }
+
+    @Suite(.serialized) struct InTurn {
+      @Test func flies() {}
+      @Test func leavesItselfOut() throws {
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", "cat >/dev/null; kill -CONT \\(getppid())"]
+        shell.standardInput = untilTheEnd
+        shell.standardOutput = FileHandle.nullDevice
+        shell.standardError = FileHandle.nullDevice
+        try shell.run()
+        kill(getppid(), SIGSTOP)
+        // kill returns before each of its threads stands still, and one that does not would read what is planted
+        while try !standsStill(getppid()) {}
+        let text = [UInt8](repeating: 0x95, count: 4200) + Array("\\n".utf8)
+        #expect(write(2, text, text.count) == text.count)
+        try Test.cancel("no server")
+      }
+    }
+    """,
+    "one-gate.json": """
+    {"systems": ["linux", "macOS"], "parts": [{"part": "p",
+      "checks": [{"check": "build", "run": ["swift", "build", "--build-tests"], "fix": "f"}],
+      "steps": [{"step": "unit", "swift-test": {"package": "."}, "reads": ["Package.swift", "Tests"]}]}]}
+    """,
+  ]) { folder in
+    let ran = try attempt([try besideTheTests("one-gate"), "test", "p"], in: folder)
+    let said = ran.text.asOneLog
+    #expect(ran.end == .exited(0), "\(said)")
+    #expect(
+      said.contains(
+        "p: unit: 2 tests ran, as swift test list lists them, 1 of them skipped: "
+          + "KiteTests.InTurn/leavesItselfOut() (the reason given: no server)"), "\(said)")
+    // the plant holds: where a later Swift prints these, what stands here is to be looked at anew
+    let alone = try attempt(["swift", "test", "--skip-build"], in: folder)
+    #expect(alone.end == .exited(0))
+    #expect(!alone.text.asOneLog.contains("Test run with"), "\(alone.text.asOneLog)")
+    #expect(!alone.text.asOneLog.contains("no server"), "\(alone.text.asOneLog)")
+  }
+}

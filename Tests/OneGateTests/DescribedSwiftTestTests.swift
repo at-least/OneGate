@@ -489,7 +489,8 @@ private func manifest(_ name: String, _ rest: String) -> String {
     #expect(
       away.said.contains {
         $0.contains(
-          /b passed no test, 2 were skipped: \w+\(\), \w+\(\) \(the reason given: later\): mend/)
+          /b passed no test, 2 were skipped: BTests\.[\w\/]+\(\), BTests\.[\w\/]+\(\) \(the reason given: later\): mend/
+        )
       }, "\(away.said)")
 
     try write(
