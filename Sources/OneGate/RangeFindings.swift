@@ -41,29 +41,83 @@ struct FoundAnswer: Equatable {
   }
 }
 
-/// The most files and folders that are looked at in `found/`, and the most in the whole of one point's folder there: a reviewer
-/// makes any number of them, and the names of a folder are held to be put in their order. Of a `found/` with more nothing is
-/// read, which is refused, and a point's folder with more is left out whole and named.
-let namesOfFoundBound = 1000
+/// The most points that are read of one review, by the numbers that its files `<n>.md` and folders `<n>/` have: a reviewer makes
+/// any number of them, and each is held. Of a `found/` with more nothing is read, which is refused.
+let pointsOfFoundBound = 100
 
-/// What of `found/` is left out, in OneGate's words, as it is met: the first `named` of them, and how many more there are, as
-/// each finding of the review names it all.
+/// The most bytes of the files of all points of a review together, as their texts are held at once, and once more in their
+/// findings. The points are read in the order of their numbers, and one whose file is more than what is left is lost, with why.
+let textsOfPointsBound = 4 << 20
+
+/// The most files and folders that the proofs of all points of a review may be together. The points' folders are read in the
+/// order of their numbers, and one that holds more than what is left is left out whole, with why: it takes nothing from the
+/// next one.
+let namesOfProofsBound = 1000
+
+/// The most bytes that the paths of those files and folders may be together, each path from its point's folder on: at it a
+/// folder is left out as at `namesOfProofsBound`. What is left of it once all are read bounds the strays and the single proofs
+/// that are named as left out, each counted once for each finding that repeats it (`LeftOut`).
+let pathsOfProofsBound = 1 << 20
+
+/// What is left of the bounds that all points of a review share.
+private struct LeftOfTheBounds {
+  var texts = textsOfPointsBound
+  var names = namesOfProofsBound
+  var paths = pathsOfProofsBound
+}
+
+/// What of `found/` is left out, in OneGate's words, as each finding of the review names it all. What concerns a point is told
+/// first and always, in the order of the points' numbers, which `pointsOfFoundBound` bounds and which holds no path. Of the
+/// strays and the single proofs the first `named` are named, as far as `pathsOfProofsBound` has room, and the others are counted.
 private struct LeftOut {
   static let named = 100
 
-  private var first: [String] = []
-  private var more = 0
+  private var ofPoints: [(number: Int, what: String)] = []
+  /// Names in `found/` that are no point's, the first by their order: they come in the system's, and any number of them.
+  private var strays: [String] = []
+  private var countOfStrays = 0
+  private var proofs: [String] = []
+  private var countOfProofs = 0
 
-  var isEmpty: Bool { first.isEmpty }
+  var isEmpty: Bool { ofPoints.isEmpty && countOfStrays == 0 && countOfProofs == 0 }
 
-  var said: [String] {
-    let others =
-      more == 1 ? "1 thing more of found/, which is" : "\(more) things more of found/, which are"
-    return first + (more == 0 ? [] : ["\(others) not named here"])
+  /// Each thing as it is told, where `findings` repeat it and `room` bytes are left for the strays and the proofs in them all.
+  func said(in findings: Int, within room: Int) -> [String] {
+    var said = ofPoints.sorted { $0.number < $1.number }.map(\.what)
+    var room = room
+    var more = countOfStrays + countOfProofs
+    for what
+      in (strays.map { "found/\($0), which is no point's file <n>.md or folder <n>/" } + proofs)
+      .prefix(Self.named)
+    {
+      let bytes = what.utf8.count * findings
+      if bytes > room { continue }
+      room -= bytes
+      more -= 1
+      said.append(what)
+    }
+    if more > 0 {
+      let others =
+        more == 1 ? "1 thing more of found/, which is" : "\(more) things more of found/, which are"
+      said.append("\(others) not named here")
+    }
+    return said
   }
 
-  mutating func add(_ what: String) {
-    if first.count < Self.named { first.append(what) } else { more += 1 }
+  mutating func add(ofThePoint number: Int, _ what: String) { ofPoints.append((number, what)) }
+
+  mutating func add(aStray name: String) {
+    countOfStrays += 1
+    if strays.count == Self.named {
+      guard let last = strays.last, name < last else { return }
+      strays.removeLast()
+    }
+    strays.insert(name, at: strays.firstIndex { name < $0 } ?? strays.endIndex)
+  }
+
+  mutating func add(aProof what: String) {
+    countOfProofs += 1
+    if proofs.count < Self.named { proofs.append(what) }
   }
 }
 
@@ -71,18 +125,19 @@ private struct LeftOut {
 /// else writes there.
 func proofsTaken(in folder: String) -> String { "\(folder)/proofs-taken" }
 
-/// The most bytes a point's folder of proofs may hold: one past it is left out whole, and its finding says so. A point's
-/// file past it is refused.
+/// The most bytes a point's folder of proofs may hold: one past it is left out whole, and its finding says so. The proofs of the
+/// other points take nothing of it, as each file is copied and held by itself. A point's own file past it is lost, with why.
 let proofsBound = 1 << 20
 
 /// The reviewer's `found/` read for an answer whose last line says `count` points. Only regular files are taken, as
 /// a link would bring a file of the machine into the findings' repository: a link or anything else is left out and
-/// named, and so is a name that is no point's file `<n>.md` or folder `<n>/`, a folder of proofs past
-/// `proofsBound` or `namesOfFoundBound`, and a proof that holds a key, or whose path does (`whyLeftOutForAKey`): the first
-/// `LeftOut.named` of them, and how many others there are. Refused, with why, where it holds more names than
-/// `namesOfFoundBound`, where the point files are not `1.md` to `<count>.md`, where anything stands there beside a count of 0, whose review writes no
-/// finding to name it in, or where a point's file is past `proofsBound`, no UTF-8 or has no title line, as then the last
-/// line or the files are wrong; and where any of it holds one of `values`, which the reviewer was given. With no `count`,
+/// named, and so is a name that is no point's file `<n>.md` or folder `<n>/`, a folder of proofs past `proofsBound` or past what
+/// is left of `namesOfProofsBound` or `pathsOfProofsBound`, and a proof that holds a key, or whose path does
+/// (`whyLeftOutForAKey`): `LeftOut` says how many of them are named. Refused, with why, where it names more points than
+/// `pointsOfFoundBound`, where the point files are not `1.md` to `<count>.md`, where anything stands there beside a count of
+/// 0, whose review writes no finding to name it in, or where a point's file is past `proofsBound` or what is left of
+/// `textsOfPointsBound`, no UTF-8 or has no title line, as then the last line or the files are wrong: each such point is named;
+/// and where any of it holds one of `values`, which the reviewer was given. With no `count`,
 /// as of a turn that was cut short and whose points are kept all the same, each point's file that can be read is one, and
 /// each that cannot is left out and named with why. What the system does not give of the proofs, as of a folder whose rights
 /// the reviewer took away, is left out so with any count, and the point stands without it.
@@ -97,32 +152,8 @@ func foundAnswer(
   if FileManager.default.fileExists(atPath: taken) { try removeFolderWithRightsTaken(taken) }
   try FileManager.default.createDirectory(atPath: taken, withIntermediateDirectories: true)
   let its = try OpenedFolder(at: found)
-  guard let names = try its.names(atMost: namesOfFoundBound) else {
-    throw Refused(
-      "found/ holds more than the \(namesOfFoundBound) files and folders that are looked at there, so nothing of it is read"
-    )
-  }
   var leftOut = LeftOut()
-  var files: [Int: OpenedFolder.Name] = [:]
-  var folders: [Int: OpenedFolder.Name] = [:]
-  for given in names {
-    let name = given.text
-    let stem = name.hasSuffix(".md") ? String(name.dropLast(3)) : name
-    guard let number = Int(stem), String(number) == stem, number >= 1 else {
-      leftOut.add("found/\(name), which is no point's file <n>.md or folder <n>/")
-      continue
-    }
-    let kind: OpenedFolder.Kind
-    do { kind = try its.kind(of: given) } catch {
-      leftOut.add("found/\(name), \(whyNotTaken(error))")
-      continue
-    }
-    switch (name.hasSuffix(".md"), kind) {
-    case (true, .file): files[number] = given
-    case (false, .folder): folders[number] = given
-    default: leftOut.add("found/\(name), which is no regular file or folder")
-    }
-  }
+  let (files, folders) = try namesOfPoints(in: its, leavingOut: &leftOut)
   let numbers = files.keys.sorted()
   // each is 1 or more and stands once, and nothing is made as long as the count, which the reviewer gives
   if let count, numbers.count != count || numbers.last ?? 0 != count {
@@ -130,30 +161,35 @@ func foundAnswer(
       "its last line says \(count) points, and found/ holds the point files "
         + (numbers.isEmpty ? "of none" : numbers.map { "\($0).md" }.joined(separator: ", ")))
   }
+  var left = LeftOfTheBounds()
   var points: [FoundPoint] = []
+  var lost: [String] = []
   for (number, file) in files.sorted(by: { $0.key < $1.key }) {
     let (title, body): (String, ArraySlice<String>)
-    do { (title, body) = try titleAndText(ofThePoint: number, in: its, as: file) } catch {
-      guard count == nil else { throw error }
-      leftOut.add("\(error)")
+    do {
+      (title, body) = try titleAndText(ofThePoint: number, in: its, as: file, within: &left.texts)
+    } catch {
+      lost.append("\(error)")
+      leftOut.add(ofThePoint: number, "\(error)")
       continue
     }
     var proofs: [String] = []
     if let folder = folders[number] {
-      let given = TakenProofs(folder, of: its, to: "\(taken)/\(number)")
-      if let bound = given.passed {
-        leftOut.add("found/\(number)/, which holds \(bound.said), so none of it is taken")
+      let given = TakenProofs(folder, of: its, to: "\(taken)/\(number)", within: left)
+      if let why = given.whyNone {
+        leftOut.add(ofThePoint: number, "found/\(number)/, \(why)")
       } else {
+        left = given.left
         for path in given.notTaken {
           leftOut.add(
-            "found/\(number)/\(path), which is no regular file, or a repository of its own")
+            aProof: "found/\(number)/\(path), which is no regular file, or a repository of its own")
         }
-        for one in given.notRead { leftOut.add("found/\(number)/\(one.path), \(one.why)") }
+        for one in given.notRead { leftOut.add(aProof: "found/\(number)/\(one.path), \(one.why)") }
         for proof in given.taken {
           if let why = try whyLeftOutForAKey(
             proof, in: "\(taken)/\(number)", called: "found/\(number)/")
           {
-            leftOut.add(why)
+            leftOut.add(aProof: why)
           } else {
             proofs.append(proof)
           }
@@ -163,23 +199,67 @@ func foundAnswer(
     func isBlank(_ line: String) -> Bool { line.allSatisfy(\.isWhitespace) }
     // by where they stand, as a file may hold a million blank lines, each of which a removal would move
     let begun = body.drop(while: isBlank)
-    let text = begun.prefix(upTo: begun.lastIndex { !isBlank($0) }.map { $0 + 1 } ?? begun.startIndex)
+    let text = begun.prefix(
+      upTo: begun.lastIndex { !isBlank($0) }.map { $0 + 1 } ?? begun.startIndex)
     points.append(
       FoundPoint(
         number: number, title: title, text: text.joined(separator: "\n"),
         proofs: proofs))
   }
-  for number in Set(folders.keys).subtracting(numbers).sorted() {
-    leftOut.add("found/\(number)/, of no point")
+  if count != nil, !lost.isEmpty { throw Refused(lost.joined(separator: "; ")) }
+  for number in Set(folders.keys).subtracting(numbers) {
+    leftOut.add(ofThePoint: number, "found/\(number)/, of no point")
   }
-  let answer = FoundAnswer(points: points, leftOut: leftOut.said)
+  // each point's finding repeats it, and that of a review that came to its bound
+  let said = leftOut.said(in: points.count + 1, within: left.paths)
+  let answer = FoundAnswer(points: points, leftOut: said)
   // before the refusal below, which names what is left out
   try answer.refuseAValue(of: values, under: taken)
   if count == 0, !leftOut.isEmpty {
     throw Refused(
-      "its last line says 0 points, and found/ holds \(leftOut.said.joined(separator: "; "))")
+      "its last line says 0 points, and found/ holds \(said.joined(separator: "; "))")
   }
   return answer
+}
+
+/// The points' files `<n>.md` and folders `<n>/` in `its`, the reviewer's `found/`, by their numbers. The other names are gone
+/// through one by one and `leavingOut` counts them, so that no number of them loses a point.
+private func namesOfPoints(in its: borrowing OpenedFolder, leavingOut leftOut: inout LeftOut) throws
+  -> (files: [Int: OpenedFolder.Name], folders: [Int: OpenedFolder.Name])
+{
+  // at most two of each number, as `<n>.md` and `<n>`
+  var ofPoints: [Int: [OpenedFolder.Name]] = [:]
+  try its.eachName { name in
+    let text = name.text
+    let stem = text.hasSuffix(".md") ? String(text.dropLast(3)) : text
+    guard let number = Int(stem), String(number) == stem, number >= 1 else {
+      leftOut.add(aStray: text)
+      return true
+    }
+    ofPoints[number, default: []].append(name)
+    return ofPoints.count <= pointsOfFoundBound
+  }
+  guard ofPoints.count <= pointsOfFoundBound else {
+    throw Refused(
+      "found/ names more than the \(pointsOfFoundBound) points that are read of one review, so nothing of it is read"
+    )
+  }
+  var files: [Int: OpenedFolder.Name] = [:]
+  var folders: [Int: OpenedFolder.Name] = [:]
+  for (number, names) in ofPoints {
+    for name in names.sorted(by: { $0.text < $1.text }) {
+      do {
+        switch (name.text.hasSuffix(".md"), try its.kind(of: name)) {
+        case (true, .file): files[number] = name
+        case (false, .folder): folders[number] = name
+        default:
+          leftOut.add(
+            ofThePoint: number, "found/\(name.text), which is no regular file or folder")
+        }
+      } catch { leftOut.add(ofThePoint: number, "found/\(name.text), \(whyNotTaken(error))") }
+    }
+  }
+  return (files, folders)
 }
 
 /// Why something of `found/` is left out that an error kept from being read, without the path of the review's folder.
@@ -187,9 +267,11 @@ private func whyNotTaken(_ error: any Error) -> String {
   "which cannot be read: \((error as? NotRead)?.why ?? "\(error)")"
 }
 
-/// The title and the lines after it of a point's file `found/<number>.md`.
+/// The title and the lines after it of a point's file `found/<number>.md`, whose bytes are taken from those that are `left` for
+/// the files of all points: a point that is lost takes none.
 private func titleAndText(
-  ofThePoint number: Int, in found: borrowing OpenedFolder, as name: OpenedFolder.Name
+  ofThePoint number: Int, in found: borrowing OpenedFolder, as name: OpenedFolder.Name,
+  within left: inout Int
 ) throws -> (title: String, text: ArraySlice<String>) {
   let bytes: Data
   do {
@@ -197,8 +279,13 @@ private func titleAndText(
       throw Refused("found/\(number).md is no regular file any more")
     }
     // no further than the bound, as the reviewer's program wrote the file, and nothing bounds what it writes
-    guard let read = try file.bytes(atMost: proofsBound) else {
-      throw Refused("found/\(number).md is past the \(proofsBound) bytes a point may hold")
+    guard file.size <= proofsBound, let read = try file.bytes(atMost: min(proofsBound, left)) else {
+      if left >= proofsBound || file.size > proofsBound {
+        throw Refused("found/\(number).md is past the \(proofsBound) bytes a point may hold")
+      }
+      throw Refused(
+        "found/\(number).md, with which the files of all points would be more than the \(textsOfPointsBound) bytes that are "
+          + "read of them")
     }
     bytes = read
   } catch let notRead as NotRead {
@@ -212,6 +299,7 @@ private func titleAndText(
   guard let title = body.first, title.hasPrefix("# "), title.count > 2 else {
     throw Refused("found/\(number).md begins with no title line # <title>")
   }
+  left -= bytes.count
   return (String(title.dropFirst(2)), body.dropFirst())
 }
 
@@ -237,13 +325,16 @@ private func whyLeftOutForAKey(_ path: String, in folder: String, called: String
 /// followed.
 private struct TakenProofs {
   /// What a point's proofs may be at the most.
-  enum Bound {
-    case bytes, names
+  private enum Bound {
+    case bytes, names, paths
 
     var said: String {
       switch self {
-      case .bytes: "more than the \(proofsBound) bytes that a point's proofs may"
-      case .names: "more than the \(namesOfFoundBound) files and folders that a point's proofs may"
+      case .bytes: "which holds more than the \(proofsBound) bytes that a point's proofs may"
+      case .names:
+        "with which the proofs of all points would be more than the \(namesOfProofsBound) files and folders that are taken"
+      case .paths:
+        "with which the paths of all points' proofs would be more than the \(pathsOfProofsBound) bytes that are taken"
       }
     }
   }
@@ -252,37 +343,43 @@ private struct TakenProofs {
   private(set) var taken: [String] = []
   /// What is no regular file or folder, by its path, and what git gives no such name or is no text.
   private(set) var notTaken: [String] = []
-  /// What an error kept from being taken, by its path, which is empty for the folder itself, with why.
+  /// What an error kept from being taken, by its path, with why.
   private(set) var notRead: [(path: String, why: String)] = []
-  /// The bound that the folder is past, nil where it is within both: it is left out whole then, so that nothing more of it is
-  /// opened, made or gone into, and the three above are those of its beginning.
-  private(set) var passed: Bound?
-  /// How many bytes are copied, and how many names were met, neither ever past its bound.
+  /// Why nothing of the folder is taken: it cannot be read itself, or it is past a bound, so that nothing more of it is opened,
+  /// made or gone into, and the three above are those of its beginning. Nil where it is within them all.
+  private(set) var whyNone: String?
+  /// What is left for the next points' once these are taken.
+  private(set) var left: LeftOfTheBounds
+  /// How many bytes are copied, never past its bound.
   private var bytes = 0
-  private var names = 0
 
   /// Of the folder `name` in `found`, copied to `folder`, which is made.
-  init(_ name: OpenedFolder.Name, of found: borrowing OpenedFolder, to folder: String) {
+  init(
+    _ name: OpenedFolder.Name, of found: borrowing OpenedFolder, to folder: String,
+    within left: LeftOfTheBounds
+  ) {
+    self.left = left
     do {
       guard let its = try found.folder(name) else {
         throw Refused("it is no folder any more")
       }
       try take(its, at: "", to: folder)
-    } catch { notRead.append(("", whyNotTaken(error))) }
+    } catch { whyNone = whyNotTaken(error) }
   }
+
+  private mutating func pass(_ bound: Bound) { whyNone = "\(bound.said), so none of it is taken" }
 
   private mutating func take(_ its: borrowing OpenedFolder, at relative: String, to folder: String)
     throws
   {
-    guard let given = try its.names(atMost: namesOfFoundBound - names) else {
-      passed = .names
-      return
-    }
-    names += given.count
+    guard let given = try its.names(atMost: left.names) else { return pass(.names) }
+    left.names -= given.count
     try FileManager.default.createDirectory(
       atPath: "\(folder)/\(relative)", withIntermediateDirectories: true)
     for name in given {
       let path = relative.isEmpty ? name.text : "\(relative)/\(name.text)"
+      guard path.utf8.count <= left.paths else { return pass(.paths) }
+      left.paths -= path.utf8.count
       // git adds no path of such a name to a repository
       guard name.isItsText, name.text.lowercased() != ".git" else {
         notTaken.append(path)
@@ -292,7 +389,7 @@ private struct TakenProofs {
       do { try take(name, of: its, at: path, to: folder) } catch {
         notRead.append((path, whyNotTaken(error)))
       }
-      if passed != nil { return }
+      if whyNone != nil { return }
     }
   }
 
@@ -307,9 +404,9 @@ private struct TakenProofs {
         return
       }
       // by what it held as it was opened, and by what it gives, as it may be written on since
-      let left = proofsBound - bytes
-      guard file.size <= left, let data = try file.bytes(atMost: left) else {
-        passed = .bytes
+      let room = proofsBound - bytes
+      guard file.size <= room, let data = try file.bytes(atMost: room) else {
+        pass(.bytes)
         return
       }
       guard
