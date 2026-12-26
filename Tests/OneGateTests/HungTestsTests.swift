@@ -121,6 +121,67 @@ private func parted(_ before: String, _ after: String, asked: Int = 1) -> Stacks
   #expect(!cut.areWhole)
 }
 
+/// Processes that print their stacks into one file as Swift does, a line at each look once they are asked.
+private struct PrintingStacks {
+  /// How many lines each prints, its end the last; those not named here print none.
+  let lines: [Int32: Int]
+  private var left: [(process: Int32, lines: Int)] = []
+  private(set) var printed: [String] = []
+  private(set) var ends = 0
+
+  init(lines: [Int32: Int]) { self.lines = lines }
+
+  mutating func ask(_ process: Int32) { left.append((process, lines[process] ?? 0)) }
+
+  mutating func look() -> LookAtStacks {
+    for at in left.indices where left[at].lines > 0 {
+      left[at].lines -= 1
+      printed.append("\(left[at].process)\(left[at].lines == 0 ? " ends" : "")")
+      if left[at].lines == 0 { ends += 1 }
+    }
+    return LookAtStacks(ends: ends, printing: left.contains { $0.lines > 0 } ? .goesOn : .none)
+  }
+}
+
+@Test func eachProcessIsAskedForItsStacksOnceTheOneBeforeHasPrintedItsOwn() throws {
+  var printing = PrintingStacks(lines: [11: 3, 12: 2, 13: 2])
+  // 10 has ended before it could be asked
+  let turns = try askedInTurn(
+    [10, 11, 12, 13], within: .seconds(60), silentFor: .seconds(60),
+    ask: { process in
+      if process == 10 { return false }
+      printing.ask(process)
+      return true
+    }, look: { printing.look() })
+  #expect(turns == TurnsOfStacks(asked: 3))
+  #expect(printing.printed == ["11", "11", "11 ends", "12", "12 ends", "13", "13 ends"])
+}
+
+@Test func aProcessThatPrintsNoStacksKeepsTheNextFromItsTurnNoLongerThanItsSilence() throws {
+  var printing = PrintingStacks(lines: [12: 2])
+  let turns = try askedInTurn(
+    [11, 12], within: .seconds(60), silentFor: .milliseconds(100),
+    ask: { process in
+      printing.ask(process)
+      return true
+    }, look: { printing.look() })
+  #expect(turns == TurnsOfStacks(asked: 2))
+  #expect(printing.printed == ["12", "12 ends"])
+}
+
+@Test func theProcessesForWhoseStacksNoTimeWasLeftAreNamed() throws {
+  var printing = PrintingStacks(lines: [11: .max])
+  let turns = try askedInTurn(
+    [11, 12, 13], within: .milliseconds(200), silentFor: .seconds(60),
+    ask: { process in
+      printing.ask(process)
+      return true
+    }, look: { printing.look() })
+  #expect(turns == TurnsOfStacks(asked: 1, notAsked: [12, 13]))
+  #expect(turns.saidOfThoseNotAsked.hasSuffix("were over with the ones before: process 12, 13"))
+  #expect(TurnsOfStacks(asked: 1).saidOfThoseNotAsked == "")
+}
+
 /// Those a busy thread went by in turn called each other nowhere, and the sums that follow the threads are of none.
 @Test func ofSeveralWaysABusyThreadIsToldByTheOneMostLooksMet() {
   let sampled = """
@@ -160,7 +221,13 @@ private func parted(_ before: String, _ after: String, asked: Int = 1) -> Stacks
 #if os(Linux)
   /// Linux names nobody the program of a process whose file may be run and not read, as it names no other user's: that is
   /// told from a process that has ended.
-  @Test func aProcessWhoseProgramTheSystemDoesNotNameIsNotTakenForOneThatHasEnded() throws {
+  @Test(
+    .enabled(
+      if: geteuid() != 0,
+      "root is told the program of each process, so none is without a name: run this test as another user"
+    )
+  )
+  func aProcessWhoseProgramTheSystemDoesNotNameIsNotTakenForOneThatHasEnded() throws {
     try inFolder { folder in
       let program = "\(folder)/cat"
       try FileManager.default.copyItem(atPath: "/bin/cat", toPath: program)

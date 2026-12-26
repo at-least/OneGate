@@ -186,6 +186,20 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
   }
 }
 
+/// An error of the system that no refusal was made for is told as one with no known fix.
+@Test func anErrorOfTheSystemAsTheNamesAreAskedForIsSaidToHaveNoKnownFix() throws {
+  try inAClone { folder in
+    try git(["commit", "--quiet", "--allow-empty", "-m", "Of nothing"], in: folder)
+    let ended = try Ended(
+      ["--commit", "HEAD~1", "HEAD"], in: folder, listed: { throw POSIXError(.EIO) })
+    #expect(ended.status != 0)
+    #expect(ended.output == [])
+    #expect(
+      ended.errors.first?.contains("the system gave an error OneGate has no refusal for") == true,
+      "\(ended.errors)")
+  }
+}
+
 /// A key in a commit that origin holds has another mend, as no rewording takes it back.
 @Test func aKeyInACommitThatOriginHoldsIsOfAKindOfItsOwn() throws {
   try inAClone { folder in
@@ -217,6 +231,8 @@ private func short(_ commit: String = "HEAD", in folder: String) throws -> Strin
       (["--commit", "HEAD", "HEAD^{tree}"], "", "names a tree"),
       (["--commit", "HEAD", "HEAD\nHEAD"], "", "names none here"),
       (["--commit", "--stdin"], "HEAD\nnowhere\n", "nowhere names none here"),
+      // git reads a name up to a zero byte, by which HEAD alone would be read
+      (["--commit", "--stdin"], "HEAD\nHEAD\0nowhere\n", "HEAD\\0nowhere names none here"),
       (["--commit", "--stdin"], "HEAD\n\nHEAD\n", "line 2 is empty"),
       (
         ["--commit", "--stdin"], "HEAD\n" + String(repeating: "a", count: 5000), "line 2 is longer"

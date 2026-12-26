@@ -70,6 +70,29 @@ func aKeyIsRefusedWhateverHistoryAndAttributesGitIsGiven(variable: String) throw
   }
 }
 
+/// `git --no-lazy-fetch push` gives its hook a variable by which a partial clone's git asks origin for nothing. The
+/// .gitattributes that says that the file of the key is text stands in a folder that is not checked out.
+@Test func aKeyIsRefusedInAPartialCloneWhoseGitIsToldToAskOriginForNothing() throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository([
+    "src/a": "1", "one-gate.json": gate, "sub/.gitattributes": "*.dat diff\n",
+  ]) { origin in
+    try git(["config", "uploadpack.allowFilter", "true"], in: origin)
+    try git(["config", "uploadpack.allowAnySHA1InWant", "true"], in: origin)
+    let clone = "\(origin)/../clone"
+    try git(
+      ["clone", "--quiet", "--filter=blob:none", "--sparse", "file://\(origin)", clone], in: origin)
+    try git(["sparse-checkout", "set", "src"], in: clone)
+    try write(["sub/key.dat": "\u{0}\n\(madeUpToken)\n"], in: clone)
+    let (end, text) = try oneGate(
+      "test", in: clone, environment: ["GIT_NO_LAZY_FETCH": "1"])
+    #expect(end == .exited(1), "\(text.asOneLog)")
+    #expect(
+      text.asOneLog.contains("sub/key.dat:2, not committed: a GitHub token\n"),
+      "\(text.asOneLog)")
+  }
+}
+
 /// What stands in the clone, or in what git reads beside it, by which git would call a file of text binary or give a commit
 /// other parents than its own, and which no reader of the repository sees. In a value, a file and a word `{given}` is the
 /// folder that holds `files`, `{key}` the commit of the key and `{other}` one beside it that holds the same key.

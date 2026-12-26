@@ -232,7 +232,7 @@ struct DescriptionReader {
     entry.why = text(.why, of: fields)
     // of a kind that does not take the key, the look at the kind says so, and here it says nothing
     let mayPrintItsFix = kindsWritten(in: fields).contains { $0.takes.contains(.printsItsFix) }
-    let printsItsFix = holds(.printsItsFix, of: fields) && mayPrintItsFix
+    let printsItsFix = mayPrintItsFix && holds(.printsItsFix, of: fields)
     if printsItsFix, fields.members[.fix] != nil {
       refuse(
         fields.line(of: .printsItsFix),

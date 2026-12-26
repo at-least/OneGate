@@ -283,6 +283,10 @@ private struct LookForKeys {
         (at, isInAWord) = (at + 1, isOfAWord)
         continue
       }
+      if let last = lastHyphens(ofTheRowThatTheWordAt: at, beginsWithIn: bytes) {
+        (at, isInAWord) = (last, false)
+        continue
+      }
       var held = text
       var mayWait = false
       if case .toCome = text.rest {
@@ -319,6 +323,17 @@ private struct LookForKeys {
   }
 }
 
+/// Where the last five stand of more hyphens in a row that a word begins with, behind an escape too, nil where it begins
+/// with no more than five. A key that stands behind them is found from there as from the word's beginning, as the last five
+/// may be a private key's and no other's. So a row of any length is passed over once, and none of it is waited with, or
+/// counted among the bytes that a key is waited for.
+private func lastHyphens(
+  ofTheRowThatTheWordAt start: Int, beginsWithIn bytes: [UInt8]
+) -> Int? {
+  let row = bytes[(behindAnEscape(at: start, in: bytes) ?? start)...].prefix { $0 == dash }
+  return row.count > fiveDashes.count ? row.endIndex - fiveDashes.count : nil
+}
+
 /// The kind that begins at a word whose end is not held.
 private func kindBegun(atTheWordAt start: Int, in text: HeldOfAText) -> String {
   let bytes = text.bytes
@@ -336,23 +351,25 @@ private func kindBegun(atTheWordAt start: Int, in text: HeldOfAText) -> String {
 }
 
 /// The key a word begins with: after the characters of an escape (the `n` of `\n`, the `20` of `%20`) or of a terminal's
-/// colour, at its own beginning, or after the hyphens it begins with (a line a patch takes out), none of which is the key's; of the hyphens
-/// before a private key in PEM the last five are.
+/// colour, at its own beginning, or after the hyphens it begins with (a line a patch takes out), none of which is the key's; of
+/// the hyphens before a private key in PEM the last five are, and the word begins with no more (`lastHyphens`).
 private func keyOfAService(
   atTheWordAt start: Int, in text: HeldOfAText
 ) throws(GoesOnPastWhatIsHeld) -> (kind: String, bytes: Range<Int>)? {
   let bytes = text.bytes
-  let behindAnEscape =
-    start == 0
-    ? nil : escape(at: start - 1, in: bytes[...])?.endIndex ?? endOfAColour(at: start, in: bytes)
+  let behindAnEscape = behindAnEscape(at: start, in: bytes)
   if let behindAnEscape, let key = try keyOfAService(from: behindAnEscape, in: text) { return key }
   if let key = try keyOfAService(from: start, in: text) { return key }
   let begun = behindAnEscape ?? start
   guard begun < bytes.count, bytes[begun] == dash else { return nil }
   guard let afterItsHyphens = bytes[begun...].firstIndex(where: { $0 != dash }) else { return nil }
-  let ofPEM = afterItsHyphens - fiveDashes.count
-  if ofPEM > begun, let key = try keyOfAService(from: ofPEM, in: text) { return key }
   return try keyOfAService(from: afterItsHyphens, in: text)
+}
+
+/// Past the characters that a word begins with and that are an escape's or a terminal's colour's, nil where none are.
+private func behindAnEscape(at start: Int, in bytes: [UInt8]) -> Int? {
+  if start == 0 { return nil }
+  return escape(at: start - 1, in: bytes[...])?.endIndex ?? endOfAColour(at: start, in: bytes)
 }
 
 /// The key that begins at `start`: of two forms that stand there the longer, as one with more after a dot begins as one
@@ -756,13 +773,24 @@ package func replacingKeys(
   -> (text: String, counts: [String: Int])
 {
   let bytes = Array(text.utf8)
-  var (written, end, counts): ([UInt8], Int, [String: Int]) = ([], 0, [:])
-  for key in keysOfServices(in: bytes) {
+  let keys = keysOfServices(in: bytes)
+  return (
+    replacing(keys[...], in: bytes[...], by: words),
+    keys.reduce(into: [:]) { $0[$1.kind, default: 0] += 1 }
+  )
+}
+
+/// `bytes` as a text, with each of `keys`, all of which stand in it, written as `words` says.
+private func replacing(
+  _ keys: ArraySlice<(kind: String, bytes: Range<Int>)>, in bytes: ArraySlice<UInt8>,
+  by words: (_ kind: String, _ key: ArraySlice<UInt8>) -> String
+) -> String {
+  var (written, end): ([UInt8], Int) = ([], bytes.startIndex)
+  for key in keys {
     written += bytes[end..<key.bytes.lowerBound] + Array(words(key.kind, bytes[key.bytes]).utf8)
     end = key.bytes.upperBound
-    counts[key.kind, default: 0] += 1
   }
-  return (String(decoding: written + bytes[end...], as: UTF8.self), counts)
+  return String(decoding: written + bytes[end...], as: UTF8.self)
 }
 
 /// `text` as it may be printed: a key in it, as in a path or in what git answered, is told by its kind.
@@ -770,6 +798,32 @@ package func replacingKeys(
 /// goes through `say` is masked there; what goes elsewhere (a message, a finding) where it goes.
 package func withoutKeys(_ text: String) -> String {
   replacingKeys(in: text) { kind, _ in "<\(kind)>" }.text
+}
+
+/// No key of a service is longer, a private key of 16384 bits among them.
+private let mostBytesOfAKey = 32 * 1024
+
+/// `withoutKeys` of the end of a text, `bytes`, before which more of it stands: they may begin within a private key, whose
+/// other lines nothing tells for a key's then. So what stands in the first `mostBytesOfAKey` of them is left out, up to the
+/// end of a line where anything stands behind that, and a key that begins there whole. The keys are looked for first, as
+/// one that begins there would else be cut, and the rest of it told.
+package func withoutKeys(inTheEndOfAText bytes: [UInt8]) -> String {
+  let keys = keysOfServices(in: bytes)
+  /// `at`, or the end of the key that it falls in.
+  func behindItsKey(_ at: Int) -> Int {
+    keys.first { $0.bytes.lowerBound < at && at < $0.bytes.upperBound }?.bytes.upperBound ?? at
+  }
+  let least = behindItsKey(min(mostBytesOfAKey, bytes.count))
+  var start = least
+  // at the beginning of a line, and in no key
+  while start > 0, start < bytes.count, bytes[start - 1] != lineFeed {
+    start = behindItsKey(bytes[start...].firstIndex(of: lineFeed).map { $0 + 1 } ?? bytes.count)
+  }
+  let hasMore = bytes[start...].contains { !"\r\n".utf8.contains($0) }
+  let from = hasMore ? start : least
+  return replacing(
+    keys.drop { $0.bytes.lowerBound < from }, in: bytes[from...]
+  ) { kind, _ in "<\(kind)>" }
 }
 
 /// `withoutKeys`, then the lines joined into one, as an error or a script among a program's words has lines of its own: a

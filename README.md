@@ -682,15 +682,19 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     type given by another name, a flag set in the `catch`, and `XCTAssertThrowsError` with no closure.
   - `skip-says-why`, which is coming, as `one-owner` is (below): a test that is left out, or may be, and no words that
     say why, so that a run tells of it with "no reason was given" and nobody sees what no run held. Found are, in a file
-    that imports Testing or XCTest: `.enabled(if:)` and `.disabled(if:)` with no comment; `.disabled()`, and `.enabled {
-    … }` and `.disabled { … }` whose closure answers, with none, among the arguments of a `@Test` or a `@Suite`;
-    `Test.cancel()`; and `XCTSkip()`, `XCTSkipIf(…)` and `XCTSkipUnless(…)` with no message. An empty text is none. In
-    Kotlin, JUnit's and kotlin.test's `@Ignore` and Jupiter's `@Disabled`, each by its import, with no words; and in a
-    file that names `node:test`, `skip: true`, `skip: !hasPostgres` and `t.skip()`. The finding writes the call with a
-    place for the reason, which says why the test is left out and which run runs it, as `startsAStrace` in
-    Tests/Fixtures/Traced.swift does. Not seen: a comment given by a name that holds nothing, `.enabled(if:)` in a trait
-    of one's own whose file imports neither, a `skip:` given by a name (`skip: isAway`), as that may hold the reason,
-    node's `test.skip("…")`, whose text is the test's name, and JUnit's `assumeTrue(…)`.
+    that imports Testing or XCTest: `.enabled(if:)` and `.disabled(if:)` with no comment; `.disabled()`, and
+    `.enabled { … }` and `.disabled { … }` whose closure answers, with none, among the arguments of a `@Test` or a
+    `@Suite`; `Test.cancel()`; and `XCTSkip()`, `XCTSkipIf(…)` and `XCTSkipUnless(…)` with no message. An empty text is
+    none. In Kotlin, JUnit's and kotlin.test's `@Ignore` and Jupiter's `@Disabled`, each by its import, with no words;
+    and in a file that names `node:test`, `skip: true`, `skip: !hasPostgres` and `t.skip()`; an empty text is none there
+    too (`t.skip('')`, `skip: ' '`), but `skip: ''` leaves nothing out, as node takes it for no. What a string, a
+    template and a regular expression of JavaScript hold is no code, but what stands in the `${…}` of a template is: a
+    skip there is found. The finding writes the call with a place for the reason, which says why the test is left out
+    and which run runs it, as `startsAStrace` in Tests/Fixtures/Traced.swift does. Not seen: a comment given by a name
+    that holds nothing, `.enabled(if:)` in a trait of one's own whose file imports neither, a `skip:` given by a name
+    (`skip: isAway`), as that may hold the reason, node's `test.skip("…")`, whose text is the test's name, JUnit's
+    `assumeTrue(…)`, and in JavaScript what stands after an apostrophe, a backtick or a `//` in the text of a JSX tag,
+    or after one in a regular expression that begins a statement behind a `)` or a `}`.
   - `stop-says-why`: `precondition` and `preconditionFailure` in any other file, `Swift.` before them or not, as a
     release build stops at each and prints no message, and a `fatalError` with no message (`Stop` in
     Sources/OneGate/StopSaysWhy.swift says how that was tried). Each is a `fatalError` that says why: `guard count > 0
@@ -824,11 +828,14 @@ and what Xcode resolves of a target's settings, which waits for the project to b
       return answers.withLock { $0 }
       ```
 
-      The group is a `let` of the function's body that makes it (`= DispatchGroup()`), and is named for nothing else than
-      these three calls. An `enter()` stands before each `Thread`, in the same block. `leave()` is the last thing the
-      thread does: the last statement of its closure, which has no `defer` then, or alone in a `defer` that is its first.
-      `wait()` has no limit, as after `wait(timeout:)` the function goes on while threads run, and is a statement of the
-      function's body itself, in no branch, with no `return`, `throw` or `try` between the first thread and it.
+      The group is a `let` of the function's body that makes it (`= DispatchGroup()`), and is named for nothing else
+      than these three calls. An `enter()` stands before each `Thread` that it holds, in the same block; that thread is
+      made in no `defer` of the function's, which may run after the `wait()`, and in no condition of a loop (`while`,
+      `repeat`, a `for`'s `where`), which makes one each time it is asked. A thread that the group does not hold may
+      stand anywhere, and may not use the lock. `leave()` is the last thing the thread does: the last statement of its
+      closure, which has no `defer` then, or alone in a `defer` that is its first. `wait()` has no limit, as after
+      `wait(timeout:)` the function goes on while threads run, and is a statement of the function's body itself, in no
+      branch, with no `return`, `throw` or `try` between the first thread and it.
 
     The `let` makes the lock itself (`= Mutex(0)`), and takes none that a call or another name gives it. No closure but
     those threads' names the lock, and no function or getter within it or beside it; and each use of the name, there and
@@ -1263,7 +1270,8 @@ is skipped when what it tests changed. So a gate has two runs:
   being fetched, for some two seconds, where they may tell of a newer one. Where none has the counts and tools of every
   step, the run's first line and its last name the newest, and each tool that was another, as where the image of
   `one-gate test --all` has another Java than the machine. With none, as on a system the gate was just given, each step
-  runs that has no pass of its own. One that failed when it last ran for the files it reads runs until it passed, a step
+  runs that has no pass of its own. One that failed when it last ran for the files it reads runs until it passed on this
+  machine, or in the container of a later `one-gate test --all` with the Swift and the tools that it failed with, a step
   that says `"always-runs"` runs each time, and a tree that may not be the files runs every step. It records what each
   step passed for, and no pass of the tree, as a step that names too few paths would be skipped unseen. So a step may be
   skipped beside one that runs, and needs nothing another step made: what two steps share is made by a check, or by
@@ -1564,10 +1572,10 @@ on Linux, as a whole run copies it into its container and Swift 6.4's default bu
 Foundation there):
 
 ```sh
-git clone --quiet --depth 1 --branch v0.52.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.52.0
-swift build --package-path ~/.cache/one-gate/source-0.52.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
+git clone --quiet --depth 1 --branch v0.53.0 https://github.com/at-least/one-gate.git ~/.cache/one-gate/source-0.53.0
+swift build --package-path ~/.cache/one-gate/source-0.53.0 --configuration release --build-system native --static-swift-stdlib --product one-gate # drop --build-system native --static-swift-stdlib on macOS
 install -d ~/.local/bin
-install ~/.cache/one-gate/source-0.52.0/.build/release/one-gate ~/.local/bin/one-gate
+install ~/.cache/one-gate/source-0.53.0/.build/release/one-gate ~/.local/bin/one-gate
 ```
 
 Whatever starts `one-gate` has to find it: your shell, a git hook, a timer. Where `command -v one-gate` prints nothing in
@@ -1838,7 +1846,9 @@ its bound.
 - The second records no pass, of a step or of the whole, as one that comes after a failure is left to chance, and says so
   (Sources/OneGate/SecondTry.swift). A step that fails in it is recorded in the clone as failed, so that `one-gate test`
   runs it until it passed. That run is on the machine itself: a step that passes by it and fails in both tries needs what
-  the machine has, and `one-gate test --all` alone shows it again.
+  the machine has, and `one-gate test --all` alone shows it again. A step that passes in the first try of a later whole
+  run ends its failure in the clone too, where the container has the Swift and the tools of before (`StepEnd.ends` in
+  Sources/OneGateSteps/StepPasses.swift).
 - It runs nothing where a pass of every step for the same files was recorded since the first try began, as by a run in
   another worktree of the clone, and that is told as what it is.
 

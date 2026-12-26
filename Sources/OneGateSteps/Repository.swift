@@ -189,6 +189,8 @@ package let gitVariablesThatChangeItsAnswers = [
   "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
   // objects that are not the repository's: one that is made of another's takes none that stands there, and lacks it after
   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  // an object that a partial clone lacks told as missing, and not asked of origin: `git --no-lazy-fetch push` gives it its hook
+  "GIT_NO_LAZY_FETCH",
   // a pathspec read as the name of a file, or as another pattern: `git --literal-pathspecs push` gives its hook the first
   "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
   // a commit with other parents than its own, or with none: OneGate's own git is given the first anew (`variablesOfEachGit`)

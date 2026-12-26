@@ -268,7 +268,12 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
 }
 
 /// Its writer would be told to write a file that is there.
-@Test func aDescriptionThatCannotBeReadIsNotSaidToBeMissing() throws {
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func aDescriptionThatCannotBeReadIsNotSaidToBeMissing() throws {
   let gate = describedGate(describedStep("unit", "true"))
   try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
     try FileManager.default.setAttributes(

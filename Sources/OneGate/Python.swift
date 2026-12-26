@@ -58,9 +58,13 @@ private let pyrightChecksLeftOut = [
   "reportUnannotatedClassAttribute",
 ]
 
-func pythonWrittenByHand(repository: String, frozen: Set<String>) throws -> [String] {
+func pythonWrittenByHand(
+  repository: String, frozen: Set<String>,
+  whereNotRead: (NotRead) throws -> Void = { throw $0 }
+) throws -> [String] {
   try scripts(
-    endingIn: pythonSuffixes, runBy: ["python"], repository: repository, frozen: frozen)
+    endingIn: pythonSuffixes, runBy: ["python"], repository: repository, frozen: frozen,
+    whereNotRead: whereNotRead)
 }
 
 /// Refuses Python that turns a check off in its file, that is not laid out as ruff does, that ruff reports, or that
@@ -324,10 +328,7 @@ private func basedpyright(
         + "checked\n\(files.joined(separator: "\n"))")
   }
   // a package of another system's has its types in typings/ alone
-  let written = Set(
-    ((try? FileManager.default.contentsOfDirectory(atPath: "\(top)/typings")) ?? []).map {
-      $0.hasSuffix(".pyi") ? String($0.dropLast(4)) : $0
-    })
+  let written = try packagesWithTypes(inTypingsOf: top)
   let findings = report.generalDiagnostics.filter { finding in
     guard finding.rule == "reportMissingModuleSource" else { return true }
     let name = finding.message.split(separator: "\"").dropFirst().first?.split(separator: ".").first
@@ -355,6 +356,15 @@ private func basedpyright(
       "\(name):\((finding.range?.start.line ?? -1) + 1): \(message) [\(finding.rule ?? "syntax")]"
       + (finding.rule.flatMap { pyrightFixes[$0] }.map { "\n  fix: \($0)" } ?? "")
   } + untold
+}
+
+/// The packages whose types a project wrote in its folder `typings`, none where it has no such folder. One that is not read is
+/// an error, as with no names each of those packages would be told as one that lacks its source.
+func packagesWithTypes(inTypingsOf project: String) throws(NotRead) -> Set<String> {
+  Set(
+    (try namesIfThere(inFolder: "\(project)/typings") ?? []).map {
+      $0.hasSuffix(".pyi") ? String($0.dropLast(4)) : $0
+    })
 }
 
 private let causesOfTheUnknown = [

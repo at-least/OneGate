@@ -109,8 +109,7 @@ package struct ToolsHere: Equatable, Sendable {
     (leavingOutTheUnknown || unknown.isEmpty) && differences(from: tools).isEmpty
   }
 
-  /// Whether a step's own end with `tools` was of these: its last one counts, a failure too, whatever version of one that
-  /// is not found here it names.
+  /// Whether a step's own pass with `tools` was of these, whatever version of one that is not found here it names.
   func are(those tools: Set<String>) -> Bool {
     let then = versionsByName(tools)
     return Set(then.keys) == notFound.union(known.keys).union(unknown.keys)
@@ -150,6 +149,14 @@ private func versionsByName(_ tools: Set<String>) -> [String: String] {
   let read = tools.map { $0.split(separator: " ", maxSplits: 2).map(String.init) }
   return Dictionary(
     read.filter { $0.count == 3 }.map { ("\($0[0]) \($0[1])", $0[2]) }, uniquingKeysWith: { $1 })
+}
+
+/// Whether a pass with `tools` was with those of a failure with `failed`, as records hold them: of the same tools, each of the
+/// version the failure names, and of any where it names none.
+func areTools(_ tools: Set<String>, thoseOfAFailureWith failed: Set<String>) -> Bool {
+  let (passed, failed) = (versionsByName(tools), versionsByName(failed))
+  return Set(passed.keys) == Set(failed.keys)
+    && failed.allSatisfy { $0.value == noVersion || passed[$0.key] == $0.value }
 }
 
 /// What stands for a version that is not known.

@@ -55,13 +55,17 @@ extension MakerOfAThing {
   /// nil where no process has the number.
   static func start(of process: Int32) throws -> String? {
     #if canImport(Darwin)
-      var told = proc_bsdinfo()
-      let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-      guard unsafe proc_pidinfo(process, PROC_PIDTBSDINFO, 0, &told, size) == size else {
-        if errno == ESRCH { return nil }
+      // proc_pidinfo tells nothing of another user's process; this tells of each, by the same clock
+      var asked = [CTL_KERN, KERN_PROC, KERN_PROC_PID, process]
+      var told = unsafe kinfo_proc()
+      var size = unsafe MemoryLayout<kinfo_proc>.size
+      guard unsafe sysctl(&asked, UInt32(asked.count), &told, &size, nil, 0) == 0 else {
         throw Refused("macOS does not say when the process \(process) started: \(systemsWords())")
       }
-      return "\(told.pbi_start_tvsec)u\(told.pbi_start_tvusec)"
+      // one that has ended is listed until the process that started it asks how
+      guard size > 0, unsafe Int32(told.kp_proc.p_stat) != SZOMB else { return nil }
+      let start = unsafe told.kp_proc.p_starttime
+      return "\(start.tv_sec)u\(start.tv_usec)"
     #else
       let file = "/proc/\(process)/stat"
       let told: String

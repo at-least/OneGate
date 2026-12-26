@@ -18,8 +18,13 @@ struct HolderOfALock: Codable, Equatable, Sendable {
     /// it: ` (there, in the run in the container gate-7-a (there, in the step app/unit))`.
     var saidInside: String {
       guard let inside else { return "" }
-      return [inside, placeFurtherIn(than: inside)].compactMap {
-        firstLines(ofFile: $0).first.map { onOneLineWithoutKeys(String($0)) }
+      return [inside, placeFurtherIn(than: inside)].compactMap { file in
+        do throws(NotRead) {
+          return try firstLines(ofFile: file).first.map { onOneLineWithoutKeys(String($0)) }
+        } catch {
+          // who holds the lock is known all the same, and is what the line is for
+          return "doing what \(file) says, which was not read, as the system answered \(error.why)"
+        }
       }.reversed().reduce("") { " (there, \($1)\($0))" }
     }
   }
@@ -42,17 +47,28 @@ struct HolderOfALock: Codable, Equatable, Sendable {
       to: .firstCharacters(charactersOfAHoldersCommand))
     return HolderOfALock(
       command: leavesOut ? "\(command) …" : command, process: getpid(),
-      numbers: numbersOfProcesses(), folder: onOneLineWithoutKeys(folderOfTheGate), since: since,
+      numbers: (try? numbersOfProcesses()) ?? numbersNotKnown,
+      folder: onOneLineWithoutKeys(folderOfTheGate), since: since,
       work: work)
   }
 
-  /// Whether its process's number names it here too.
-  var isNumberedAsHere: Bool { numbers == numbersOfProcesses() && numbers != numbersNotKnown }
+  /// Whether its process's number names it here too; false where that is not known, which `said` tells.
+  var isNumberedAsHere: Bool { (try? numbersOfProcesses()) == numbers }
 
   /// What stands beside that number, which says nothing outside the container or the sandbox that counts by it.
-  private var ofItsNumber: String {
-    switch numbers {
-    case numbersNotKnown: " (it may be a number of a container or sandbox of its own)"
+  /// `proc` is Linux's folder of the processes, and a test's in its place.
+  private func ofItsNumber(toldIn proc: String) -> String {
+    if numbers == numbersNotKnown {
+      return " (it may be a number of a container or sandbox of its own)"
+    }
+    let isNumberedAsHere: Bool
+    do throws(NotRead) { isNumberedAsHere = try numbersOfProcesses(toldIn: proc) == numbers } catch
+    {
+      return
+        " (whether it is a number of here or of another container or sandbox is not known, as the system answered "
+        + "\(error.why) of \(error.path))"
+    }
+    return switch numbers {
     case numbersOfTheMachine:
       isNumberedAsHere ? "" : " (a number of the machine's own, and not of this run's sandbox)"
     default:
@@ -64,14 +80,14 @@ struct HolderOfALock: Codable, Equatable, Sendable {
 
   /// As a line says it at `now`: `since 2026-12-24T07:00:00Z, 90s ago, by one-gate test in /a/folder, process 7; for 12s it
   /// has been in the step app/unit`.
-  func said(at now: Date) -> String {
+  func said(at now: Date, toldIn proc: String = "/proc") -> String {
     func seconds(_ since: Date) -> String { "\(Int64(max(0, now.timeIntervalSince(since))))s" }
     let does = work.map {
       "; for \(seconds($0.since)) it has been \($0.text)\($0.saidInside)"
     }
     return
       "since \(since.formatted(.iso8601)), \(seconds(since)) ago, by \(command) in \(folder), process "
-      + "\(process)\(ofItsNumber)\(does ?? "")"
+      + "\(process)\(ofItsNumber(toldIn: proc))\(does ?? "")"
   }
 }
 
@@ -85,6 +101,7 @@ package func saidOfThePlace(in file: String) throws -> String {
   return ", as its gate was \(onOneLineWithoutKeys(place))\(work.saidInside)"
 }
 
+/// What a holder writes where `numbersOfProcesses` gave none: whoever reads it is told so (`HolderOfALock.said`).
 private let numbersNotKnown = "not known"
 
 /// What `numbersOfProcesses` answers outside every container and sandbox: on Linux the kernel gives the machine's first set
@@ -98,31 +115,37 @@ private let numbersOfTheMachine: String = {
 }()
 
 /// Names the set that this process's number is one of, as each container and most sandboxes on Linux have a set of their own,
-/// and a number of one names another process, or none, in the next. macOS has one for all.
-private func numbersOfProcesses() -> String {
+/// and a number of one names another process, or none, in the next. macOS has one for all. One that is not read is an error,
+/// as every holder would be told as one of another set.
+private func numbersOfProcesses(toldIn proc: String = "/proc") throws(NotRead) -> String {
   #if os(Linux)
-    (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/ns/pid"))
-      ?? numbersNotKnown
+    let link = "\(proc)/self/ns/pid"
+    do { return try FileManager.default.destinationOfSymbolicLink(atPath: link) } catch {
+      throw NotRead(path: link, why: systemsWords(of: error), isGone: false)
+    }
   #else
     numbersOfTheMachine
   #endif
 }
 
 /// The numbers of the process that started this one, of the one that started that, and so on, as far as this process sees
-/// them: to the first of its container or sandbox at the most.
-func processesAbove() -> [Int32] {
+/// them: to the first of its container or sandbox at the most, or to one that the system hides from this user. `proc` is
+/// Linux's folder of them, and a test's in its place.
+func processesAbove(toldIn proc: String = "/proc") throws -> [Int32] {
   var above: [Int32] = []
   var next = getppid()
   while next > 1, !above.contains(next) {
     above.append(next)
-    guard let starter = starter(of: next) else { break }
+    guard let starter = try starter(of: next, toldIn: proc) else { break }
     next = starter
   }
   return above
 }
 
-/// The process that started `process`, or that took it over once its starter had ended; nil where the system does not say.
-private func starter(of process: Int32) -> Int32? {
+/// The process that started `process`, or that took it over once its starter had ended; nil where `process` has ended, or is
+/// another user's that the system hides. On Linux one that is not read for another cause is an error, as nil would tell its
+/// reader that no process above it started this one. macOS gives a number of bytes alone, by which the two are not told apart.
+private func starter(of process: Int32, toldIn proc: String) throws -> Int32? {
   #if canImport(Darwin)
     var told = proc_bsdinfo()
     let size = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -130,10 +153,23 @@ private func starter(of process: Int32) -> Int32? {
     return Int32(told.pbi_ppid)
   #else
     // <number> (<name>) <state> <its starter's number> …, and the name may hold a ) and spaces
-    guard let told = try? String(contentsOfFile: "/proc/\(process)/stat", encoding: .utf8),
-      let end = told.lastIndex(of: ")")
-    else { return nil }
-    let words = told[told.index(after: end)...].split(separator: " ")
-    return words.count > 1 ? Int32(words[1]) : nil
+    let file = "\(proc)/\(process)/stat"
+    let told: String
+    do {
+      told = String(decoding: try Data(contentsOf: URL(fileURLWithPath: file)), as: UTF8.self)
+    } catch {
+      // /proc has no file of one that has ended, or answers ESRCH where it ended since the file was opened; and one mounted
+      // with hidepid gives none of another user's
+      if [.ENOENT, .ESRCH, .EACCES, .EPERM].contains(systemsCode(of: error)) { return nil }
+      throw NotRead(path: file, why: systemsWords(of: error), isGone: false)
+    }
+    let words = told[(told.lastIndex(of: ")") ?? told.startIndex)...].split(separator: " ")
+    guard words.count > 2, let starter = Int32(words[2]) else {
+      throw Refused(
+        "\(file) does not say which process started \(process), as the kernel writes it after the name in brackets and a "
+          + "letter: look at what stands in the place of /proc here, as a sandbox's may; it reads: \(told)"
+      )
+    }
+    return starter
   #endif
 }

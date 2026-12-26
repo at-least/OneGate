@@ -279,7 +279,19 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
 func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws {
   try inFolder { folder in
     try write(["script": "\(line)\necho '#!/bin/other'\n"], in: folder)
-    #expect(programsNamedToRun(theScript: "\(folder)/script") == programs)
+    #expect(try programsNamedToRun(theScript: "\(folder)/script") == programs)
+  }
+}
+
+/// With no first line it would name no program that a sandbox lacks, and each review by it would fail.
+@Test func aScriptThatIsNotReadNamesNoProgramsAndIsRefused() throws {
+  try inFolder { folder in
+    try write(["script/a": ""], in: folder)
+    #expect(try programsNamedToRun(theScript: "\(folder)/none") == [])
+    let refused = #expect(throws: NotRead.self) {
+      try programsNamedToRun(theScript: "\(folder)/script")
+    }
+    #expect(refused?.path == "\(folder)/script")
   }
 }
 
@@ -640,6 +652,27 @@ func aCommitThatMayBeThereIsNotSaidToBeNone(state: String) throws {
     #expect(text.contains("\nthis is a partial clone, "), "\(text)")
     #expect(text.contains("git fetch origin there says whether it answers"), "\(text)")
     #expect(!text.contains("git fsck"), "\(text)")
+  }
+}
+
+/// As git itself takes a remote for one to ask: by a promisor that is true in any of git's words, though another says false.
+@Test(
+  arguments: [
+    ([], false), (["remote.origin.promisor=false"], false), (["remote.origin.promisor=0"], false),
+    (["remote.origin.promisor=true"], true), (["remote.origin.promisor=yes"], true),
+    (["remote.origin.promisor=false", "remote.other.promisor=true"], true),
+    (["remote.origin.promisor=true", "remote.origin.promisor=false"], true),
+    (["remote.origin.partialclonefilter=blob:none"], true),
+    (["remote.origin.promisor=false", "remote.origin.partialclonefilter=blob:none"], true),
+    (["extensions.partialclone=origin"], true),
+  ] as [([String], Bool)])
+func aCloneIsPartialWhereGitAsksARemoteForWhatItLacks(settings: [String], isPartial: Bool) throws {
+  try inRepository(["README.md": "a\n"]) { folder in
+    for setting in settings {
+      let words = setting.split(separator: "=").map(String.init)
+      try git(["config", "--add", words[0], words[1]], in: folder)
+    }
+    #expect(try isAPartialClone(folder) == isPartial)
   }
 }
 
