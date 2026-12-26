@@ -28,11 +28,11 @@ private let ended =
 
 /// What a refusal says of a run that printed `output` and whose event stream has these lines, nil where it has no file.
 private func said(
-  _ output: String, _ events: [String]?
+  _ output: String, _ events: [String]?, of listed: [ListedSwiftTest] = []
 ) throws -> String {
   try inFolder { folder in
     if let events { try write(["events": events.map { "\($0)\n" }.joined()], in: folder) }
-    let stream = EventStreamOfARun(file: "\(folder)/events", listed: [])
+    let stream = EventStreamOfARun(file: "\(folder)/events", listed: listed)
     return saidOfFailuresNotPrinted(in: output, events: stream, step: "server/unit")
   }
 }
@@ -318,6 +318,36 @@ private func refusal(
         "and its output says what its event stream, which \(amiss)"), "\(byTheOutput)")
     #expect(byTheOutput.contains("does not know, a(): mend"), "\(byTheOutput)")
   }
+}
+
+/// A test is told by its whole name: `data()` ends as `a()` does.
+@Test func aFailureWithNoWordsIsToldThoughAnotherTestsNameEndsAsItsDoes() throws {
+  let events = [begun, try issue("data()", at: 5, ["the kite"])]
+  for name in ["a()", "b()"] {
+    let told = try said("✘ Test \(name) failed after 0.1 seconds with 1 issue.", events)
+    #expect(told.contains("the test \(name) failed with 1 issue"), "\(told)")
+  }
+  for name in ["data()", "Kites/data()", "KiteTests.Kites/data()"] {
+    let told = try said("✘ Test \(name) failed after 0.1 seconds with 1 issue.", events)
+    #expect(told.contains("the kite"), "\(told)")
+    #expect(!told.contains("is not known"), "\(told)")
+  }
+}
+
+/// The output has the test's own name, and the stream's issue the function's.
+@Test func aTestWithANameOfItsOwnWhoseWordsAreToldIsNotSaidToHaveFailedForNoKnownCause() throws {
+  let events = [
+    record(of: "Kites\\/data()", shownAs: "the data"), begun,
+    try issue("data()", at: 5, ["the kite"]),
+  ]
+  let listed = listedSwiftTests(in: "KiteTests.Kites/data()")
+  let told = try said(
+    "✘ Test \"the data\" failed after 0.1 seconds with 1 issue.", events, of: listed)
+  #expect(told.contains("the kite"), "\(told)")
+  #expect(!told.contains("is not known"), "\(told)")
+  let other = try said(
+    "✘ Test \"other data\" failed after 0.1 seconds with 1 issue.", events, of: listed)
+  #expect(other.contains("the test \"other data\" failed with 1 issue"), "\(other)")
 }
 
 /// Each record is written at once, so a cut stream still tells what each test of a run that was ended had come to.
