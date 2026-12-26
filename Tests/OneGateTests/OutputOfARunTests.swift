@@ -91,6 +91,24 @@ func theFirstLineOfEachFailureIsToldBeforeTheEndOfALongOutput(waited: String) th
   }
 }
 
+/// As a program of Windows' or one on a terminal ends its lines: a carriage return and a line feed are one character.
+@Test func aLineThatEndsWithACarriageReturnTooIsToldWholeAndOnce() throws {
+  let early = "server: unit failed after 3s: all it printed: /a/file"
+  let end = "gate: failed at server/unit"
+  let short = "\(early)\r\nits cause\r\n\(end)"
+  let late = String(repeating: "b", count: charactersOfOutputTold)
+  let (two, last) = (String(repeating: "c", count: 60), String(repeating: "d", count: 5900))
+  for (printed, told) in [
+    ("\(short)\r\n", short),
+    ("\(early)\r\nits cause\r\n\(late)\r\n\(end)\r\n", "\(early)\n\(leftOut)\(end)"),
+    // each line that is whole among the last characters, and not from the first bare line feed on
+    ("\(late)\r\n\(two)\r\n\(last)\n\(end)\n", "\(leftOut)\(two)\r\n\(last)\n\(end)"),
+  ] {
+    let said = try inALog(printed, endOfOutputWithEachFailure)
+    #expect(said == told, "\(said.prefix(200))")
+  }
+}
+
 /// The first line of a failure goes into a message as the end does, and a key in it is told by its kind too.
 @Test func aKeyInTheFirstLineOfAFailureIsToldByItsKind() throws {
   let late = String(repeating: "b", count: charactersOfOutputTold)

@@ -12,6 +12,11 @@ private let (bytesOfALineHeld, charactersOfALineTold) = (64 * 1024, 1000)
 
 private let newline = UInt8(ascii: "\n")
 
+extension Character {
+  /// A line feed, with a carriage return before it or none: the two are one character.
+  fileprivate var isAnEndOfALine: Bool { self == "\n" || self == "\r\n" }
+}
+
 private func reading(_ log: String) throws -> BytesRead {
   try BytesRead(file: log, printedBy: ["one-gate", "test"])
 }
@@ -73,7 +78,8 @@ private func endToldOf(_ log: String) throws -> String {
   if read.isWhole, !leavesOut { return end.isEmpty ? "nothing" : end }
   let before = "(what it printed before this is left out)"
   if leavesOut {
-    let lines = end.firstIndex(of: "\n").map { end[end.index(after: $0)...] } ?? end[...]
+    let lines =
+      end.firstIndex(where: \.isAnEndOfALine).map { end[end.index(after: $0)...] } ?? end[...]
     return "\(before)\n\(lines)"
   }
   return end.isEmpty
@@ -84,13 +90,15 @@ private func endToldOf(_ log: String) throws -> String {
 /// The first line of each check and step that failed, in their order, but those that stand in `end`: the log is read as a
 /// stream, one line of it in memory at once, and past `charactersOfOutputTold` in all the others are counted.
 private func firstLinesOfFailures(in log: String, butThoseIn end: String) throws -> [String] {
-  let told = Set(end.split(separator: "\n"))
+  let told = Set(end.split(whereSeparator: \.isAnEndOfALine))
   var file = try reading(log)
   var (lines, characters, leftOut) = ([String](), 0, 0)
   while let bytes = try file.part(endedBy: newline, keepingTheFirst: bytesOfALineHeld) {
     // most lines are none, and the system's search among bytes is the quicker one
     guard bytes[...].contains(" failed after ") else { continue }
-    let line = withoutKeys(String(decoding: bytes, as: UTF8.self))
+    // the carriage return before the line feed is of the line's end, as in `end`
+    let itsEnd = bytes.last == UInt8(ascii: "\r") ? 1 : 0
+    let line = withoutKeys(String(decoding: bytes.dropLast(itsEnd), as: UTF8.self))
     guard line.contains(#/^[^ ]+: [^ ]+ failed after [0-9]+s(, after a wait of [^:]*)?: /#),
       !told.contains(line[...])
     else { continue }
