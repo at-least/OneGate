@@ -626,8 +626,8 @@ is refused, as its configuration is OneGate's.
 `one-gate test` refuses, before anything is built, all of these in one run (but oxlint's findings, which wait for tsc,
 and what Xcode resolves of a target's settings, which waits for the project to be in order):
 
-- A `"refuse-lines"` of `one-gate.json`, of either system, that reads a file which is no text in UTF-8, as whether it
-  holds such a line cannot be told.
+- A `"refuse-lines"` of `one-gate.json`, of either system, that reads a file which is no text in UTF-8, or a link that
+  leads nowhere, as whether it holds such a line cannot be told.
 - A text of any kind that tells a decision by who made it and when, the word user, audit or 使用者 and a date (`user
   <date>`, `使用者決策 <date>`; a log of what was done puts the date first): it states the design, and the reason beside it.
 - Swift that swift-format, every finding an error, reports by the configuration OneGate holds: swift-format's layout and
@@ -1173,7 +1173,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     tests may share what the process or the machine has one of (a Keychain service, a server). One with no comment is
     refused. So is a `NO` in an `.xcscheme` that git holds and the `project.yml` does not write, whose comment stands
     above its `TestableReference`, and a `false` in a test plan, whose JSON takes no comment, so that the reason stands
-    with the target's name beside the plan's path in the `project.yml`.
+    with the target's name, in full, beside the plan's path in the `project.yml`. A plan that git does not list at the
+    path the scheme names is said, as nothing is then known of its tests.
 
   `parallelizable: true` passes and is not advised: xcodegen can write `YES` or `NO` alone, and `YES` runs the tests in
   worker processes, of which xcodebuild prints no failure's words. In an `.xcscheme` and in a test plan the word left
@@ -2057,7 +2058,7 @@ or a rule against secrets names it, is none: `kindsOfKeys` in Sources/OneGateSte
 form; a body that is one character over and over (`xxxx`) is a placeholder and none either. Keys are refused before any
 name, and a refusal of one names its place and its kind, never the key, and says how it is mended; nothing in
 `one-gate.json` and no comment lets one pass. What one-gate says itself (a commit's subject, a line of a file or the end
-of a program's output that it quotes), on the terminal, in a message to a session, in an alert or in a finding, has a
+of a program's output that it quotes), on the terminal, in a message to a session or in a finding, has a
 key of these kinds written as its kind too, and a review's proof that holds one, or whose path does, is left out, as its
 finding says. Left as they were written are whatever a program that one-gate starts, for whichever command, prints
 straight to the terminal (as Gradle, docker, git and xcodegen may), the patches and the tree a reviewer is given, and

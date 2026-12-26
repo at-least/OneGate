@@ -135,24 +135,24 @@ if place == "tells-of-a-gate-inside" {
 }
 if place == "places-side-by-side" {
   // where the gate says it is: as two threads each wait, as the one that began first has ended, and once both have
-  let (begun, ended) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+  // each thread waits at the other's signal alone, so neither takes one of its own, however long the other is held up
+  let (ofTheFirst, ofTheSecond) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
   during("the check") {
     _ = eachOnAThread([1, 2], atMost: 2) { item in
       if item == 1 {
         during("the wait 1") {
-          begun.signal()
-          ended.wait()
+          ofTheFirst.signal()
+          ofTheSecond.wait()
         }
         print(workNow()?.text ?? "none")
-        ended.signal()
+        ofTheFirst.signal()
       } else {
-        begun.wait()
+        ofTheFirst.wait()
         during("the wait 2") {
           print(workNow()?.text ?? "none")
-          ended.signal()
+          ofTheSecond.signal()
           // until the first has said where the gate is then
-          usleep(200_000)
-          ended.wait()
+          ofTheFirst.wait()
         }
       }
     }
