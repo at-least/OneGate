@@ -151,6 +151,14 @@ private func versionsByName(_ tools: Set<String>) -> [String: String] {
     read.filter { $0.count == 3 }.map { ("\($0[0]) \($0[1])", $0[2]) }, uniquingKeysWith: { $1 })
 }
 
+/// Whether a pass with `tools` was with those of a failure with `failed`, as records hold them: of the same tools, each of the
+/// version the failure names, and of any where it names none.
+func areTools(_ tools: Set<String>, thoseOfAFailureWith failed: Set<String>) -> Bool {
+  let (passed, failed) = (versionsByName(tools), versionsByName(failed))
+  return Set(passed.keys) == Set(failed.keys)
+    && failed.allSatisfy { $0.value == noVersion || passed[$0.key] == $0.value }
+}
+
 /// What stands for a version that is not known.
 private let noVersion = "unknown"
 

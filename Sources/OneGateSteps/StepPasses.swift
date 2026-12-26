@@ -52,6 +52,14 @@ struct StepEnd: Equatable {
     let on = ([self.on] + tools.sorted()).joined(separator: ", ")
     return "\(mark)\(version) (\(program)): \(on), \(counts): \(what)"
   }
+
+  /// Whether this one, which came later, is a pass that ends `failure`: for the same files and counts, on the system, with
+  /// the Swift and with the tools that it came with. A tool that the failure names no version of, as one that was not found, is
+  /// told by none: the pass is with any.
+  func ends(_ failure: StepEnd) -> Bool {
+    passed && !failure.passed && on == failure.on && counts == failure.counts
+      && what == failure.what && areTools(tools, thoseOfAFailureWith: failure.tools)
+  }
 }
 
 /// A step, a check that has `"reads"` or the list of a package's tests, as its passes are looked for and recorded: for
@@ -72,7 +80,8 @@ struct StepOfARecord {
 /// what `one-gate.json` says of it, on this system with this Swift and the tools it runs, by the counts of what every
 /// step, one of its kind and those it rests on go through (`countsOfSteps`). So a step that passed runs once for the
 /// same files, on whatever branch or worktree of the clone, after another step's failure and under a later OneGate that
-/// holds it to the same too, and one that failed, on whatever system and with whatever tools, runs until it passed here. In git's folder, as the trees' passes are, a
+/// holds it to the same too, and one that failed, on whatever system and with whatever tools, runs until it passed here or
+/// with those tools (`StepEnd.ends`). In git's folder, as the trees' passes are, a
 /// file for each step in a folder for each part, a line for each end, the newest last.
 package final class StepPasses: ~Sendable {
   private let repository: Repository
@@ -198,31 +207,26 @@ package final class StepPasses: ~Sendable {
     ended.append((step, end))
   }
 
-  /// None where nothing stands at the record's place alone: a step that failed when it last ran would else be taken for one
-  /// that never ran, and skipped by an older pass.
   private func ends(of step: StepOfARecord) throws -> [StepEnd] {
-    let record = "\(folder)/\(step.name)"
-    let text: String?
-    do throws(NotRead) { text = try textInUTF8(ofFile: record) } catch {
-      if error.isGone { return [] }
-      throw error
-    }
-    guard let text else {
-      throw Refused(
-        "\(record) is no text in UTF-8: delete it, rm \(quotedForTheShell(record)), and the step runs again"
-      )
-    }
-    return text.split(separator: "\n").compactMap { StepEnd(line: String($0)) }
+    try OneGateSteps.ends(inRecord: "\(folder)/\(step.name)")
   }
 
-  /// A failure counts whatever system, Swift and tools it came with, as that of a whole run's container, which has its own
-  /// (`takeFailures`): the step is held to run until it passed here. A pass counts with those of now alone.
+  /// The newest failure that no later pass ended, or the newest pass of this machine's, whichever is later. A failure counts
+  /// whatever system, Swift and tools it came with, as that of a whole run's container, which has its own (`takeFailures`).
+  /// It is ended by a later pass with those of now, and by one with those it came with (`StepEnd.ends`), as the container's of a later
+  /// whole run, which is no pass of this machine's.
   private func lastEnd(of step: StepOfARecord, for what: String) throws -> StepEnd? {
     let (tools, counts) = (try versions.here(step.tools), counts.written(of: step.kinds))
-    return try ends(of: step).last {
-      $0.counts == counts && $0.what == what
-        && (!$0.passed || $0.on == on && tools.are(those: $0.tools))
+    var laterPasses: [StepEnd] = []
+    for end in try ends(of: step).reversed() where end.counts == counts && end.what == what {
+      if end.passed {
+        if end.on == on && tools.are(those: end.tools) { return end }
+        laterPasses.append(end)
+      } else if !laterPasses.contains(where: { $0.ends(end) }) {
+        return end
+      }
     }
+    return nil
   }
 
   /// Records the ends noted, but of a step whose files changed while the gate ran. Answers the look at the files it took
@@ -259,21 +263,59 @@ package final class StepPasses: ~Sendable {
   }
 }
 
+/// The ends in the file of a step's record. None where nothing stands at its place alone: a step that failed when it last
+/// ran would else be taken for one that never ran, and skipped by an older pass.
+private func ends(inRecord record: String) throws -> [StepEnd] {
+  let text: String?
+  do throws(NotRead) { text = try textInUTF8(ofFile: record) } catch {
+    if error.isGone { return [] }
+    throw error
+  }
+  guard let text else {
+    throw Refused(
+      "\(record) is no text in UTF-8: delete it, rm \(quotedForTheShell(record)), and the step runs again"
+    )
+  }
+  return text.split(separator: "\n").compactMap { StepEnd(line: String($0)) }
+}
+
+/// How each step ended when it last ran in `copy`, a clone with records of its own, by its name, `<part>/<step>`.
+private func lastEnds(in copy: Repository) throws -> [(step: String, end: StepEnd)] {
+  let folder = try copy.recordFile(of: "steps")
+  guard FileManager.default.fileExists(atPath: folder) else { return [] }
+  return try FileManager.default.subpathsOfDirectory(atPath: folder).sorted()
+    .filter { !isFolder("\(folder)/\($0)") }
+    .compactMap { step in
+      try ends(inRecord: "\(folder)/\(step)").last.map { (step, $0) }
+    }
+}
+
 /// Adds to the records of `repository` each step that failed when it last ran in `copy`, a clone of it with records of its
-/// own, and answers their names, as `<part>/<step>`: a run of the changed steps here goes by a failure until the step
-/// passed. No pass is taken.
+/// own, and answers their names, as `<part>/<step>`: a run of the changed steps here goes by a failure until a pass ends it
+/// (`StepEnd.ends`).
 package func takeFailures(from copy: Repository, into repository: Repository) throws -> [String] {
-  let (theirs, ours) = (
-    try copy.recordFile(of: "steps"), try repository.recordFile(of: "steps")
-  )
-  guard FileManager.default.fileExists(atPath: theirs) else { return [] }
+  let ours = try repository.recordFile(of: "steps")
+  let failed = try lastEnds(in: copy).filter { !$0.end.passed }
+  for (step, end) in failed { try append(end.line, to: "\(ours)/\(step)") }
+  return failed.map(\.step)
+}
+
+/// Adds to the records of `repository` the pass of each step that passed when it last ran in `copy`, where it ends a failure
+/// that stands in these records, and answers their names, as `<part>/<step>`. Of every other step nothing is added, so that
+/// the records do not grow by each whole run.
+package func takePassesThatEndAFailure(
+  from copy: Repository, into repository: Repository
+) throws -> [String] {
+  let ours = try repository.recordFile(of: "steps")
   var taken: [String] = []
-  for step in try FileManager.default.subpathsOfDirectory(atPath: theirs).sorted()
-  where !isFolder("\(theirs)/\(step)") {
-    let lines = String(decoding: try bytes(ofFile: "\(theirs)/\(step)"), as: UTF8.self)
-    let last = lines.split(separator: "\n").compactMap { StepEnd(line: String($0)) }.last
-    guard let last, !last.passed else { continue }
-    try append(last.line, to: "\(ours)/\(step)")
+  for (step, pass) in try lastEnds(in: copy) where pass.passed {
+    let record = "\(ours)/\(step)"
+    let known = try ends(inRecord: record)
+    let endsOne = known.indices.contains { at in
+      pass.ends(known[at]) && !known[(at + 1)...].contains { $0.ends(known[at]) }
+    }
+    guard endsOne else { continue }
+    try append(pass.line, to: record)
     taken.append(step)
   }
   return taken

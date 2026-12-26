@@ -63,14 +63,16 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "3d4f2b94c66e37ad2a8802e50724e2c49e2847ac973719d798aa03168a15445b"
+package let hashOfWhatRunsAStep = "972c73764baf484228bb4df27529fde6038b6b7086cdb7cfa8684c523713d4c8"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "3d4f2b94: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
-  + "that a pass of before had skipped, and none is skipped that ran: how one is run and judged is as before; "
+  "972c7376: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
+  + "that a pass of before had skipped: how one is run and judged is as before; a later pass that came with "
+  + "the system, the Swift and the tools of a failure ends it, so a step goes then by its passes as one that "
+  + "never failed does: it may be skipped, and no pass serves it that did not before; "
   + "the entries that the pass of a list of tests is kept for are those of its package, for which the count "
   + "of \"swift-test\" is raised, and no other kind lists tests; the end of a text that is not read whole has "
   + "its keys masked before what may be the rest of one is left out, by a function that what is told of a "
