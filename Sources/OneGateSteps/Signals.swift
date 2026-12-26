@@ -47,18 +47,33 @@ private let toldByTheGate: Void = {
         line.write()
       },
       ended: { program in
-        let name = "\(program.words) (process \(program.pid)"
-        if program.mayStillRun != nil {
-          tellOfTheEnd(
-            left: "\(name), which still runs \(program.timeToEnd.inSeconds) after it was killed)")
-        } else {
-          tellOfTheEnd(
-            ended: name
-              + (program.isKilled
-                ? ", killed as it still ran \(program.timeToEnd.inSeconds) after)" : ")"))
-        }
+        let said = saidOfTheEnd(
+          of: "\(program.words) (process \(program.pid)", number: program.pid,
+          isKilled: program.isKilled, timeToEnd: program.timeToEnd, leaving: program.mayStillRun)
+        tellOfTheEnd(ended: said.ended, left: said.left)
       }))
 }()
+
+/// What a signal's last line says of a program that the signal ended, of the number `number`: that it is ended, and of what
+/// may still run, `leaving`. `name` is its words with a bracket after them, which is closed here. How long one that was killed
+/// had to be over is the library's to know, so no number is told of it.
+func saidOfTheEnd(
+  of name: String, number: Int32, isKilled: Bool, timeToEnd: Duration,
+  leaving mayStillRun: MayStillRun?
+) -> (ended: String?, left: String?) {
+  let ended =
+    name + (isKilled ? ", killed as it still ran \(timeToEnd.inSeconds) after)" : ")")
+  guard let mayStillRun else { return (ended, nil) }
+  if isKilled,
+    mayStillRun.groups.contains(where: { $0.number == number && !$0.isOfAnotherUser })
+  {
+    return (nil, "\(name), which still runs though it was killed)")
+  }
+  // the program itself is over, or how it ended is not known: what may run on is of what it started, or as another user
+  return (
+    mayStillRun.isEndTakenElsewhere ? nil : ended, "what may still run of \(name)): \(mayStillRun)"
+  )
+}
 
 // MARK: Where the gate is
 
