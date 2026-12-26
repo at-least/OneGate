@@ -257,24 +257,33 @@ private final class LocksHeld: Sendable {
     }
   }
 
-  /// One that cannot be told leaves what was told before, whose time says how old it is.
-  func tell(_ work: HolderOfALock.Work?) {
+  /// One that cannot be told leaves what was told before, whose time says how old it is: answers why, for each lock that it
+  /// is so of, but where a signal ends this run, which is no fault of the file's.
+  func tell(_ work: HolderOfALock.Work?) -> [String] {
     held.withLock { held in
+      var untold: [String] = []
       for at in held.indices {
         let its = held[at]
-        guard isStillNamed(its.files.holder, its.holder),
-          let new = try? PlaceInTheLine(for: its.files).becomeTheHolder(
+        guard isStillNamed(its.files.holder, its.holder) else { continue }
+        do {
+          let new = try PlaceInTheLine(for: its.files).becomeTheHolder(
             saying: .thisProcess(since: its.since, work: work))
-        else { continue }
-        OneGateSteps.letGo(of: its.holder)
-        held[at].holder = new
+          OneGateSteps.letGo(of: its.holder)
+          held[at].holder = new
+        } catch {
+          if !isInterrupted { untold.append("\(error)") }
+        }
       }
+      return untold
     }
   }
 }
 
-/// Tells those that wait for what this process holds that it does another thing now.
-func tellThoseThatWait(_ work: HolderOfALock.Work?) { LocksHeld.ofThisProcess.tell(work) }
+/// Tells those that wait for what this process holds that it does another thing now, and answers why, for each lock whose
+/// waiters it could not tell.
+func tellThoseThatWait(_ work: HolderOfALock.Work?) -> [String] {
+  LocksHeld.ofThisProcess.tell(work)
+}
 
 // MARK: The wait
 
