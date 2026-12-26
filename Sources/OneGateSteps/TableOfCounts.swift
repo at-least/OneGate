@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "f82303f7c67a49be703c2894167c56f3c5a91d27d46ee2dc4d56cabda5dd09ae"
+package let hashOfWhatRunsAStep = "5fbdfb5bc71ceec01aadecbbf01d6607f512b4f5bd7df9e0c3700b839de1ceea"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "f82303f7: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
+  "5fbdfb5b: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
   + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
   + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
   + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
@@ -71,4 +71,9 @@ package let whyNoOtherCountIsRaised =
   + "the comment on the reports of a crash names the test that holds the case of a process that crashes as it exits, and no code changed; "
   + "a text that is searched for keys piece by piece ends where more of its lines are left out than may stand in a private key "
   + "before its body, which only the look at what a push would publish does: a text that is held whole, as what a step "
-  + "printed is, is read as before"
+  + "printed is, is read as before; "
+  + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
+  + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
+  + "a java that is there and does not start, or ends with an error, is told as that where it was told as none on the PATH: the same starts are refused, in other words; "
+  + "the record of an \"xcodebuild-test\" that is refused is said to be kept nowhere, with why, where it was left out unsaid, and a failure's output is kept nowhere for the same cause as before, which is told now: a refusal's words alone change; "
+  + "which files run is asked of the system itself, with the same answers: one that this process may not look at was none before too"

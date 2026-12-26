@@ -521,8 +521,10 @@ func refuseFilesThatAreMissing(for reviewers: [Reviewer], shown: [String], home:
 /// Refuses a machine on which no sandbox starts, or whose sandbox lacks a program that a reviewer's first line names, by one
 /// sandbox that is started for it, and none where none of them reviews here.
 func refuseProgramsThatNoSandboxHolds(for reviewers: [Reviewer], shown: [String]) throws {
-  let named = reviewers.compactMap { reviewer in
-    reviewer.agent.map { (reviewer.name, $0.program, programsNamedToRun(theScript: $0.program)) }
+  let named = try reviewers.compactMap { reviewer in
+    try reviewer.agent.map {
+      (reviewer.name, $0.program, try programsNamedToRun(theScript: $0.program))
+    }
   }
   guard !named.isEmpty else { return }
   let missing = try programsNotInASandbox(Set(named.flatMap(\.2)).sorted(), shown: shown)
@@ -539,8 +541,8 @@ func refuseProgramsThatNoSandboxHolds(for reviewers: [Reviewer], shown: [String]
 /// The programs a script's first line names to run it: the one after `#!` and, where that is env, the one env is to look
 /// for on the PATH, but behind an option of env's other than -S, as an option may take the word after it. None for a
 /// program that is no script.
-func programsNamedToRun(theScript file: String) -> [String] {
-  guard let first = firstLines(ofFile: file).first, first.hasPrefix("#!") else { return [] }
+func programsNamedToRun(theScript file: String) throws -> [String] {
+  guard let first = try firstLines(ofFile: file).first, first.hasPrefix("#!") else { return [] }
   let words = first.dropFirst(2).split { $0 == " " || $0 == "\t" }.map(String.init)
   guard let program = words.first else { return [] }
   guard (program as NSString).lastPathComponent == "env",

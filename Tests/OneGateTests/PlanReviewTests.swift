@@ -251,7 +251,19 @@ func aReviewsEndIsReadFromItsAnswer(ended: End, answer: String, errors: String, 
 func theProgramsAScriptsFirstLineNames(line: String, programs: [String]) throws {
   try inFolder { folder in
     try write(["script": "\(line)\necho '#!/bin/other'\n"], in: folder)
-    #expect(programsNamedToRun(theScript: "\(folder)/script") == programs)
+    #expect(try programsNamedToRun(theScript: "\(folder)/script") == programs)
+  }
+}
+
+/// With no first line it would name no program that a sandbox lacks, and each review by it would fail.
+@Test func aScriptThatIsNotReadNamesNoProgramsAndIsRefused() throws {
+  try inFolder { folder in
+    try write(["script/a": ""], in: folder)
+    #expect(try programsNamedToRun(theScript: "\(folder)/none") == [])
+    let refused = #expect(throws: NotRead.self) {
+      try programsNamedToRun(theScript: "\(folder)/script")
+    }
+    #expect(refused?.path == "\(folder)/script")
   }
 }
 

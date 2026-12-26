@@ -18,8 +18,13 @@ struct HolderOfALock: Codable, Equatable, Sendable {
     /// it: ` (there, in the run in the container gate-7-a (there, in the step app/unit))`.
     var saidInside: String {
       guard let inside else { return "" }
-      return [inside, placeFurtherIn(than: inside)].compactMap {
-        firstLines(ofFile: $0).first.map { onOneLineWithoutKeys(String($0)) }
+      return [inside, placeFurtherIn(than: inside)].compactMap { file in
+        do throws(NotRead) {
+          return try firstLines(ofFile: file).first.map { onOneLineWithoutKeys(String($0)) }
+        } catch {
+          // who holds the lock is known all the same, and is what the line is for
+          return "doing what \(file) says, which was not read, as the system answered \(error.why)"
+        }
       }.reversed().reduce("") { " (there, \($1)\($0))" }
     }
   }
@@ -109,20 +114,23 @@ private func numbersOfProcesses() -> String {
 }
 
 /// The numbers of the process that started this one, of the one that started that, and so on, as far as this process sees
-/// them: to the first of its container or sandbox at the most.
-func processesAbove() -> [Int32] {
+/// them: to the first of its container or sandbox at the most, or to one that the system hides from this user. `proc` is
+/// Linux's folder of them, and a test's in its place.
+func processesAbove(toldIn proc: String = "/proc") throws -> [Int32] {
   var above: [Int32] = []
   var next = getppid()
   while next > 1, !above.contains(next) {
     above.append(next)
-    guard let starter = starter(of: next) else { break }
+    guard let starter = try starter(of: next, toldIn: proc) else { break }
     next = starter
   }
   return above
 }
 
-/// The process that started `process`, or that took it over once its starter had ended; nil where the system does not say.
-private func starter(of process: Int32) -> Int32? {
+/// The process that started `process`, or that took it over once its starter had ended; nil where `process` has ended, or is
+/// another user's that the system hides. On Linux one that is not read for another cause is an error, as nil would tell its
+/// reader that no process above it started this one. macOS gives a number of bytes alone, by which the two are not told apart.
+private func starter(of process: Int32, toldIn proc: String) throws -> Int32? {
   #if canImport(Darwin)
     var told = proc_bsdinfo()
     let size = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -130,10 +138,23 @@ private func starter(of process: Int32) -> Int32? {
     return Int32(told.pbi_ppid)
   #else
     // <number> (<name>) <state> <its starter's number> …, and the name may hold a ) and spaces
-    guard let told = try? String(contentsOfFile: "/proc/\(process)/stat", encoding: .utf8),
-      let end = told.lastIndex(of: ")")
-    else { return nil }
-    let words = told[told.index(after: end)...].split(separator: " ")
-    return words.count > 1 ? Int32(words[1]) : nil
+    let file = "\(proc)/\(process)/stat"
+    let told: String
+    do {
+      told = String(decoding: try Data(contentsOf: URL(fileURLWithPath: file)), as: UTF8.self)
+    } catch {
+      // /proc has no file of one that has ended, or answers ESRCH where it ended since the file was opened; and one mounted
+      // with hidepid gives none of another user's
+      if [.ENOENT, .ESRCH, .EACCES, .EPERM].contains(systemsCode(of: error)) { return nil }
+      throw NotRead(path: file, why: systemsWords(of: error), isGone: false)
+    }
+    let words = told[(told.lastIndex(of: ")") ?? told.startIndex)...].split(separator: " ")
+    guard words.count > 2, let starter = Int32(words[2]) else {
+      throw Refused(
+        "\(file) does not say which process started \(process), as the kernel writes it after the name in brackets and a "
+          + "letter: look at what stands in the place of /proc here, as a sandbox's may; it reads: \(told)"
+      )
+    }
+    return starter
   #endif
 }

@@ -224,8 +224,10 @@ func filesOf(
   }
 }
 
+/// One that is not read is none, so that it is listed, and refused by whoever reads the files of the list.
 private func isGenerated(_ file: String) -> Bool {
-  let lines = firstLines(ofFile: file)
+  let lines: [Substring]
+  do throws(NotRead) { lines = try firstLines(ofFile: file) } catch { return false }
   // a script's first line names what runs it
   let first = (lines.first?.hasPrefix("#!") == true ? lines.dropFirst().first : lines.first) ?? ""
   // the Go convention's `// Code generated … DO NOT EDIT.`, and protoc-gen-swift's line alone; a comment that only
@@ -567,10 +569,10 @@ private func refuseSwiftOffTheStandard(
   let swift = try times.taking("the list of the Swift files") {
     try filesWrittenByHand(endingIn: [".swift"], repository: repository, frozen: frozen)
   }
-  let ignoring = times.taking("swift-format-ignore") {
-    swift.flatMap { file in
-      // one that cannot be read is told by the rules on Swift's syntax
-      let text = (try? String(contentsOfFile: "\(repository)/\(file)", encoding: .utf8)) ?? ""
+  let ignoring = try times.taking("swift-format-ignore") {
+    try swift.flatMap { file in
+      // one that is no UTF-8 is told by the rules on Swift's syntax
+      let text = try textInUTF8(ofFile: "\(repository)/\(file)") ?? ""
       if !text.contains("swift-format-ignore") { return [String]() }
       return
         text
@@ -760,8 +762,14 @@ package func rewriteToTheStandard(
   func held(_ file: String) -> HashOfBytes? {
     FileManager.default.contents(atPath: "\(repository)/\(file)").map { HashOfBytes($0) }
   }
-  let python = try pythonWrittenByHand(repository: repository, frozen: frozen)
-  let shell = try shellWrittenByHand(repository: repository, frozen: frozen)
+  // by their paths, as both lists ask each file for its first line; one of a language above is told by its own layout
+  var notKnownToBeScripts: [String: NotRead] = [:]
+  let ofTheOthers = Set((swift + kotlin + web).map { "\(repository)/\($0)" })
+  let note = { (error: NotRead) in
+    if !ofTheOthers.contains(error.path) { notKnownToBeScripts[error.path] = error }
+  }
+  let python = try pythonWrittenByHand(repository: repository, frozen: frozen, whereNotRead: note)
+  let shell = try shellWrittenByHand(repository: repository, frozen: frozen, whereNotRead: note)
   let all = swift + kotlin + web + python + shell
   let before = Dictionary(
     all.map { ($0, held($0)) }, uniquingKeysWith: { first, _ in first })
@@ -816,6 +824,10 @@ package func rewriteToTheStandard(
           { try refuseWhatTheLintersOfShellReport(shell, repository: repository) })
       },
       { describedAnew = try layOutTheDescription(repository: repository) },
+      {
+        let said = notKnownToBeScripts.values.map(\.description).sorted()
+        if !said.isEmpty { throw Refused(said.joined(separator: "\n")) }
+      },
     ])
   } catch {
     let files = changed()

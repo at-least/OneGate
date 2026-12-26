@@ -74,18 +74,25 @@ package func holdTheCheckout(
   let ofATry = lock(
     "gate-run.try", "the checkout \(root), in which a try of a run that was killed goes on")
   if let holder = environmentOfTheGate[holdsTheCheckoutVariable].flatMap(Int32.init),
-    processesAbove().contains(holder)
+    try processesAbove().contains(holder)
   {
     let hasEnded =
       "gate: process \(holder), which held the checkout \(root) for this run, has ended, so this one ends, as another "
       + "may work there now"
     Thread.detachNewThread {
-      while processesAbove().contains(holder) { sleep(1) }
-      endThisRun(saying: .passed(hasEnded))
+      do {
+        while try processesAbove().contains(holder) { sleep(1) }
+        endThisRun(saying: .passed(hasEnded))
+      } catch {
+        endThisRun(
+          saying: .failed(
+            "gate: whether process \(holder), which held the checkout \(root) for this run, has ended is not known, so this "
+              + "one ends, as another may work there now: \(error)"))
+      }
     }
     _ = try holding(ofATry, asksOthersToGiveWay: false, sayingEach: period, say: say)
     // one that took the checkout before this held the file found it free, and is at work
-    if !processesAbove().contains(holder) { throw Refused(hasEnded) }
+    if try !processesAbove().contains(holder) { throw Refused(hasEnded) }
     return
   }
   try holdToTheEnd(
@@ -150,7 +157,7 @@ private func heldForNow(
     let place = try PlaceInTheLine(for: files, flock: call)
     var before = PlaceInTheLine.Before()
     func refuseToWaitForWhatStartedThis(_ holder: HolderOfALock) throws {
-      guard holder.isNumberedAsHere, processesAbove().contains(holder.process) else { return }
+      guard holder.isNumberedAsHere, try processesAbove().contains(holder.process) else { return }
       throw Refused(
         "this run would wait for itself for ever: \(lock.what) (\(files.lock)) is held by the run that started it, "
           + "\(holder.said(at: Date())): take \(HolderOfALock.thisProcess(since: Date(), work: nil).command) out of "

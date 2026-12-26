@@ -27,7 +27,7 @@ struct TracedEnd: Codable {
   }
 
   static func read(beside steps: String) throws -> TracedEnd? {
-    guard let data = FileManager.default.contents(atPath: file(beside: steps)) else { return nil }
+    guard let data = try bytesIfThere(ofFile: file(beside: steps)) else { return nil }
     return try JSONDecoder().decode(TracedEnd.self, from: data)
   }
 }
