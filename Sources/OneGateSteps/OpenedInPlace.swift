@@ -40,16 +40,19 @@ package struct OpenedFolder: ~Copyable {
     case another
   }
 
-  /// The names in it, in the order of their texts.
-  package func names() throws(NotRead) -> [Name] {
+  /// The names in it, in the order of their texts, nil where it holds more than `most`: no more than those are held, as nothing
+  /// bounds how many the other program makes.
+  package func names(atMost most: Int) throws(NotRead) -> [Name]? {
     var names: [Name] = []
+    var areMore = false
     do {
       try eachName(inFolderOf: descriptor) { name in
-        names.append(Name(name))
-        return true
+        areMore = names.count >= most
+        if !areMore { names.append(Name(name)) }
+        return !areMore
       }
     } catch { throw NotRead(path: path, why: "\(error)", isGone: false) }
-    return names.sorted { $0.text < $1.text }
+    return areMore ? nil : names.sorted { $0.text < $1.text }
   }
 
   /// What stands there now by the name. Of what is read, `file` and `folder` look at what they opened.

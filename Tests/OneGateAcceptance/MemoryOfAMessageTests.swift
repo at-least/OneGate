@@ -59,3 +59,54 @@ private func memoryHeld(ofALogOf blocks: Int) throws -> Int {
   let (short, long) = (try held(ofAFileOf: 2 << 20), try held(ofAFileOf: 258 << 20))
   #expect(long - short < 12_000_000, "\(short) bytes, then \(long)")
 }
+
+/// Two sparse files take no room on the disk, and the sum of their sizes is past the largest Int, which ends a program. The
+/// folder of their point is left out as any other past its bound is.
+@Test func twoProofsWhoseSizesHaveNoSumEndNoProgram() throws {
+  // of the file systems of a Linux machine the one in memory takes a file so large
+  #if os(Linux)
+    let holding = "/dev/shm"
+  #else
+    let holding = FileManager.default.temporaryDirectory.path
+  #endif
+  let found = "\(holding)/found-\(UUID().uuidString)"
+  try write(["1.md": "# One\n", "1/a": "", "1/b": ""], in: found)
+  defer { try? FileManager.default.removeItem(atPath: found) }
+  for name in ["a", "b"] {
+    let file = try FileHandle(forWritingTo: URL(fileURLWithPath: "\(found)/1/\(name)"))
+    try file.truncate(atOffset: 5_000_000_000_000_000_000)
+    try file.close()
+  }
+  let (end, text) = try attempt([
+    try besideTheTests("interrupted-gate"), "found-by-a-reviewer", found,
+  ])
+  #expect(end == .exited(0), "\(text.asOneLog)")
+  #expect(
+    text.asOneLog.hasPrefix("found/1/, which holds more than the 1048576 bytes "),
+    "\(text.asOneLog)")
+}
+
+/// Nor does anything bound how many files a reviewer makes, in found/ or beside a point: of two folders the one of 100,000
+/// names more, each of 200 bytes, costs less than half of what its names are.
+@Test(arguments: ["", "1/", "1/deep/"])
+func theMemoryOfAnAnswerDoesNotFollowHowManyFilesItsReviewerMade(in place: String) throws {
+  func held(files count: Int) throws -> Int {
+    try inFolder { folder in
+      try write(["1.md": "# One\n", "\(place)first": ""], in: folder)
+      let long = String(repeating: "n", count: 190)
+      for number in 0..<count {
+        let file = unsafe open(
+          "\(folder)/\(place)\(long)\(1_000_000 + number)", O_WRONLY | O_CREAT | O_CLOEXEC, 0o600)
+        guard file >= 0 else { throw Refused("no file \(number) could be made: \(errno)") }
+        close(file)
+      }
+      let text = try answer([try besideTheTests("interrupted-gate"), "found-by-a-reviewer", folder])
+      try #require(
+        text.contains(" more than the 1000 files and folders "), "\(text.prefix(2000))")
+      let held = try #require(text.components(separatedBy: "held at most ").last)
+      return try #require(Int(held), "\(text.prefix(2000))")
+    }
+  }
+  let (few, many) = (try held(files: 2_000), try held(files: 102_000))
+  #expect(many - few < 10_000_000, "\(few) bytes, then \(many)")
+}

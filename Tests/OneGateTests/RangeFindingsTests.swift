@@ -140,7 +140,77 @@ func whatCannotBeReadOfOnePointLeavesTheOthers() throws {
   )
   .get()
   #expect(big.points.first?.proofs == [])
-  #expect(big.leftOut == ["found/1/, of 1048577 bytes, past the 1048576 a point's proofs may hold"])
+  #expect(big.leftOut == [pastTheBytes])
+}
+
+private let pastTheBytes =
+  "found/1/, which holds more than the 1048576 bytes that a point's proofs may, so none of it is taken"
+
+/// Nothing of the folder is taken then, so nothing after that is copied or gone into, and what else is amiss in it is no
+/// news. The next point has its proofs.
+@Test func nothingIsLookedAtInAFolderOfProofsOnceItIsPastItsBound() throws {
+  try inFolder { folder in
+    let (found, taken) = ("\(folder)/found", "\(folder)/taken")
+    try write(
+      [
+        "1.md": "# One\n", "1/a.sh": "a\n", "1/big": String(repeating: "x", count: proofsBound),
+        "1/c.sh": "c\n", "1/deep/d.sh": "d\n", "2.md": "# Two\n", "2/e.sh": "e\n",
+      ], in: found)
+    for link in ["1/another", "1/last"] {
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(found)/\(link)", withDestinationPath: "/etc/passwd")
+    }
+    let answer = try foundAnswer(
+      in: found, takingProofsTo: taken, raised: 2, withoutValuesOf: [:])
+    #expect(answer.points.map(\.proofs) == [[], ["e.sh"]])
+    #expect(answer.leftOut == [pastTheBytes])
+    for path in ["1/c.sh", "1/deep"] {
+      #expect(!FileManager.default.fileExists(atPath: "\(taken)/\(path)"), "\(path)")
+    }
+  }
+}
+
+/// Each finding of the review names what is left out, so the first are named and the others counted.
+@Test func ofWhatIsLeftOutTheFirstAreNamedAndTheOthersCounted() throws {
+  let strays = (100..<250).map { "n\($0)" }
+  let files = Dictionary(uniqueKeysWithValues: strays.map { ($0, "") })
+  let answer = try read(files.merging(["1.md": "# One\n"]) { $1 }, raised: 1).get()
+  #expect(answer.points.count == 1)
+  #expect(
+    answer.leftOut
+      == strays.prefix(100).map { "found/\($0), which is no point's file <n>.md or folder <n>/" }
+      + ["50 things more of found/, which are not named here"])
+}
+
+/// How many names are looked at has a bound, for found/ and for the whole of a point's folder: at it all are taken in
+/// their order, and past it none is, which is said.
+@Test(arguments: [0, 1])
+func aFolderOfMoreNamesThanTheBoundIsNotTaken(more: Int) throws {
+  // half of them stand in a folder, which is a name itself
+  let names = (0..<(namesOfFoundBound - 1 + more)).map {
+    "\($0 % 2 == 0 ? "" : "deep/")p\(10_000 + $0)"
+  }
+  let proofs = Dictionary(uniqueKeysWithValues: names.map { ("1/\($0)", "") })
+  let ofAPoint = try read(proofs.merging(["1.md": "# One\n"]) { $1 }, raised: 1).get()
+  #expect(ofAPoint.points.map(\.proofs) == [more == 0 ? names.sorted() : []])
+  #expect(
+    ofAPoint.leftOut
+      == (more == 0
+        ? []
+        : [
+          "found/1/, which holds more than the 1000 files and folders that a point's proofs may, so none of it is taken"
+        ]))
+  let points = (1...(namesOfFoundBound + more)).map { ("\($0).md", "# A point\n") }
+  let ofAll = try read(Dictionary(uniqueKeysWithValues: points), raised: points.count)
+  if more == 0 {
+    #expect(try ofAll.get().points.map(\.number) == Array(1...namesOfFoundBound))
+  } else {
+    #expect(
+      ofAll
+        == .refused(
+          "found/ holds more than the 1000 files and folders that are looked at there, so nothing of it is read"
+        ))
+  }
 }
 
 /// An answer that raised no point beside a file in found/ is refused with the file's name, as any other answer its files
