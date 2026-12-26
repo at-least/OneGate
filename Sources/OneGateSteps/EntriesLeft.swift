@@ -27,8 +27,12 @@ let namesOfTheToolchain = [
 ]
 
 /// The names in a folder, counted, and how many of them begin alike, those of `namesOfTheToolchain` apart.
+///
+/// Nothing bounds how many beginnings there are, so `beginningsKept` are counted at a time. Where one more comes, one is
+/// taken off the count of each and off its own, and those that come to none make room (Misra and Gries' way of counting). So
+/// a beginning that many names have is counted wherever they stand in the folder's order, and each count is less than the
+/// true one by `takenOff` at the most.
 struct NamesInAFolder {
-  /// Beginnings past so many are counted with all the names alone, as nothing bounds how many there are.
   static let beginningsKept = 1000
   /// How many beginnings a line names.
   static let beginningsSaid = 3
@@ -39,6 +43,7 @@ struct NamesInAFolder {
   private(set) var count = 0
   private(set) var countOfTheToolchain = 0
   private(set) var byBeginning: [String: Int] = [:]
+  private(set) var takenOff = 0
 
   init() {}
 
@@ -63,6 +68,9 @@ struct NamesInAFolder {
     let beginning = Self.beginning(of: name)
     if byBeginning[beginning] != nil || byBeginning.count < Self.beginningsKept {
       byBeginning[beginning, default: 0] += 1
+    } else {
+      takenOff += 1
+      byBeginning = byBeginning.compactMapValues { $0 > 1 ? $0 - 1 : nil }
     }
   }
 
@@ -82,17 +90,28 @@ struct NamesInAFolder {
   func saidOfThoseLeft(since before: NamesInAFolder, in folder: String) -> String? {
     let left = count - before.count
     guard left > entriesLeftUnsaid else { return nil }
-    let most = byBeginning.map { (beginning: $0, more: $1 - (before.byBeginning[$0] ?? 0)) }
-      .filter { $0.more > 0 }
-      .sorted { ($1.more, $0.beginning) < ($0.more, $1.beginning) }
-      .prefix(Self.beginningsSaid)
-      .map { "\($0.more) of \(Self.told($0.beginning))" }
+    let areAllCounted = takenOff == 0 && before.takenOff == 0
+    // what is surely more: as many as were taken off before may have stood there uncounted
+    let most = byBeginning.map {
+      (beginning: $0, more: $1 - (before.byBeginning[$0] ?? 0) - before.takenOff)
+    }
+    .filter { $0.more > 0 }
+    .sorted { ($1.more, $0.beginning) < ($0.more, $1.beginning) }
+    .prefix(Self.beginningsSaid)
+    .map { "\(areAllCounted ? "" : "at least ")\($0.more) of \(Self.told($0.beginning))" }
+    let notKnown =
+      areAllCounted
+      ? []
+      : [
+        "\(most.isEmpty ? "how they begin" : "and more") is not known, as the names there begin in more than "
+          + "\(Self.beginningsKept) ways, too many to count each"
+      ]
     let ofTheToolchain = countOfTheToolchain - before.countOfTheToolchain
     let beside =
       ofTheToolchain > 0
       ? ", beside \(ofTheToolchain) of the Swift toolchain's own, which are no fault" : ""
     return
-      "left \(left) entries in the run's temporary folder \(folder)\(beside): \(most.joined(separator: ", ")): what makes "
+      "left \(left) entries in the run's temporary folder \(folder)\(beside): \((most + notKnown).joined(separator: ", ")): what makes "
       + "one is to delete it"
   }
 }

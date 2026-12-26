@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "517cc5b4efd5be9c7ceb1ff3723c295e1275506a42f5aac96966cdb82948fde7"
+package let hashOfWhatRunsAStep = "ea248292e5e471fe28657f0f83f7e8c4e3e93af6ab0b911a70aa6d95860ce7cb"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "517cc5b4: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
+  "ea248292: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
   + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
   + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
   + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
@@ -76,4 +76,5 @@ package let whyNoOtherCountIsRaised =
   + "looked at gives no command of root's: it is told as the run ends, or by the next, and fails no step; "
   + "a gate whose starter has ended before it looks for it the first time ends, as one whose starter ends later did, so it runs no step; "
   + "a gate that a step of process 1 starts in the same checkout is refused, where it waited for itself without end, so no step passed so; "
-  + "a place in the line for a lock is left where it cannot be held to the end, and of several stopped waits the first is named"
+  + "a place in the line for a lock is left where it cannot be held to the end, and of several stopped waits the first is named; "
+  + "of the entries that a step left what is not known of them is said, in a line that fails nothing"
