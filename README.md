@@ -54,8 +54,7 @@ a temporary folder of its own, which all it starts is given and which goes with 
 below).
 
 - `one-gate test` and `one-gate test --all` run the gate; "The two runs" below says what each runs. First a private
-  repository is refused the workflow "Where the full gate runs" gives a public one, and the repository is held to the
-  standard. Then every repository, a private one too, is refused a key that gives access to a service in what a push
+  repository is refused the workflow "Where the full gate runs" gives a public one. Then every repository, a private one too, is refused a key that gives access to a service in what a push
   would publish, and a public one what would name one of its owner's private ones: `refuseKeysAndPrivateNames` in
   Sources/OneGate/PrivateNames.swift says what it reads, what it passes over and where it looks for none, and
   `kindsOfKeys` in Sources/OneGateSteps/KeysOfServices.swift is each kind of key with its form. And while a plan stands in `plans/`, a change outside it waits until the commit that added
@@ -68,7 +67,14 @@ below).
   which `Gate:` is refused for naming OneGate's own command alone. What asks GitHub and origin with the machine's keys (the
   workflow, the names and the plans), the keys in what a push would publish and
   the messages of the commits are looked at by the gate that starts a container before it does, and the one inside says
-  so.
+  so. A whole run of a gate that names Linux is then refused where `one-gate.Dockerfile` is missing, on macOS too. After
+  these looks, which `one-gate look-before-test` makes alone (below), the repository is held to the standard.
+- `one-gate look-before-test [--all]` makes the looks above alone, in the checkout as it stands, before a run is sent to
+  wait for its turn on another machine: what `one-gate test`, or `one-gate test --all`, refuses there it refuses here with
+  the same words and exit status, and it ends with 0 where that run would go on to the standard. `madeWithNoTool` in
+  Sources/OneGate/LookBeforeTheParts.swift says which looks they are. It runs on whatever system it is called on, though
+  `"systems"` names another alone. It holds neither the checkout nor the gate's `"lock"`, waits for no memory, runs no
+  step and records no pass, so it may run beside a gate of the same checkout. It is no gate, which its last line says.
 - `one-gate test <part>...`, `one-gate test --step <part>/<step> [--filter <text>]` and `one-gate test --check
   <part>/<check>` run some of it by hand, for work under way: each step runs whatever passed, on this machine and in no
   container, and no pass is recorded; the standard is not looked at, which `one-gate standard` does, and the other parts
@@ -1776,11 +1782,11 @@ that it is (`isOfTheCommit` in Sources/OneGate/FailureNote.swift). The words are
 | --- | --- |
 | the description, one-gate.json | the commit's |
 | the look at GitHub's workflow | the commit's |
-| the standard | the commit's |
 | the look for keys and private repositories' names | the commit's |
 | the look for the plans' reviews | the commit's |
 | the look at the commits' trailers | the commit's |
 | the look for one-gate.Dockerfile | the commit's |
+| the standard | the commit's |
 | the container's image | not surely the commit's |
 | the fetch of the packages read with a key | not surely the commit's |
 | a check or a step | the commit's |

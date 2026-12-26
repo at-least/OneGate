@@ -17,7 +17,6 @@ package func refuseKeysAndPrivateNames(
   repository: String, say: (Line) -> Void,
   privateRepositories listed: () throws -> [PrivateRepository] = privateRepositoriesGitHubGives
 ) throws {
-  let began = ContinuousClock.now
   // asked for before the commits, so that each is read once for both; what they could not be had for is told once no
   // key is found
   let asked = Result {
@@ -56,8 +55,7 @@ package func refuseKeysAndPrivateNames(
   say(
     .passed(
       "\(holdsNoKey) and names \(names.saidThatNoneIsNamed)"
-        + butFor(read.ordinary) + saidOfNamesThatMayBeSaid(names.mayBeSaid)
-        + " (\(seconds(since: began))s)"))
+        + butFor(read.ordinary) + saidOfNamesThatMayBeSaid(names.mayBeSaid)))
 }
 
 /// `one-gate private-names`, run inside the repository the words go to, which reads them as `one-gate test`
