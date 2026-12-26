@@ -259,6 +259,28 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   }
 }
 
+#if os(Linux)
+  /// A holder outside every container would be told as one of none of this run's processes, whose number names nothing here.
+  @Test func aHolderBesideWhichThisRunsOwnNumbersAreNotReadIsNotSaidToBeOfAnotherSet() throws {
+    try inFolder { proc in
+      let at = Date(timeIntervalSince1970: 1_000_000)
+      let holder = HolderOfALock(
+        command: "one-gate test", process: 7, numbers: "pid:[4026531836]", folder: "/a", since: at,
+        work: nil)
+      let begins = "since 1970-01-12T13:46:40Z, 0s ago, by one-gate test in /a, process 7"
+      #expect(
+        holder.said(at: at, toldIn: proc)
+          == "\(begins) (whether it is a number of here or of another container or sandbox is not known, as the system "
+          + "answered No such file or directory of \(proc)/self/ns/pid)")
+      try FileManager.default.createDirectory(
+        atPath: "\(proc)/self/ns", withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: "\(proc)/self/ns/pid", withDestinationPath: "pid:[4026531836]")
+      #expect(holder.said(at: at, toldIn: proc) == begins)
+    }
+  }
+#endif
+
 @Test func aGateInsideAHolderWhoseWordsAreNotReadIsSaidToBeThere() throws {
   try inFolder { folder in
     let place = "\(folder)/place"
