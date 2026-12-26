@@ -224,6 +224,53 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   }
 }
 
+/// Of several that were stopped the first is named, at each look, whatever the order of the folder's list: once it is gone,
+/// the next.
+@Test func ofSeveralStoppedWaitsTheOneThatBeganFirstIsNamed() throws {
+  try inFolder { folder in
+    try write(["a.lock": ""], in: folder)
+    let files = try FilesOfALock(of: "\(folder)/a.lock")
+    let stopped = try (0..<8).map { _ in try PlaceInTheLine(for: files) }
+    let start = timespec()
+    for one in stopped { #expect(unsafe futimens(one.descriptor, [start, start]) == 0) }
+    let last = try PlaceInTheLine(for: files)
+    defer { last.leave() }
+    for one in stopped {
+      let named = try #require(try last.waitingBefore().passedOver)
+      #expect(isStillNamed(named, one.descriptor), "\(named)")
+      one.leave()
+    }
+    #expect(try last.waitingBefore().passedOver == nil)
+  }
+}
+
+#if os(Linux)
+  /// By a descriptor of the file's place alone (O_PATH), whose time the system does not set.
+  @Test func aPlaceThatCannotSayThatItLooksIsLeftAtOnce() throws {
+    try inFolder { folder in
+      try write(["a.lock": ""], in: folder)
+      let line = "\(folder)/a.line"
+      var its: Int32 = -1
+      let refused = #expect(throws: Refused.self) {
+        _ = try PlaceInTheLine(for: FilesOfALock(of: "\(folder)/a.lock")) { descriptor, how in
+          let held = flock(descriptor, how)
+          let name = (try? FileManager.default.contentsOfDirectory(atPath: line))?.first ?? ""
+          let place = unsafe open("\(line)/\(name)", 0o10000000 | O_CLOEXEC)
+          its = dup(place)
+          dup2(place, descriptor)
+          close(place)
+          return held
+        }
+      }
+      defer { close(its) }
+      #expect(
+        refused?.description.hasPrefix("cannot touch ") == true, "\(String(describing: refused))")
+      #expect(try descriptorsOfThisProcess(onTheFileOf: its) == 1, "the test's own alone")
+      #expect(try FileManager.default.contentsOfDirectory(atPath: line) == [])
+    }
+  }
+#endif
+
 /// Its number is told with whose numbers it is one of.
 @Test func aHolderSaysWhatItIsWhereItIsAndWhatItDoesNow() {
   let at = Date(timeIntervalSince1970: 1_000_000)
