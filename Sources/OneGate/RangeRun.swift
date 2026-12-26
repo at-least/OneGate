@@ -583,10 +583,29 @@ struct RangeAnswered {
 
 /// The words of an error of a review, or where they hold one of `values`, which its reviewer was given, that they do.
 func said(of error: any Error, withoutValuesOf values: [String: String]) -> String {
-  let words = "\(error)"
-  guard let name = nameOfAValue(in: Data(words.utf8), of: values) else { return words }
+  told("\(error)", called: "the error's words", withoutValuesOf: values)
+}
+
+/// `words`, which a refusal in their place calls `name`, or where they hold one of `values`, which the reviewer was given, that
+/// they do.
+private func told(_ words: String, called name: String, withoutValuesOf values: [String: String])
+  -> String
+{
+  guard let variable = nameOfAValue(in: Data(words.utf8), of: values) else { return words }
   return
-    "the error's words held the value of \(name), which the reviewer was given, so they are kept nowhere"
+    "\(name) held the value of \(variable), which the reviewer was given, so they are kept nowhere"
+}
+
+/// What a reviewer said of its quota, which may name when that is back: the last line of its `answer` that holds
+/// `quotaSpent`, looked through for `values` whole, before it is cut. Empty where no line holds it, as words that stand on two.
+func saidOfTheQuota(
+  in answer: String, by quotaSpent: String, withoutValuesOf values: [String: String]
+) -> String {
+  let line = answer.split(whereSeparator: \.isNewline).last { $0.contains(quotaSpent) }
+  guard let line else { return "" }
+  let words = told(
+    String(line), called: "the reviewer's words on its quota", withoutValuesOf: values)
+  return cutWithoutKeys(words, to: .firstCharacters(400)).text
 }
 
 /// Writes `text` as the answer that the file at `path` keeps, in a folder made for it: nil, or why that failed, as what is to
@@ -688,11 +707,8 @@ struct RangeUnderReview {
         }
         answered.end = .points(count)
       case .quotaSpent:
-        let its = given.kept.split(whereSeparator: \.isNewline).last {
-          $0.contains(agent.quotaSpent)
-        }
-        answered.failure =
-          its.map { cutWithoutKeys(String($0), to: .firstCharacters(400)).text } ?? ""
+        answered.failure = saidOfTheQuota(
+          in: given.kept, by: agent.quotaSpent, withoutValuesOf: agent.values())
         answered.end = .quotaSpent
       case .failed(let why):
         answered.failure = why
