@@ -296,12 +296,27 @@ func holdingTheRefsOfReviews<Made>(
     say: say, work)
 }
 
+/// Seconds that a git waits for the lock of a ref, or of the file of all that are packed, which another holds for the time
+/// it takes to write one file.
+let refLockWaitedFor = 30
+
+/// The git of `words` that fetches into the refs of a clone, or writes or deletes one, under the lock of
+/// `holdingTheRefsOfReviews`. That lock keeps apart what OneGate runs, and git's own tidying takes none of it: a fetch may
+/// begin a `git gc` that goes on by itself once the fetch has ended, and packs the refs while the next git writes one. So
+/// each waits `refLockWaitedFor` for a ref's lock that another git holds, where git's own way is to give up after a second, or
+/// a tenth of one.
+func gitThatWritesRefs(_ words: [String]) -> [String] {
+  let wait = "\(refLockWaitedFor * 1000)"
+  return git(
+    ["-c", "core.filesRefLockTimeout=\(wait)", "-c", "core.packedRefsTimeout=\(wait)"] + words)
+}
+
 /// Origin's review notes fetched into `reviewNotesFetched`, refused with what git said where they are not. The flags and
 /// bound are fetchNotes's, as for origin's gate notes.
 func fetchReviewNotes(repository: String, bound: Int, say: (Line) -> Void) throws {
   let (end, said) = try holdingTheRefsOfReviews(of: repository, say: say) {
     try attempt(
-      git(
+      gitThatWritesRefs(
         [
           "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--prune", "--refmap=",
           "origin", "+\(reviewNotesOnOrigin)*:\(reviewNotesFetched)*",

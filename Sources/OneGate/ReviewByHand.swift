@@ -125,7 +125,8 @@ func reviewPlan(
   let root = try Repository(holding: folder).root
   let repository = try reviewedName(of: root)
   let fetched = try holdingTheRefsOfReviews(of: root, say: say) {
-    try attempt(git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
+    try attempt(
+      gitThatWritesRefs(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
   }
   guard fetched.end == .exited(0) else {
     throw Refused(

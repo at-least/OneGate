@@ -168,7 +168,7 @@ private func close(
       "nothing closed: no finding's id stands before \(words[0]): write one or more, as one-gate review findings lists "
         + "them")
   }
-  let closing = try closingRead(Array(words[outcome...]), in: checkout.root)
+  let closing = try closingRead(Array(words[outcome...]), in: checkout.root, say: say)
   var ids: [String] = []
   var seen: Set<String> = []
   var wrong: [String] = []
@@ -262,7 +262,8 @@ private func findingId(_ given: String, of repository: String) throws -> String 
 private let outcomesOfASession: Set = ["mended", "no-fault", "not-taken-up"]
 
 /// `mended <commit>`, the commit looked up in `root` and given whole, `no-fault <why>` or `not-taken-up <why>`.
-private func closingRead(_ words: [String], in root: String) throws -> Closing {
+private func closingRead(_ words: [String], in root: String, say: (Line) -> Void) throws -> Closing
+{
   let wanted =
     "write `mended <commit>` for one that held, `no-fault \"<why>\"` for one that did not, or `not-taken-up "
     + "\"<why>\"` for one that nobody weighed"
@@ -275,7 +276,10 @@ private func closingRead(_ words: [String], in root: String) throws -> Closing {
       )
     }
     // on origin, so that the finding names a commit others can read, which no amend or rebase takes away
-    let fetched = try attempt(git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: 120)
+    let fetched = try holdingTheRefsOfReviews(of: root, say: say) {
+      try attempt(
+        gitThatWritesRefs(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
+    }
     guard fetched.end == .exited(0) else {
       throw Refused(
         "nothing closed: git fetch origin in \(root) ended with \(fetched.end): \(why(fetched.text.asOneLog)); the commit "

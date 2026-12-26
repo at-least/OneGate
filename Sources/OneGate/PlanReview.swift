@@ -753,12 +753,14 @@ private func appendNoteWithTheRefsHeld(
   func written() throws -> String { try answer(git(["rev-parse", writing]), in: root) }
   /// The commit of origin's ref, which `writing` is made, nil where origin has no such ref.
   func takeOrigins() throws -> String? {
-    _ = try attempt(git(["update-ref", "-d", writing]), in: root)
+    _ = try attempt(gitThatWritesRefs(["update-ref", "-d", writing]), in: root)
     let there = try answer(
       git(["ls-remote", "origin", ref]), in: root, stoppingAfter: networkBound)
     if there.isEmpty { return nil }
     _ = try answer(
-      git(["fetch", "--quiet", "--no-tags", "--refmap=", "origin", "+\(ref):\(writing)"]),
+      gitThatWritesRefs([
+        "fetch", "--quiet", "--no-tags", "--refmap=", "origin", "+\(ref):\(writing)",
+      ]),
       in: root, stoppingAfter: networkBound)
     return try written()
   }
@@ -780,7 +782,7 @@ private func appendNoteWithTheRefsHeld(
       let words = "\(folder)/lines"
       try Data(lines.joined(separator: "\n").utf8).write(to: URL(fileURLWithPath: words))
       _ = try answer(
-        git([
+        gitThatWritesRefs([
           "-c", "user.name=one-gate", "-c", "user.email=one-gate@localhost", "notes", "--ref",
           writing, "append", "--file", words, commit,
         ]), in: root)
@@ -840,7 +842,8 @@ func fetchForReviews(_ clone: String, say: (Line) -> Void) throws {
 private func fetchBranches(of clone: String, say: (Line) -> Void) throws {
   _ = try holdingTheRefsOfReviews(of: clone, say: say) {
     try answer(
-      git(["fetch", "--quiet", "--prune", "origin"]), in: clone, stoppingAfter: networkBound)
+      gitThatWritesRefs(["fetch", "--quiet", "--prune", "origin"]), in: clone,
+      stoppingAfter: networkBound)
   }
 }
 
