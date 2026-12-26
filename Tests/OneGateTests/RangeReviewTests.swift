@@ -745,3 +745,57 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
           + "folder of a point that did not hold, is a failed review. "), "\(prompt)")
   }
 }
+
+/// A full disk leaves a ref's file empty. Told as one that names no branch, its reader would run git remote set-head, which
+/// stops at the same ref; what the refusal says instead is run here as it stands.
+@Test(arguments: ["HEAD", "main"])
+func aRefOfOriginsDefaultBranchThatGitCannotReadIsToldWithWhatMendsIt(emptied: String) throws {
+  try cloneWithCommits(["two"]) { clone, commits in
+    let tip = try #require(commits.last)
+    let ref = "refs/remotes/origin/\(emptied)"
+    let known = try defaultBranch(of: clone)
+    #expect(known == ("refs/remotes/origin/main", tip))
+    try write([".git/\(ref)": ""], in: clone)
+    let refused = #expect(throws: Refused.self) { try defaultBranch(of: clone) }
+    let said = refused?.description ?? ""
+    let link = emptied == "HEAD" ? "" : ", to which refs/remotes/origin/HEAD links"
+    #expect(
+      said.hasPrefix(
+        "origin's default branch in \(clone) is not known, as git cannot read \(ref)\(link): "),
+      "\(said)")
+    let begins = "\nits file holds only what origin has too, so delete it and fetch it again: "
+    let mend = try #require(said.components(separatedBy: begins).dropFirst().first, "\(said)")
+    try run(["sh", "-c", mend], output: .ofThisProcess, errors: .ofThisProcess)
+    let mended = try defaultBranch(of: clone)
+    #expect(mended == known)
+  }
+}
+
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a file whatever its rights, so none is refused: run this test as another user")
+)
+func aHeadOfOriginsThatMayNotBeReadIsNotTakenForNone() throws {
+  try cloneWithCommits(["two"]) { clone, _ in
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0], ofItemAtPath: "\(clone)/.git/refs/remotes/origin/HEAD")
+    let refused = #expect(throws: Refused.self) { try defaultBranch(of: clone) }
+    let said = refused?.description ?? ""
+    #expect(said.contains("git cannot read refs/remotes/origin/HEAD: "), "\(said)")
+    #expect(said.contains("Permission denied"), "\(said)")
+    #expect(!said.contains("names none"), "\(said)")
+  }
+}
+
+/// `git remote set-head` mends the one that is not there.
+@Test func aHeadOfOriginsThatIsNotThereIsToldWithTheCommandThatSetsIt() throws {
+  try cloneWithCommits(["two"]) { clone, _ in
+    try git(["remote", "set-head", "origin", "--delete"], in: clone)
+    let refused = #expect(throws: Refused.self) { try defaultBranch(of: clone) }
+    #expect(
+      refused?.description
+        == "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names none: set it with git remote "
+        + "set-head origin --auto, then run the command again")
+  }
+}
