@@ -56,13 +56,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "6bbe80ddf23ed15e003fd30163e0b105422341ff34a302dbeb770da128a79c92"
+package let hashOfWhatRunsAStep = "52c702a681212707aaa2a491fb6c5211ff237da26149aa5976ad9953a1b13b8b"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "6bbe80dd: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
+  "52c702a6: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
   + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
   + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
   + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
@@ -86,4 +86,7 @@ package let whyNoOtherCountIsRaised =
   + "the path of a package's folder and a target's in it is put together by pathAsGitListsIt, which the rules on test support "
   + "call too, and a step's sources are the same files as before; "
   + "GIT_NO_LAZY_FETCH is one more of git's variables that no program is given, for which the count of every step is raised, "
-  + "and a program that is given none of it runs as before"
+  + "and a program that is given none of it runs as before; "
+  + "a row of more than five hyphens in a text that is searched for keys piece by piece is gone over to its last five, so that "
+  + "a key behind it is found, which only the look at what a push would publish does: of a text that is held whole, as what a "
+  + "step printed is, the same keys are found as before"

@@ -223,6 +223,32 @@ private func keysRead(ofLines lines: [String]) -> [String] {
   #expect(keysRead(ofLines: [named, "", code, code]) == [])
 }
 
+/// A key behind a row of hyphens of any length is that of the text held whole, wherever in the row, in the key or behind it
+/// the look comes to the most that it waits for, and also where the row stands behind an escape; and a word there is none.
+@Test func whatStandsBehindARowOfHyphensOfAnyLengthIsReadAsHeldWhole() {
+  let pem = [line("BEGIN"), body(64), body(40), line("END")].joined(separator: "\n")
+  let lengths =
+    [0, 1, 3].flatMap { more in
+      [-40, -5, -1, 0, 1, 7].map { mostHeldOfAKey + more * bytesReadAtOnce + $0 }
+    }
+  var otherwise: [String] = []
+  for length in lengths {
+    let row = String(repeating: "-", count: length)
+    for (text, kinds) in [
+      (row + anthropic.whole, [anthropic.kind]), ("%20" + row + anthropic.whole, [anthropic.kind]),
+      (row + pem, [inPEM]), (row + "sketch of a day", []), (row, []),
+    ] {
+      let whole = keysOfServices(in: text.utf8).map(\.kind)
+      let read = keysRead(ofLines: text.split(separator: "\n").map(String.init))
+      if whole != kinds || read != kinds.map({ "1: \($0)" }) {
+        otherwise.append(
+          "\(length) before \(text.dropFirst(length).prefix(12)): \(read), and whole \(whole)")
+      }
+    }
+  }
+  #expect(otherwise.isEmpty, "\(otherwise.count) are read otherwise, as \(otherwise.prefix(6))")
+}
+
 /// What `one-gate private-names` ended with, and all it said, as it was printed.
 private func ended(
   _ words: [String], in folder: String,
