@@ -298,6 +298,43 @@ import Testing
     }
   }
 
+  /// A branch lands while its review runs, and a daily range that ends at its last commit fails meanwhile: once the review of the
+  /// branch counts no daily range holds that commit, so this one closes the finding of the failure.
+  @Test func theFailureOfADailyRangeIsClosedByTheReviewOfABranchThatLanded() throws {
+    try withABranch { branch in
+      let reviewed = branch.reviewed
+      try Data("Add a kite.\n".utf8).write(to: URL(fileURLWithPath: "\(reviewed.home)/task-given"))
+      let gate = try besideTheTests("one-gate")
+      let (end, text) = try reviewed.started(
+        [
+          "bash", "-c",
+          """
+          "\(gate)" review branch kites <"$HOME/task-given" >"$HOME/branch" 2>&1 & branch=$!
+          until [ -f "$HOME/begun" ] || ! kill -0 $branch; do sleep 0.05; done
+          git merge --quiet --ff-only kites && git push --quiet origin main || exit 7
+          "\(gate)" review range && exit 8
+          "\(gate)" review findings
+          touch "$HOME/go-on"
+          wait $branch; status=$?; cat "$HOME/branch"; exit $status
+          """,
+        ],
+        by: """
+          [ -f "$range/task.txt" ] || exit 3
+          touch "$home/begun"
+          \(until("[ -f \"$home/go-on\" ]"))
+          echo 'Points raised: 0'
+          """)
+      #expect(end == .exited(0), "\(text)")
+      let id = "kite/failed-range-\(branch.tip.prefix(12))-fake"
+      #expect(text.contains(id), "\(text)")
+      #expect(try branch.noted().last == branch.line, "\(text)")
+      let finding = try reviewed.ofTheFindings("show", "main:\(id).md")
+      #expect(finding.contains("\noutcome: reviewed \(branch.words)\n"), "\(finding)")
+      let again = try reviewed.review("range", by: findsNothing)
+      #expect(try reviewed.promptGiven() == nil, "\(again.text)")
+    }
+  }
+
   /// What lands is not what was read: the note says nothing of it, and the daily range holds each commit that nobody read.
   @Test(arguments: ["rebased", "amended", "appended"])
   func aBranchThatChangedSinceItsReviewIsReadByDay(change: String) throws {

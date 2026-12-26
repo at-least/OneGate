@@ -282,7 +282,7 @@ func reviewRange(
         guard
           try underReview.writeFindings(
             of: answered, findings: findings, home: home, folder: folder, where: mayBeWritten,
-            say: say)
+            isOnTheDefaultBranch: { true }, say: say)
         else { return nil }
       } catch {
         try refuseIfInterrupted()
@@ -298,7 +298,7 @@ func reviewRange(
         guard
           try underReview.writeFindings(
             of: answered, findings: findings, home: home, folder: folder, where: mayBeWritten,
-            say: say)
+            isOnTheDefaultBranch: { true }, say: say)
         else { return nil }
       }
       return answered.end
@@ -711,10 +711,12 @@ struct RangeUnderReview {
   }
 
   /// What a review gave written as findings, its proofs from the review's folder, in one commit pushed; none for a
-  /// spent quota. Whether they were: not where they may not be written, which is asked anew for each push.
+  /// spent quota. Whether they were: not where they may not be written, which is asked anew for each push, and after it whether
+  /// the default branch holds the range by then.
   func writeFindings(
     of answered: RangeAnswered, findings: String, home: String, folder: String,
-    where mayBeWritten: () throws -> Bool, say: (Line) -> Void
+    where mayBeWritten: () throws -> Bool, isOnTheDefaultBranch: () throws -> Bool,
+    say: (Line) -> Void
   ) throws -> Bool {
     let subjects = try OneGate.answer(
       git(["log", "--format=%h %s", range.tip] + range.excluded.map { "^\($0)" }), in: clone
@@ -736,7 +738,7 @@ struct RangeUnderReview {
         let standing = try standing.of(repository)
         let written = try findingsOfARange(
           review, end: answered.end, why: answered.failure, given: answered.given,
-          standing: standing)
+          isOnTheDefaultBranch: try isOnTheDefaultBranch(), standing: standing)
         let ids = idsOfThePoints(
           answered.given.points, of: review, end: answered.end, standing: standing)
         let proofs = zip(answered.given.points, ids).flatMap { point, id in
