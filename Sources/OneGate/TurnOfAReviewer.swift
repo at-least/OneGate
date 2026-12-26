@@ -64,7 +64,7 @@ func turnHad(
       case .named(let named):
         let before = Set(try linesNoted(in: clone))
         let had = try givenOut(
-          named, to: command, of: repository, in: clone, times: times, say: say)
+          named, to: command, of: repository, in: clone, times: times, reaches: reaches, say: say)
         guard had.end.saysThatItIsNoted else { return had }
         if case .plan(let plan, _) = asked {
           // until origin has said it, whose review it was that ended is not known
@@ -88,7 +88,7 @@ func turnHad(
           }
         }
         return TurnHad(
-          end: .notNoted,
+          end: .falseEnd,
           failure:
             "the \(named.said) was given to \(OneGate.named(command)), which ended as where origin has the end of "
             + "that review, and origin has none: look at whether the command ends with the exit status of the one-gate it "
@@ -184,7 +184,8 @@ extension EndOfATurn {
   fileprivate var saysThatItIsNoted: Bool {
     switch self {
     case .done, .failed, .failedOnceNoted: true
-    case .quotaSpent, .notBegun, .notNoted, .answered, .nothingStarted, .noEndCame: false
+    case .quotaSpent, .notBegun, .notNoted, .answered, .nothingStarted, .noEndCame, .falseEnd:
+      false
     }
   }
 }
@@ -268,7 +269,7 @@ enum EndOfTheCommand: CaseIterable {
 /// go on elsewhere is told for the signal's last line.
 private func givenOut(
   _ named: NamedReview, to command: [String], of repository: String, in clone: String,
-  times: TimesOfARun, say: (Line) -> Void
+  times: TimesOfARun, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> TurnHad {
   let began = ContinuousClock.now
   let command = command.map { $0 == "{repository}" ? repository : $0 }
@@ -282,7 +283,11 @@ private func givenOut(
   do {
     end = try passingOn(
       whatIsPrintedBy: command + named.words, in: clone, stoppingAfter: bound,
-      endingWithin: secondsAGateHasToEnd, begun: { hasBegun = true },
+      endingWithin: secondsAGateHasToEnd,
+      begun: {
+        hasBegun = true
+        reaches(.withACommand)
+      },
       take: { line in
         if !line.allSatisfy(\.isWhitespace) { last = line }
         say(.passed(line.hasPrefix(reviewLineBegins) ? line : reviewLineBegins + line))
@@ -304,7 +309,7 @@ private func givenOut(
   case .done, .quotaSpent, .answered:
     say(.passed("\(reviewLineBegins)\(told)"))
     return TurnHad(end: turn)
-  case .failed, .failedOnceNoted, .notBegun, .notNoted, .nothingStarted, .noEndCame:
+  case .failed, .failedOnceNoted, .notBegun, .notNoted, .nothingStarted, .noEndCame, .falseEnd:
     let words =
       last.isEmpty
       ? "it printed nothing"

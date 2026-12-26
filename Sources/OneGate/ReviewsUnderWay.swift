@@ -87,6 +87,8 @@ enum EndOfATurn: Equatable, Sendable {
   case nothingStarted
   /// Its end did not come here from that command, and the review may go on: alike.
   case noEndCame
+  /// The command that the review was given to ended as where origin has its end, and origin has none.
+  case falseEnd
 
   /// What it is of a plan's review, nil where it answers nothing.
   var answerOnAPlan: AnswerOnAPlan? {
@@ -96,7 +98,7 @@ enum EndOfATurn: Equatable, Sendable {
     // the command had it noted where the review was made
     case .failed: .unfinishedAndNoted
     case .quotaSpent: .quotaSpent
-    case .notBegun, .notNoted: .notNoted
+    case .notBegun, .notNoted, .falseEnd: .notNoted
     case .nothingStarted, .noEndCame: nil
     }
   }
@@ -106,6 +108,8 @@ enum EndOfATurn: Equatable, Sendable {
 /// review, one that lost the end of a review, or one that lost nothing.
 enum StageOfATurn: Equatable, Sendable {
   case beforeTheReviewer
+  /// A command that the review was given to has begun, and its end has not come.
+  case withACommand
   /// Its reviewer is started, or has ended.
   case reviewing
   /// What came of it, points or an end, is being written on origin, which may have it or not. `isOfAReviewer` is false where
@@ -118,7 +122,7 @@ enum StageOfATurn: Equatable, Sendable {
   var asItWrites: StageOfATurn {
     switch self {
     case .beforeTheReviewer: .writing(isOfAReviewer: false)
-    case .reviewing: .writing(isOfAReviewer: true)
+    case .withACommand, .reviewing: .writing(isOfAReviewer: true)
     case .writing, .noted: self
     }
   }
@@ -127,6 +131,7 @@ enum StageOfATurn: Equatable, Sendable {
   var endByAnError: EndOfATurn {
     switch self {
     case .beforeTheReviewer, .writing(isOfAReviewer: false): .notBegun
+    case .withACommand: .noEndCame
     case .reviewing, .writing(isOfAReviewer: true): .notNoted
     case .noted: .failedOnceNoted
     }
@@ -144,8 +149,8 @@ struct RestsAfterAnError: Equatable, Sendable {
   /// Where no reviewer was started: such an error, as of a network that was gone, is over soon and cost seconds, and each
   /// try that meets it again says it again, so that an hour, as after a spent quota, is little beside the day a range waits.
   var ofNoReview: TimeInterval = 60 * 60
-  /// Where the review was made and its end is not on origin: it is made anew, which costs a whole review, so it waits as
-  /// long as one that failed.
+  /// Where the review was made and its end is not on origin, or a command said that it is there and it is not: it is made anew,
+  /// which costs a whole review, so it waits as long as one that failed.
   var ofALostEnd = rangeWait
   /// Where the command that a review was given to started nothing, or its end did not come (`EndOfATurn.noEndCame`): so that
   /// the command is not asked without a pause.
@@ -165,11 +170,37 @@ struct LeftAlone: Hashable, Sendable {
   let what: What
 }
 
-/// How long one is left alone.
-struct Pause: Equatable, Sendable {
+/// How long one is left alone, by whose review and why.
+struct Pause: Equatable, Codable, Sendable {
+  enum Cause: String, Codable, Sendable {
+    /// An error ended the review.
+    case anError = "an error"
+    /// Its command started nothing.
+    case nothingStarted = "nothing started"
+    /// Its command gave no end of it, and it may go on.
+    case noEndCame = "no end came"
+    /// Its command gave a false one (`EndOfATurn.falseEnd`).
+    case falseEnd = "a false end"
+
+    /// Whether the next run knows of it too (`PausesOfARepository`). The others have nothing go on anywhere, and are over as
+    /// soon as what was amiss is mended, which a new run may find.
+    var outlastsTheRun: Bool {
+      switch self {
+      case .anError, .nothingStarted: false
+      case .noEndCame, .falseEnd: true
+      }
+    }
+  }
   let until: Date
-  /// Whether a command gave no end of the review, and else an error ended it.
-  let isOfACommand: Bool
+  let by: String
+  let cause: Cause
+}
+
+extension Date {
+  /// Itself, or the first whole second after it, as a file of `PausesOfARepository` has no fraction of one.
+  fileprivate var toTheNextSecond: Date {
+    Date(timeIntervalSince1970: timeIntervalSince1970.rounded(.up))
+  }
 }
 
 /// A plan that a run has given to a reviewer, whose failure or spent quota is noted once a review of it finished or no other
@@ -208,12 +239,48 @@ struct ReviewsUnderWay: Equatable {
   private let rests: RestsAfterAnError
   /// What is left alone whose end is on origin nowhere: it would be begun at each look else.
   private var pauses: [LeftAlone: Pause] = [:]
-  /// Those whose command gave no end of the last review it was given: they come after the others where one can have what they
-  /// were given, or a command that never answers would be asked first for ever.
-  private var ofNoEnd: Set<ReviewerOfARepository> = []
+  /// Those whose command gave no end, or a false one, of the last review it was given there: they come after the others where one
+  /// can have what they were given, or a command that never answers would be asked first for ever.
+  private var comesLast: Set<ReviewerOfARepository> = []
+  /// The repositories of which this run knows what the runs before it kept.
+  private var known: Set<String> = []
   private(set) var plans: [PlanOfARun] = []
 
   init(rests: RestsAfterAnError = RestsAfterAnError()) { self.rests = rests }
+
+  /// Takes what the runs before kept of `repository`, the first time that this run meets it: from then on it knows more itself.
+  mutating func take(_ kept: PausesOfARepository, of repository: String) {
+    guard known.insert(repository).inserted else { return }
+    for one in kept.pauses {
+      let left = LeftAlone(
+        repository: repository, reviewer: one.isForAll ? nil : one.pause.by, what: one.what)
+      pauses[left] = one.pause
+    }
+    for name in kept.last {
+      comesLast.insert(ReviewerOfARepository(reviewer: name, repository: repository))
+    }
+  }
+
+  /// What the next run is to know of `repository`. One that is not among `reviewers`, as the machine's file gives it no more,
+  /// comes after nobody.
+  func toKeep(of repository: String, among reviewers: [String], at now: Date)
+    -> PausesOfARepository
+  {
+    let kept = pauses.filter {
+      $0.key.repository == repository && $0.value.cause.outlastsTheRun && $0.value.until > now
+    }
+    return PausesOfARepository(
+      pauses: kept.map { left, pause in
+        PausesOfARepository.Kept(
+          what: left.what, isForAll: left.reviewer == nil,
+          pause: Pause(until: pause.until.toTheNextSecond, by: pause.by, cause: pause.cause))
+      }.sorted {
+        ($0.what.written, $0.pause.by, $0.isForAll ? 1 : 0)
+          < ($1.what.written, $1.pause.by, $1.isForAll ? 1 : 0)
+      },
+      last: comesLast.filter { $0.repository == repository && reviewers.contains($0.reviewer) }
+        .map(\.reviewer).sorted())
+  }
 
   func placesTaken(by reviewer: String) -> Int {
     turns.count { $0.pair.reviewer == reviewer && $0.takesAPlace }
@@ -284,12 +351,12 @@ struct ReviewsUnderWay: Equatable {
     return begun
   }
 
-  /// `reviewers` in the order of the machine's file, those last whose command gave no end of what it had there.
+  /// `reviewers` in the order of the machine's file, those last whose command gave no end of what it had there, or a false one.
   private func inOrder(_ reviewers: [String], for one: WhatWaits) -> [String] {
-    func gaveNoEnd(_ name: String) -> Bool {
-      ofNoEnd.contains(ReviewerOfARepository(reviewer: name, repository: one.repository))
+    func isLast(_ name: String) -> Bool {
+      comesLast.contains(ReviewerOfARepository(reviewer: name, repository: one.repository))
     }
-    return reviewers.filter { !gaveNoEnd($0) } + reviewers.filter(gaveNoEnd)
+    return reviewers.filter { !isLast($0) } + reviewers.filter(isLast)
   }
 
   /// The ranges of a clone that are due for those of `reviewers` that may have them, in their order, a place or not.
@@ -345,6 +412,11 @@ struct ReviewsUnderWay: Equatable {
         )
       }
       its += saidOfPauses(of: name, at: now)
+      if places.count > 1 {
+        its += comesLast.filter { $0.reviewer == name }.map(\.repository).sorted().map {
+          "it comes after the others in \($0), until a review by it there comes to a known end"
+        }
+      }
       if !its.isEmpty { said.append("\(name): \(its.joined(separator: ", "))") }
     }
     let waitsForAPlace = waiting.contains { one in
@@ -367,17 +439,37 @@ struct ReviewsUnderWay: Equatable {
     return "the work of this machine's reviewers is behind by \(said.joined(separator: "; "))"
   }
 
-  /// What is left alone by `reviewer`, or by each where that is nil.
+  /// What is left alone by `reviewer`, or by each where that is nil: how many repositories, where the next run knows nothing of
+  /// it, and else each pause by itself.
   private func saidOfPauses(of reviewer: String?, at now: Date) -> [String] {
-    [false, true].compactMap { isOfACommand in
-      let left = pauses.filter {
-        $0.key.reviewer == reviewer && $0.value.isOfACommand == isOfACommand && $0.value.until > now
-      }
+    let its = pauses.filter { $0.key.reviewer == reviewer && $0.value.until > now }
+    let kept = its.filter { $0.value.cause.outlastsTheRun }.map { left, pause in
+      let one =
+        switch left.what {
+        case .everything: "anything"
+        case .rangesAndParts: "a range or a part"
+        case .plan(let commit): "the plan \(commit.prefix(12))"
+        }
+      let whose = reviewer == nil ? "the command of \(pause.by)" : "its command"
+      let why =
+        pause.cause == .falseEnd
+        ? "said that a review had ended, and origin has no end of it"
+        : "gave no end of a review, which may go on"
+      return
+        "\(reviewer == nil ? "nobody is" : "it is not") given \(one) of \(left.repository) before "
+        + "\(reviewTimeFormat().string(from: pause.until)), as \(whose) \(why)"
+    }.sorted()
+    return kept + saidOfThisRunsPauses(its)
+  }
+
+  private func saidOfThisRunsPauses(_ its: [LeftAlone: Pause]) -> [String] {
+    [Pause.Cause.anError, .nothingStarted].compactMap { cause in
+      let left = its.filter { $0.value.cause == cause }
       guard let last = left.values.map(\.until).max() else { return nil }
       let count = Set(left.keys.map(\.repository)).count
       let why =
-        isOfACommand
-        ? "as the command that a review was given to gave no end of it, which was said as it came,"
+        cause == .nothingStarted
+        ? "as the command that a review was given to had none started, which was said as it came,"
         : "after an error, which was said as it came,"
       return
         "\(count) repositories wait \(why) until \(reviewTimeFormat().string(from: last)) at the latest, or for the "
@@ -452,13 +544,20 @@ struct ReviewsUnderWay: Equatable {
       if end.answerOnAPlan == nil { plans[at].ofNoEnd.insert(reviewer) }
     }
     func leaveAlone(
-      by one: String?, _ what: LeftAlone.What, for rest: TimeInterval, isOfACommand: Bool = false
+      by one: String?, _ what: LeftAlone.What, for rest: TimeInterval,
+      as cause: Pause.Cause = .anError
     ) {
       let left = LeftAlone(repository: turn.pair.repository, reviewer: one, what: what)
-      pauses[left] = Pause(until: now.addingTimeInterval(rest), isOfACommand: isOfACommand)
+      pauses[left] = Pause(until: now.addingTimeInterval(rest), by: reviewer, cause: cause)
     }
     let its = turn.plan.map(LeftAlone.What.plan) ?? .rangesAndParts
-    if end == .noEndCame { ofNoEnd.insert(turn.pair) } else { ofNoEnd.remove(turn.pair) }
+    switch end {
+    case .noEndCame, .falseEnd: comesLast.insert(turn.pair)
+    // of these nothing is known of a review by it
+    case .notBegun, .nothingStarted: break
+    case .done where !turn.takesAPlace: break
+    default: comesLast.remove(turn.pair)
+    }
     switch end {
     case .quotaSpent, .answered(.quotaSpent):
       resting[reviewer] = now.addingTimeInterval(quotaRest)
@@ -469,16 +568,20 @@ struct ReviewsUnderWay: Equatable {
       // of a plan another may answer at once, as work waits for it
       leaveAlone(by: turn.plan == nil ? nil : reviewer, its, for: rests.ofALostEnd)
     case .nothingStarted:
-      leaveAlone(by: reviewer, .everything, for: rests.ofNoEnd, isOfACommand: true)
+      leaveAlone(by: reviewer, .everything, for: rests.ofNoEnd, as: .nothingStarted)
     case .noEndCame:
-      leaveAlone(by: reviewer, .everything, for: rests.ofNoEnd, isOfACommand: true)
-      leaveAlone(by: nil, its, for: rests.ofNoEnd, isOfACommand: true)
+      leaveAlone(by: reviewer, .everything, for: rests.ofNoEnd, as: .noEndCame)
+      leaveAlone(by: nil, its, for: rests.ofNoEnd, as: .noEndCame)
+    // that command has ended, so that no review goes on beside which another's would be a second one of the same
+    case .falseEnd: leaveAlone(by: reviewer, its, for: rests.ofALostEnd, as: .falseEnd)
     case .done, .failed, .failedOnceNoted, .answered: break
     }
     guard trials[reviewer] == turn else { return }
     trials[reviewer] = nil
     // else nobody has asked the reviewer yet whether its quota is back
-    if ![.notBegun, .nothingStarted, .noEndCame].contains(end) { resting[reviewer] = nil }
+    if ![.notBegun, .nothingStarted, .noEndCame, .falseEnd].contains(end) {
+      resting[reviewer] = nil
+    }
   }
 
   /// The plans of which what did not finish is to be noted now: a review of it finished, or none of `reviewers` is left to ask,
@@ -521,7 +624,7 @@ struct ReviewsUnderWay: Equatable {
       let wasNoReview = plan.answers[reviewer] == .quotaSpent
       pauses[left] = Pause(
         until: now.addingTimeInterval(wasNoReview ? rests.ofNoReview : rests.ofALostEnd),
-        isOfACommand: false)
+        by: reviewer, cause: .anError)
       plans[at].answers[reviewer] = .notNoted
     }
     plans[at].noted.formUnion(Set(plan.answers.keys).subtracting(notNoted))

@@ -154,7 +154,7 @@ enum EndOfOneReview: CaseIterable {
       case .notNoted, .answered(.notNoted): .notOnOrigin
       case .failedOnceNoted: .notToldAll
       // of a review that is given to a command, which this one gives none to
-      case .nothingStarted, .noEndCame: .noReviewerStarted
+      case .nothingStarted, .noEndCame, .falseEnd: .noReviewerStarted
       }
   }
 
@@ -309,7 +309,8 @@ extension StageOfATurn {
   /// What of a review is on origin whose run a signal ended here.
   fileprivate var saidAfterASignal: String {
     switch self {
-    case .beforeTheReviewer, .reviewing: "nothing that a reviewer gave in this run is on origin"
+    case .beforeTheReviewer, .withACommand, .reviewing:
+      "nothing that a reviewer gave in this run is on origin"
     case .writing:
       "whether its end is on origin is not known, as it was being written: the same command again finds it there, or "
         + "makes the review"

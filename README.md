@@ -314,7 +314,8 @@ below).
   of the same plan, and the other way round. What an error ended is tried again in the same run: after an hour where no
   reviewer had been started, and where a review was made and its
   end is on origin nowhere, as long after as one that failed (`RestsAfterAnError` in Sources/OneGate/ReviewsUnderWay.swift);
-  the next run, which knows nothing of it, tries it at once. A plan pushed during a run waits for a look and a free place, never for the run's end: a run
+  the next run, which knows nothing of it, tries it at once. What a run does know by the one before is what a command left
+  open that a review was given to ("Reviews given to a command", below). A plan pushed during a run waits for a look and a free place, never for the run's end: a run
   looks again after `lookAgainAfter` too (Sources/OneGate/ReviewWaiting.swift), though no review has ended. A reviewer whose
   quota is spent begins nothing for `quotaRest` (Sources/OneGate/ReviewsUnderWay.swift), then tries one review, and all of
   its places are free again once that says the quota is back; the others' reviews go on, and a run in which only such a
@@ -328,7 +329,7 @@ below).
   (SIGTERM) ends each review under way with its sandbox and its folder, notes nothing of it and begins nothing more. How
   far the work of the reviewers is behind is one line for all of them with the words `is behind by`, as the run begins, after
   each end and as its last lines: all commits that wait, due or not, the first one's time, each repository whose next range
-  every reviewer failed, and for each reviewer its places and what holds it up, as a spent quota or an error (`howFarBehind` in Sources/OneGate/ReviewsUnderWay.swift says each).
+  every reviewer failed, each pause after a command that gave no end of a review, or a false one, with its reason and its time, and for each reviewer its places and what holds it up, as a spent quota or an error (`howFarBehind` in Sources/OneGate/ReviewsUnderWay.swift says each).
   It passes over a clone of the repository of findings itself, and says so: OneGate writes each commit there, and a review
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.
@@ -1932,11 +1933,24 @@ above. Of its own it has two more, which any such command is to use so, as by ne
 What a run makes of each status is said by `EndOfAGivenReview` in Sources/OneGate/TurnOfAReviewer.swift. By 3 and 5 the run
 does not fail, and the command is given nothing of that repository by that reviewer for `lookAgainAfter`
 (Sources/OneGate/ReviewWaiting.swift). By 3 another entry of the file may have the review at once; by 5 nobody has it for as
-long, as it may go on, and after that an entry whose command answers comes first. A command by hand is refused by them, as nothing comes back to it. Any other status
+long, as it may go on, and after that an entry whose command answers comes first. A command by hand is refused by 5, as nothing comes back to it,
+and after 3 it goes on to the next entry. Any other status
 than those of the two tables, and a command that does not start, is a failure, after which the review is given to it again as
 after an error that came before a reviewer was started. A review that was ended by a signal where it is made is given again after as
-long. A status by which the review's end is on origin is taken for one that did not come there, where origin has none. The
-command has the review's own bound and `timeAroundAGivenReview` beside it, past which it is ended, as if by 5. A signal to
+long. Where a status says that the review's end is on origin, and origin has none, that end is a false one, and the run fails:
+the command may run a OneGate of another version, or a clone of another origin. That entry is given no range and no part of
+the repository, or not that plan, for as long as after a review whose end is lost (`RestsAfterAnError.ofALostEnd` in
+Sources/OneGate/ReviewsUnderWay.swift), and comes after the others there. The others may have the review at once, by hand too, as
+the command has ended, so that none goes on beside theirs.
+
+What a run knows by 5, by a command past its time or ended with the run by a signal, and by a false end, the next run knows too: until
+when what is given to whom no more, why, and who comes last. It stands on this machine in
+`~/.cache/one-gate/reviews/<repository>/pauses.json` (`PausesOfARepository` in Sources/OneGate/PausesOfARepository.swift),
+written as each such review ends. An entry comes last until a review by it there came to a known end, and the file is gone
+once that is so of each entry and no pause is left. Where the file cannot be read, the run says so and what to do, begins
+nothing of that repository and ends refused.
+
+The command has the review's own bound and `timeAroundAGivenReview` beside it, past which it is ended, as if by 5. A signal to
 the run ends the command, and waits for it; the review may go on where it is made, which the signal's last line says.
 
 A range that came to its bound where it is made is known by its line on origin, as by the status it is a failure like

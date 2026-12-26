@@ -23,8 +23,8 @@ struct ReviewersAsked {
 }
 
 /// One review had by the first of the reviewers that can: `work` has it made by one, and nil is that nothing is left of it. A
-/// spent quota and a failure go on to the next, which is said, but not a review whose end is not known, as it may stand by
-/// now or go on. Given are the names of those that failed, each said, and none where one made it.
+/// spent quota and a failure go on to the next, which is said, and so does an end that a command gave and origin has none of, but
+/// not a review whose end is not known, as it may stand by now or go on. Given are the names of those that failed, each said, and none where one made it.
 private func byTheFirstThatCan(
   _ asked: ReviewersAsked, _ what: String, say: (Line) -> Void,
   _ work: (_ reviewer: Reviewer, _ reaches: (StageOfATurn) -> Void) throws -> TurnHad?
@@ -53,7 +53,8 @@ private func byTheFirstThatCan(
     case .failedOnceNoted: return [name]
     case .notNoted, .answered(.notNoted), .noEndCame: return failed + [name]
     case .quotaSpent, .answered(.quotaSpent): why = "\(name)'s quota is spent"
-    case .failed, .notBegun, .nothingStarted, .answered(.failed), .answered(.unfinishedAndNoted):
+    case .failed, .notBegun, .nothingStarted, .falseEnd, .answered(.failed),
+      .answered(.unfinishedAndNoted):
       failed.append(name)
       why = "\(name) did not make it"
     }

@@ -135,6 +135,8 @@ private struct RunOfReviews {
   private var saidLast: Set<String> = []
   /// What waited at the last look.
   private var waiting: [WhatWaits] = []
+  /// What stands on this machine for the next run of each repository, by its name.
+  private var kept: [String: PausesOfARepository] = [:]
   /// Whether a review ended since the last look.
   private var hasEnded = false
   private var looks = 0
@@ -319,7 +321,28 @@ private struct RunOfReviews {
     }
     saidLast = saidNow
     waiting = looked.compactMap(\.waiting)
+    for one in looked {
+      guard let repository = one.waiting?.repository, let its = one.kept else { continue }
+      kept[repository] = its
+      underWay.take(its, of: repository)
+      keepPauses(of: repository)
+    }
     return now
+  }
+
+  /// Writes for the next run what this one knows of `repository`, where that is not what stands there: as each review ends, so
+  /// before the run can.
+  private mutating func keepPauses(of repository: String) {
+    let now = underWay.toKeep(
+      of: repository, among: given.reviewers.map(\.name), at: Date())
+    guard now != kept[repository, default: PausesOfARepository()] else { return }
+    do {
+      try now.write(of: repository, home: home)
+      kept[repository] = now
+    } catch {
+      say(.failed("one-gate review: \(error)"))
+      fails(PausesOfARepository.file(of: repository, home: home))
+    }
   }
 
   private mutating func begin(_ turn: ReviewTurn, at now: Date) {
@@ -349,8 +372,9 @@ private struct RunOfReviews {
   private mutating func take(_ end: EndOfATurn, of turn: ReviewTurn) {
     hasEnded = true
     underWay.end(turn, as: end, at: Date())
+    keepPauses(of: turn.pair.repository)
     switch end {
-    case .failed, .notBegun, .notNoted, .failedOnceNoted:
+    case .failed, .notBegun, .notNoted, .failedOnceNoted, .falseEnd:
       fails("\(turn.clone) by \(turn.pair.reviewer)")
     case .done, .quotaSpent, .answered, .nothingStarted, .noEndCame: break
     }
@@ -447,9 +471,16 @@ extension ReviewTurn {
     case .notBegun: ", so \(again(in: rests.ofNoReview))"
     case .notNoted:
       "; the review's end is not on origin, so \(again(in: rests.ofALostEnd))"
-    case .nothingStarted, .noEndCame:
+    case .nothingStarted:
       "; the command is given nothing of \(pair.repository) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, or "
         + "until the next run where that begins before"
+    case .noEndCame:
+      "; the command is given nothing of \(pair.repository) by \(pair.reviewer) for \(Int(rests.ofNoEnd / 60)) minutes, and nobody "
+        + "else has this review for as long, by the next run neither; after that \(pair.reviewer) comes after the others there"
+    case .falseEnd:
+      "; the command is given \(plan == nil ? "no range and no part of \(pair.repository)" : "this plan") by \(pair.reviewer) for "
+        + "\(Int(rests.ofALostEnd / 60)) minutes, by the next run neither, and \(pair.reviewer) comes after the others there, "
+        + "who may have it at once"
     case .failedOnceNoted: "; its end is on origin, so it is not made again"
     case .done, .failed, .quotaSpent, .answered: ""
     }

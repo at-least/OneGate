@@ -100,7 +100,7 @@ extension ReviewsUnderWay {
   let (first, second) = (turn("x", plan), turn("x", plan, by: "other"))
   for end in [
     EndOfATurn.answered(.failed(why: "it broke", told: "it broke")), .answered(.quotaSpent),
-    .failed, .answered(.unfinishedAndNoted), .notBegun, .notNoted, .nothingStarted,
+    .failed, .answered(.unfinishedAndNoted), .notBegun, .notNoted, .nothingStarted, .falseEnd,
   ] {
     var run = ReviewsUnderWay([turn("x", .range, by: "other")])
     run.see(waiting)
@@ -285,7 +285,7 @@ private let behind = "the work of this machine's reviewers is behind by "
   let (own, ofTheOther) = (turn("x", .range), turn("x", .range, by: "other"))
   for (end, begun) in [
     (EndOfATurn.notNoted, []), (.noEndCame, []), (.notBegun, [ofTheOther]),
-    (.nothingStarted, [ofTheOther]),
+    (.nothingStarted, [ofTheOther]), (.falseEnd, [ofTheOther]),
   ] {
     var run = ReviewsUnderWay([own])
     run.end(own, as: end, at: time(25))
@@ -349,12 +349,16 @@ private let behind = "the work of this machine's reviewers is behind by "
       "\(kind)")
     #expect(run.plansLeftUnnoted() == [], "\(kind)")
     let until = reviewTimeFormat().string(from: time(25 + pause))
-    let wait =
-      "1 repositories wait as the command that a review was given to gave no end of it, which was said as it came, until "
-      + "\(until) at the latest, or for the next run where that begins before"
+    let one = kind == plan ? "the plan a" : "a range or a part"
     #expect(
       run.howFarBehind(places(1), waiting: [], at: time(25))
-        == "\(behind)nothing; \(wait); fake: \(wait)", "\(kind)")
+        == "\(behind)nothing; nobody is given \(one) of x before \(until), as the command of fake gave no end of a review, "
+        + "which may go on; fake: it is not given anything of x before \(until), as its command gave no end of a review, "
+        + "which may go on", "\(kind)")
+    #expect(
+      run.howFarBehind(both, waiting: [], at: time(25)).contains(
+        ", it comes after the others in x, until a review by it there comes to a known end"),
+      "\(kind)")
   }
   // the plan is still to be answered by it: what the other did not finish waits
   var run = ReviewsUnderWay()
@@ -364,6 +368,95 @@ private let behind = "the work of this machine's reviewers is behind by "
   run.begin(turn("x", plan, by: "other"))
   run.end(turn("x", plan, by: "other"), as: .answered(.quotaSpent), at: time(26))
   #expect(run.plansAnswered(by: bothOfThem) == [])
+}
+
+/// `run` as the next one begins at `now`, which knows of it what it keeps alone, by its way through the file.
+private func theNextRun(after run: ReviewsUnderWay, at now: Date) throws -> ReviewsUnderWay {
+  try inFolder { home in
+    try run.toKeep(of: "x", among: bothOfThem, at: now).write(of: "x", home: home)
+    var next = ReviewsUnderWay()
+    next.take(try PausesOfARepository(of: "x", home: home), of: "x")
+    return next
+  }
+}
+
+/// Where a command gave no end of a range or a part, or a false one, and the run ends, the next one goes by the same pause and
+/// the same order: after no end nobody has it before the pause is over, after a false one all but that entry have it at once,
+/// and in both that entry comes last from then on. What it keeps is gone with the pause, once a review by it came to an end.
+@Test(arguments: [EndOfATurn.noEndCame, .falseEnd])
+func whatACommandGaveNoTrueEndOfIsPausedInTheNextRunToo(end: EndOfATurn) throws {
+  let waiting = [waits("x", for: bothOfThem, range: 10, part: 10)]
+  let (fake, other) = (places(1), places(1, of: "other"))
+  let pause = end == .falseEnd ? rangeWait : TimeInterval(lookAgainAfter)
+  for kind in [ReviewTurn.Kind.range, .part] {
+    let own = turn("x", kind)
+    var run = ReviewsUnderWay([own])
+    run.end(own, as: end, at: time(25))
+    for run in [run, try theNextRun(after: run, at: time(26))] {
+      #expect(run.whatBegins(of: waiting, places: fake, at: time(24 + pause)) == [])
+      #expect(
+        run.whatBegins(of: waiting, places: fake + other, at: time(26))
+          == (end == .falseEnd ? [turn("x", .range, by: "other")] : []))
+      #expect(
+        run.whatBegins(of: waiting, places: fake + other, at: time(25 + pause))
+          == [turn("x", .range, by: "other")])
+      let until = reviewTimeFormat().string(from: time(25 + pause))
+      #expect(
+        run.howFarBehind(fake + other, waiting: [], at: time(26)).contains("before \(until), as "))
+    }
+    var next = try theNextRun(after: run, at: time(25 + pause))
+    #expect(next.toKeep(of: "x", among: bothOfThem, at: time(25 + pause)).last == ["fake"])
+    // nor does one count that the machine's file gives no more
+    #expect(next.toKeep(of: "x", among: ["other"], at: time(25 + pause)).isEmpty)
+    #expect(
+      next.whatBegins(of: waiting, places: fake, at: time(25 + pause)) == [turn("x", .range)])
+    next.begin(turn("x", .range))
+    next.end(turn("x", .range), as: .failed, at: time(26 + pause))
+    #expect(next.toKeep(of: "x", among: bothOfThem, at: time(26 + pause)).isEmpty)
+    #expect(
+      next.whatBegins(of: waiting, places: fake + other, at: time(26 + pause))
+        == [turn("x", .range)])
+  }
+}
+
+/// A plan alike: after no end nobody reads it before the pause is over, and after a false one another does at once.
+@Test(arguments: [EndOfATurn.noEndCame, .falseEnd])
+func aPlanThatACommandGaveNoTrueEndOfIsPausedInTheNextRunToo(end: EndOfATurn) throws {
+  let waiting = [waits("x", for: bothOfThem, plans: ["a"])]
+  let plan = ReviewTurn.Kind.plan(commit: "a")
+  let both = places(1) + places(1, of: "other")
+  var run = ReviewsUnderWay()
+  run.see(waiting)
+  run.begin(turn("x", plan))
+  run.end(turn("x", plan), as: end, at: time(25))
+  var next = try theNextRun(after: run, at: time(26))
+  next.see(waiting)
+  let ofTheOther = [turn("x", plan, by: "other")]
+  #expect(
+    next.whatBegins(of: waiting, places: both, at: time(26)) == (end == .falseEnd ? ofTheOther : [])
+  )
+  #expect(next.whatBegins(of: waiting, places: places(1), at: time(26)) == [])
+  #expect(
+    next.whatBegins(of: waiting, places: both, at: time(25 + TimeInterval(lookAgainAfter)))
+      == ofTheOther)
+}
+
+/// An error, and a command that had nothing started, leave nothing for the next run, and with nothing to keep there is no file.
+@Test func whatLeftNoReviewUnderWayIsKeptForNoOtherRun() throws {
+  for end in [EndOfATurn.notBegun, .notNoted, .nothingStarted, .quotaSpent, .done] {
+    let own = turn("x", .range)
+    var run = ReviewsUnderWay([own])
+    run.end(own, as: end, at: time(25))
+    #expect(run.toKeep(of: "x", among: bothOfThem, at: time(25)).isEmpty, "\(end)")
+  }
+  try inFolder { home in
+    let file = PausesOfARepository.file(of: "x", home: home)
+    try PausesOfARepository(last: ["fake"]).write(of: "x", home: home)
+    #expect(FileManager.default.fileExists(atPath: file))
+    try PausesOfARepository().write(of: "x", home: home)
+    #expect(!FileManager.default.fileExists(atPath: file))
+    #expect(try PausesOfARepository(of: "x", home: home).isEmpty)
+  }
 }
 
 /// A reviewer whose review of a plan was given out and gave no end is waited for, though its quota is found spent by another
@@ -411,7 +504,8 @@ private let behind = "the work of this machine's reviewers is behind by "
   arguments: [
     (EndOfATurn.done, AnswerOnAPlan.finished), (.failed, .unfinishedAndNoted),
     (.answered(.unfinishedAndNoted), .unfinishedAndNoted), (.failedOnceNoted, .finished),
-    (.quotaSpent, .quotaSpent), (.notNoted, .notNoted), (.notBegun, .notNoted), (.noEndCame, nil),
+    (.quotaSpent, .quotaSpent), (.notNoted, .notNoted), (.notBegun, .notNoted),
+    (.falseEnd, .notNoted), (.noEndCame, nil),
     (.nothingStarted, nil),
   ] as [(EndOfATurn, AnswerOnAPlan?)])
 func anEndThatACommandGaveIsAnAnswerOnAPlan(end: EndOfATurn, answer: AnswerOnAPlan?) throws {

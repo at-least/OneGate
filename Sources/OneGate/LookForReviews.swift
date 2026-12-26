@@ -7,6 +7,8 @@ struct LookAtAClone: Sendable {
   var waiting: WhatWaits?
   /// What there is to say of the clone, each with no `one-gate review: ` before it.
   var said: [String] = []
+  /// What the runs before kept of its repository, nil where the clone could not be looked at.
+  var kept: PausesOfARepository?
   /// What could not be looked at, and why.
   var failed: [Failure] = []
 
@@ -41,6 +43,8 @@ func look(
     let name = try reviewedName(of: clone)
     var said: [String] = []
     try fetchForReviews(clone) { said.append($0.ofTheReviews) }
+    // where it cannot be read nothing of the repository begins
+    found.kept = try PausesOfARepository(of: name, home: home)
     fetched = name
     return said
   }
