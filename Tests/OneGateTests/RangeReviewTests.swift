@@ -932,7 +932,8 @@ func thePromptOfARangeNamesTheProgramThatRunsTheTipsTests(
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
         failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
-      form: .history, notReviewed: [], closed: nil, bound: rangeReviewBound,
+      stands: .onTheDefaultBranch(followsTheBound: .theSameRange), form: .history, notReviewed: [],
+      closed: nil, bound: rangeReviewBound,
       isBegunBefore: false)
     #expect(
       prompt.contains(
@@ -953,7 +954,8 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
         failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
-      form: .history, notReviewed: [], closed: nil, bound: 90 * 60, isBegunBefore: isBegunBefore)
+      stands: .onTheDefaultBranch(followsTheBound: .theSameRange), form: .history, notReviewed: [],
+      closed: nil, bound: 90 * 60, isBegunBefore: isBegunBefore)
     #expect(
       prompt.contains(
         " You have 90 minutes, and are ended then: write each point's file as soon as you have checked that point, and not "
@@ -973,7 +975,8 @@ func thePromptOfARangeSaysHowLongItHasAndWhatIsKept(isBegunBefore: Bool) throws 
       range: ReviewRange(
         branch: "refs/remotes/origin/main", tip: tip, excluded: [a], commits: [tip], due: Date(),
         failedOnTip: [:], behind: CommitsBehind(commits: 1, since: Date(timeIntervalSince1970: 0))),
-      form: .history, notReviewed: [], closed: nil, bound: rangeReviewBound,
+      stands: .onTheDefaultBranch(followsTheBound: .theSameRange), form: .history, notReviewed: [],
+      closed: nil, bound: rangeReviewBound,
       isBegunBefore: false)
     #expect(
       prompt.contains(

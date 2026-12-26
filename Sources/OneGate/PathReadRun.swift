@@ -310,7 +310,7 @@ extension PartUnderReview {
 
       \((proofs + leftOut.map { "Left out of the answer: \($0)." }).joined(separator: "\n"))
 
-      \(howToHandleAPoint(id))
+      \(howToHandleAPoint(id, before: nil))
 
       """
     return try findingWritten(id, file)

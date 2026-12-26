@@ -1869,6 +1869,7 @@ and `waiting` (above) are for whoever works on one machine, and look for themsel
 one-gate review one --reviewer <name> range <A>[,<A>…]..<B>
 one-gate review one --reviewer <name> plan <commit>
 one-gate review one --reviewer <name> part <path> <commit> <i>-of-<k>
+one-gate review one --reviewer <name> branch <A>..<B> < <the task>
 ```
 
 It runs in a clone of the repository, for which one with no files checked out (`git clone --no-checkout <address>`) is
@@ -1893,6 +1894,11 @@ by then, by whichever reviewer and one that failed too, but of a plan another re
 or told, and it ends as one that was no longer to be made. One review of the ranges and parts of a repository is made at a time on a machine, whoever
 makes it, and one of a plan, those of the other commands counted.
 
+- A branch is, while a branch of origin ends at its last commit, the default branch does not hold that, the commit before the
+  `..`, one alone, is the one where the branch left the default one, and nobody finished a review of exactly this range. The
+  task that it was written for comes on standard input. Its failure is on origin
+  nowhere, and it waits for no other review than one of itself by the same reviewer.
+
 A failed plan's review is noted at once. A plan's spent quota is noted by nobody: the check of plans takes such a note for
 an answer, so it is for the program that asked the reviewers to note it, once none is left to ask.
 
@@ -1901,7 +1907,7 @@ an answer, so it is for the program that asked the reviewers to note it, once no
 | 0 | reviewed, and its end is on origin, as is that of a range that asks nobody anything |
 | 79 | no longer to be made |
 | 80 | the reviewer's quota is spent |
-| 81 | the review failed, and the failure is on origin |
+| 81 | the review failed, and the failure is on origin, but for one of a branch, whose failure the lines before say and origin does not |
 | 82 | reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: the lines before say what to send to whom |
 | 75 | reviewed, but its end is not on origin |
 | 77 | no reviewer was started, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong, which is mended there alone: the lines before say which |

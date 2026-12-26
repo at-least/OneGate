@@ -177,7 +177,8 @@ private func aReview(
       tell: ["t", "{repository}", "{message}"], atOnce: 1),
     form: .history, commits: commits, machine: "a-machine",
     answer: "/home/u/.cache/one-gate/reviews/tool/3ed36bb0bf64-range-fake.txt",
-    raised: "2026-12-22T07:00:00+0800", followsTheBound: followsTheBound)
+    raised: "2026-12-22T07:00:00+0800",
+    stands: .onTheDefaultBranch(followsTheBound: followsTheBound))
 }
 private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
 

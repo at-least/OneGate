@@ -483,6 +483,8 @@ enum ReviewsInTurn {
   case rangesAndParts
   /// One plan, which waits for no range.
   case plan(commit: String)
+  /// The range of a branch that ends at that commit, by that reviewer: it waits for no daily range and holds none up.
+  case branch(commit: String, reviewer: String)
 }
 
 /// `work` as the one review of its kind of `repository` at a time on this machine, so that a call by hand and the timer's run
@@ -500,6 +502,11 @@ func inTurn<Made>(
       (
         "review-plan-\(commit.prefix(12))",
         "the reviews of the plan \(commit.prefix(12)) of \(repository)"
+      )
+    case .branch(let commit, let reviewer):
+      (
+        "review-branch-\(commit.prefix(12))-\(reviewer)",
+        "the review of the branch at \(commit.prefix(12)) of \(repository) by \(reviewer)"
       )
     }
   return try whileHolding("\(locks)/\(lock)@\(repository).lock", what: what, say: say, work)

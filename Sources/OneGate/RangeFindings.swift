@@ -291,8 +291,7 @@ struct RangeReviewed {
   let machine: String
   let answer: String
   let raised: String
-  /// What becomes of the range's commits where it came to its bound now.
-  let followsTheBound: WhatFollowsTheBound
+  let stands: WhereARangeStands
 
   var given: String {
     switch form {
@@ -347,14 +346,14 @@ let minutesOfTheBound = "bound-minutes"
 
 /// The titles of the points kept of the reviews that came to their bound and had one of the commits of `range`, among the
 /// repository's findings, `written`, of whichever reviewer: a reviewer raises again what it is not told of. One whose commits the clone does not
-/// hold any more, or the default branch does not reach, had none of them.
+/// hold any more, or the branch of `range` does not reach, had none of them.
 func titlesKept(ofReviewsOfCommitsIn range: ReviewRange, among written: [Finding], in clone: String)
   throws -> [String]
 {
   var had: [String: Bool] = [:]
   return try written.filter { finding in
-    guard finding["kind"] == "range", finding[minutesOfTheBound] != nil, let line = finding["note"],
-      let its = RangeLine(line)?.range
+    guard finding["kind"] == "range", finding[minutesOfTheBound] != nil,
+      let its = finding["reviewed"].flatMap(NamedRange.init(words:))
     else { return false }
     if let known = had[its.words] { return known }
     let held = try commits(
@@ -364,24 +363,30 @@ func titlesKept(ofReviewsOfCommitsIn range: ReviewRange, among written: [Finding
   }.map(\.title)
 }
 
-/// The end of a point's finding.
-func howToHandleAPoint(_ id: String) -> String {
-  """
-  ## How to handle it
+/// The end of a point's finding, `landing` being the branch that was reviewed before it lands, as a sentence names it, where
+/// it was one.
+func howToHandleAPoint(_ id: String, before landing: String?) -> String {
+  let beforeItLands =
+    landing.map {
+      "\n- It is of \($0), reviewed before it lands: mend it there, by a commit that is pushed to it. Its commits are not "
+        + "read again once they landed as they are, so nobody else finds it, and no later review closes it."
+    } ?? ""
+  return """
+    ## How to handle it
 
-  - It is reference, not a verdict: verify it in the code or by a test before it counts. Read a proof before you run \
-  it, and run it as a test would be run; weigh a patch as one of your own, never applied unread.
-  - Close it: \(closingCommands(id)).
-  - Write nothing of it in a public repository: a commit there says what it mends, in its own words.
-  """
+    - It is reference, not a verdict: verify it in the code or by a test before it counts. Read a proof before you run \
+    it, and run it as a test would be run; weigh a patch as one of your own, never applied unread.\(beforeItLands)
+    - Close it: \(closingCommands(id)).
+    - Write nothing of it in a public repository: a commit there says what it mends, in its own words.
+    """
 }
 
 /// What a point's finding says of the review that raised it.
 enum ReviewOfAPoint {
   /// It read the range whole, and raised so many.
   case finished(points: Int)
-  /// It was ended at its bound, which `line` notes.
-  case atTheBound(minutes: Int, line: String)
+  /// It was ended at its bound, which `line` notes: nil where that is noted nowhere, as of a range of a branch.
+  case atTheBound(minutes: Int, line: String?)
 }
 
 /// The finding `id` of `point`, as the findings' repository holds it.
@@ -395,7 +400,9 @@ func rangeFinding(
     let ofAll = "\(point.number) of \(total)"
     (header, which, whole) = ("point: \(ofAll)", "Point \(ofAll)", "")
   case .atTheBound(let minutes, let line):
-    header = "point: \(point.number)\n\(minutesOfTheBound): \(minutes)\nnote: \(line)"
+    header =
+      "point: \(point.number)\n\(minutesOfTheBound): \(minutes)"
+      + (line.map { "\nnote: \($0)" } ?? "")
     which = "Point \(point.number)"
     whole = """
       **The review was ended at its bound of \(minutes) minutes, so the range was not read whole: more points may be in it, \
@@ -415,7 +422,7 @@ func rangeFinding(
     reviewer: \(review.reviewer.name)
     model: \(review.reviewer.model)
     reviewed: \(review.range.words)
-    \(header)
+    \(header)\(review.stands.branches.map { "\nbranch: \($0)" } ?? "")
     machine: \(review.machine)
     system: linux
     raised: \(review.raised)
@@ -423,7 +430,8 @@ func rangeFinding(
     # \(point.title)
 
     \(which) of the review by \(review.reviewer.name) (\(review.reviewer.model)) of the range \
-    `\(review.range.words)` of \(review.repository), given \(review.given). The whole answer is on \(review.machine) at \
+    `\(review.range.words)` of \(review.stands.ofItsBranches.map { "\($0) of " } ?? "")\(review.repository), given \
+    \(review.given). The whole answer is on \(review.machine) at \
     `\(review.answer)`.
 
     \(whole)**The reviewer could build and run tests, and the point says what it ran, or that it ran nothing. Check it in the \
@@ -441,7 +449,7 @@ func rangeFinding(
 
     \((proofs + leftOut.map { "Left out of the answer: \($0)." }).joined(separator: "\n"))
 
-    \(howToHandleAPoint(id))
+    \(howToHandleAPoint(id, before: review.stands.ofItsBranches))
 
     """
   return try findingWritten(id, file)
@@ -495,10 +503,10 @@ func failedRangeFinding(_ review: RangeReviewed, why: String, failures: Int) thr
 
 /// The finding of a range whose review came to its bound of `minutes`, which `line` notes: the `failures`th failure of a range
 /// ending at its tip. `kept` are the ids of the points that are kept, `leftOut` what is not of what it had written, and `why`,
-/// where it is not empty, why nothing is.
+/// where it is not empty, why nothing is. `whatFollows` is what becomes of the range's commits now.
 func rangeAtTheBoundFinding(
   _ review: RangeReviewed, minutes: Int, line: String, kept: [String], leftOut: [String],
-  why: String, failures: Int
+  why: String, failures: Int, followedBy whatFollows: WhatFollowsTheBound
 ) throws -> Finding {
   let name = review.reviewer.name
   let id = failedRangeFindingId(
@@ -517,7 +525,7 @@ func rangeAtTheBoundFinding(
   let closing =
     "it is closed as reviewed once a range holding \(tip) is reviewed, or by \(closingCommands(id))."
   let newestFirst = review.commits.map { "- \($0)" }.joined(separator: "\n")
-  switch review.followsTheBound {
+  switch whatFollows {
   case .nobody:
     follows = """
       this range was given to a reviewer \(triesAtTheBound) times and read whole neither time. It is not given to one \
@@ -598,7 +606,9 @@ func findingWritten(_ id: String, _ file: String) throws -> Finding {
 /// What a review of a range that ended as `end` writes: its points, and closed as reviewed each open failure, of
 /// whichever reviewer, whose range ended at a commit of this one; or its failure, as `why`, counted on from the one that stands
 /// for the same tip; or, where it came to its bound, that failure and the points it had written by then; or for a spent quota
-/// nothing. `standing` is what the repository's findings hold.
+/// nothing. `standing` is what the repository's findings hold. Of a range that stands on another branch than the default one
+/// its points alone are written, whatever the end: no daily review is told of its failure, which says nothing of what that one
+/// has to read, and no finding is closed by it.
 func findingsOfARange(
   _ review: RangeReviewed, end: RangeReviewEnd, why: String, given: FoundAnswer,
   standing: [Finding]
@@ -617,19 +627,22 @@ func findingsOfARange(
       repository: review.repository, tip: review.range.tip, reviewer: name)
     return (standing.first { $0.id == id }?["failures"].flatMap { Int($0) } ?? 0) + 1
   }
-  switch end {
-  case .quotaSpent: return []
-  case .failed: return [try failedRangeFinding(review, why: why, failures: failures())]
-  case .atTheBound(_, let minutes):
+  switch (review.stands, end) {
+  case (_, .quotaSpent), (.onBranches, .failed): return []
+  case (.onBranches, .points): return try points(.finished(points: given.points.count))
+  case (.onBranches, .atTheBound(_, let minutes)):
+    return try points(.atTheBound(minutes: minutes, line: nil))
+  case (_, .failed): return [try failedRangeFinding(review, why: why, failures: failures())]
+  case (.onTheDefaultBranch(let follows), .atTheBound(_, let minutes)):
     guard
       let line = rangeNoteLine(
         review.reviewer, excluded: review.range.excluded, tip: review.range.tip, end: end)
     else { return [] }
     let failed = try rangeAtTheBoundFinding(
       review, minutes: minutes, line: line, kept: ids, leftOut: given.leftOut, why: why,
-      failures: failures())
+      failures: failures(), followedBy: follows)
     return try points(.atTheBound(minutes: minutes, line: line)) + [failed]
-  case .points:
+  case (_, .points):
     let points = try points(.finished(points: given.points.count))
     let mended = standing.filter { failed in
       guard failed.isOpen, failed.id.hasPrefix(ofFailures) else {

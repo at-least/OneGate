@@ -3,6 +3,7 @@ import Foundation
 /// How `one-gate review one` is called, each kind of review by its own words.
 let usagesOfOneReview = [
   "range <A>[,<A>…]..<B>", "plan <commit>", "part <path> <commit> <i>-of-<k>",
+  "branch <A>..<B> < <the task>",
 ].map { "\(oneReview) \(byAReviewer) <name> \($0)" }
 
 /// The word after `review` that asks for one review, and the flag that names its reviewer.
@@ -18,15 +19,19 @@ struct NamedReview: Equatable {
     case plan(commit: String)
     case range(NamedRange)
     case part(NamedPart)
+    /// Of a branch that has not landed, from the commit where it left the default one: the task that it was written for is given
+    /// beside the words, on standard input.
+    case branch(NamedRange)
   }
   let reviewer: String
   let kind: Kind
 
-  /// `range <A>[,<A>…]..<B>`, `plan <commit>` or `part <path> <commit> <i>-of-<k>`, a word each.
+  /// `range <A>[,<A>…]..<B>`, `plan <commit>`, `part <path> <commit> <i>-of-<k>` or `branch <A>..<B>`, a word each.
   private var itsWords: [String] {
     switch kind {
     case .plan(let commit): ["plan", commit]
     case .range(let range): ["range", range.words]
+    case .branch(let range): ["branch", range.words]
     case .part(let part):
       ["part", part.path, part.commit, "\(part.part.index)-of-\(part.part.of)"]
     }
@@ -70,16 +75,25 @@ struct NamedReview: Equatable {
     reviewer = words[1]
     switch words[2] {
     case "plan" where rest.count == 1: kind = .plan(commit: try whole(rest[0]))
-    case "range" where rest.count == 1:
+    case "range" where rest.count == 1, "branch" where rest.count == 1:
       guard let (_, after, tip) = rest[0].wholeMatch(of: /(.*?)\.\.([^.]*)/)?.output else {
         throw Refused(
-          "\(command) takes a range as <A>[,<A>…]..<B>, the commits that the range begins after and its last "
-            + "one, and was given \(quoted(rest[0]))")
+          "\(command) takes a \(words[2]) as <A>[,<A>…]..<B>, the commits that the range begins after, one alone for a branch, "
+            + "and its last one, and was given \(quoted(rest[0]))")
       }
-      kind = .range(
-        NamedRange(
-          excluded: try after.split(separator: ",", omittingEmptySubsequences: false)
-            .map { try whole(String($0)) }, tip: try whole(String(tip))))
+      let range = NamedRange(
+        excluded: try after.split(separator: ",", omittingEmptySubsequences: false)
+          .map { try whole(String($0)) }, tip: try whole(String(tip)))
+      if words[2] == "range" {
+        kind = .range(range)
+      } else {
+        guard range.excluded.count == 1 else {
+          throw Refused(
+            "\(command) takes a branch from the one commit where it left the default branch, and was given "
+              + "\(range.excluded.count): \(after)")
+        }
+        kind = .branch(range)
+      }
     case "part" where rest.count == 3:
       guard !rest[0].isEmpty,
         let (_, index, of) = rest[2].wholeMatch(of: /([1-9][0-9]*)-of-([1-9][0-9]*)/)?.output,
@@ -130,7 +144,9 @@ enum EndOfOneReview: CaseIterable {
       "reviewed, and its end is on origin, as is that of a range that asks nobody anything"
     case .noLongerToBeMade: "no longer to be made"
     case .quotaSpent: "the reviewer's quota is spent"
-    case .failed: "the review failed, and the failure is on origin"
+    case .failed:
+      "the review failed, and the failure is on origin, but for one of a branch, whose failure the lines before say and "
+        + "origin does not"
     case .notToldAll:
       "reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: "
         + "the lines before say what to send to whom"
@@ -242,7 +258,12 @@ func reviewOne(_ words: [String], in folder: String, home: String, say: (Line) -
   }
 
   let review: NamedReview
-  do { review = try NamedReview(words) } catch { return ended(.refused, as: error) }
+  // read whole before any other program is asked for anything, as whoever writes it waits for that
+  var task = Data()
+  do {
+    review = try NamedReview(words)
+    if case .branch = review.kind { task = try taskOfABranch(from: STDIN_FILENO, say: tell) }
+  } catch { return ended(.refused, as: error) }
   what = review.said
   do {
     let file = try ReviewMachineFile.written(under: home)
@@ -267,7 +288,8 @@ func reviewOne(_ words: [String], in folder: String, home: String, say: (Line) -
     return ended(
       try during(review.said) {
         try review.made(
-          by: reviewer, machine, in: folder, home: home, reaches: { stage = $0 }, say: tell)
+          by: reviewer, machine, task: task, in: folder, home: home, reaches: { stage = $0 },
+          say: tell)
       })
   } catch {
     return ended(EndOfOneReview(stage.endByAnError), as: error)
@@ -275,10 +297,11 @@ func reviewOne(_ words: [String], in folder: String, home: String, say: (Line) -
 }
 
 extension NamedReview {
-  /// The review made by `reviewer`, or left where it is to be made no longer: every end but an error's, its cause said.
+  /// The review made by `reviewer`, or left where it is to be made no longer: every end but an error's, its cause said. `task`
+  /// is a branch's, and empty for every other.
   fileprivate func made(
-    by reviewer: Reviewer, _ machine: ReviewMachineFile, in folder: String, home: String,
-    reaches: (StageOfATurn) -> Void, say: (Line) -> Void
+    by reviewer: Reviewer, _ machine: ReviewMachineFile, task: Data, in folder: String,
+    home: String, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
   ) throws -> EndOfOneReview {
     let clone = try Repository(holding: folder).root
     let shown = machine.shown
@@ -297,6 +320,8 @@ extension NamedReview {
     case .range(let range):
       turn = .range(.named(range), findings: try machine.findingsOrigin(), startsAReviewer: true)
     case .part(let part): turn = .part(.named(part), findings: try machine.findingsOrigin())
+    case .branch(let range):
+      turn = .branch(range, task: task, findings: try machine.findingsOrigin())
     }
     let had = try turnHad(
       turn, of: clone, by: reviewer, shown: shown, home: home, reaches: reaches, say: say)
@@ -307,7 +332,7 @@ extension NamedReview {
 
 extension StageOfATurn {
   /// What of a review is on origin whose run a signal ended here.
-  fileprivate var saidAfterASignal: String {
+  var saidAfterASignal: String {
     switch self {
     case .beforeTheReviewer, .withACommand, .reviewing:
       "nothing that a reviewer gave in this run is on origin"

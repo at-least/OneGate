@@ -241,7 +241,8 @@ let rangeCommitsBound = 50
 
 /// The range of a clone that nobody has reviewed, as `rangeToReview` cuts it for one reviewer.
 struct ReviewRange: Equatable {
-  /// Origin's default branch, `refs/remotes/origin/<name>`.
+  /// What holds its commits: origin's default branch, `refs/remotes/origin/<name>`, and of a range of another branch its own
+  /// last commit, as that branch may be gone before the review ends.
   let branch: String
   /// The range's last commit, B, whole: the branch's tip, or where more commits wait than its reviewer has in one range, the last
   /// commit of the branch's own line (its first parents) that no more than those lead to.
@@ -280,6 +281,15 @@ struct NamedRange: Equatable, Sendable {
   /// In whatever order the commits before it are given.
   func isTheSame(as other: NamedRange) -> Bool {
     tip == other.tip && Set(excluded) == Set(other.excluded)
+  }
+}
+
+extension NamedRange {
+  /// `words` read back, as the header of a finding has them: nil where they name no range.
+  init?(words: String) {
+    // as a line of a review that finished, whose reviewer and model say nothing of the range
+    guard !words.contains(" "), let line = RangeLine("- - range \(words) 0") else { return nil }
+    self = line.range
   }
 }
 
@@ -588,6 +598,26 @@ enum WhatFollowsTheBound: Equatable {
   case theSameRange
   /// Nobody is given the range any more (`rangesPassedOver`).
   case nobody
+}
+
+/// On what a range stands, by which it is told what becomes of its commits.
+enum WhereARangeStands: Equatable {
+  /// On origin's default branch, whose next ranges take what its review does not read.
+  case onTheDefaultBranch(followsTheBound: WhatFollowsTheBound)
+  /// On those branches of origin, by their names, which each end at its last commit and that the default branch does not hold.
+  case onBranches([String])
+
+  /// The names of those branches, a blank between two, as no branch's name holds one: nil on the default branch.
+  var branches: String? {
+    guard case .onBranches(let names) = self else { return nil }
+    return names.joined(separator: " ")
+  }
+
+  /// `branches` as a sentence names them.
+  var ofItsBranches: String? {
+    guard case .onBranches(let names) = self else { return nil }
+    return "the branch\(names.count == 1 ? "" : "es") \(names.joined(separator: " and "))"
+  }
 }
 
 /// Where the next range of a clone begins, whoever reviews it, and how far it can go.

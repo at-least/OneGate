@@ -6,6 +6,8 @@ enum TurnAsked {
   /// `findings` is their address. Where it `startsAReviewer` not, a range that asks nobody anything is taken alone.
   case range(RangeAsked, findings: String, startsAReviewer: Bool)
   case part(PartsAsked, findings: String)
+  /// The range of a branch before it lands, with the task that it was written for.
+  case branch(NamedRange, task: Data, findings: String)
 }
 
 /// How a turn ended that a reviewer had.
@@ -54,18 +56,32 @@ func turnHad(
       of: clone, by: reviewer, as: agent, shown: shown, findings: findings, home: home, part,
       bound: times.ofARange, reaches: reaches, say: say)
     return turn.map { TurnHad(end: $0.endOfTheTurn, failure: refusal(ofAFailureOf: $0)) }
+  case (.agent(let agent), .branch(let range, let task, let findings)):
+    return try reviewBranch(
+      range, of: clone, by: reviewer, as: agent, task: task, shown: shown, findings: findings,
+      home: home, bound: times.ofARange, reaches: reaches, say: say)
   case (.command(let command), _):
     let repository = try reviewedName(of: clone)
     var notedHere: (range: RangeAsked, findings: String)?
     var turn = ReviewsInTurn.rangesAndParts
-    if case .plan(let plan, _) = asked { turn = .plan(commit: plan.commit) }
+    var task: Data?
+    switch asked {
+    case .plan(let plan, _): turn = .plan(commit: plan.commit)
+    case .branch(let range, let its, _):
+      turn = .branch(commit: range.tip, reviewer: reviewer.name)
+      task = its
+    case .range, .part: break
+    }
     let had = try inTurn(turn, of: repository, home: home, say: say) { () -> TurnHad? in
       switch try asked.reviewToGive(of: clone, by: reviewer, say: say) {
       case .named(let named):
         let before = Set(try linesNoted(in: clone))
         let had = try givenOut(
-          named, to: command, of: repository, in: clone, times: times, reaches: reaches, say: say)
+          named, task, to: command, of: repository, in: clone, times: times, reaches: reaches,
+          say: say)
         guard had.end.saysThatItIsNoted else { return had }
+        // whose failure origin is told nothing of
+        if case .branch = asked, had.end == .failed { return had }
         if case .plan(let plan, _) = asked {
           // until origin has said it, whose review it was that ended is not known
           reaches(.writing(isOfAReviewer: true))
@@ -140,6 +156,21 @@ extension TurnAsked {
         return .asksNobody(.next(dueAt: dueAt), findings: findings)
       }
       return named(.range(NamedRange(excluded: next.excluded, tip: next.tip)))
+    case .branch(let range, _, _):
+      try fetchForReviews(clone, say: say)
+      switch try branchNamed(range, in: clone) {
+      case .toBeMade: return named(.branch(range))
+      case .reviewed(let line):
+        say(
+          .passed(
+            "one-gate review: the range \(range.words) of a branch is reviewed already: \(line)"))
+      case .noLonger(let why):
+        say(
+          .passed(
+            "one-gate review: the range \(range.words) of a branch is to be made no longer, as \(why)"
+          ))
+      }
+      return .none
     case .part(let asked, _):
       try fetchForReviews(clone, say: say)
       let reads = try pathsBeingRead(in: clone).reads
@@ -169,6 +200,10 @@ extension TurnAsked {
         return false
       }
       return try whyNoLongerWritten(range, in: clone, by: reviewer.name, since: before) == nil
+    case .branch(let range):
+      try fetchForReviews(clone) { _ in }
+      if case .toBeMade = try branchNamed(range, in: clone) { return true }
+      return false
     case .part(let part):
       try fetchForReviews(clone) { _ in }
       let reads = try pathsBeingRead(in: clone).reads
@@ -264,11 +299,13 @@ enum EndOfTheCommand: CaseIterable {
   }
 }
 
-/// The review `named` given to `command`, in the folder of the clone, and its end waited for. Each line that the command prints
+/// The review `named` given to `command`, in the folder of the clone, with the `task` of a branch as its standard input, and
+/// its end waited for. Each line that the command prints
 /// is said as it comes. After a signal the command has as long to end as a gate has, as it may be the review itself, and what may
 /// go on elsewhere is told for the signal's last line.
 private func givenOut(
-  _ named: NamedReview, to command: [String], of repository: String, in clone: String,
+  _ named: NamedReview, _ task: Data?, to command: [String], of repository: String,
+  in clone: String,
   times: TimesOfARun, reaches: (StageOfATurn) -> Void, say: (Line) -> Void
 ) throws -> TurnHad {
   let began = ContinuousClock.now
@@ -281,17 +318,24 @@ private func givenOut(
   var last = ""
   let end: End
   do {
-    end = try passingOn(
-      whatIsPrintedBy: command + named.words, in: clone, stoppingAfter: bound,
-      endingWithin: secondsAGateHasToEnd,
-      begun: {
-        hasBegun = true
-        reaches(.withACommand)
-      },
-      take: { line in
-        if !line.allSatisfy(\.isWhitespace) { last = line }
-        say(.passed(line.hasPrefix(reviewLineBegins) ? line : reviewLineBegins + line))
-      })
+    end = try inFolder { folder in
+      var input = "/dev/null"
+      if let task {
+        input = "\(folder)/\(taskOfTheRange)"
+        try task.write(to: URL(fileURLWithPath: input))
+      }
+      return try passingOn(
+        whatIsPrintedBy: command + named.words, in: clone, input: input, stoppingAfter: bound,
+        endingWithin: secondsAGateHasToEnd,
+        begun: {
+          hasBegun = true
+          reaches(.withACommand)
+        },
+        take: { line in
+          if !line.allSatisfy(\.isWhitespace) { last = line }
+          say(.passed(line.hasPrefix(reviewLineBegins) ? line : reviewLineBegins + line))
+        })
+    }
   } catch {
     guard hasBegun else { throw error }
     if isInterrupted {
