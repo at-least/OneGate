@@ -174,6 +174,22 @@ struct ReviewedRepository {
       ], in: folder)
   }
 
+  /// The files that keep the answers of the reviews of ranges that end at `tip`, the oldest first.
+  func answersOfRanges(endingAt tip: String) throws -> [String] {
+    let folder = "\(home)/.cache/one-gate/reviews/kite"
+    return try FileManager.default.contentsOfDirectory(atPath: folder).sorted()
+      .filter { $0.hasPrefix("\(tip)-range-") }.map { "\(folder)/\($0)" }
+  }
+
+  /// The one of them that there is.
+  func answerOfTheRange(endingAt tip: String) throws -> String {
+    let answers = try answersOfRanges(endingAt: tip)
+    guard answers.count == 1 else {
+      throw Refused("one answer was wanted, and there are \(answers)")
+    }
+    return answers[0]
+  }
+
   /// From now on no unit of a review is stopped, as where the user's manager does not answer.
   func letNoStopSucceed() throws {
     let systemctl = "\(home)/bin/systemctl"

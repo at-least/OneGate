@@ -189,7 +189,8 @@ func reviewRange(
     guard agent != nil || notReviewed.isNoneToReview else { return asksForAReviewer() }
     for line in notReviewed.said { say(.passed("one-gate review: \(line)")) }
     let answer =
-      "\(home)/\(reviewsFolderInHome)/\(repository)/\(range.tip)-range-\(reviewer.name).txt"
+      "\(home)/\(reviewsFolderInHome)/\(repository)/"
+      + nameOfARangesAnswer(endingAt: range.tip, by: reviewer.name)
     /// The line noted, nil for an end that is noted nowhere.
     func note(_ end: RangeReviewEnd) throws -> String? {
       guard

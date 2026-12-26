@@ -137,9 +137,11 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
 
     func kept() throws -> String {
       let tip = try gitAnswer(["rev-parse", "HEAD"], in: checkout)
-      return try String(
-        contentsOfFile: "\(home)/.cache/one-gate/reviews/kite/\(tip)-\(kind)-fake.txt",
-        encoding: .utf8)
+      let folder = "\(home)/.cache/one-gate/reviews/kite"
+      let files = try FileManager.default.contentsOfDirectory(atPath: folder)
+        .filter { $0.hasPrefix("\(tip)-\(kind)-") }
+      guard files.count == 1 else { throw Refused("one answer was wanted, and there are \(files)") }
+      return try String(contentsOfFile: "\(folder)/\(files[0])", encoding: .utf8)
     }
   }
 

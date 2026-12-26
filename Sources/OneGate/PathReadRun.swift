@@ -327,12 +327,21 @@ extension PartAnswered {
   }
 }
 
-/// The name of the file that keeps the answer of one turn of a part, another at each call, as the findings of each turn name
-/// their own: the time says which turn it was, and the last word tells two of one second apart. The path is not in it, as it
-/// may be longer than a file's name.
+/// The name of the file that keeps the answer of one turn of a part. The path is not in it, as it may be longer than a
+/// file's name.
 func nameOfATurnsAnswer(_ part: RangePart, at commit: String, by reviewer: String) -> String {
-  "\(commit)-read-\(part.index)-of-\(part.of)-\(timestamp())-\(reviewer)-"
-    + "\(UUID().uuidString.prefix(8).lowercased()).txt"
+  nameOfAnAnswer("\(commit)-read-\(part.index)-of-\(part.of)", by: reviewer)
+}
+
+/// The name of the file that keeps the answer of one review of a range that ends at `tip`.
+func nameOfARangesAnswer(endingAt tip: String, by reviewer: String) -> String {
+  nameOfAnAnswer("\(tip)-range", by: reviewer)
+}
+
+/// Another at each call, as the findings of each review name their own: the time says which review it was, and the last word
+/// tells two of one second apart.
+private func nameOfAnAnswer(_ reviewed: String, by reviewer: String) -> String {
+  "\(reviewed)-\(timestamp())-\(reviewer)-\(UUID().uuidString.prefix(8).lowercased()).txt"
 }
 
 /// What the id of each finding of a path read at `commit` begins with, a number after it that goes on through the paths and

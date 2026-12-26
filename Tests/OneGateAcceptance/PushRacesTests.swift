@@ -266,7 +266,6 @@ func aClosingThatAnotherPushCameBeforeIsWrittenOverIt(whileOriginTakesIt: Bool) 
   /// A race lost each time is not run for ever: it is refused with where the answer lies, and nothing is noted.
   @Test func aPushThatLosesEveryRaceIsRefusedWithWhereTheAnswerLies() throws {
     try withARange { reviewed, tip in
-      let answer = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-range-fake.txt"
       // one more than are lost, so that a sixth push of the command would be lost too, and counted
       try reviewed.others(
         before: .note,
@@ -277,19 +276,20 @@ func aClosingThatAnotherPushCameBeforeIsWrittenOverIt(whileOriginTakesIt: Bool) 
         ofTheNote.text.contains(
           "another push came first 5 times in a row: run one-gate review range in "),
         "\(ofTheNote.text)")
+      let answer = try reviewed.answerOfTheRange(endingAt: tip)
       #expect(
         ofTheNote.text.contains("again; the review's answer is \(answer)"), "\(ofTheNote.text)")
       #expect(try reviewed.pushes(of: .note) == 5)
       #expect(try !reviewed.noted(on: tip).contains { $0.contains(" range ") })
     }
     try withARange { reviewed, tip in
-      let answer = "\(reviewed.home)/.cache/one-gate/reviews/kite/\(tip)-range-fake.txt"
       try reviewed.others(
         before: .findings,
         (1...6).map { reviewed.anotherClone("echo \($0) >another.txt", as: "another") })
       let (end, text) = try reviewed.review("range", by: raisesAPoint)
       #expect(end == .exited(1), "\(text)")
       #expect(text.contains("another push came first 5 times in a row"), "\(text)")
+      let answer = try reviewed.answerOfTheRange(endingAt: tip)
       #expect(text.contains("its answer is \(answer)"), "\(text)")
       #expect(try reviewed.pushes(of: .findings) == 5)
       #expect(try reviewed.noted(on: tip) == [])

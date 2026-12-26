@@ -72,13 +72,16 @@ func aPathThatHoldsWordsOfHexDigitsIsReadWhole(digits: Int) throws {
   }
 }
 
-/// Two turns may begin in one second, and the second would write over the answer that the first one's findings name.
-@Test func eachTurnsAnswerHasAFileOfItsOwn() {
-  let names = (1...3).map { _ in
-    nameOfATurnsAnswer(RangePart(index: 1, of: 2), at: commit, by: "fake")
+/// Two reviews may begin in one second, and the second would write over the answer that the first one's findings name.
+@Test func eachReviewsAnswerHasAFileOfItsOwn() {
+  for (begins, name) in [
+    ("read-1-of-2", { nameOfATurnsAnswer(RangePart(index: 1, of: 2), at: commit, by: "fake") }),
+    ("range", { nameOfARangesAnswer(endingAt: commit, by: "fake") }),
+  ] {
+    let names = (1...3).map { _ in name() }
+    #expect(Set(names).count == 3, "\(names)")
+    #expect(names.allSatisfy { $0.hasPrefix("\(commit)-\(begins)-20") }, "\(names)")
   }
-  #expect(Set(names).count == 3, "\(names)")
-  #expect(names.allSatisfy { $0.hasPrefix("\(commit)-read-1-of-2-20") }, "\(names)")
 }
 
 /// Names that would make the line no whole one are not given up for others: each file of the turn is read again.

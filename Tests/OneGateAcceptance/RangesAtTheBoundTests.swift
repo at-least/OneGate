@@ -174,6 +174,26 @@ import Testing
     }
   }
 
+  /// The findings of a review name the file of its answer, which holds it still once the range was reviewed again.
+  @Test func eachReviewOfARangeKeepsTheAnswerThatItsFindingsName() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let tip = try reviewed.pushed(["kite.txt": "a kite\n"], "Add a kite", daysAgo: 3)
+      for said in ["the first try", "the second try"] {
+        let (end, text) = try reviewed.rangeWithTheBound(
+          by: "echo '\(said)'; " + writesTwoPointsAndWaits)
+        try #require(end == .exited(81), "\(text)")
+      }
+      try #require(reviewed.answersOfRanges(endingAt: tip).count == 2)
+      for (point, said) in [(1, "the first try"), (3, "the second try")] {
+        let finding = try reviewed.finding("kite/bound-range-\(tip.prefix(12))-fake-\(point)")
+        let named = try reviewed.answersOfRanges(endingAt: tip).filter(finding.contains)
+        try #require(named.count == 1, "\(finding)")
+        let answer = try String(contentsOfFile: named[0], encoding: .utf8)
+        #expect(answer.hasPrefix("\(said)\n"), "\(answer)")
+      }
+    }
+  }
+
   /// The unit of the sandbox is not known to be stopped, so the reviewer may still write: nothing that it wrote is read, and
   /// the end is what it was, at the bound or before.
   @Test(arguments: [true, false])

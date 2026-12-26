@@ -90,6 +90,17 @@
     ]).contains(commit)
   }
 
+  /// The file that keeps the answer of the one review that was made in `home`, of a range that ends at `tip`: the only thing
+  /// that is kept of it there.
+  private func theAnswerKept(in home: String, ofTheRangeEndingAt tip: String) throws -> String {
+    let reviews = "\(home)/.cache/one-gate/reviews"
+    let kept = try FileManager.default.subpathsOfDirectory(atPath: reviews).sorted()
+    try #require(kept.count == 3, "\(kept)")
+    try #require(kept.prefix(2) == [".running", "kite"], "\(kept)")
+    try #require(kept[2].hasPrefix("kite/\(tip)-range-"), "\(kept)")
+    return "\(reviews)/\(kept[2])"
+  }
+
   /// The file at `path` of the findings' main, nil where there is none.
   private func findingsFile(_ path: String, beside checkout: String) throws -> String? {
     let findings = "\((checkout as NSString).deletingLastPathComponent)/findings.git"
@@ -177,10 +188,7 @@
       #expect(try findingsFile("\(id)/.gitignore", beside: checkout) == "*")
       #expect(try findingsFile("\(id)/proof.sh", beside: checkout) == "grep -q string string.txt")
       #expect(try findingsFile("\(id)/passwd", beside: checkout) == nil)
-      let kept = try FileManager.default.subpathsOfDirectory(
-        atPath: "\(home)/.cache/one-gate/reviews")
-      #expect(
-        kept.sorted() == [".running", "kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
+      _ = try theAnswerKept(in: home, ofTheRangeEndingAt: tip)
       let again = try oneGate(
         "review", "range", in: checkout, environment: .ofThisProcess(adding: ["HOME": home]))
       #expect(again.end == .exited(0), "\(again.text)")
@@ -249,8 +257,7 @@
       let (end, text) = try oneGate("review", "range", in: checkout, environment: environment)
       #expect(end == .exited(0), "\(text)")
       let answer = try String(
-        contentsOfFile: "\(home)/.cache/one-gate/reviews/kite/\(tip)-range-fake.txt",
-        encoding: .utf8)
+        contentsOfFile: try theAnswerKept(in: home, ofTheRangeEndingAt: tip), encoding: .utf8)
       let wanted =
         asked.flatMap { ["4 \($0) 0.0.0.0 refused", "6 \($0) :: refused"] }
         + ["localhost is 127.0.0.1", "Points raised: 0"]
@@ -388,10 +395,7 @@
       let finding = try findingsFile(
         "kite/failed-range-\(tip.prefix(12))-fake.md", beside: checkout)
       #expect(finding?.contains("state: open") == true)
-      let kept = try FileManager.default.subpathsOfDirectory(
-        atPath: "\(home)/.cache/one-gate/reviews")
-      #expect(
-        kept.sorted() == [".running", "kite", "kite/\(tip)-range-fake.txt"], "\(kept)")
+      _ = try theAnswerKept(in: home, ofTheRangeEndingAt: tip)
     }
   }
 
