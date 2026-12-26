@@ -163,3 +163,30 @@ func anAnswerOfTheLogThatIsNotWholeOrPastItsBoundsIsRefused(text: String, why: S
       "\(refused)")
   }
 }
+
+/// macOS dates one anew as it takes up the crash, which ends within the time that a report is waited for. A crash shortly
+/// before the tests would else account for the date that another gave during them, which the log does not tell of.
+@Test func aCrashAccountsForAnOldReportDatedAnewWithinTheTimeOfAReportAlone() {
+  let start = Date(timeIntervalSince1970: 1_000_000)
+  func crash(_ number: Int32, _ seconds: Double, of process: String = "xctest") -> CrashInTheLog {
+    CrashInTheLog(
+      number: number, process: process, began: start.addingTimeInterval(seconds), result: nil)
+  }
+  func numbers(_ dated: [Double], _ crashes: CrashInTheLog...) -> [Int32?] {
+    accounts(
+      of: dated.enumerated().map {
+        ("/r/xctest-2025-12-24-14010\($0).ips", start.addingTimeInterval($1))
+      }, by: crashes, within: 60
+    ).map { $0.crash?.number }
+  }
+  #expect(numbers([0.5], crash(1, 0)) == [1])
+  #expect(numbers([60], crash(1, 0)) == [1])
+  #expect(numbers([61], crash(1, 0)) == [nil])
+  #expect(numbers([1200], crash(1, 0)) == [nil])
+  // nor one that came after the date, or of another program
+  #expect(numbers([0.5], crash(1, 1)) == [nil])
+  #expect(numbers([0.5], crash(1, 0, of: "Kite")) == [nil])
+  // the nearest before it, and each for one alone
+  #expect(numbers([30, 31], crash(1, 0), crash(2, 29)) == [2, 1])
+  #expect(numbers([1, 2], crash(1, 0)) == [1, nil])
+}

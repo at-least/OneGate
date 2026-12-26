@@ -49,10 +49,10 @@ package let countsOfSteps = CountsOfSteps(
         sha256: "2f61cdb4")
     case .xcodebuildTest:
       StepCount(
-        4,
-        "a run is refused where the system does not tell the date of a crash report that stands in macOS's folder of them, by "
-          + "which it is known whether the report came meanwhile, or whether that folder stands there",
-        sha256: "cebbbee3")
+        5,
+        "a crash with no report accounts for an old report that macOS dated anew only within the seconds after it "
+          + "that a report is waited for, where one of any time before was taken for the one it was dated for",
+        sha256: "e14f26d5")
     case .gradleTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .nodeTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
     case .detekt: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
@@ -62,15 +62,17 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "560153b17183b75e521e0186f50a48b90199a1e6e3704249085c666c141d1fb1"
+package let hashOfWhatRunsAStep = "05879c90aadf279876a3e09184f4917b9d40ed21bb0547a6c24b64ecb9379a5d"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "560153b1: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
+  "05879c90: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
   + "that a pass of before had skipped, and none is skipped that ran: how one is run and judged is as before; "
   + "the entries that the pass of a list of tests is kept for are those of its package, for which the count "
   + "of \"swift-test\" is raised, and no other kind lists tests; the end of a text that is not read whole has "
   + "its keys masked before what may be the rest of one is left out, by a function that what is told of a "
-  + "whole run's log calls alone: what a step printed is masked as before"
+  + "whole run's log calls alone: what a step printed is masked as before; an old report dated anew is "
+  + "accounted for by a crash shortly before its date alone, for which the count of \"xcodebuild-test\" is "
+  + "raised, and no other kind asks for reports"
