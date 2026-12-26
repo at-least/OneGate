@@ -88,8 +88,8 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
       stoppingAfter: .seconds(secondsUntilATestGivesUp))
     #expect(end == .exited(0))
     let why =
-      "it ended with exit status 0 and wrote 16777217 bytes on standard \(named), past the 16777216 that are read, so "
-      + "nothing it wrote is kept"
+      "it ended with exit status 0 and wrote more on standard \(named) than the 16777216 bytes that are read, so nothing it "
+      + "wrote is kept"
     #expect(
       text.contains("ended: failed(\"\(why)\")\nkept: \(why)"),
       "\(text.suffix(2000))")
@@ -97,6 +97,55 @@ func aStreamPastItsBoundFailsTheReviewAndIsNotRead(to stream: String, named: Str
 }
 
 #if os(Linux)
+  /// The sandbox's unit may run on once its systemd-run has ended, and writes until it is stopped, here in the moment of its
+  /// stop. That is before either stream is looked at, so what it wrote is read with the rest, and is held to the bound; and
+  /// it is stopped once, however the call ends.
+  @Test(arguments: [
+    ("echo 'Points raised: 3'", "echo 'Points raised: 1'", "ended: points(3)\n"),
+    (
+      "head -c 16777217 /dev/zero", "echo 'Points raised: 1'",
+      "ended: failed(\"it ended with exit status 0 and wrote more on standard output than the 16777216 bytes that are read, "
+    ),
+    // a stream that cannot be read back, and a signal
+    ("chmod 0 \"$stream\"", "echo 'Points raised: 1'", "but what it printed cannot be read from "),
+    ("true", "kill -TERM $PPID; sleep 900", "gate: ended by SIGTERM"),
+  ])
+  func aReviewersUnitIsStoppedOnceBeforeItsStreamsAreLookedAt(
+    asItStops: String, reviewer: String, said: String
+  ) throws {
+    try besideTheStandIns { checkout, home, environment in
+      try write(
+        [
+          "reviewer":
+            "stream=$(readlink /proc/$$/fd/1); echo \"$stream\" >\"$home/stream\"\n\(reviewer)\n",
+          "bin/systemctl": """
+          #!/bin/sh
+          home=${0%/bin/*}
+          case "$*" in
+            *" stop "*)
+              echo stopped >>"$home/stopped"; stream=$(cat "$home/stream")
+              if [ -e "$stream" ]; then \(asItStops) >>"$stream"; fi ;;
+          esac
+
+          """,
+        ], in: home)
+      try makeExecutable("\(home)/bin/systemctl")
+      let (_, text) = try attemptInOneLog(
+        [try besideTheTests("interrupted-gate"), "review"], in: checkout,
+        environment: .ofThisProcess(adding: environment),
+        stoppingAfter: .seconds(secondsUntilATestGivesUp))
+      #expect(text.contains(said), "\(text.suffix(2000))")
+      #expect(try String(contentsOfFile: "\(home)/stopped", encoding: .utf8) == "stopped\n")
+      // the folder that is left where a stream cannot be read, under its own name and with its mark
+      let stream = try String(contentsOfFile: "\(home)/stream", encoding: .utf8)
+      let folder = folderHolding(stream.trimmingCharacters(in: .newlines))
+      for path in [folder, "\(folder).one-gate-keeps"]
+      where FileManager.default.fileExists(atPath: path) {
+        try FileManager.default.removeItem(atPath: path)
+      }
+    }
+  }
+
   /// A plan or a range, and what stands on origin of it, in the note of the reviewer.
   private struct Reviewed {
     let checkout: String

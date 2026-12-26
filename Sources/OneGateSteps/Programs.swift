@@ -519,19 +519,21 @@ package func attempt(
 
 /// As `attempt`, for what the library's own call does not do: a program that writes much runs on to an end of its own or to
 /// its bound of time, and a caller knows a stream that is too long from every other refusal. The library ends a program that
-/// writes past its bound, and says by no value that this is why it refuses one that had ended by itself. Here, where either is longer than
-/// `most` bytes, neither is read, and `WroteTooMuch` is thrown with the end, the stream and its length. `ended` is given the end
-/// before anything of the two is read: what fails after that, as a stream that cannot be read back or the folder that cannot
-/// be removed, is thrown with no end, for a caller to which the end says something all the same.
+/// writes past its bound, and says by no value that this is why it refuses one that had ended by itself. Here neither is read
+/// further than the piece that passes `most` bytes, whatever its size, and where one gives more neither is given, and
+/// `WroteTooMuch` is thrown with the end and the stream. `ended` is given the end before anything of the two is looked at, for a
+/// caller that has to end what may still write there, and nothing is where it throws: what fails after that, as a stream that
+/// cannot be read back or the folder that cannot be removed, is thrown with no end, for a caller to which the end says something
+/// all the same.
 package func attemptTellingItsEnd(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter bound: Duration, readingAtMost most: Int, ended: (End) -> Void
+  stoppingAfter bound: Duration, readingAtMost most: Int, ended: (End) throws -> Void
 ) throws -> (end: End, output: String, errors: String) {
   try attemptByFiles(words, readingAtMost: most) { output, errors in
     let end = try Running(
       words, in: folder, environment: environment, output: .file(output), errors: .file(errors)
     ).wait(stoppingAfter: bound)
-    ended(end)
+    try ended(end)
     return end
   }
 }
@@ -569,17 +571,13 @@ private func attemptByFiles(
     let output = "\(scratch)/output"
     let errors = "\(scratch)/errors"
     let end = try run(output, errors)
-    for (stream, path) in [("output", output), ("error", errors)] {
-      let size = try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber
-      guard let bytes = size?.intValue else {
-        throw Refused("the system gave no size of \(path), which \(named(words)) wrote", end: end)
+    func read(_ stream: String, _ path: String) throws -> String {
+      guard let text = try printed(by: words, to: path, whichEndedWith: end, atMost: most) else {
+        throw WroteTooMuch(end: end, stream: stream, most: most)
       }
-      if bytes > most { throw WroteTooMuch(end: end, stream: stream, bytes: bytes, most: most) }
+      return text
     }
-    return (
-      end, try printed(by: words, to: output, whichEndedWith: end),
-      try printed(by: words, to: errors, whichEndedWith: end)
-    )
+    return (end, try read("output", output), try read("error", errors))
   }
 }
 
@@ -587,11 +585,10 @@ private func attemptByFiles(
 package struct WroteTooMuch: Error, CustomStringConvertible {
   package let end: End
   package let stream: String
-  package let bytes: Int
   package let most: Int
 
   package var description: String {
-    "it ended with \(end.whatHappened) and wrote \(bytes) bytes on standard \(stream), past the \(most) that are read"
+    "it ended with \(end.whatHappened) and wrote more on standard \(stream) than the \(most) bytes that are read"
   }
 }
 
@@ -749,10 +746,31 @@ private struct NotReadBack: Error {
 /// be read, and says how the program ended.
 package func printed(by words: [String], to path: String, whichEndedWith end: End) throws -> String
 {
-  do { return try trimmedText(ofFile: path) } catch {
+  try readBack(from: path, printedBy: words, whichEndedWith: end) { try trimmedText(ofFile: path) }
+}
+
+/// The same, nil where the file gives more than `most` bytes: it is read no further than the piece that passes them.
+private func printed(
+  by words: [String], to path: String, whichEndedWith end: End, atMost most: Int
+) throws -> String? {
+  try readBack(from: path, printedBy: words, whichEndedWith: end) {
+    var bytes = Data()
+    try eachPiece(ofFile: path) { piece in
+      bytes += piece
+      return bytes.count <= most
+    }
+    return bytes.count <= most ? trimmedText(of: bytes) : nil
+  }
+}
+
+private func readBack<Text>(
+  from path: String, printedBy words: [String], whichEndedWith end: End, _ read: () throws -> Text
+) throws -> Text {
+  do { return try read() } catch {
+    let why = (error as? NotRead)?.why ?? "\(error)"
     throw NotReadBack(
       description:
-        "\(named(words)) ended with \(end.whatHappened), but what it printed cannot be read from \(path): \(error): where that says that too "
+        "\(named(words)) ended with \(end.whatHappened), but what it printed cannot be read from \(path): \(why): where that says that too "
         + "many files are open, \(howToAllowMoreOpenFiles)")
   }
 }
