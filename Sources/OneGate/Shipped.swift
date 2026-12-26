@@ -211,9 +211,9 @@ private func forgetOlderShipped(
   in folder: String, of repository: Repository, say: (Line) -> Void
 ) throws {
   let suffix = "-\(GateSystem.current.rawValue)"
-  let names = try FileManager.default.contentsOfDirectory(atPath: folder)
+  let all = try names(inFolder: folder)
   // one whose gate was killed (SIGKILL, the memory's bound) while it copied, as its process runs no more
-  for name in names.sorted() {
+  for name in all.sorted() {
     guard let at = name.range(of: "\(suffix)\(makingInfix)"),
       isLeft("\(folder)/\(name)", by: name[at.upperBound...], say: say)
     else { continue }
@@ -228,7 +228,7 @@ private func forgetOlderShipped(
     }
   }
   let kept =
-    names
+    all
     .filter { $0.hasSuffix(suffix) }
     .compactMap { name -> (name: String, at: Date, worktree: String)? in
       let manifest = "\(folder)/\(name)/\(manifestName)"

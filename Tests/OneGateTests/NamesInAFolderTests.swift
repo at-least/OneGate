@@ -27,6 +27,34 @@ func whereNoFolderStandsThereAreNoNames(path: String) throws {
   }
 }
 
+/// To a caller whose folder is to be there, in one line with its path and the system's words, which are the same on each
+/// system: Foundation's are several lines on macOS, with no path in the first.
+@Test(arguments: [
+  ("none", "No such file or directory"), ("file/below", "Not a directory"),
+  ("file", "Not a directory"),
+])
+func aFolderThatIsToBeThereAndIsNotIsAnErrorInTheSystemsWords(path: String, why: String) throws {
+  try inFolder { folder in
+    try write(["file": ""], in: folder)
+    let refused = #expect(throws: NotRead.self) { try names(inFolder: "\(folder)/\(path)") }
+    #expect(refused?.isGone == true)
+    let said = "\(folder)/\(path) was not read, as the system answered \(why): "
+    #expect(refused?.description.hasPrefix(said) == true, "\(String(describing: refused))")
+    #expect(refused?.description.contains("\n") == false, "\(String(describing: refused))")
+  }
+}
+
+@Test func whatStandsBelowAFolderIsNamedByItsPathInItAndOneThatIsNotReadInTheSystemsWords() throws {
+  try inFolder { folder in
+    try write(["a": "", "b/c/d": ""], in: folder)
+    #expect(try pathsBelow(folder: folder).sorted() == ["a", "b", "b/c", "b/c/d"])
+    let refused = #expect(throws: NotRead.self) { try pathsBelow(folder: "\(folder)/none") }
+    #expect(refused?.path == "\(folder)/none")
+    #expect(refused?.why == "No such file or directory")
+    #expect(refused?.isGone == true)
+  }
+}
+
 @Test(
   .enabled(
     if: geteuid() != 0,
@@ -45,6 +73,23 @@ func aFolderThatMayNotBeReadIsRefusedWithTheSystemsWords() throws {
     #expect(refused?.path == closed)
     #expect(refused?.why == "Permission denied")
     #expect(refused?.isGone == false)
+  }
+}
+
+/// The names may be read there and nothing that they name looked at: macOS's Foundation gives none of them.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may look at a file whatever its folder's rights: run this test as another user"))
+func theNamesOfAFolderWhoseFilesMayNotBeLookedAtAreRead() throws {
+  try inFolder { folder in
+    try write(["closed/a": ""], in: folder)
+    let closed = "\(folder)/closed"
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: closed)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: closed)
+    }
+    #expect(try names(inFolder: closed) == ["a"])
   }
 }
 

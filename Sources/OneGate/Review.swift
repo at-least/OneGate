@@ -414,7 +414,7 @@ struct FindingsClone {
   func of(_ repository: String) throws -> [Finding] {
     let folder = "\(clone)/\(repository)"
     guard FileManager.default.fileExists(atPath: folder) else { return [] }
-    return try FileManager.default.contentsOfDirectory(atPath: folder).filter {
+    return try names(inFolder: folder).filter {
       $0.hasSuffix(".md")
     }
     .sorted().compactMap { try finding("\(repository)/\($0.dropLast(3))") }

@@ -49,8 +49,9 @@ package func pathAsGitListsIt(_ parts: String...) -> String {
   parts.flatMap { $0.split(separator: "/") }.filter { $0 != "." }.joined(separator: "/")
 }
 
-/// A file whose bytes the system did not give, with the system's own words, which alone tell the cause (its rights, the
-/// volume it is on): the machine is to be mended and no file, so it ends the run and is no finding about the file.
+/// A file whose bytes, or a folder whose names, the system did not give, with the system's own words, which alone tell the
+/// cause (its rights, the volume it is on): the machine is to be mended and no file, so it ends the run and is no finding
+/// about the file.
 package struct NotRead: Error, CustomStringConvertible {
   package let path: String
   package let why: String
@@ -58,7 +59,7 @@ package struct NotRead: Error, CustomStringConvertible {
   package let isGone: Bool
 
   package var description: String {
-    "\(path) was not read, as the system answered \(why): nothing is known of what the file holds, so mend what keeps this "
+    "\(path) was not read, as the system answered \(why): nothing is known of what it holds, so mend what keeps this "
       + "process from it, its rights or the volume it is on, and run the command again"
   }
 }
@@ -100,16 +101,13 @@ package func attributesIfThere(at path: String) throws(NotRead) -> [FileAttribut
   }
 }
 
-/// The names in a folder, in the system's order, nil where no folder stands at the path, a file there too. One that is not
-/// listed to its end is an error, as a short list would tell its reader that the rest is not there. The system is asked
-/// and not Foundation, which on macOS says of a folder that is not there an OSStatus (fnfErr) and no errno.
-package func namesIfThere(inFolder path: String) throws(NotRead) -> [String]? {
+/// The names in a folder, in the system's order. One that is not listed to its end is an error, as a short list would tell
+/// its reader that the rest is not there, and so is one that is not there or is a file. The system is asked and not
+/// Foundation, which on macOS says of a folder that is not there an OSStatus (fnfErr) and no errno, lists none of the names
+/// where they may be read and what they name may not be looked at, and whose error is several lines.
+package func names(inFolder path: String) throws(NotRead) -> [String] {
   let folder = unsafe open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-  if folder < 0 {
-    let error = errno
-    if [ENOENT, ENOTDIR].contains(error) { return nil }
-    throw NotRead(path: path, why: systemsWords(of: error), isGone: false)
-  }
+  guard folder >= 0 else { throw NotRead(path: path, answering: errno) }
   var names: [String] = []
   do {
     try eachName(closing: folder) { name in
@@ -118,6 +116,23 @@ package func namesIfThere(inFolder path: String) throws(NotRead) -> [String]? {
     }
   } catch { throw NotRead(path: path, why: "\(error)", isGone: false) }
   return names
+}
+
+/// As `names(inFolder:)`, nil where no folder stands at the path, a file there too.
+package func namesIfThere(inFolder path: String) throws(NotRead) -> [String]? {
+  do throws(NotRead) { return try names(inFolder: path) } catch {
+    if error.isGone { return nil }
+    throw error
+  }
+}
+
+/// The path of all that stands below a folder, in it, as Foundation lists them, which follows no link: its error, of several
+/// lines, is told in the system's words.
+package func pathsBelow(folder path: String) throws(NotRead) -> [String] {
+  do { return try FileManager.default.subpathsOfDirectory(atPath: path) } catch {
+    let isGone = [.ENOENT, .ENOTDIR].contains(systemsCode(of: error))
+    throw NotRead(path: path, why: systemsWords(of: error), isGone: isGone)
+  }
 }
 
 /// Gives `look` the bytes of a file of any length piece by piece, `most` in memory at once, until it answers false: the

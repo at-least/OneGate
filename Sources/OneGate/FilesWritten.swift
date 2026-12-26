@@ -129,12 +129,12 @@ private func newFilesNotHeldByGit(in repository: String) throws -> [String] {
   let found = try folders.flatMap { folder -> [String] in
     // git lists a folder's files until its deletion is committed
     if !isFolder("\(repository)/\(folder)") { return [] }
-    do {
-      return try FileManager.default.contentsOfDirectory(atPath: "\(repository)/\(folder)")
+    do throws(NotRead) {
+      return try names(inFolder: "\(repository)/\(folder)")
         .filter(isANewFile).map { folder.isEmpty ? $0 : "\(folder)/\($0)" }
         .filter { !isFolder("\(repository)/\($0)") }
     } catch {
-      throw Refused("the folder \(folder) cannot be read: \(systemsWords(of: error)): mend that")
+      throw Refused("the folder \(folder) cannot be read: \(error.why): mend that")
     }
   }
   return Set(found).subtracting(held).sorted()
