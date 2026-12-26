@@ -567,7 +567,9 @@ private struct RangeUnderReview {
         atPath: folderHolding(answer), withIntermediateDirectories: true)
       try Data(given.kept.utf8).write(to: URL(fileURLWithPath: answer))
       if isAtTheBound {
-        answered.given = try foundAnswer(in: found, raised: nil, withoutValuesOf: agent.values())
+        answered.given = try foundAnswer(
+          in: found, takingProofsTo: proofsTaken(in: folder), raised: nil,
+          withoutValuesOf: agent.values())
         answered.end = .atTheBound(at: timestamp(), minutes: bound / 60)
         return answered
       }
@@ -575,7 +577,8 @@ private struct RangeUnderReview {
       case .points(let count):
         do {
           answered.given = try foundAnswer(
-            in: found, raised: count, withoutValuesOf: agent.values())
+            in: found, takingProofsTo: proofsTaken(in: folder), raised: count,
+            withoutValuesOf: agent.values())
         } catch {
           // the review failed after all, by the points it wrote
           try Data(given.keptOfAFailure.utf8).write(to: URL(fileURLWithPath: answer))
@@ -590,7 +593,7 @@ private struct RangeUnderReview {
     } catch {
       try refuseIfInterrupted()
       answered =
-        isAtTheBound || error is EndedAtTheBoundUnread
+        isAtTheBound || (error as? EndedUnread)?.isAtTheBound == true
         ? answered.atTheBound(
           at: timestamp(), of: bound / 60, keepingNothingAs: error,
           withoutValuesOf: agent.values())
@@ -630,7 +633,7 @@ private struct RangeUnderReview {
           answered.given.points, of: review, end: answered.end, standing: standing)
         let proofs = zip(answered.given.points, ids).flatMap { point, id in
           point.proofs.map {
-            (from: "\(folder)/found/\(point.number)/\($0)", to: "\(id)/\($0)")
+            (from: "\(proofsTaken(in: folder))/\(point.number)/\($0)", to: "\(id)/\($0)")
           }
         }
         count = written.count

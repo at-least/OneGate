@@ -198,8 +198,12 @@ if place == "output-told" {
 if place == "found-by-a-reviewer" {
   // why the folder given, whose reviewer says that it raised one point, is refused, then the most memory
   do {
-    _ = try foundAnswer(
-      in: CommandLine.arguments.dropFirst(2).first ?? "", raised: 1, withoutValuesOf: [:])
+    _ = try inFolder {
+      try foundAnswer(
+        in: CommandLine.arguments.dropFirst(2).first ?? "", takingProofsTo: "\($0)/proofs",
+        raised: 1,
+        withoutValuesOf: [:])
+    }
   } catch { print(error) }
   print("held at most \(mostMemoryHeld())")
   exit(0)

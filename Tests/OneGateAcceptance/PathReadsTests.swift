@@ -206,6 +206,36 @@ import Testing
     }
   }
 
+  /// The unit of the sandbox is not known to be stopped, so the reviewer may still write: nothing that it wrote is read, and the
+  /// turn left each file.
+  @Test func nothingIsReadOfATurnWhoseReviewerMayStillWrite() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      let (opened, _) = try reviewed.opened()
+      try reviewed.letNoStopSucceed()
+      let (end, text) = try reviewed.review(
+        "range", by: raisesOnePoint(about: "port/a.txt", notReading: "none"))
+      #expect(end == .exited(1), "\(text)")
+      let line = try #require(try reviewed.parts(on: opened).first, "\(text)")
+      #expect(line.hasSuffix("; not read: all"), "\(line)")
+      #expect(text.contains(" is not known to be stopped, as systemctl --user stop"), "\(text)")
+      #expect(try reviewed.idsOfTheFindings() == [], "\(text)")
+    }
+  }
+
+  /// What is pushed as a proof is what was looked at, though a link stands in its place by then.
+  @Test func aLinkThatComesInThePlaceOfATurnsProofIsNotPushed() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, _ in
+      _ = try reviewed.opened()
+      try reviewed.letALinkComeInTheProofsPlace()
+      let (end, text) = try reviewed.review(
+        "range", by: raisesOnePoint(about: "port/a.txt", notReading: "none"))
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.kept("links") == ["put"], "\(text)")
+      let point = try #require(try reviewed.idsOfTheFindings().first, "\(text)")
+      #expect(try reviewed.ofTheFindings("show", "main:\(point)/proof.sh") == "exit 1", "\(text)")
+    }
+  }
+
   /// A spent quota says nothing of a file, so it is none of the three turns, delays nothing, and is noted nowhere where the
   /// turn had written nothing by then.
   @Test func aSpentQuotaIsNoTurnThatLeftAFile() throws {

@@ -174,6 +174,37 @@ struct ReviewedRepository {
       ], in: folder)
   }
 
+  /// From now on no unit of a review is stopped, as where the user's manager does not answer.
+  func letNoStopSucceed() throws {
+    let systemctl = "\(home)/bin/systemctl"
+    let text = try String(contentsOfFile: systemctl, encoding: .utf8)
+    let failing = text.replacing("\"$home/stopped\" ;;", with: "\"$home/stopped\"; exit 1 ;;")
+    guard failing != text else { throw Refused("\(systemctl) stops no unit:\n\(text)") }
+    try write(["bin/systemctl": failing], in: home)
+    try makeExecutable(systemctl)
+  }
+
+  /// From now on the first git after a reviewer finds the proof `1/proof.sh` that it wrote and puts a link to another file in
+  /// its place, as a program that the reviewer left could.
+  func letALinkComeInTheProofsPlace() throws {
+    let git = try answer(["sh", "-c", "command -v git"], in: home)
+      .trimmingCharacters(in: .newlines)
+    try write(
+      [
+        "secret": "of the machine\n",
+        "bin/git": """
+        #!/bin/sh
+        home=${0%/bin/*}
+        for proof in "$home"/.cache/one-gate/reviews/.running/*/found/1/proof.sh; do
+          [ ! -f "$proof" ] || [ -h "$proof" ] || { ln -sf "$home/secret" "$proof"; echo put >>"$home/links"; }
+        done
+        exec "\(git)" "$@"
+
+        """,
+      ], in: home)
+    try makeExecutable("\(home)/bin/git")
+  }
+
   /// What `words` of git answer of the repository of findings, as its origin has it.
   func ofTheFindings(_ words: String...) throws -> String {
     try gitAnswer(["--git-dir", "\(folder)/findings.git"] + words, in: folder)

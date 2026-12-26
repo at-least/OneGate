@@ -28,7 +28,9 @@ private func read(
     try write(files, in: found)
     try more(found)
     do {
-      return .answer(try foundAnswer(in: found, raised: count, withoutValuesOf: [:]))
+      return .answer(
+        try foundAnswer(
+          in: found, takingProofsTo: "\(folder)/taken", raised: count, withoutValuesOf: [:]))
     } catch let refused as Refused {
       return .refused("\(refused)")
     }
@@ -312,11 +314,13 @@ private let reviewed = aReview(ofCommits: ["3ed36bb0bf64 Add a thing"])
     // of which the refusal of what stands beside no point would name the file
     (["the-key": "\n"], 0, true),
   ] {
-    try inFolder { found in
+    try inFolder { folder in
+      let found = "\(folder)/found"
       try write(files, in: found)
       var said = ""
       do {
-        _ = try foundAnswer(in: found, raised: raised, withoutValuesOf: values)
+        _ = try foundAnswer(
+          in: found, takingProofsTo: "\(folder)/taken", raised: raised, withoutValuesOf: values)
       } catch { said = "\(error)" }
       #expect(said.contains("held the value of A_KEY") == held, "\(files)")
       #expect(!said.contains("the-key"))

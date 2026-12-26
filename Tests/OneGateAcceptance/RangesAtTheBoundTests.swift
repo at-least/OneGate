@@ -174,6 +174,45 @@ import Testing
     }
   }
 
+  /// The unit of the sandbox is not known to be stopped, so the reviewer may still write: nothing that it wrote is read, and
+  /// the end is what it was, at the bound or before.
+  @Test(arguments: [true, false])
+  func nothingIsReadOfAReviewerThatMayStillWrite(isAtTheBound: Bool) throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let commits = try reviewed.pushed(commits: 2)
+      try reviewed.letNoStopSucceed()
+      let (end, text) = try reviewed.rangeWithTheBound(
+        by: isAtTheBound
+          ? writesTwoPointsAndWaits
+          : "printf '# It breaks\\n\\nWhere: kite.txt\\n' >\"$found/1.md\"; echo 'Points raised: 1'"
+      )
+      #expect(end == .exited(81), "\(text)")
+      let noted = try reviewed.ranges(on: commits)
+      try #require(noted.count == 1, "\(noted)")
+      #expect(noted[0].hasSuffix(ofTheBound) == isAtTheBound, "\(noted)")
+      let failed = "kite/failed-range-\(commits[1].prefix(12))-fake"
+      #expect(try reviewed.idsOfTheFindings() == [failed], "\(text)")
+      let finding = try reviewed.finding(failed)
+      #expect(
+        finding.contains(
+          " is not known to be stopped, as systemctl --user stop did not say so: the reviewer may still write, so nothing "
+            + "it wrote is read"), "\(finding)")
+    }
+  }
+
+  /// What is pushed as a proof is what was looked at, though a link stands in its place by then.
+  @Test func aLinkThatComesInAProofsPlaceIsNotPushed() throws {
+    try withRangesBegun(notReviewing: []) { reviewed, _ in
+      let commits = try reviewed.pushed(commits: 2)
+      try reviewed.letALinkComeInTheProofsPlace()
+      let (end, text) = try reviewed.rangeWithTheBound(by: writesTwoPointsAndWaits)
+      #expect(end == .exited(81), "\(text)")
+      #expect(try reviewed.lines(of: "links") == ["put"], "\(text)")
+      let point = "kite/bound-range-\(commits[1].prefix(12))-fake-1"
+      #expect(try reviewed.ofTheFindings("show", "main:\(point)/proof.sh") == "exit 1", "\(text)")
+    }
+  }
+
   /// A run that ended between its push of the points and that of the note leaves neither a finished range nor points that are
   /// written twice: the next one, by name or by the timer, notes the line that the findings hold and starts no reviewer for it.
   @Test(arguments: [true, false])

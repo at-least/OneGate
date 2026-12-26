@@ -166,7 +166,10 @@ extension PartUnderReview {
       // so that a turn that failed keeps the points it had written
       func cutShort(_ end: PartEnd, _ failure: String) throws -> PartAnswered {
         PartAnswered(
-          end: end, given: try foundAnswer(in: found, raised: nil, withoutValuesOf: values),
+          end: end,
+          given: try foundAnswer(
+            in: found, takingProofsTo: proofsTaken(in: folder), raised: nil, withoutValuesOf: values
+          ),
           failure: failure)
       }
       func failed(_ why: String, unread: [String], keeping kept: String? = nil) throws
@@ -198,7 +201,9 @@ extension PartUnderReview {
         do {
           return PartAnswered(
             end: .points(count),
-            given: try foundAnswer(in: found, raised: count, withoutValuesOf: values))
+            given: try foundAnswer(
+              in: found, takingProofsTo: proofsTaken(in: folder), raised: count,
+              withoutValuesOf: values))
         } catch let error as Refused {
           // what it says of its points is wrong, so what it says of the files is not taken either
           let why = said(of: error, withoutValuesOf: values)
@@ -210,7 +215,7 @@ extension PartUnderReview {
       }
     } catch {
       try refuseIfInterrupted()
-      return failed(as: error, hasRun: hasRun)
+      return failed(as: error, hasRun: hasRun || error is EndedUnread)
     }
   }
 
@@ -252,7 +257,7 @@ extension PartUnderReview {
           let id = "\(prefix)\((before ?? 0) + index + 1)"
           made.append(try finding(id, of: point, line: line, leftOut: answered.given.leftOut))
           proofs += point.proofs.map {
-            (from: "\(folder)/found/\(point.number)/\($0)", to: "\(id)/\($0)")
+            (from: "\(proofsTaken(in: folder))/\(point.number)/\($0)", to: "\(id)/\($0)")
           }
         }
         return ChangeOfFindings(
