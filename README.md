@@ -638,8 +638,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     on, both ways out would end or pass over the test, so there an error is thrown, or, where none can leave, the
     `fatalError` is written that `no-crash-in-test-support` lets stand. One in the clause of an `#if
     DEBUG`, or the `#else` of an `#if !DEBUG`, stands, as it says itself that it is of a debug build alone, and is the
-    place for a check too slow for a release; so does one in a file that declares a function, a parameter or a
-    variable of that name. Not seen: one given as a value (`let check = assert`).
+    place for a check too slow for a release; so does one with no `Swift.` before it in a file that declares a function,
+    a parameter or a variable of that name. Not seen: one given as a value (`let check = assert`).
   - `entry-catches`, which is coming, as `one-owner` is: an error that leaves the program's entry, in a test's program
     too. That is a `main()` that throws, of a type that is `@main` in the file, and a `try`, a `throw` or a `for try` at
     the top level of a program: a `main.swift`, a script that begins with `#!`, and any file whose top level holds a
