@@ -92,17 +92,24 @@ struct HolderOfALock: Codable, Equatable, Sendable {
 }
 
 /// Where a gate that has ended stood, by the `file` it said its place in: `, as its gate was in the step app/unit`, and what
-/// the one that it started itself said.
-package func saidOfThePlace(in file: String) throws -> String {
-  guard let place = try textIfThere(ofFile: file) else {
-    return ", before its gate said what it was doing"
+/// the one that it started itself said. A file that cannot be read is said in that place, as this stands in a refusal that
+/// tells more than it.
+package func saidOfThePlace(in file: String) -> String {
+  let place: String
+  do throws(NotRead) {
+    guard let text = try textIfThere(ofFile: file) else {
+      return ", before its gate said what it was doing"
+    }
+    place = text
+  } catch {
+    return ", and what its gate was doing is not known, as \(file) cannot be read: \(error.why)"
   }
   let work = HolderOfALock.Work(text: place, since: Date(), inside: placeFurtherIn(than: file))
   return ", as its gate was \(onOneLineWithoutKeys(place))\(work.saidInside)"
 }
 
 /// What a holder writes where `numbersOfProcesses` gave none: whoever reads it is told so (`HolderOfALock.said`).
-private let numbersNotKnown = "not known"
+let numbersNotKnown = "not known"
 
 /// What `numbersOfProcesses` answers outside every container and sandbox: on Linux the kernel gives the machine's first set
 /// this name always (PROC_PID_INIT_INO).
@@ -117,7 +124,7 @@ private let numbersOfTheMachine: String = {
 /// Names the set that this process's number is one of, as each container and most sandboxes on Linux have a set of their own,
 /// and a number of one names another process, or none, in the next. macOS has one for all. One that is not read is an error,
 /// as every holder would be told as one of another set.
-private func numbersOfProcesses(toldIn proc: String = "/proc") throws(NotRead) -> String {
+func numbersOfProcesses(toldIn proc: String = "/proc") throws(NotRead) -> String {
   #if os(Linux)
     let link = "\(proc)/self/ns/pid"
     do { return try FileManager.default.destinationOfSymbolicLink(atPath: link) } catch {
@@ -129,14 +136,18 @@ private func numbersOfProcesses(toldIn proc: String = "/proc") throws(NotRead) -
 }
 
 /// The numbers of the process that started this one, of the one that started that, and so on, as far as this process sees
-/// them: to the first of its container or sandbox at the most, or to one that the system hides from this user. `proc` is
-/// Linux's folder of them, and a test's in its place.
-func processesAbove(toldIn proc: String = "/proc") throws -> [Int32] {
+/// them: to the first of its container or sandbox at the most, which is process 1 there and may be a gate, or to one that
+/// the system hides from this user. The system's answer for one that started outside of the container is 0, which is no
+/// process. `starter` is the one that started this, and `starterOf` says who started another.
+func processesAbove(
+  from starter: Int32 = getppid(),
+  startedBy starterOf: (Int32) throws -> Int32? = { try starter(of: $0) }
+) throws -> [Int32] {
   var above: [Int32] = []
-  var next = getppid()
-  while next > 1, !above.contains(next) {
+  var next = starter
+  while next > 0, !above.contains(next) {
     above.append(next)
-    guard let starter = try starter(of: next, toldIn: proc) else { break }
+    guard let starter = try starterOf(next) else { break }
     next = starter
   }
   return above
@@ -145,7 +156,8 @@ func processesAbove(toldIn proc: String = "/proc") throws -> [Int32] {
 /// The process that started `process`, or that took it over once its starter had ended; nil where `process` has ended, or is
 /// another user's that the system hides. On Linux one that is not read for another cause is an error, as nil would tell its
 /// reader that no process above it started this one. macOS gives a number of bytes alone, by which the two are not told apart.
-private func starter(of process: Int32, toldIn proc: String) throws -> Int32? {
+/// `proc` is Linux's folder of the processes, and a test's in its place.
+func starter(of process: Int32, toldIn proc: String = "/proc") throws -> Int32? {
   #if canImport(Darwin)
     var told = proc_bsdinfo()
     let size = Int32(MemoryLayout<proc_bsdinfo>.size)

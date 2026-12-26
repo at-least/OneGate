@@ -126,7 +126,10 @@ struct PlaceInTheLine {
       let refused = isHeld || wasLookedAt ? nil : Self.refused(path, "hold")
       if isHeld, isStillNamed(path, descriptor) {
         (self.path, self.descriptor) = (path, descriptor)
-        try look()
+        do { try look() } catch {
+          leave()
+          throw error
+        }
         return
       }
       close(descriptor)
@@ -162,7 +165,7 @@ struct PlaceInTheLine {
   struct Before {
     var count = 0
     var first: String?
-    /// The file of one that is passed over, as it looks no more.
+    /// The file of the first of those that are passed over, as they look no more.
     var passedOver: String?
 
     var saidOfThePassedOver: String? {
@@ -178,7 +181,7 @@ struct PlaceInTheLine {
   func waitingBefore() throws -> Before {
     try look()
     var before = Before()
-    var first = began
+    var (first, firstPassedOver) = (began, began)
     for name in try FileManager.default.contentsOfDirectory(atPath: files.line) {
       let parts = name.split(separator: "-")
       guard parts.count == 3, let nanoseconds = UInt64(parts[0]), let process = Int32(parts[1])
@@ -204,7 +207,10 @@ struct PlaceInTheLine {
         throw Refused("cannot tell when \(path) was last changed: \(systemsWords())")
       }
       guard Self.looksStill(its) else {
-        before.passedOver = path
+        // one and the same at each look, whatever the order of the folder's list
+        if beginning.isBefore(firstPassedOver) {
+          (firstPassedOver, before.passedOver) = (beginning, path)
+        }
         continue
       }
       before.count += 1

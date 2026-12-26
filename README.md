@@ -1468,8 +1468,12 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
   by a second or two. A run in a folder that a step names by `TMPDIR` sets no such name.
 - A run that was killed leaves its folder. The next run of any repository removes it, and `one-gate test` alone says
   how many it removed, as another subcommand's errors may be a program's to read. One that cannot be removed whole, as
-  a container left a file of root's in it, is told by each `one-gate test`, with the command that removes it, until
-  somebody runs that. On macOS 27 a folder `TemporaryItems` in it, which Foundation makes to write a file whole, may be
+  a container left a file of root's in it, is told by each `one-gate test`, until somebody has removed it: with the one
+  command that does, where all that is in it was looked at. No command is told where not all was, as where a container left
+  a folder of root's that this user cannot read: a mount may stand there that nobody saw, and root's `rm -rf` would empty it.
+  Its reader runs `mount`, ends each mount below that folder with `umount`, and only then removes the folder with `sudo`.
+  Nor is one told where a folder is to stay in it, for its reader to look into: that one is named, and what else is
+  left is removed by itself. On macOS 27 a folder `TemporaryItems` in it, which Foundation makes to write a file whole, may be
   listed and removed by a program with Full Disk Access alone, its own or that of the program it was started by (Terminal,
   or sshd where Remote Login gives it to remote users). A run without it leaves the folder with that one in it, says so once,
   and the first later run that has it removes it. What runs there are is told by a folder beside theirs, `one-gate-runs`, on Linux with a hyphen and
@@ -1479,7 +1483,8 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
   the devices anew, stands, and each `one-gate test` names it with the command that removes it, until somebody has.
   Nothing else of the machine's temporary folder is looked at.
 - What is removed is the folder's own: a link in it goes and what it names stays, a mount in it is left with all it
-  holds and named, with the `umount` to run, and a folder whose rights a program took away is given them back first
+  holds and named, with the `umount` to run, a folder that stands more than a thousand folders deep is left and named, and
+  a folder whose rights a program took away is given them back first
   (`removeFolder` in Sources/OneGateSteps/RemovedFolders.swift).
 - A folder that a failure names as left, for its reader to look into or to delete, stays, and the run's folder around it,
   until it is deleted by hand.

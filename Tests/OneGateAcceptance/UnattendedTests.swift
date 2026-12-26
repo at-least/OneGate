@@ -1282,7 +1282,8 @@ func aFileThatShipsWhichALaterPartWroteOrDeletedIsNotedAsTheCommitsFailure(later
     try run(
       ["chmod", "-R", "u+rwX", sent.home], output: .ofThisProcess, errors: .ofThisProcess)
     #expect(ran.end == .exited(1), "\(ran.text)")
-    #expect(ran.text.contains(", which cannot be removed: delete it\n"), "\(ran.text)")
+    #expect(
+      ran.text.contains(", which cannot be removed, for what its line above says\n"), "\(ran.text)")
     #expect(
       try sent.failure() == atTheEnd(as: "a step left a folder that cannot be removed"),
       "\(ran.text)")

@@ -45,9 +45,45 @@ package func holdTheGateLock(
     ), givingWay: gives, sayingEach: period, say: say)
 }
 
-/// Has the gates that this process starts in the checkout it holds go on in it: the number of this process, by which such
-/// a one finds that a process above it holds the checkout for it. No program of a step has it (`variablesOfOneGate`).
+/// Has the gates that this process starts in the checkout it holds go on in it: `HolderForATry.value` of this process, by
+/// which such a one finds that a process above it holds the checkout for it. No program of a step has it
+/// (`variablesOfOneGate`), nor has the gate in a container (`variablesOfARun`).
 package let holdsTheCheckoutVariable = "ONE_GATE_HOLDS_THE_CHECKOUT"
+
+/// The process that holds a checkout for the gates it starts there.
+package struct HolderForATry {
+  let process: Int32
+  /// The set of numbers that `process` is one of (`numbersOfProcesses`): in another container or sandbox the same number
+  /// is another process's, or no one's.
+  let numbers: String
+
+  /// Refused where the system does not say of which set it is, as no try could tell then whether it still runs.
+  package init(process: Int32 = getpid()) throws {
+    self.process = process
+    numbers = try numbersOfProcesses()
+  }
+
+  init(process: Int32, numbers: String) { (self.process, self.numbers) = (process, numbers) }
+
+  /// Read back from its `value`.
+  init?(_ value: String) {
+    let words = value.split(separator: " ", maxSplits: 1)
+    guard words.count == 2, let process = Int32(words[0]) else { return nil }
+    self.init(process: process, numbers: String(words[1]))
+  }
+
+  package var value: String { "\(process) \(numbers)" }
+
+  enum Standing { case holds, hasEnded, isNotOfHere }
+
+  /// How it stands to a gate that has the processes `above` it, whose own number is one of `here`. One that is no longer
+  /// above it has ended, which is known only where its number is known to be one of the same set.
+  func standing(above: [Int32], numbers here: String) -> Standing {
+    guard numbers == here else { return .isNotOfHere }
+    if above.contains(process) { return .holds }
+    return here == numbersNotKnown ? .isNotOfHere : .hasEnded
+  }
+}
 
 /// Holds the checkout whose root is `root` until this process ends, after waiting for another run of its gate to end: two
 /// at once would write each other's build products, and a step of the one would test what a step of the other is writing.
@@ -56,7 +92,9 @@ package let holdsTheCheckoutVariable = "ONE_GATE_HOLDS_THE_CHECKOUT"
 ///
 /// A gate that the holder started for its own run, a try of a run nobody watches, holds a second file until it has ended,
 /// and ends once the holder has, killed with no word to it. It goes on for a while then, until it has seen that and has
-/// cleaned up, so whoever takes the first file waits for the second too before it begins.
+/// cleaned up, so whoever takes the first file waits for the second too before it begins. One whose holder has ended before
+/// it asks for the first time ends the same way, and takes neither. Where the system does not say which processes are above
+/// this one, that is nobody's end: it is refused with the system's words, or, once it runs, ended with them.
 package func holdTheCheckout(
   _ root: String, givingWay gives: Bool, sayingEach period: Duration = .seconds(60),
   say: (Line) -> Void = say
@@ -73,27 +111,38 @@ package func holdTheCheckout(
   }
   let ofATry = lock(
     "gate-run.try", "the checkout \(root), in which a try of a run that was killed goes on")
-  if let holder = environmentOfTheGate[holdsTheCheckoutVariable].flatMap(Int32.init),
-    try processesAbove().contains(holder)
-  {
+  if let value = environmentOfTheGate[holdsTheCheckoutVariable] {
+    let holder = HolderForATry(value)
+    let process = holder?.process ?? 0
     let hasEnded =
-      "gate: process \(holder), which held the checkout \(root) for this run, has ended, so this one ends, as another "
+      "gate: process \(process), which held the checkout \(root) for this run, has ended, so this one ends, as another "
       + "may work there now"
-    Thread.detachNewThread {
-      do {
-        while try processesAbove().contains(holder) { sleep(1) }
-        endThisRun(saying: .passed(hasEnded))
-      } catch {
-        endThisRun(
-          saying: .failed(
-            "gate: whether process \(holder), which held the checkout \(root) for this run, has ended is not known, so this "
-              + "one ends, as another may work there now: \(error)"))
+    switch try holder?.standing(above: processesAbove(), numbers: numbersOfProcesses()) {
+    case .holds:
+      Thread.detachNewThread {
+        do {
+          while try processesAbove().contains(process) { sleep(1) }
+          endThisRun(saying: .passed(hasEnded))
+        } catch {
+          endThisRun(
+            saying: .failed(
+              "gate: whether process \(process), which held the checkout \(root) for this run, has ended is not known, so "
+                + "this one ends, as another may work there now: \(error)"))
+        }
       }
+      _ = try holding(ofATry, asksOthersToGiveWay: false, sayingEach: period, say: say)
+      // one that took the checkout before this held the file found it free, and is at work
+      if try !processesAbove().contains(process) { throw Refused(hasEnded) }
+      return
+    case .hasEnded:
+      endThisRun(saying: .passed(hasEnded))
+      throw Refused(hasEnded)
+    case .isNotOfHere, nil:
+      say(
+        .passed(
+          "gate: \(holdsTheCheckoutVariable) is \(value), which names no process of the container, the sandbox or the "
+            + "machine that this run is in, so this run takes the checkout for itself"))
     }
-    _ = try holding(ofATry, asksOthersToGiveWay: false, sayingEach: period, say: say)
-    // one that took the checkout before this held the file found it free, and is at work
-    if try !processesAbove().contains(holder) { throw Refused(hasEnded) }
-    return
   }
   try holdToTheEnd(
     lock("gate-run", "the checkout \(root)"), givingWay: gives, sayingEach: period, say: say)
