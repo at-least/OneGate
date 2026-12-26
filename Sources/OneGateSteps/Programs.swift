@@ -6,6 +6,7 @@ import Foundation
 @_exported public import enum ProcessRunner.AtASignal
 @_exported public import enum ProcessRunner.End
 @_exported public import struct ProcessRunner.EndedProgram
+@_exported public import struct ProcessRunner.MayStillRun
 @_exported public import enum ProcessRunner.OutputDestination
 @_exported public import enum ProcessRunner.ProgramEnvironment
 @_exported public import struct ProcessRunner.Refused
