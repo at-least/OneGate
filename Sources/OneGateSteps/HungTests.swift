@@ -61,7 +61,8 @@ func endOfHungSwiftTests(
   }
   if let notNamed {
     return (
-      try trimmedText(of: output), "no stack was read \(asItHung), as \(notNamed)" + notTold, stop
+      try trimmedText(of: output),
+      "no stack was read \(asItHung), as \(reason(of: "\(notNamed)", beside: stop))" + notTold, stop
     )
   }
   #if os(Linux)
@@ -72,19 +73,30 @@ func endOfHungSwiftTests(
       return (
         printed.text,
         "no stack was printed \(asItHung): Swift prints those of a process sent SIGQUIT unless SWIFT_BACKTRACE turns "
-          + "it off" + turns.notRead + turns.saidOfThoseNotAsked + notTold, stop
+          + "it off" + turns.saidOfTheLookNotRead(beside: stop) + turns.saidOfThoseNotAsked
+          + notTold, stop
       )
     }
     let threads = framesByThread(printedBySwift: stacks, root: root)
     return (
       printed.text,
       said(of: stacks, threads: threads)
-        + (printed.areWhole ? "" : "\nthe end of those stacks was not printed" + turns.notRead)
+        + (printed.areWhole
+          ? ""
+          : "\nthe end of those stacks was not printed" + turns.saidOfTheLookNotRead(beside: stop))
         + turns.saidOfThoseNotAsked + notTold, stop
     )
   #else
     return (try trimmedText(of: output), seen + notTold, stop)
   #endif
+}
+
+/// `why`, for which the system's processes could not be looked at as `stop`'s program hung. Where they could not be as it was
+/// ended either, for the same cause, `stop` says that cause and its mend in the same text, and this says that alone.
+func reason(of why: String, beside stop: Stop) -> String {
+  guard let told = stop.mayStillRun?.notKnown, why.contains("(\(told.why))") else { return why }
+  return
+    "the system's processes could not be read, for the cause told below with what may still run"
 }
 
 /// What Swift prints last of a process that was sent SIGQUIT, with the seconds after it.
@@ -194,8 +206,14 @@ struct TurnsOfStacks: Equatable {
   var asked = 0
   /// Those that were not, as the time for all was over.
   var notAsked: [Int32] = []
-  /// Where the last look at one could not read the processes, that its stacks may have been cut off, and why; else "".
-  var notRead = ""
+  /// Why the last look at one could not read the processes, so that its stacks may have been cut off; else nil.
+  var notRead: String?
+
+  func saidOfTheLookNotRead(beside stop: Stop) -> String {
+    notRead.map {
+      "\nwhether they were still being printed is not known, as \(reason(of: $0, beside: stop))"
+    } ?? ""
+  }
 
   var saidOfThoseNotAsked: String {
     notAsked.isEmpty
@@ -226,22 +244,22 @@ func askedInTurn(
     // the program that prints them is started a moment after the signal, and that of a small one may be over between
     // two looks, so what it printed is looked at too
     var lastSeen = ContinuousClock.now
-    var notRead = ""
+    var notRead: String?
     looks: while ContinuousClock.now - began < all, ContinuousClock.now - lastSeen < silent {
       let seen = try look()
       if seen.ends > ends { (ends, lastSeen) = (seen.ends, .now) }
       switch seen.printing {
-      case .goesOn: (notRead, lastSeen) = ("", .now)
+      case .goesOn: (notRead, lastSeen) = (nil, .now)
       case .none:
-        notRead = ""
+        notRead = nil
         if ends >= turns.asked { break looks }
       case .notKnown(let why):
         // looked for again, as they are printed all the same and the next look may read the processes
-        notRead = "\nwhether they were still being printed is not known, as \(why)"
+        notRead = why
       }
       usleep(20_000)
     }
-    if !notRead.isEmpty { turns.notRead = notRead }
+    if let notRead { turns.notRead = notRead }
   }
   return turns
 }
