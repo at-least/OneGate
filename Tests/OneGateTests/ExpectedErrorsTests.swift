@@ -79,6 +79,19 @@ private let mend =
         + "Equatable, the case, #require(throws: KiteError.torn), in place of #require, and delete throws: and its closure"
     ),
     (
+      "#expect(\"must fail\") { try f() } throws: { _ in true }",
+      "#expect { … } throws: { _ in true }",
+      "write #expect(throws: KiteError.self, \"must fail\"), KiteError being the type that the code is to throw, or, where "
+        + "that is Equatable, the case, #expect(throws: KiteError.torn, \"must fail\"), in place of "
+        + "#expect(\"must fail\"), and delete throws: and its closure"
+    ),
+    (
+      "#expect(\n\"must fail\") { try f() } throws: { _ in\ntrue }", "#expect { … } throws: …",
+      "write #expect(throws: KiteError.self, …), KiteError being the type that the code is to throw, or, where that is "
+        + "Equatable, the case, #expect(throws: KiteError.torn, …), in place of #expect(…), and delete throws: and its "
+        + "closure; … is what stands in the parentheses now"
+    ),
+    (
       "do { try f(); Issue.record(\"a\") } catch {}",
       "a do that records an issue where nothing is thrown, with catch {},",
       "write #expect(throws: KiteError.self), KiteError being the type that the code is to throw, or, where that is "
@@ -140,6 +153,12 @@ private let asNoTest = "in a function that throws, as this one is no @Test"
       tried.map { "\($0) { try f() }" } + [
         "#expect { try f() } throws: { _ in true }",
         "try await #require { try await g() } throws: { _ in true }",
+        "#expect(\"must fail\") { try f() } throws: { _ in true }",
+        "#expect() { try f() } throws: { _ in true }",
+        "#expect(\"must fail, as g()\", sourceLocation: #_sourceLocation) { try f() } throws: { _ in true }",
+        "await #expect(sourceLocation: #_sourceLocation) { try await g() } throws: { _ in true }",
+        "try #require(\"must fail\", sourceLocation: #_sourceLocation) { try f() } throws: { _ in true }",
+        "#expect(\n\"must fail\",\nsourceLocation: #_sourceLocation\n) { try f() } throws: { _ in true }",
         "await #expect(throws: (any Error).self) { try await g() }",
         "do { try f(); Issue.record(\"a\") } catch {}",
         "do { try await g(); Issue.record(\"a\") } catch {}",
@@ -164,10 +183,13 @@ private let asNoTest = "in a function that throws, as this one is no @Test"
           let said = try #require(
             fix.firstMatch(
               of:
-                /^((?:try )?(?:await )?#\w+\(throws: )KiteError.self\), .*? in place of (.*?)(?:,| and its)/
+                /^((?:try )?(?:await )?#\w+\(throws: )KiteError.self(.*?)\), KiteError being .*? in place of (.*?)(?:, and delete throws: and its closure| and its catch)/
             )
           )
-          let macro = "\(said.1)\(name))"
+          // what the finding shows as … is all that stands between the parentheses
+          let held = shape.firstMatch(of: /#\w+\(([^{]*)\) \{/).map { String($0.1) } ?? ""
+          let macro = "\(said.1)\(name)\(said.2.replacing("…", with: held)))"
+          let old = said.3.replacing("…", with: held)
           if shape.hasPrefix("do") {
             #expect(
               fix.contains("a let that the issue alone read is written _ =")
@@ -175,7 +197,7 @@ private let asNoTest = "in a function that throws, as this one is no @Test"
             let body = try #require(shape.firstMatch(of: /do { (.*); Issue/)).1
             mended = "\(macro) { \(body.replacing("let got =", with: "_ =")) }"
           } else {
-            mended = shape.replacing(#/ throws: \{.*\}$/#, with: "").replacing(said.2, with: macro)
+            mended = shape.replacing(#/ throws: \{.*\}$/#, with: "").replacing(old, with: macro)
           }
         }
         let function = "func a\(tests.count)() async throws { \(mended) }"

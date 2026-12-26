@@ -49,11 +49,14 @@ private final class AnyErrorExpected: SyntaxVisitor {
     ),
       takesAll(judge.closure)
     {
+      let given = GivenToAnExpectation(node)
       add(
-        node, "\(macro) { … } throws: \(judge.closure.trimmedDescription)",
+        node, "\(macro) { … } throws: \(onOneLine(judge.closure).text)",
         fix:
-          "write \(theType(written.new)) in place of \(written.old), and delete throws: and its closure"
+          "write \(theType(written.new, keeping: given.arguments)) in place of \(written.old)\(given.inParentheses), and "
+          + "delete throws: and its closure"
           + (written.old == written.new ? "" : ", \(asNoTest)")
+          + (given.isCut ? "; … is what stands in the parentheses now" : "")
           + ". \(whatElse(isInATest: written.isInATest))")
     }
     return .visitChildren
@@ -102,9 +105,33 @@ private func mayBeAnotherError(_ expression: ExprSyntax) -> Bool {
   return false
 }
 
-private func theType(_ macro: String) -> String {
-  "\(macro)(throws: KiteError.self), KiteError being the type that the code is to throw, or, where that is Equatable, the "
-    + "case, \(macro)(throws: KiteError.torn),"
+/// `arguments` are those that stand there already, a comment and a `sourceLocation:`, which Swift Testing takes behind the
+/// error in the same order.
+private func theType(_ macro: String, keeping arguments: String? = nil) -> String {
+  let kept = arguments.map { ", \($0)" } ?? ""
+  return
+    "\(macro)(throws: KiteError.self\(kept)), KiteError being the type that the code is to throw, or, where that is "
+    + "Equatable, the case, \(macro)(throws: KiteError.torn\(kept)),"
+}
+
+/// What an expectation is given before its closures: its parentheses as they are written, "" where it has none, and what
+/// they hold, nil where that is nothing, `…` for what stands on several lines.
+private struct GivenToAnExpectation {
+  let inParentheses: String
+  let arguments: String?
+  let isCut: Bool
+
+  init(_ node: MacroExpansionExprSyntax) {
+    guard let left = node.leftParen, let right = node.rightParen else {
+      (inParentheses, arguments, isCut) = ("", nil, false)
+      return
+    }
+    let written = "\(left)\(node.arguments)\(right.trimmed)"
+    isCut = onOneLine(written).isCut
+    inParentheses = isCut ? "(…)" : written
+    arguments =
+      node.arguments.isEmpty ? nil : isCut ? "…" : node.arguments.trimmedDescription
+  }
 }
 
 /// How the type is found, and the way out where it is another module's own: a value that is read is no finding.
