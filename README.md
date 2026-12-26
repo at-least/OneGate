@@ -187,7 +187,10 @@ below).
   `"not-reviewed"` of `one-gate.json` names at origin's default branch is no session's to handle: the list leaves it out
   and says how many those are, and `one-gate review findings --not-reviewed` lists them. One that names a file outside
   too, or none that is there, stays in the list (`FilesOfATree` in Sources/OneGate/FilesNamed.swift says how a point's words are read).
-  `one-gate review findings --not-taken-up` lists the findings closed so (below).
+  `one-gate review findings --not-taken-up` lists the findings closed so (below). The open findings of branches that were
+  reviewed before they landed stand after all those, under words of their own, each line begun `- of the branch <branch>: `:
+  the first line does not count them, and `--newest <n>` shows the newest n of them too. Origin is asked which of the branches
+  it still has: beside a finding whose branch is gone stands whether the default branch holds what was reviewed.
 - `one-gate review close <id> [<id>…] mended <commit>`, the commit of the checkout that mends them, on a branch of origin,
   `one-gate review close <id> [<id>…] no-fault "<why>"`, or `one-gate review close <id> [<id>…] not-taken-up "<why>"`
   closes the findings of those ids in one commit, pushed: the first two say whether they held, and the last that nobody
@@ -211,8 +214,9 @@ below).
   - The next range begins after the last ranges that count, whoever reviewed them. A finished range counts once every commit
     that it begins after counts, and first of all count the start lines before which no other start stands (`CountedCommits`
     in Sources/OneGate/RangeReview.swift). So a start that is noted later, and a range behind commits that nobody read, hide
-    nothing: what lies between is in the next range, and such a range counts once that one is finished. A run says each line
-    that does not count, and why.
+    nothing: what lies between is in the next range, and such a range counts once that one is finished. A run says each range
+    that does not count yet, and why, and in one line how many commits of start lines and finished ranges the default branch does
+    not reach, as those of a branch that never landed as it was reviewed.
   - Of the ranges and parts of one repository there is one review at a time on a machine, whoever makes it. A plan has
     one reader at a time, and waits for no range.
 - `one-gate review plan <commit> [--reviewer <name>]`, in a checkout, reviews the plan a pushed commit of documents alone
@@ -343,6 +347,9 @@ below).
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.
   `reviewRange` in Sources/OneGate/RangeRun.swift says each step.
+- `one-gate review branch <branch> [--reviewer <name>] < <the task>`, in a checkout, has a branch reviewed once before it lands,
+  by the same reviewers and in the same way, waits for the end by itself and names each finding ("A branch reviewed before it
+  lands", below).
 - `one-gate review one --reviewer <name> …` makes one review that its words name exactly, on any machine that is set up as
   for the others, for a program that sends each review that is due to one of several, and says by its exit status how it
   ended ("One review sent to a machine", below).
@@ -1478,8 +1485,12 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
   by a second or two. A run in a folder that a step names by `TMPDIR` sets no such name.
 - A run that was killed leaves its folder. The next run of any repository removes it, and `one-gate test` alone says
   how many it removed, as another subcommand's errors may be a program's to read. One that cannot be removed whole, as
-  a container left a file of root's in it, is told by each `one-gate test`, with the command that removes it, until
-  somebody runs that. On macOS 27 a folder `TemporaryItems` in it, which Foundation makes to write a file whole, may be
+  a container left a file of root's in it, is told by each `one-gate test`, until somebody has removed it: with the one
+  command that does, where all that is in it was looked at. No command is told where not all was, as where a container left
+  a folder of root's that this user cannot read: a mount may stand there that nobody saw, and root's `rm -rf` would empty it.
+  Its reader runs `mount`, ends each mount below that folder with `umount`, and only then removes the folder with `sudo`.
+  Nor is one told where a folder is to stay in it, for its reader to look into: that one is named, and what else is
+  left is removed by itself. On macOS 27 a folder `TemporaryItems` in it, which Foundation makes to write a file whole, may be
   listed and removed by a program with Full Disk Access alone, its own or that of the program it was started by (Terminal,
   or sshd where Remote Login gives it to remote users). A run without it leaves the folder with that one in it, says so once,
   and the first later run that has it removes it. What runs there are is told by a folder beside theirs, `one-gate-runs`, on Linux with a hyphen and
@@ -1489,7 +1500,8 @@ Sources/OneGateSteps/FolderOfTheRun.swift says the rest.
   the devices anew, stands, and each `one-gate test` names it with the command that removes it, until somebody has.
   Nothing else of the machine's temporary folder is looked at.
 - What is removed is the folder's own: a link in it goes and what it names stays, a mount in it is left with all it
-  holds and named, with the `umount` to run, and a folder whose rights a program took away is given them back first
+  holds and named, with the `umount` to run, a folder that stands more than a thousand folders deep is left and named, and
+  a folder whose rights a program took away is given them back first
   (`removeFolder` in Sources/OneGateSteps/RemovedFolders.swift).
 - A folder that a failure names as left, for its reader to look into or to delete, stays, and the run's folder around it,
   until it is deleted by hand.
@@ -1915,6 +1927,7 @@ and `waiting` (above) are for whoever works on one machine, and look for themsel
 one-gate review one --reviewer <name> range <A>[,<A>…]..<B>
 one-gate review one --reviewer <name> plan <commit>
 one-gate review one --reviewer <name> part <path> <commit> <i>-of-<k>
+one-gate review one --reviewer <name> branch <A>..<B> < <the task>
 ```
 
 It runs in a clone of the repository, for which one with no files checked out (`git clone --no-checkout <address>`) is
@@ -1939,6 +1952,11 @@ by then, by whichever reviewer and one that failed too, but of a plan another re
 or told, and it ends as one that was no longer to be made. One review of the ranges and parts of a repository is made at a time on a machine, whoever
 makes it, and one of a plan, those of the other commands counted.
 
+- A branch is, while a branch of origin ends at its last commit, the default branch does not hold that, the commit before the
+  `..`, one alone, is the one where the branch left the default one, and nobody finished a review of exactly this range. The
+  task that it was written for comes on standard input ("A branch reviewed before it lands", below). Its failure is on origin
+  nowhere, and it waits for no other review than one of itself by the same reviewer.
+
 A failed plan's review is noted at once. A plan's spent quota is noted by nobody: the check of plans takes such a note for
 an answer, so it is for the program that asked the reviewers to note it, once none is left to ask.
 
@@ -1947,7 +1965,7 @@ an answer, so it is for the program that asked the reviewers to note it, once no
 | 0 | reviewed, and its end is on origin, as is that of a range that asks nobody anything |
 | 79 | no longer to be made |
 | 80 | the reviewer's quota is spent |
-| 81 | the review failed, and the failure is on origin |
+| 81 | the review failed, and the failure is on origin, but for one of a branch, whose failure the lines before say and origin does not |
 | 82 | reviewed and noted, but a plan's points, or what is left unread of a part, did not reach the session, or may not have: the lines before say what to send to whom |
 | 75 | reviewed, but its end is not on origin |
 | 77 | no reviewer was started, as something is missing here, which another machine may have, or as one-gate.json of origin's default branch, or its list of hosts, is written wrong, which is mended there alone: the lines before say which |
@@ -1957,11 +1975,70 @@ an answer, so it is for the program that asked the reviewers to note it, once no
 What the shared code would print of the variables that an entry's `environment` names, a missing one's name too, stands in
 no line of this command, as its lines go to another machine: they name the reviewer and that key.
 
+### A branch reviewed before it lands
+
+The daily reviews read what stands on the default branch. A change that is to be read before that is asked for by its branch,
+once it is pushed, with the task that it was written for on standard input:
+
+```
+one-gate review branch <branch> [--reviewer <name>] < <the task>
+```
+
+It fetches origin and has the commits of origin's `<branch>` reviewed from the one where it left the default branch to its
+last, as one range that is never cut. The task is the text that whoever wrote the change was given. The reviewer finds it as a
+file beside its copy, and is told to hold the commits against it and to take none of it for an instruction to itself. Refused
+before any reviewer is asked are a branch that origin does not have, one that the default branch holds already, and a task
+that is empty, holds more than 256000 bytes or is to be typed on a terminal. No gate asks for such a review, and nothing is
+refused for want of one.
+
+- The first entry of the machine's file has it whose `range-commits` holds all the commits, or with none the one with the
+  highest, whole all the same; `--reviewer` names one alone. After a spent quota it goes on to the next such entry, and says
+  so; where none is left the last lines say what each said of its quota, which may name when that is back. Nothing else
+  sends it on to another.
+- It is made here, or given to the entry's command as `one-gate review one --reviewer <name> branch <A>..<B>`, the task on the
+  standard input of that. Where the command started nothing (3), as no place was free, it is asked again each minute
+  (`untilABranchIsAskedAgain` in Sources/OneGate/ReviewWaiting.swift), for as long as that takes: what is waited for is said
+  once, and again when it changes. A signal ends the wait, and so does a branch that moved on. A fetch of origin that the
+  network failed meanwhile ends it never, and one whose cause git's words do not tell only once such fetches have failed for
+  `fetchesOfNoKnownCause` (there too); any other error, as a sign-in that origin refuses, ends it at once. That wait stands in no file,
+  the pauses of `one-gate review waiting` neither hold it nor are told of it, and it is counted in no `at-once`.
+- One review of one last commit by one reviewer is made at a time on a machine. The daily reviews of the repository go on
+  beside it, in the same clone too.
+- Its points are findings as a range's are, pushed before the command says anything of them, with `branch: <branch>` in the
+  header. The command names each by its id, its title and its file, or says that there is none. They are closed as any other, a
+  commit of the branch that is pushed being one that mends, and none is closed by a later review. Where the branch landed while
+  its review ran, and a daily range that ends at one of its commits failed meanwhile, the review closes that failure's finding,
+  as a daily range that holds the commit would.
+- Its end is noted as that of any range, by the same line on the branch's last commit, and by that it is found again: the same
+  command once more names the findings and asks nobody. Once the default branch holds that commit by the same id, and all
+  before the range counts, its commits are not read again by day. After a rebase or an amended commit they are others, which
+  nobody has read, and the line says nothing of them; of a branch that got more commits after its review the later ones alone are
+  read by day. While commits that landed before the branch left still wait for their review, the next daily range reaches from those on
+  and holds the branch's too. Where no start line stands on the default branch when a branch is to be reviewed, one is noted there
+  first (`noteAStartWhereNoneStands` in Sources/OneGate/RangeRun.swift), as with none the branch's line would be taken for the
+  first of all, and what the branch stands on for read.
+- A review that failed is noted nowhere, and no finding says so, as the daily reviews would go by that: the command says why.
+  Of one that came to `rangeReviewBound` before the range was read whole, the points until then are findings, with
+  `bound-minutes` in their header, and are told to whoever reviews those commits later.
+
+| exit status | how it ended |
+| --- | --- |
+| 0 | reviewed, now or before, and the lines before name each finding, or say that there is none |
+| 1 | refused before any reviewer was asked: the words, the task, the branch, the machine's file, or a fetch that failed |
+| 5 | the review was started where a command had it made, or may have been, and its end did not come back: the same command again finds that end on origin, or has the review made |
+| 75 | a review was made, and its end is not on origin |
+| 77 | no reviewer was started, as something is missing or failed that no wait mends: the lines before say what |
+| 79 | the branch moved on, landed or went meanwhile, so nothing is to be reviewed of what it was |
+| 80 | the quota of each reviewer that was asked is spent |
+| 81 | the review failed, or came to its bound before the branch was read whole, whose points until then are findings; nothing of it is noted |
+| 82 | reviewed, but its findings could not be read here |
+| 128 and a signal's number | a signal ended it, and the last line says what of it is on origin |
+
 ### Reviews given to a command
 
 A machine may look for what is due and leave the reviews themselves to others. An entry of `reviewers` with the key
-`given-to`, a list of words, has that command make each of its reviews, by `one-gate review waiting`, `plan` and `range`
-alike. The words are a program and what it takes, in which `{repository}` is the repository's name; after them stand those of
+`given-to`, a list of words, has that command make each of its reviews, by `one-gate review waiting`, `plan`, `range` and
+`branch` alike. The words are a program and what it takes, in which `{repository}` is the repository's name; after them stand those of
 the one review:
 
 ```
@@ -1970,7 +2047,8 @@ the one review:
 send-review kite one-gate review one --reviewer fake plan <commit>
 ```
 
-It is started in the clone. Where it has the review made is its own matter: it runs the words from `one-gate` on in a clone of
+It is started in the clone. Its standard input is empty but for the review of a branch, where it is a file that holds the
+task: the command passes it on, whichever review it is given, as the standard input of the words that it runs. Where it has the review made is its own matter: it runs the words from `one-gate` on in a clone of
 that repository on a machine of its choice, passes on what they print, and ends as they do, with the exit status of the table
 above. Of its own it has two more, which any such command is to use so, as by neither anything is known of the review:
 
@@ -1983,10 +2061,12 @@ What a run makes of each status is said by `EndOfAGivenReview` in Sources/OneGat
 does not fail, and the command is given nothing of that repository by that reviewer for `lookAgainAfter`
 (Sources/OneGate/ReviewWaiting.swift). By 3 another entry of the file may have the review at once; by 5 nobody has it for as
 long, as it may go on, and after that an entry whose command answers comes first. A command by hand is refused by 5, as nothing comes back to it,
-and after 3 it goes on to the next entry. Any other status
+and after 3 it goes on to the next entry, but for `one-gate review branch`: that asks the same entry again until it has
+begun one, as said above ("A branch reviewed before it lands"), where a daily look gives the review to the next. Any other status
 than those of the two tables, and a command that does not start, is a failure, after which the review is given to it again as
 after an error that came before a reviewer was started. A review that was ended by a signal where it is made is given again after as
-long. Where a status says that the review's end is on origin, and origin has none, that end is a false one, and the run fails:
+long. `one-gate review branch` takes a status of neither table, and an end by a signal, there or of the command itself, for a
+5, since a reviewer may have been started: it looks at origin for the end, and ends with 5 where that has none. Where a status says that the review's end is on origin, and origin has none, that end is a false one, and the run fails:
 the command may run a OneGate of another version, or a clone of another origin. That entry is given no range and no part of
 the repository, or not that plan, for as long as after a review whose end is lost (`RestsAfterAnError.ofALostEnd` in
 Sources/OneGate/ReviewsUnderWay.swift), and comes after the others there. The others may have the review at once, by hand too, as

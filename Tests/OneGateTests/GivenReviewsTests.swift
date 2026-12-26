@@ -6,7 +6,17 @@ import Testing
 
 /// Each status of the command says one end of the turn, and no two that it may end with are the same.
 @Test func eachStatusOfTheCommandSaysHowTheTurnEnds() {
-  func turn(_ end: End) -> EndOfATurn { EndOfAGivenReview(end).ofTheTurn }
+  func turn(_ end: End) -> EndOfATurn {
+    EndOfAGivenReview(end).ofTheTurn(of: .plan(commit: "a"))
+  }
+  // whoever waits for a branch's is told that its end did not come, by each status that says nothing of it
+  let branch = NamedReview.Kind.branch(NamedRange(excluded: ["a"], tip: "b"))
+  for end in [End.exited(128 + SIGTERM), .exited(2), .exited(255), .signaled(SIGKILL)] {
+    #expect(EndOfAGivenReview(end).ofTheTurn(of: branch) == .noEndCame, "\(end)")
+  }
+  for status: Int32 in [77, 1] {
+    #expect(EndOfAGivenReview(.exited(status)).ofTheTurn(of: branch) == .notBegun, "\(status)")
+  }
   for (statuses, end) in [
     ([0, 79], .done), ([80], .quotaSpent), ([81], .failed), ([82], .failedOnceNoted),
     ([75], .notNoted), ([77, 1], .notBegun), ([3], .nothingStarted), ([5], .noEndCame),

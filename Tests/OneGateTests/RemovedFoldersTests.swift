@@ -65,7 +65,10 @@ func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o500], ofItemAtPath: "\(removed)/locked")
     let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
-    #expect(refused?.description == "\(removed)/locked/a: Permission denied")
+    #expect(
+      refused?.description
+        == "\(removed)/locked/a: Permission denied; once nothing is mounted in it, chmod -R u+rwX \(quotedForTheShell(removed)) && rm -rf "
+        + "\(quotedForTheShell(removed)) removes it")
     #expect(!isThere("\(removed)/b"), "what may go is gone")
     try removeFolder(removed, givingRightsBack: true)
     #expect(!isThere(removed))
@@ -80,12 +83,13 @@ func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
   left.add("/a/c", because: DeniedByTheSystem(description: "Permission denied"), of: geteuid())
   #expect(
     left.said(of: "/a")
-      == "/a/b: another took its place as it was to be removed; /a/c: Permission denied")
+      == "/a/b: another took its place as it was to be removed; /a/c: Permission denied; once nothing is mounted in it, chmod -R u+rwX "
+      + "\(quotedForTheShell("/a")) && rm -rf \(quotedForTheShell("/a")) removes it")
   left.add("/a/d", because: DeniedByTheSystem(description: "Permission denied"), of: another)
   #expect(
     left.said(of: "/a").hasSuffix(
-      "; /a/d: Permission denied, as it is the user's of number \(another); sudo rm -rf \(quotedForTheShell("/a")) "
-        + "removes it, once nothing is mounted in it"), "\(left.said(of: "/a"))")
+      "; /a/d: Permission denied, as it is the user's of number \(another); once nothing is mounted in it, sudo rm -rf "
+        + "\(quotedForTheShell("/a")) removes it"), "\(left.said(of: "/a"))")
 }
 
 /// The command that removes the rest at once would remove what is mounted there too.
@@ -96,11 +100,14 @@ func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
     if at > 10 { left.add(mount: "/a/mount\(at)") }
   }
   let said = left.said(of: "/a").components(separatedBy: "; ")
-  try #require(said.count == LeftByARemoval.named + 1, "\(said)")
+  try #require(said.count == LeftByARemoval.named + 2, "\(said)")
   #expect(said[0].hasPrefix("/a/mount11: a mount, "), "\(said)")
   #expect(said[1].hasPrefix("/a/mount12: a mount, "), "\(said)")
   #expect(said[2] == "/a/1: busy", "\(said)")
-  #expect(said.last == "and 4 more", "\(said)")
+  #expect(said[LeftByARemoval.named] == "and 4 more", "\(said)")
+  #expect(
+    said.last == "once nothing is mounted in it, rm -rf \(quotedForTheShell("/a")) removes it",
+    "\(said)")
 }
 
 /// Taken for a file, a mount would stand behind others, and the command of root's would be given with no word of it.
@@ -118,6 +125,9 @@ func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
         + "where findmnt \(place) (on macOS mount) names it, umount \(place); /a/b: Permission denied, "
     ),
     "\(left.said(of: "/a"))")
+  // the removal alone says how the rest goes, and nobody looked at what stands there
+  #expect(left.said(of: "/a").contains("; not all that stands in "), "\(left.said(of: "/a"))")
+  #expect(!left.said(of: "/a").contains("rm -rf"), "\(left.said(of: "/a"))")
 }
 
 /// More names than are read at once, and one that is no UTF-8, which would be no file's name once it is made text.
@@ -133,6 +143,222 @@ func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
       ], output: .ofThisProcess, errors: .ofThisProcess)
     try removeFolder(removed)
     #expect(!isThere(removed))
+  }
+}
+
+/// More that stays than one reading takes, each of it by its mark and so of no refusal, stands among what may go and what
+/// may not: all of the one goes, and all of the other is told of.
+@Test func whatStaysInAFolderKeepsNothingBesideItFromBeingLookedAt() throws {
+  try inFolder { folder in
+    let removed = "\(folder)/removed"
+    try FileManager.default.createDirectory(atPath: removed, withIntermediateDirectories: true)
+    let script = """
+      cd "$1" || exit 1
+      seq 5500 | sed 's/.*/kite.&/' | xargs mkdir
+      seq 5500 | sed 's/.*/kite.&\(markOfWhatStays)/' | xargs mkdir
+      seq 3000 | sed 's/.*/goes.&/' | xargs touch
+      for at in 1 2 3 4 5; do mkdir "$at.locked" && touch "$at.locked/a" && chmod 500 "$at.locked"; done
+      """
+    try run(
+      ["sh", "-c", script, "sh", removed], output: .ofThisProcess, errors: .ofThisProcess)
+    let refused = #expect(throws: Refused.self) {
+      try removeFolder(removed, leavingWhatIsKept: true)
+    }
+    let said = refused?.description.components(separatedBy: "; ")
+    #expect(
+      said?.last?.contains(" and 5490 more, which an earlier line told ") == true, "\(said ?? [])")
+    #expect(
+      said?.dropLast().sorted() == (1...5).map { "\(removed)/\($0).locked/a: Permission denied" })
+    let left = try FileManager.default.contentsOfDirectory(atPath: removed)
+    #expect(left.count { $0.hasPrefix("kite.") } == 11_000)
+    #expect(left.count == 11_005, "what may go is gone")
+    // with the rights to it, and nothing kept, it goes whole
+    try removeFolder(removed, givingRightsBack: true)
+    #expect(!isThere(removed))
+  }
+}
+
+/// Makes `count` empty files in `folder`, which it makes too.
+private func fill(_ folder: String, with count: Int) throws {
+  try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+  try run(
+    [
+      "sh", "-c", #"cd "$1" && seq "$2" | sed 's/.*/kite.&/' | xargs touch"#, "sh", folder,
+      "\(count)",
+    ],
+    output: .ofThisProcess, errors: .ofThisProcess)
+}
+
+/// Each name is read once where all goes and where all stays, and twice at the most where some of each are: read anew for
+/// each so many, a folder of a million names would be read a hundred times. A file system that passes over names while
+/// others are removed has them read again, so all that goes may be read twice too.
+@Test func theNamesOfAFolderAreReadOnceOrTwiceHoweverManyThereAre() throws {
+  try inFolder { folder in
+    let count = 40_000
+    func namesRead(removing removed: String) throws -> Int {
+      var read = 0
+      _ = try? removeFolder(removed, leavingWhatIsKept: true, whichRead: { read = $0 })
+      return read
+    }
+    let (goes, stays, both) = ("\(folder)/goes", "\(folder)/stays", "\(folder)/both")
+    for each in [goes, stays, both] { try fill(each, with: count) }
+    let readOfWhatGoes = try namesRead(removing: goes)
+    #expect(!isThere(goes))
+    #expect((count...2 * count).contains(readOfWhatGoes), "\(readOfWhatGoes)")
+
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: stays)
+    #expect(try namesRead(removing: stays) == count)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stays)
+
+    try write(["told/output": "said"], in: both)
+    #expect(keep("\(both)/told") == "")
+    let readOfBoth = try namesRead(removing: both)
+    #expect((count + 4...2 * count + 4).contains(readOfBoth), "\(readOfBoth)")
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: both).sorted()
+        == ["told", "told\(markOfWhatStays)"])
+  }
+}
+
+/// As a file system passes over a name that was there, so a name may come that no reading has met: it is looked at, though
+/// something else stays, and what stays is told once.
+@Test func aNameThatComesAsAFolderIsRemovedIsLookedAtBesideWhatStays() throws {
+  try inFolder { folder in
+    let removed = "\(folder)/removed"
+    try write(["locked/a": "a", "goes": ""], in: removed)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o500], ofItemAtPath: "\(removed)/locked")
+    let refused = #expect(throws: Refused.self) {
+      try removeFolder(
+        removed,
+        beforeTheFirst: {
+          for at in 0..<50 {
+            _ = FileManager.default.createFile(atPath: "\(removed)/late.\(at)", contents: nil)
+          }
+        })
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: removed) == ["locked"])
+    let said = "\(String(describing: refused))"
+    #expect(said.components(separatedBy: "/locked/a: ").count == 2, "\(said)")
+    try removeFolder(removed, givingRightsBack: true)
+  }
+}
+
+/// Each folder that it is in is held open and takes of the stack, on which one that goes on for ever would end the program:
+/// what stands deeper than it goes is told of as not looked into, and what stands beside it goes.
+@Test func aFolderDeeperThanTheRemovalGoesIsLeftAndSaid() throws {
+  try inFolder { folder in
+    let removed = "\(folder)/removed"
+    try write(["beside": ""], in: removed)
+    /// By one folder at a time, as no path may be so long.
+    func deepen(by levels: Int) throws {
+      var at = unsafe open(removed, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+      defer { close(at) }
+      for _ in 0..<levels {
+        try #require(unsafe mkdirat(at, "d", 0o700) == 0)
+        let next = unsafe openat(at, "d", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        close(at)
+        at = next
+      }
+    }
+    try deepen(by: 5000)
+    let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
+    let said = "\(String(describing: refused))"
+    #expect(said.contains("/d: it stands 1000 folders deep, and none deeper is looked into; "))
+    #expect(said.contains("could be looked at, so something may be mounted in it"))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: removed) == ["d"])
+    try run(["rm", "-rf", removed], output: .ofThisProcess, errors: .ofThisProcess)
+    try write(["beside": ""], in: removed)
+    try deepen(by: 900)
+    try removeFolder(removed)
+    #expect(!isThere(removed))
+  }
+}
+
+/// The command for the whole folder would take with root's rights what a line told its reader to look into, and what is
+/// mounted there. Here a folder that lacks rights stands for one of root's, beside which one is kept.
+@Test func whatIsKeptBesideWhatCannotGoIsNamedAndNoCommandTakesIt() throws {
+  try inFolder { folder in
+    let run = "\(folder)/run"
+    try write(["inner/told/output": "said", "locked/a": "a"], in: run)
+    #expect(keep("\(run)/inner/told") == "")
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o500], ofItemAtPath: "\(run)/locked")
+    let refused = #expect(throws: Refused.self) { try removeFolder(run, leavingWhatIsKept: true) }
+    let said = "\(String(describing: refused))"
+    #expect(
+      said.contains("\(run)/locked/a: Permission denied; remove each of these by itself"), "\(said)"
+    )
+    #expect(said.contains(" holds \(run)/inner/told, which an earlier line told"), "\(said)")
+    #expect(!said.contains("rm -rf"), "\(said)")
+    try removeFolder(run, givingRightsBack: true)
+  }
+}
+
+@Test func howTheRestIsRemovedIsSaidByWhatIsKnownOfIt() {
+  let denied = DeniedByTheSystem(description: "Permission denied")
+  let (own, another) = (geteuid(), geteuid() + 1)
+  func said(_ add: (inout LeftByARemoval) -> Void) -> String {
+    var left = LeftByARemoval()
+    add(&left)
+    return left.said(of: "/a")
+  }
+  let its = quotedForTheShell("/a")
+  let begin = "once nothing is mounted in it, "
+  let end = " removes it"
+  #expect(
+    said { $0.add("/a/b", because: Refused("busy"), of: another) }
+      == "/a/b: busy; \(begin)rm -rf \(its)\(end)")
+  #expect(
+    said { $0.add("/a/b", because: denied, of: own) }
+      == "/a/b: Permission denied; \(begin)chmod -R u+rwX \(its) && rm -rf \(its)\(end)")
+  // root's folder keeps a file of this user's in it
+  #expect(
+    said { $0.add("/a/b", because: denied, of: own, in: another) }
+      == "/a/b: Permission denied, as the folder it is in is the user's of number \(another); \(begin)sudo rm -rf \(its)\(end)"
+  )
+  let withWhatIsKept = said {
+    $0.add("/a/b", because: denied, of: another)
+    for at in 1...12 { $0.add(kept: "/a/kept\(at)") }
+  }
+  #expect(!withWhatIsKept.contains("rm -rf"), "\(withWhatIsKept)")
+  #expect(withWhatIsKept.contains("/a/kept10 and 2 more, which "), "\(withWhatIsKept)")
+}
+
+/// Root's command would remove what is mounted where nobody looked.
+@Test func aFolderNotAllOfWhichWasSeenIsSaidToBeThatWithNoCommandThatRemovesIt() throws {
+  var left = LeftByARemoval()
+  let denied = DeniedByTheSystem(description: "Permission denied")
+  left.add("/a/b", because: denied, of: geteuid() + 1)
+  #expect(left.said(of: "/a").contains("sudo rm -rf"))
+  for one in ["/a/c", "/a/d"] { left.add(notAllSeen: one, because: denied, of: geteuid() + 1) }
+  let said = left.said(of: "/a")
+  #expect(!said.contains("rm -rf"), "\(said)")
+  #expect(
+    said.contains(
+      "; not all that stands in \(quotedForTheShell("/a")) could be looked at, so something may be mounted in it"
+    ),
+    "\(said)")
+}
+
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a folder whatever its rights, so none is refused: run this test as another user")
+)
+func aFolderThatCannotBeReadIsSaidToBeNotAllSeen() throws {
+  try inFolder { folder in
+    let removed = "\(folder)/removed"
+    try write(["closed/a": "a"], in: removed)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0], ofItemAtPath: "\(removed)/closed")
+    let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
+    #expect(
+      refused?.description.hasPrefix(
+        "\(removed)/closed: Permission denied; not all that stands in \(quotedForTheShell(removed)) could be looked at, "
+      )
+        == true, "\(String(describing: refused))")
+    try removeFolder(removed, givingRightsBack: true)
   }
 }
 
@@ -200,7 +426,8 @@ func aFolderWithNoRightsIsNamedWhereTheyAreNotGivenBack() throws {
         }
         #expect(
           refused?.description
-            == "\(mounted): a mount, of which nothing is removed: umount \(quotedForTheShell(mounted))"
+            == "\(mounted): a mount, of which nothing is removed: umount \(quotedForTheShell(mounted)); once nothing is mounted "
+            + "in it, rm -rf \(quotedForTheShell(removed)) removes it"
         )
         #expect(try String(contentsOfFile: "\(mounted)/kept/a", encoding: .utf8) == "kept")
         #expect(!isThere("\(removed)/beside"), "what may go is gone")

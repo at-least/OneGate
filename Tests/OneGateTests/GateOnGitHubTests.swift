@@ -57,7 +57,8 @@ private func failureNote(printed: String, status: String?) throws -> String {
   #expect(!passedWithNoNote.contains("came to no end of its own"), "\(passedWithNoNote)")
   #expect(passedWithNoNote.contains("one-gate test --all --note ended with exit status 75"))
   let left = try failureNote(
-    printed: "gate: left /tmp/x, which cannot be removed: delete it\n", status: "1")
+    printed: "gate: left /tmp/x, which cannot be removed, for what its line above says\n",
+    status: "1")
   #expect(!left.contains("came to no end of its own"), "\(left)")
 }
 

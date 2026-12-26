@@ -847,7 +847,7 @@ package func runParts(
     // said though a signal ended the run: the folder is left either way
     if let unremoved {
       say(
-        .failed("\(part.name): \(unremoved.folder) cannot be removed: \(unremoved.why): delete it"))
+        .failed("\(part.name): \(unremoved.folder) cannot be removed: \(unremoved.why)"))
       left.append(unremoved.folder)
     }
     // a signal after the part's last step, in a check or a defer, ends the run before the next part
@@ -887,7 +887,7 @@ package func runParts(
     ends.append("\(failedAt) \(failed.joined(separator: " "))")
   }
   let named = ends
-  ends += left.map { "left \($0), which cannot be removed: delete it" }
+  ends += left.map { "left \($0), which cannot be removed, for what its line above says" }
   return (
     ends, named, passed, skipped, elsewhere, shipped, needARunOfAll,
     isOfAnothersCrash: isOfAnothersCrash && !ends.isEmpty && !needARunOfAll, notNoted

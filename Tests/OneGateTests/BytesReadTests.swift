@@ -35,6 +35,21 @@ func aProgramThatSaysNothingMoreIsStoppedAtItsBoundWhileItsOutputIsRead(first: S
   #expect(refused.end == .stopped(after: 1), "\(refused)")
 }
 
+/// What it prints is read to the bound, whether its reader takes it or gave up at the first line.
+@Test(arguments: [false, true])
+func aProgramThatPrintsOnAndOnIsStoppedAtItsBound(readerGivesUp: Bool) throws {
+  let refused = try #require(throws: Refused.self) {
+    try inFolder { folder in
+      try reading(whatIsPrintedBy: ["yes"], in: folder, stoppingAfter: 1) { bytes in
+        while let line = try bytes.part(endedBy: UInt8(ascii: "\n")) {
+          if readerGivesUp { throw Refused("not to be read: \(line)") }
+        }
+      }
+    }
+  }
+  #expect(refused.end == .stopped(after: 1), "\(refused)")
+}
+
 /// The pipe stands open until the program has ended: closed at the bound, before that, a program that writes then is ended by
 /// SIGPIPE, and the refusal may name that signal and no bound. The program here writes as it is asked to end, and its bound
 /// runs out once it says that it is set to do so, however long the machine takes to come there.

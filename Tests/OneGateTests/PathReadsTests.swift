@@ -216,6 +216,16 @@ private let day: TimeInterval = 24 * 60 * 60
     // and once, by whoever reads it
     try noted("other m read-part-1-of-1 port/ \(again) 0", on: again, in: folder)
     #expect(try pathsBeingRead(in: folder).reads.allSatisfy { $0.open.isEmpty })
+    // those of branches that never landed as they were, in one line
+    for digit in ["a", "b"] {
+      let gone = String(repeating: digit, count: 40)
+      try noted("fake m not-reviewed-went \(start)..\(gone) port/", on: start, in: folder)
+    }
+    #expect(
+      try pathsBeingRead(in: folder).said == [
+        "2 entries went from \"not-reviewed\" in commits that refs/remotes/origin/main does not reach, so their paths are not "
+          + "read whole there"
+      ])
   }
 }
 

@@ -365,7 +365,7 @@ private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
   // another program may have deleted that of an ended review meanwhile
   guard FileManager.default.fileExists(atPath: folder) else { return }
   do { try removeFolderWithRightsTaken(folder) } catch {
-    say(.failed("one-gate review: \(folder) is not deleted, delete it by hand: \(error)"))
+    say(.failed("one-gate review: \(folder) cannot be deleted: \(error)"))
   }
 }
 

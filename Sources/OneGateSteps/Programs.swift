@@ -623,8 +623,7 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
     } catch let removal {
       let amiss = keep(folder)
       tellOfTheEnd(left: "the folder \(folder), which cannot be removed: \(removal)")
-      throw Refused(
-        "\(error); and \(notRemoved(folder, removal))\(amiss)")
+      throw Refused("\(error); and \(folder) cannot be removed: \(removal)\(amiss)")
     }
     throw error
   }
@@ -632,15 +631,9 @@ package func inFolder<Result>(_ work: (String) throws -> Result) throws -> Resul
     try removeFolder(folder)
   } catch {
     let amiss = keep(folder)
-    throw Refused("\(notRemoved(folder, error))\(amiss)")
+    throw Refused("\(folder) cannot be removed: \(error)\(amiss)")
   }
   return result
-}
-
-/// A folder of a call's that stays: what the program that the call started may still write there, or took its rights from.
-private func notRemoved(_ folder: String, _ error: any Error) -> String {
-  "\(folder) cannot be removed: \(error): end what still writes there (lsof +D \(quotedForTheShell(folder)) names it), then rm -rf "
-    + quotedForTheShell(folder)
 }
 
 /// Made by mkdtemp, whose names differ with no file left to open too, where each `UUID()` is the same one.

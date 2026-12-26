@@ -1024,7 +1024,18 @@ func aFoldersNameHoldsNoSlashAndIsNeverEmpty(path: String, word: String) {
       said.contains { "\($0)".contains(#"failed("p: \#(made) cannot be removed: "#) }, "\(said)")
     #expect(!said.contains(.passed("p: passed unit")))
     #expect(said.contains(.passed("next: passed unit")))
-    #expect(said.last == .failed("gate: left \(made), which cannot be removed: delete it"))
+    #expect(
+      said.last
+        == .failed("gate: left \(made), which cannot be removed, for what its line above says"))
+    // the command is the removal's own, and nothing stands after it
+    let ofThePart = said.compactMap { line in
+      if case .failed(let text) = line, text.hasPrefix("p: \(made) cannot be removed: ") {
+        text
+      } else {
+        nil
+      }
+    }
+    #expect(ofThePart.first?.hasSuffix(" && rm -rf '\(made)' removes it") == true, "\(said)")
     try removeWhatWasKept(made)
   }
 }
