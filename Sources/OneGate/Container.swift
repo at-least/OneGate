@@ -1049,7 +1049,8 @@ private struct ImageNamed {
   let text: String
   /// The tag of Swift's own image, empty where the `FROM` gives none; nil where the image is another.
   let tagOfSwifts: String?
-  /// Whether the image is Swift's own by a full version or by a digest, which move to no other Swift. The one answer
+  /// Whether the image is Swift's own by a full version or by a digest, which move to no other Swift; where a digest stands
+  /// docker goes by it alone, whatever the tag before it says. The one answer
   /// `refuseASwiftImageThatMoves` and `whatFixesNoSwift` go by. A digest of another image is no such answer, as a `RUN` on
   /// it may install the newest Swift, and neither is a digest or a version that an `ARG` gives.
   let fixesItsSwift: Bool
@@ -1062,8 +1063,8 @@ private struct ImageNamed {
     tagOfSwifts = named.map { String($0.output.1 ?? "") }
     fixesItsSwift =
       named.map {
-        $0.output.2?.wholeMatch(of: /@[a-z0-9]+:[0-9a-f]+/) != nil
-          || $0.output.1?.contains(/^[0-9]+\.[0-9]+\.[0-9]+(-|$)/) == true
+        if let digest = $0.output.2 { return digest.wholeMatch(of: /@[a-z0-9]+:[0-9a-f]+/) != nil }
+        return $0.output.1?.contains(/^[0-9]+\.[0-9]+\.[0-9]+(-|$)/) == true
       } ?? false
   }
 }
@@ -1128,7 +1129,7 @@ private func textOfTheContainerFile(repository: String) throws(NotRead) -> Strin
   }
 }
 
-/// Refuses a `FROM` of Swift's image whose tag names no full version: the image it names moves to another Swift, while
+/// Refuses a `FROM` of Swift's image whose tag names no full version, or whose digest an `ARG` gives: the image it names moves to another Swift, while
 /// the files that name it stay as they are, and what mends it is known. `on` is the Swift of this machine, as `toolchain`
 /// answers it.
 func refuseASwiftImageThatMoves(
@@ -1149,8 +1150,8 @@ func refuseASwiftImageThatMoves(
   }
   throw Refused(
     fixes.joined(separator: "\n")
-      + "\na tag that names no full version (6.4, latest) moves to another Swift, of which a pass recorded for these files "
-      + "says nothing: the version to write is this machine's, where its Swift is a release, and another "
+      + "\na tag that names no full version (6.4, latest), and a digest that is not written there itself, as one that an ARG "
+      + "gives, move to another Swift, of which a pass recorded for these files says nothing: the version to write is this machine's, where its Swift is a release, and another "
       + "full version may be written in its place"
   )
 }

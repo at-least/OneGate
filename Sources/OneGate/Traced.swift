@@ -72,3 +72,20 @@ func tracerOfThisGate() throws -> Tracer? {
   let isOfAnother = given?.split(separator: " ").first.map { $0 != "\(getpid())" } ?? false
   return isOfAnother && isNamed(by: given, tracer) ? nil : tracer
 }
+
+/// What was asked for could not be begun here, for what the machine or the process lacks: it ends with `couldNotRun`, which
+/// says nothing of the commit.
+struct NotBegun: Error, CustomStringConvertible {
+  let description: String
+}
+
+/// A note tells others of a commit by a run, and one that is traced tells nothing sure of it. So it is asked before
+/// anything runs, whether the steps would run in this process or in a container that docker's daemon starts.
+func refuseANoteWhereTraced() throws {
+  guard let tracer = try tracerOfThisGate() else { return }
+  throw NotBegun(
+    description:
+      "one-gate test --all --note ran nothing and noted nothing: this process is traced by \(tracer), and what is noted on "
+      + "a commit is to come from a run that nothing traces, as tests may skip or end otherwise under a tracer and a "
+      + "step's time there is not its own: run it where nothing traces it")
+}

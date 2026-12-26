@@ -149,6 +149,23 @@ func aLockMadeForItsDeclarationIsFoundOnce(text: String) throws {
     ])
 }
 
+/// A name that no value stands before is a member's in a type or its extension alone: in a function outside every type it
+/// is that of another variable, which may stand in another file.
+@Test(arguments: ["state = NSLock()", "state.append(NSLock())", "state[0] = NSLock()"])
+func aLockGivenToANameOutsideEveryTypeIsNoMembers(given: String) throws {
+  let member = "struct Wing {\n  var state: NSLock\n}"
+  let declared = named(2, "the declaration of state", "NSLock")
+  #expect(
+    try owners("\(member)\nfunc f() { \(given) }\n") == [declared, named(4, "a call", "NSLock")])
+  for one in [
+    "\(member)\nextension Wing { mutating func f() { \(given) } }\n",
+    "\(member)\nfunc f(wing: inout Wing) { wing.\(given) }\n",
+  ] { #expect(try owners(one) == [declared], "\(one)") }
+  // one that is no member's is the file's own
+  #expect(
+    try owners("\nvar state: NSLock?\nfunc f() { \(given) }\n") == [declared])
+}
+
 /// The lock is one, however many inits make it; an init alone is all there is to see where the type is in another file.
 @Test func aLockThatAnInitMakesIsOneFindingAtItsDeclaration() throws {
   let declared = """
@@ -489,6 +506,15 @@ private func shape(
     // a value read in the arguments of another call
     shape(end: "return sorted(answers.withLock { $0 })"),
     shape(end: "return names.map { name in\n    let answers = name.count\n    return answers\n  }"),
+    // the closure's own once it is declared, by what a thread waited for read of the lock too
+    shape(
+      end:
+        "return names.map { name in\n    let answers = name.count\n    return { [answers] in hold(answers) }\n  }"
+    ),
+    shape(
+      call:
+        "DispatchQueue.concurrentPerform(iterations: 2) { at in\n    let answers = answers.withLock { $0.count }\n    hold(answers)\n  }"
+    ),
     shape(
       call:
         "if count > 1 {\n    DispatchQueue.concurrentPerform(iterations: 2, execute: { answers.withLock { $0[1] = $0 } })\n  }"
@@ -521,6 +547,14 @@ private func shape(
   shape(
     end: "later = { [kept = answers] in\n    let answers = kept.count\n    return answers\n  }"),
   shape(end: "later = { [kept = answers] answers in kept.add(answers) }"),
+  // what stands before the closure's own of the name, in its block or in one within it, and that one's initializer
+  shape(
+    end:
+      "Task { if count > 0 { answers.withLock { print($0) } }; let answers = 1; _ = answers }"),
+  shape(end: "Task { answers.withLock { print($0) }; let answers = 1; _ = answers }"),
+  shape(end: "Task { let work = { [answers] in 1 }; let answers = 1; _ = answers }"),
+  shape(end: "Task { let count = answers.withLock { $0.count }, answers = 1; _ = answers }"),
+  shape(end: "Task { let answers = answers.withLock { $0.count }; _ = answers }"),
   // the lock is another's already
   shape(lock: "let answers = registered(Mutex<[Int: Int]>([:]))"),
   shape(lock: "let answers: Mutex<[Int: Int]> = shared"),

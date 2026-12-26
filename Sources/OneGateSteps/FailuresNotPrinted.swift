@@ -29,6 +29,6 @@ private func pieces(of text: some StringProtocol) -> Set<Substring> {
   Set(
     text.split(whereSeparator: \.isNewline).flatMap { line in
       String(line).split(separator: ": ").flatMap { $0.split(separator: " → ") }
-        .map { $0.drop { $0 == " " || $0 == "↳" } }
+        .map { $0.drop { $0 == " " || $0 == spaceOfNoWidth || marksOfMoreOfAnIssue.contains($0) } }
     }.filter { !$0.isEmpty })
 }

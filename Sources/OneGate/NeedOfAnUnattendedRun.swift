@@ -4,6 +4,7 @@ import Foundation
 /// before the run begins. One that is lacking ends it with `couldNotRun` and is noted nowhere: noted as the commit's
 /// failure, it would keep the gate from a machine that has it.
 enum NeedOfAnUnattendedRun: String, CaseIterable {
+  case noTracer = "on Linux, a process that nothing traces, as strace does"
   case origin = "an origin whose address names the repository"
   case files = "the files as the commit has them, as how the run ends is noted on it"
   case description = "a `one-gate.json` that this OneGate reads, and that names this system"
@@ -20,6 +21,7 @@ enum NeedOfAnUnattendedRun: String, CaseIterable {
   ) throws {
     let beginsAContainer = GateSystem.current == .linux && !isInTheContainer
     switch self {
+    case .noTracer: try refuseANoteWhereTraced()
     case .origin: _ = try reviewedName(of: repository.root)
     case .files: _ = try commitToNoteOn(in: repository)
     case .description:

@@ -94,7 +94,8 @@ enum PlaceOfAFind {
 /// follows neither a file's size nor a commit's, nor how much is found in it: held is what may still be of a key (`KeysInAText`) and the word a line stands in (`NamesInALine`), and of
 /// each commit its id and its tree's, and of the .gitattributes files of each tree that has others than the one before it
 /// the paths and ids. The lines added to one file are looked at for keys as one text, as the body of a private key
-/// stands on the line after its first.
+/// stands on the line after its first, but where so many lines stand between two hunks that no key goes over them
+/// (`mostLinesBeforeABodyInPEM`).
 ///
 /// What a commit adds, and which of its files are text, is the repository's own word alone: each file's bytes, and the
 /// .gitattributes that the commit holds. So git prints it in a repository that borrows the objects of this one and has none
@@ -133,7 +134,7 @@ struct LookAtWhatIsPublished {
       try inFolder { scratch in
         let (all, some) = ("\(scratch)/commits", "\(scratch)/some")
         func list(_ commits: [String], in file: String) throws {
-          try Data(commits.map { "\($0)\n" }.joined().utf8).write(to: URL(fileURLWithPath: file))
+          try write(eachLineOf: commits, to: file) { $0 }
         }
         func reading(
           _ words: [String], of given: String, _ read: (inout BytesRead) throws -> Void

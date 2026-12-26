@@ -397,6 +397,49 @@ func aSwiftTestThatHangsIsRefusedWithTheFunctionsItsThreadsStoodIn(system: Strin
     }
   }
 
+  /// By the record that this Mac's own Xcode writes. No suite's scope records one here, as XCTest crashes at that.
+  @Test func theWarningsOfASchemesTestsAreToldWhetherTheRunPassesOrFails() throws {
+    let tests = """
+      import Testing
+
+      @Test func one() { Issue.record("its first line\\nits second line", severity: .warning) }
+      @Test func two() {
+        Issue.record("the first", severity: .warning)
+        Issue.record("the second", severity: .warning)
+      }
+      @Test(arguments: [1, 2]) func cases(n: Int) { Issue.record("of \\(n)", severity: .warning) }
+
+      """
+    try inRepository([
+      "project.yml": probe, "Tests/Tests.swift": tests, ".gitignore": "dd/\n*.xcodeproj/\n",
+      "one-gate.json": described(step("all")),
+    ]) { folder in
+      try run(
+        ["xcodegen", "generate", "--quiet"], in: folder, output: .ofThisProcess,
+        errors: .ofThisProcess)
+      func tellsEachWarning(_ said: String) {
+        for line in [
+          "all: the run's record holds 5 warnings of its tests",
+          "all: warning: ProbeTests/one() at Tests.swift:3: its first line its second line\n",
+          "all: warning: ProbeTests/two() at Tests.swift:5: the first\n",
+          "all: warning: ProbeTests/two() at Tests.swift:6: the second\n",
+          "all: warning: ProbeTests/cases(n:) with the arguments 1 at Tests.swift:8: of 1\n",
+          "all: warning: ProbeTests/cases(n:) with the arguments 2 at Tests.swift:8: of 2\n",
+        ] {
+          #expect(said.contains(line), "\(line)\n\(said)")
+        }
+      }
+      let passed = try runs(in: folder)
+      #expect(passed.end == .exited(0), "\(passed.text.asOneLog)")
+      tellsEachWarning(passed.text.asOneLog)
+      try write(
+        ["Tests/Tests.swift": tests + "@Test func bad() { #expect(1 == 2) }\n"], in: folder)
+      let failed = try runs(in: folder)
+      #expect(failed.end == .exited(1))
+      tellsEachWarning(failed.text.asOneLog)
+    }
+  }
+
   /// The run is of what was built before it: a build setting `under` adds reaches nothing, and a variable reaches the tests.
   @Test func whatUnderFindsAtTheRunReachesTheTestsByTheirEnvironmentAlone() throws {
     let under = step("all").replacing(

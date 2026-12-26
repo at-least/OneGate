@@ -45,6 +45,8 @@ struct IdentityOfAFolder: Equatable, Sendable, CustomStringConvertible {
 /// user's own right to a folder away, as Go's modules are and as a reviewer may: of a folder of its own, no mount and no
 /// link, it gives that back.
 ///
+/// Where all that is left is what macOS guards, the refusal is a `LeftToWhoHasTheRight`.
+///
 /// With `only` it is removed where it is that one, and else the one that is meant is gone.
 ///
 /// It starts no program and waits for none, so a signal neither ends it nor keeps it from its start. `beforeTheFirst` is
@@ -69,6 +71,9 @@ func removeFolder(
   let name = Array(URL(fileURLWithPath: folder).lastPathComponent.utf8CString)
   let isGone = removal.remove(name, only: identity, in: parent, at: folder)
   if isGone || removal.left.count == 0 { return isGone }
+  if removal.left.isGuardedAlone {
+    throw LeftToWhoHasTheRight(description: removal.left.said(of: folder))
+  }
   throw Refused(removal.left.said(of: folder))
 }
 
@@ -84,6 +89,22 @@ struct DeniedByTheSystem: Error, CustomStringConvertible {
   }
 }
 
+/// All that the removal of a folder left is what macOS guards (`isGuardedByMacOS`), which a program with the right to it
+/// removes later.
+struct LeftToWhoHasTheRight: Error, CustomStringConvertible {
+  let description: String
+}
+
+#if os(macOS)
+  /// Whether the call that has just failed on the folder `name` was refused by a guard of the system's, not by the folder's
+  /// rights, which are told by EACCES. macOS 27 lets a program list or remove `TemporaryItems` in the user's temporary folder,
+  /// or in a folder there, where it has Full Disk Access, or the program that answers for it has: others are refused both,
+  /// the one that made it too. Foundation makes one for each file it writes whole or replaces, and leaves it empty.
+  private func isGuardedByMacOS(_ name: [CChar], refusedBy code: Int32) -> Bool {
+    code == EPERM && text(ofName: name).lowercased() == "temporaryitems"
+  }
+#endif
+
 /// What the removal of a folder left, of which so many are named, the mounts first: the command that removes all of it at
 /// once is safe only where none is there any more.
 struct LeftByARemoval {
@@ -92,6 +113,7 @@ struct LeftByARemoval {
   private(set) var count = 0
   private var mounts: [String] = []
   private var others: [String] = []
+  private var guarded = 0
   /// Whether something is left that another user made, as root alone, or that user, can remove it.
   private var isAnotherUsersInPart = false
 
@@ -114,6 +136,18 @@ struct LeftByARemoval {
     }
     if others.count < Self.named { others.append("\(path): \(why)") }
   }
+
+  mutating func add(guarded path: String, because error: any Error) {
+    guarded += 1
+    add(
+      path,
+      because: Refused(
+        "\(error), as macOS lets only a program with Full Disk Access, its own or that of the program it was started by, "
+          + "list or remove this folder, which Foundation makes to write a file whole"),
+      of: geteuid())
+  }
+
+  var isGuardedAlone: Bool { count > 0 && guarded == count }
 
   func said(of folder: String) -> String {
     let told = (mounts + others).prefix(Self.named)
@@ -265,6 +299,9 @@ private struct Removal {
       switch try opened(name, its, in: parent) {
       case .none: return true
       case .aMount: return leave(mount: path)
+      case .guarded(let error):
+        left.add(guarded: path, because: error)
+        return false
       case .folder(let folder):
         defer { close(folder) }
         guard try removeAll(in: folder, at: path) else { return false }
@@ -308,6 +345,8 @@ private struct Removal {
   private enum Opened {
     case folder(Int32)
     case aMount
+    /// By macOS, whose answer it is.
+    case guarded(any Error)
     case none
   }
 
@@ -344,8 +383,11 @@ private struct Removal {
         folder = unsafe openat(parent, name, flags)
       }
       guard folder >= 0 else {
-        if errno == ENOENT { return .none }
-        throw DeniedByTheSystem.orRefused()
+        let code = errno
+        if code == ENOENT { return .none }
+        let error = DeniedByTheSystem.orRefused()
+        if isGuardedByMacOS(name, refusedBy: code) { return .guarded(error) }
+        throw error
       }
       do {
         guard try OneGateSteps.mount(of: folder) == mount else {

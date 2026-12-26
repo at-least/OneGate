@@ -564,6 +564,34 @@ func aPrivateKeyInOpenPGPsArmourIsFound(headers: String) {
   }
 }
 
+/// Two hunks of a file are one text where as many lines stand between them as may stand between a key's first line and its
+/// body, and no more: what names a first line, and a long run of letters and digits far below, are no key together, as they
+/// are none in the file read whole. A key that stands whole in the hunk below is found on its line.
+@Test func whatTwoHunksFarFromEachOtherAddIsNoKeyTogether() throws {
+  let most = mostLinesBeforeABodyInPEM
+  for (between, isAKey) in [(1, true), (most, true), (most + 1, false), (200, false)] {
+    let stood = (1...between).map { "line \($0)\n" }.joined()
+    try inAClone(["a.md": stood]) { folder in
+      try write(["a.md": "\(line("BEGIN"))\n\(stood)\(body(64))\n"], in: folder)
+      let refused = try looked(in: folder).refused
+      #expect(
+        refused.map { $0.hasPrefix("a.md:1, not committed: \(inPEM)\n") } == (isAKey ? true : nil),
+        "\(between): \(refused ?? "not refused")")
+    }
+  }
+  let stood = (1...200).map { "line \($0)\n" }.joined()
+  try inAClone(["a.md": stood]) { folder in
+    let below = [line("BEGIN"), body(64), line("END"), anthropic.whole, ""].joined(separator: "\n")
+    try write(["a.md": "\(anthropic.whole)\n\(line("BEGIN"))\n\(stood)\(below)"], in: folder)
+    let refused = try #require(try looked(in: folder).refused)
+    #expect(
+      refused.split(separator: "\n").dropLast() == [
+        "a.md:1, not committed: an Anthropic key", "a.md:203, not committed: \(inPEM)",
+        "a.md:206, not committed: an Anthropic key",
+      ])
+  }
+}
+
 /// What a push publishes beside a commit's lines, by the look of `one-gate test`, whatever the repository: a private one,
 /// one whose origin is not on GitHub, and one on a machine where gh is signed out.
 @Test(

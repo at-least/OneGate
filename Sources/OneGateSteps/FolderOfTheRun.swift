@@ -166,6 +166,8 @@ package func inAFolderOfTheRun(
 }
 
 private let whatIsRemovedLater = ": the next run of one-gate removes what then can be"
+private let whatIsRemovedByWhoHasTheRight =
+  ": this is told once, and the first run of one-gate that has that right removes it"
 
 /// Removes this run's folder as it ends.
 private func remove(
@@ -185,6 +187,11 @@ private func remove(
     case .gone: tellOfTheEnd(deleted: "the run's temporary folder \(folder)")
     case .kept: break
     case .another(let paths): tell(left: saidOfOthers(at: paths))
+    case .guarded(let why):
+      try files.noteAsTold(its.name)
+      tell(
+        left: "the run's temporary folder \(folder), which cannot be removed whole: \(why)",
+        later: whatIsRemovedByWhoHasTheRight)
     }
   } catch {
     tell(
@@ -214,13 +221,16 @@ private func saidOfOthers(at paths: [String]) -> String {
 /// however it ended. In the file stand the device and the inode of the folder that the run made in each of
 /// `places`, a line for one, and that one alone is removed for it. A folder of the name that is another by them may be another
 /// program's, or the run's own after a restart that numbered the devices anew: it stays, with the file, by which each
-/// `one-gate test` tells of it.
+/// `one-gate test` tells of it. Where only what macOS guards is left of the run's own, a line more, `lineOfWhatWasTold`, says
+/// that this was told: each later run tries to remove it, and says nothing where it may not either.
 ///
 /// No run waits for another. One that finds the file it made held, or gone from its name, met another that looked for what
 /// ended runs left, and takes another name.
 struct FilesOfTheRuns {
   /// The folders of a run, and the descriptor of its file, by which a process holds it.
   typealias Held = (name: String, folders: FoldersOfARun, lock: Int32)
+
+  private static let lineOfWhatWasTold = "told"
 
   let places: PlacesOfARun
   let path: String
@@ -340,6 +350,8 @@ struct FilesOfTheRuns {
     case kept
     /// Other folders than the run made, at these paths.
     case another([String])
+    /// The run's own folder, with what macOS guards alone, and why it is left.
+    case guarded(String)
   }
 
   /// Removes the folders that the run `name` made. It is called by who holds the file. `identities` are of `places`, in their order; with none the run was killed before it wrote them, and what it
@@ -350,6 +362,7 @@ struct FilesOfTheRuns {
     var isGone = true
     var left: [String] = []
     var others: [String] = []
+    var guarded: [String] = []
     if identities.isEmpty {
       for place in places.all { unsafe rmdir("\(place)/\(name)") }
     }
@@ -360,18 +373,38 @@ struct FilesOfTheRuns {
           path, only: identity, givingRightsBack: true, leavingWhatIsKept: true,
           beforeTheFirst: beforeTheFirst)
         if !isRemoved { isGone = false }
+      } catch let error as LeftToWhoHasTheRight {
+        guarded.append("\(error)")
       } catch { left.append("\(error)") }
       var its = stat()
       if unsafe lstat(path, &its) == 0, IdentityOfAFolder(its) != identity { others.append(path) }
     }
     if !left.isEmpty {
       throw Refused(
-        (left + (others.isEmpty ? [] : [saidOfOthers(at: others)])).joined(separator: "; "))
+        (left + guarded + (others.isEmpty ? [] : [saidOfOthers(at: others)])).joined(
+          separator: "; "))
     }
     if !others.isEmpty { return .another(others) }
+    if !guarded.isEmpty { return .guarded(guarded.joined(separator: "; ")) }
     guard isGone else { return .kept }
     unsafe unlinkat(descriptor, name, 0)
     return .gone
+  }
+
+  /// Has no later run tell again of what macOS guards in the folder of the run `name`. It is called by who holds the file.
+  func noteAsTold(_ name: String) throws {
+    let file = unsafe openat(descriptor, name, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC)
+    guard file >= 0 else { throw noteRefused(name) }
+    defer { close(file) }
+    let bytes = Array("\(Self.lineOfWhatWasTold)\n".utf8)
+    guard unsafe write(file, bytes, bytes.count) == bytes.count else { throw noteRefused(name) }
+  }
+
+  private func noteRefused(_ name: String) -> Refused {
+    let why = systemsWords()
+    return Refused(
+      "macOS guards what is left in it, and \(path)/\(name) cannot be written to say that this was told: \(why)"
+    )
   }
 
   /// Each is held as it is removed and let go before the next, so any number of them can be there. Once a signal has come,
@@ -395,7 +428,8 @@ struct FilesOfTheRuns {
           guard try status(of: file).st_mode & S_IFMT == S_IFREG, try isHeld(file, name) else {
             return true
           }
-          let its = try remove(name, identities(toldIn: file)) {
+          let (identities, wasTold) = whatIsSaid(in: file)
+          let its = try remove(name, identities) {
             if begun == 0 {
               say?(
                 "one-gate: removing the temporary folders of runs that have ended, in \(temporary)"
@@ -404,6 +438,12 @@ struct FilesOfTheRuns {
             begun += 1
           }
           if case .another(let paths) = its { say?("one-gate: left \(saidOfOthers(at: paths))") }
+          if case .guarded(let why) = its, !wasTold, let say {
+            try noteAsTold(name)
+            say(
+              "one-gate: the temporary folder \(temporary)/\(name), whose run has ended, cannot be removed whole: \(why)\(whatIsRemovedByWhoHasTheRight)"
+            )
+          }
           if its == .gone, begun > before { removed += 1 }
         } catch {
           say?(
@@ -422,13 +462,15 @@ struct FilesOfTheRuns {
     }
   }
 
-  /// None where the run was killed as it wrote them.
-  private func identities(toldIn file: Int32) -> [IdentityOfAFolder] {
+  /// Which folders the run made, none where it was killed as it wrote them, and whether what macOS guards there was told.
+  private func whatIsSaid(in file: Int32) -> (identities: [IdentityOfAFolder], wasTold: Bool) {
     var bytes = [UInt8](repeating: 0, count: 256)
     let length = unsafe read(file, &bytes, bytes.count)
     let told = String(decoding: bytes.prefix(max(length, 0)), as: UTF8.self)
-    guard told.last == "\n" else { return [] }
-    let each = told.split(separator: "\n").map { IdentityOfAFolder(String($0)) }
-    return each.contains(nil) ? [] : each.compactMap { $0 }
+    guard told.last == "\n" else { return ([], false) }
+    let lines = told.split(separator: "\n").map(String.init)
+    let ofFolders = lines.filter { $0 != Self.lineOfWhatWasTold }
+    let each = ofFolders.compactMap { IdentityOfAFolder($0) }
+    return (each.count == ofFolders.count ? each : [], ofFolders.count < lines.count)
   }
 }

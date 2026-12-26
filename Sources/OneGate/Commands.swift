@@ -116,6 +116,7 @@ private func gateAnswer(
             + "\(GateSystem.current.rawValue): run one-gate test there")
       }
       let asked = try Run.asked(by: rest)
+      if asked.notes { try refuseANoteWhereTraced() }
       let secondTry = try SecondTry.ofThisRun(asked)
       try beforeATest()
       try during("the wait for memory") { try waitForMemory(say: say) }
@@ -233,6 +234,7 @@ private func gateAnswer(
         }
       } else {
         let timer = RunTimer()
+        let tracer = try tracerOfThisGate()
         let commit = try holding.commitOfTheFiles()
         // before the steps, as it is a question to a program whose failure would else be taken for theirs
         on = try toolchain()
@@ -254,9 +256,18 @@ private func gateAnswer(
           isInterrupted ? .success(nil) : Result { try holding.commitOfTheFiles() }
         switch held {
         case .success(let held):
-          times =
-            isInterrupted
-            ? nil : timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
+          if let tracer, !isInterrupted {
+            times = nil
+            say(
+              .passed(
+                "gate: how long each step took is kept nowhere, as this process is traced by \(tracer), under which a step "
+                  + "takes longer than it does"))
+          } else {
+            times =
+              isInterrupted
+              ? nil
+              : timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
+          }
         case .failure(let error):
           try refuseIfInterrupted()
           times = nil
@@ -302,7 +313,7 @@ private func gateAnswer(
       let look = {
         try refuseReadsThatMissAFile(
           words: rest.filter { $0 != "--note" }, program: try ownProgram(), repository: repository,
-          say: say)
+          frozen: Set(frozen.keys), say: say)
       }
       return rest.contains("--note")
         ? try notingTheLook(in: try Repository(holding: repository), say: say, look) : try look()
@@ -398,6 +409,7 @@ private func gateAnswer(
     if arguments.first == "test", let flag = arguments.first(where: { $0.hasPrefix(Run.stepsTo) }) {
       TracedEnd.write(refusal: error, beside: String(flag.dropFirst(Run.stepsTo.count)), say: say)
     }
+    if error is NotBegun { return couldNotRun }
     return error is NotJudged ? notJudged : 1
   }
 }

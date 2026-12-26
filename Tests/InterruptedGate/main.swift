@@ -673,6 +673,22 @@ if place == "deletes-folders-of-ended-runs" {
     print(environmentOfTheGate["TMPDIR"] ?? "none")
     exit(0)
   }
+  if place == "answers-for-itself" {
+    // becomes the program that the words after it name by its path, for which macOS then goes by that program's own rights
+    // and not by those of what started the tests. No header has the call that asks for it.
+    typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+    guard CommandLine.arguments.count > 2,
+      let disclaim = unsafe dlsym(
+        UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim")
+    else { fatalError("no program is named, or macOS has no call by which one answers for itself") }
+    var attributes: posix_spawnattr_t?
+    unsafe posix_spawnattr_init(&attributes)
+    unsafe posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETEXEC))
+    let refused = unsafe unsafeBitCast(disclaim, to: Disclaim.self)(&attributes, 1)
+    let code = unsafe posix_spawn(
+      nil, CommandLine.arguments[2], nil, &attributes, CommandLine.unsafeArgv + 2, environ)
+    fatalError("\(CommandLine.arguments[2]) did not begin: \(refused), \(code)")
+  }
 #endif
 if place == "says" {
   let part = Part("said", kinds: [.run], tools: []) { (steps) throws(PartStopped) in

@@ -159,6 +159,47 @@ func runsInTwoWorktreesOrTwoClonesOfOneRepositoryGoSideBySide(other kind: String
   }
 }
 
+#if os(Linux)
+  /// What the look at the reads makes ready for its steps is made in the checkout too, so it holds that one from before then
+  /// until its traced gate has ended, and gives way as that one is asked to.
+  @Test(.startsAStrace) func aLookAtTheReadsHoldsTheCheckoutBeforeItInstallsAnything() throws {
+    try inRepository([
+      "src/a": "1", "one-gate.json": standing, "package.json": "{ \"type\": \"module\" }\n",
+      "package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
+      "a.js": "globalThis.a = 1;\n", ".gitignore": "node_modules/\n",
+    ]) { folder in
+      let there = "\(folder)/.git"
+      let npm = "mkdir node_modules; cp package-lock.json node_modules/.package-lock.json"
+      try write(["bin/npm": "#!/bin/sh\n\(npm)\n"], in: there)
+      try makeExecutable("\(there)/bin/npm")
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+      let first = try Run(["--step", "src/unit"], in: folder, as: "first", sayingIn: there)
+      try wait { lines(of: "\(there)/began") == 1 }
+      let environment = ["SAID": there, "PATH": "\(there)/bin:\(path)"]
+      let output = "\(there)/look"
+      let look = try Running(
+        try oneGateByItsName(givenBeside: environment) + ["reads", "--give-way"], in: folder,
+        environment: .ofThisProcess(adding: environment), output: .file(output),
+        errors: .file(output))
+      try wait { said(in: output).contains(waitsForTheCheckout) }
+      #expect(!FileManager.default.fileExists(atPath: "\(folder)/node_modules"))
+      try write(["go": ""], in: there)
+      #expect(try first.program.wait() == .exited(0), "\(said(in: "\(there)/first"))")
+      try FileManager.default.removeItem(atPath: "\(there)/go")
+      try wait { lines(of: "\(there)/began") == 2 }
+      let third = try Run(["--step", "src/unit"], in: folder, as: "third", sayingIn: there)
+      #expect(try look.wait() == .exited(143), "\(said(in: output))")
+      #expect(said(in: output).contains(", so this one gives way and ends"), "\(said(in: output))")
+      try write(["go": ""], in: there)
+      #expect(try third.program.wait() == .exited(0), "\(said(in: "\(there)/third"))")
+      #expect(
+        said(in: "\(there)/third").contains(
+          #/held since [^\n]*, by [^\n]*one-gate reads --give-way in \/[^\n]*it has been in the traced run of the gate \(there, in the step src\/unit\)/#
+        ), "\(said(in: "\(there)/third"))")
+    }
+  }
+#endif
+
 /// Of a run that gives way a person's run waits for the checkout: that one is not to wait hours for it.
 @Test func aRunThatGivesWayDoesSoForOneThatWaitsForItsCheckout() throws {
   try inRepository(["src/a": "1", "one-gate.json": standing]) { folder in

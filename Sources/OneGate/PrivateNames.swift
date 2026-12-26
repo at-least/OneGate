@@ -238,7 +238,7 @@ func originHolds(among commits: [String], in repository: String) throws -> Set<S
     try isMirror(repository) ? ["--branches", "--tags"] : whatACheckoutHasOfOrigin(repository)
   return try inFolder { scratch in
     let given = "\(scratch)/commits"
-    try Data(commits.map { "\($0)\n" }.joined().utf8).write(to: URL(fileURLWithPath: given))
+    try write(eachLineOf: commits, to: given) { $0 }
     var held = Set(commits)
     let lacking = git(["rev-list", "--not"] + ofOrigin + ["--not", "--stdin"])
     try reading(whatIsPrintedBy: lacking, in: repository, reading: given) {
