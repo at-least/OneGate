@@ -224,6 +224,53 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   }
 }
 
+/// Of several that were stopped the first is named, at each look, whatever the order of the folder's list: once it is gone,
+/// the next.
+@Test func ofSeveralStoppedWaitsTheOneThatBeganFirstIsNamed() throws {
+  try inFolder { folder in
+    try write(["a.lock": ""], in: folder)
+    let files = try FilesOfALock(of: "\(folder)/a.lock")
+    let stopped = try (0..<8).map { _ in try PlaceInTheLine(for: files) }
+    let start = timespec()
+    for one in stopped { #expect(unsafe futimens(one.descriptor, [start, start]) == 0) }
+    let last = try PlaceInTheLine(for: files)
+    defer { last.leave() }
+    for one in stopped {
+      let named = try #require(try last.waitingBefore().passedOver)
+      #expect(isStillNamed(named, one.descriptor), "\(named)")
+      one.leave()
+    }
+    #expect(try last.waitingBefore().passedOver == nil)
+  }
+}
+
+#if os(Linux)
+  /// By a descriptor of the file's place alone (O_PATH), whose time the system does not set.
+  @Test func aPlaceThatCannotSayThatItLooksIsLeftAtOnce() throws {
+    try inFolder { folder in
+      try write(["a.lock": ""], in: folder)
+      let line = "\(folder)/a.line"
+      var its: Int32 = -1
+      let refused = #expect(throws: Refused.self) {
+        _ = try PlaceInTheLine(for: FilesOfALock(of: "\(folder)/a.lock")) { descriptor, how in
+          let held = flock(descriptor, how)
+          let name = (try? FileManager.default.contentsOfDirectory(atPath: line))?.first ?? ""
+          let place = unsafe open("\(line)/\(name)", 0o10000000 | O_CLOEXEC)
+          its = dup(place)
+          dup2(place, descriptor)
+          close(place)
+          return held
+        }
+      }
+      defer { close(its) }
+      #expect(
+        refused?.description.hasPrefix("cannot touch ") == true, "\(String(describing: refused))")
+      #expect(try descriptorsOfThisProcess(onTheFileOf: its) == 1, "the test's own alone")
+      #expect(try FileManager.default.contentsOfDirectory(atPath: line) == [])
+    }
+  }
+#endif
+
 /// Its number is told with whose numbers it is one of.
 @Test func aHolderSaysWhatItIsWhereItIsAndWhatItDoesNow() {
   let at = Date(timeIntervalSince1970: 1_000_000)
@@ -330,16 +377,21 @@ func aHolderThatCannotSayWhatItDoesNowIsToldWhy() throws {
   @Test func aProcessAboveWhoseStarterIsNotReadIsNotTakenForTheFirst() throws {
     try inFolder { proc in
       let first = getppid()
-      #expect(try processesAbove(toldIn: proc) == [first])
+      #expect(try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) }) == [first])
       // a name may hold a bracket and a space
       try write(["\(first)/stat": "\(first) (a) b) S 4711 1 1 0\n"], in: proc)
-      #expect(try processesAbove(toldIn: proc) == [first, 4711])
+      #expect(
+        try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) }) == [first, 4711])
       // a folder is no file to be read
       try write(["4711/stat/a": ""], in: proc)
-      let refused = #expect(throws: NotRead.self) { try processesAbove(toldIn: proc) }
+      let refused = #expect(throws: NotRead.self) {
+        try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) })
+      }
       #expect(refused?.path == "\(proc)/4711/stat")
       try write(["\(first)/stat": ""], in: proc)
-      let unsaid = #expect(throws: Refused.self) { try processesAbove(toldIn: proc) }
+      let unsaid = #expect(throws: Refused.self) {
+        try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) })
+      }
       #expect(
         unsaid?.description.hasPrefix(
           "\(proc)/\(first)/stat does not say which process started \(first), ") == true)
@@ -357,7 +409,7 @@ func aHolderThatCannotSayWhatItDoesNowIsToldWhy() throws {
       try write(["\(first)/stat": "\(first) (a) S 4711\n"], in: proc)
       try FileManager.default.setAttributes(
         [.posixPermissions: 0], ofItemAtPath: "\(proc)/\(first)/stat")
-      #expect(try processesAbove(toldIn: proc) == [first])
+      #expect(try processesAbove(startedBy: { try starter(of: $0, toldIn: proc) }) == [first])
     }
   }
 #endif
@@ -373,9 +425,40 @@ func aHolderThatCannotSayWhatItDoesNowIsToldWhy() throws {
     let next = Int32(
       try answer(["ps", "-o", "ppid=", "-p", "\(getppid())"]).trimmingCharacters(in: .whitespaces))
   #endif
-  // the first of all is started by none, or by none that is seen from a container
-  #expect(above.dropFirst().first ?? 1 == max(1, try #require(next)))
+  // the first of all is started by none, or by none that is seen from a container, which is 0
+  #expect(above.dropFirst().first ?? 0 == (try #require(next)))
   #expect(!above.contains(getpid()))
+}
+
+/// Process 1 of a container may be the gate whose step asks. One that was started from outside of it has no starter there.
+@Test(
+  arguments: [
+    (7, [7: 4, 4: 1, 1: 0], [7, 4, 1]), (1, [1: 0], [1]), (0, [:], []), (7, [7: 4], [7, 4]),
+    (7, [7: 4, 4: 7], [7, 4]),
+  ] as [(Int32, [Int32: Int32], [Int32])])
+func theProcessesAboveOneGoUpToTheFirstOfItsContainer(
+  starter: Int32, starters: [Int32: Int32], above: [Int32]
+) throws {
+  #expect(try processesAbove(from: starter, startedBy: { starters[$0] }) == above)
+}
+
+/// A number of another container or sandbox names another process here, one above this run too.
+@Test(
+  arguments: [
+    ("pid:[1]", [7, 1], "pid:[1]", .holds), ("pid:[1]", [1], "pid:[1]", .hasEnded),
+    ("pid:[1]", [7, 1], "pid:[2]", .isNotOfHere), ("pid:[1]", [1], "pid:[2]", .isNotOfHere),
+    (numbersNotKnown, [7, 1], numbersNotKnown, .holds),
+    (numbersNotKnown, [1], numbersNotKnown, .isNotOfHere),
+  ] as [(String, [Int32], String, HolderForATry.Standing)])
+func aHolderThatIsNoLongerAboveItsTryHasEndedWhereItsNumberIsOneOfHere(
+  its: String, above: [Int32], here: String, standing: HolderForATry.Standing
+) throws {
+  let holder = try #require(HolderForATry(HolderForATry(process: 7, numbers: its).value))
+  #expect(holder.standing(above: above, numbers: here) == standing)
+}
+
+@Test func whatNamesNoProcessWithItsNumbersIsNoHolder() {
+  for value in ["", "7", "kite pid:[1]"] { #expect(HolderForATry(value) == nil) }
 }
 
 private func descriptorsOfThisProcess(onTheFileOf descriptor: Int32) throws -> Int {

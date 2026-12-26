@@ -354,6 +354,23 @@ private func blocks(of language: String, in text: String) throws -> [String] {
     "a status says one end")
 }
 
+/// Whoever asks for the review of a branch, a program as a rule, reads its end by the README's table.
+@Test func theREADMESaysHowTheReviewOfABranchIsAskedForAndEachWayItEnds() throws {
+  let rows =
+    EndOfABranchsReview.allCases.map { "| \($0.status) | \($0.said) |" }
+    + [
+      "| 128 and a signal's number | a signal ended it, and the last line says what of it is on origin |"
+    ]
+  let table = (["| exit status | how it ended |", "| --- | --- |"] + rows).joined(separator: "\n")
+  #expect(
+    try readme().contains("\n\n\(table)\n\n"),
+    "README.md's table of how the review of a branch ends is to be:\n\(table)")
+  #expect(try readme().contains("```\none-gate review \(usageOfABranchsReview)\n```"))
+  #expect(try readme().contains("\(taskBound) bytes"))
+  #expect(
+    Set(EndOfABranchsReview.allCases.map(\.status)).count == EndOfABranchsReview.allCases.count)
+}
+
 /// A command that is given reviews ends with the statuses of the review and with those that the README gives it beside them.
 @Test func theREADMESaysWhichStatusesACommandThatIsGivenReviewsHasOfItsOwn() throws {
   let rows = EndOfTheCommand.allCases.map { "| \($0.status) | \($0.said) |" }

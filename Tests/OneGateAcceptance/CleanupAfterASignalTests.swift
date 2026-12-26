@@ -157,12 +157,15 @@ private func names(in folder: String) throws -> [String] {
         "case \"$1 $2\" in",
         with: """
           case "$1 $2 $5" in
-            "ps --all "*) printf '%s\\n' "gate-gone \(gone)" "gate-running \(running)" ;;
+            "ps --all "*) printf '%s\\n' "gate-gone \(gone)" "gate-running \(running)" "gate-unnamed kite" ;;
             "images "*)
               case " $* " in
-                *" --all "*) printf '%s\\n' sha256:gone sha256:used sha256:pruned sha256:running sha256:unread sha256:deleted ;;
+                *" --all "*) printf '%s\\n' sha256:gone sha256:used sha256:pruned sha256:running sha256:unread sha256:deleted sha256:unnamed ;;
               esac ;;
-            "image inspect sha256:gone" | "image inspect sha256:used" | "image inspect sha256:pruned") echo \(gone) ;;
+            "image inspect sha256:gone" | "image inspect sha256:used" | "image inspect sha256:pruned")
+              echo "WARNING: Error loading config file" >&2
+              echo \(gone) ;;
+            "image inspect sha256:unnamed") echo kite ;;
             "rmi sha256:gone ") exit 0 ;;
             "rmi sha256:used ")
               echo "Error response from daemon: conflict: unable to delete 0123 (cannot be forced) - image has dependent child images" >&2
@@ -203,6 +206,14 @@ private func names(in folder: String) throws -> [String] {
           "gate: the image sha256:unread stays, as docker did not say which run made it: the daemon's words"
         ), "\(ran.text)")
       #expect(!ran.text.contains("sha256:deleted"), "\(ran.text)")
+      for said in [
+        "gate: the container gate-unnamed stays, as its label one-gate.gate names no process that made it, but \"kite\": "
+          + "docker rm --force --volumes gate-unnamed deletes it once no gate runs",
+        "gate: the image sha256:unnamed stays, as its label one-gate.gate names no process that made it, but \"kite\": "
+          + "docker rmi sha256:unnamed deletes it once no gate runs",
+      ] {
+        #expect(ran.text.contains(said), "\(said): \(ran.text)")
+      }
       #expect(try names(in: folders) == ["gate-\(running)-aaaaaaaa"], "\(ran.text)")
       // what this run made names it so itself
       for made in ["run --name ", "build "] {
@@ -256,6 +267,61 @@ private func names(in folder: String) throws -> [String] {
         ran.text.contains(" ended with signal 9, as its gate was in the step app/unit: "),
         "\(ran.text)")
       #expect(ran.text.contains("\"stops-after\""), "\(ran.text)")
+    }
+  }
+
+  /// The file of its place is a folder here, which no reader takes for a text: the refusal is thrown all the same, with its
+  /// advice, and says that.
+  @Test func aContainerThatIsEndedIsToldThoughItsPlaceCannotBeRead() throws {
+    let ended = docker.replacing(
+      "kill -TERM $PPID",
+      with: """
+        for word; do
+          case $word in *:"$home") mkdir -p "${word%:*}/.cache/one-gate/place" ;; esac
+        done
+        kill -KILL $$
+        """)
+    try besideStandIns(["docker": ended], files: ["one-gate.Dockerfile": "FROM a\n"]) {
+      _, home, run in
+      try write(["cgroup-driver": "systemd"], in: home)
+      let ran = try run("whole-run-in-a-container")
+      #expect(ran.end == .exited(1), "\(ran.text)")
+      #expect(
+        ran.text.contains(
+          #/ ended with signal 9, and what its gate was doing is not known, as \S+/place cannot be read: Is a directory: /#
+        ),
+        "\(ran.text)")
+      #expect(ran.text.contains("\"stops-after\""), "\(ran.text)")
+    }
+  }
+
+  /// A mount in what a killed run's container left is not to be emptied by a word of the caller's after the removal's own.
+  @Test(.makesAMount)
+  func theFolderOfAKilledRunsContainerWithAMountIsLeftAndSaidByTheRemovalAlone() throws {
+    let killed = ".cache/one-gate/containers/gate-2147483000_1b00000000-aaaaaaaa"
+    let mounts = docker.replacing("kill -TERM $PPID", with: "exit 0")
+      .replacing(
+        "case \"$1 $2\" in",
+        with: """
+          [ "$1" != ps ] || mount --bind "$home/machines" "$home/\(killed)/mounted"
+          case "$1 $2" in
+          """)
+    try besideStandIns(
+      ["docker": mounts], files: ["one-gate.Dockerfile": "FROM a\n"],
+      under: ["unshare", "--user", "--map-root-user", "--mount"]
+    ) { _, home, run in
+      try write(
+        ["cgroup-driver": "systemd", "machines/file": "kept", "\(killed)/mounted/under": ""],
+        in: home)
+      let ran = try run("whole-run-in-a-container")
+      let its = "\(home)/\(killed)"
+      #expect(
+        ran.text.contains(
+          "gate: \(its) of a container's run cannot be deleted: \(its)/mounted: a mount, of which nothing is removed: "
+            + "umount '\(its)/mounted'; once nothing is mounted in it, rm -rf '\(its)' removes it\n"
+        ),
+        "\(ran.text)")
+      #expect(try String(contentsOfFile: "\(home)/machines/file", encoding: .utf8) == "kept")
     }
   }
 
@@ -373,7 +439,7 @@ private func names(in folder: String) throws -> [String] {
       }
       #expect(try names(in: home).filter { $0.hasPrefix("unit-") } == [], "\(ran.text)")
       #expect(try names(in: "\(home)/.cache/one-gate/reviews/.running") == [], "\(ran.text)")
-      #expect(!ran.text.contains("delete it by hand"), "\(ran.text)")
+      #expect(!ran.text.contains("cannot be deleted"), "\(ran.text)")
     }
   }
 
@@ -474,11 +540,12 @@ private func names(in folder: String) throws -> [String] {
       let running = "\(home)/.cache/one-gate/reviews/.running"
       let folder = "\(running)/\(try #require(try names(in: running).first, "\(ran.text)"))"
       let why =
-        "\(folder)/tmp/mounted: a mount, of which nothing is removed: umount '\(folder)/tmp/mounted'"
+        "\(folder)/tmp/mounted: a mount, of which nothing is removed: umount '\(folder)/tmp/mounted'; "
+        + "once nothing is mounted in it, rm -rf '\(folder)' removes it"
       let left = "the folder \(folder), which cannot be deleted: \(why)"
       #expect(ran.last.contains(" Left: \(asASignalsLineNames(left)). "), "\(ran.text)")
       #expect(
-        ran.text.contains("\(folder) is not deleted, delete it by hand: \(why)"), "\(ran.text)")
+        ran.text.contains("one-gate review: \(folder) cannot be deleted: \(why)\n"), "\(ran.text)")
       #expect(try names(in: folder) == ["tmp"], "\(ran.text)")
       #expect(try names(in: "\(folder)/tmp") == ["mounted"], "\(ran.text)")
       #expect(try String(contentsOfFile: "\(home)/machines/file", encoding: .utf8) == "kept")

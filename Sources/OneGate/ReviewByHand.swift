@@ -14,11 +14,16 @@ struct ReviewersAsked {
       return
     }
     inOrder = all.filter { $0.name == name }
-    guard !inOrder.isEmpty else {
-      throw Refused(
-        "\(machine.path) gives no reviewer \(name), but \(all.map(\.name).joined(separator: ", ")): name one of those, or "
-          + "give it there")
-    }
+    guard !inOrder.isEmpty else { throw Self.unknown(name, among: all, of: machine) }
+  }
+
+  /// The refusal of a name that the file of `machine` does not give, but those of `all`.
+  static func unknown(_ name: String, among all: [Reviewer], of machine: ReviewMachineFile)
+    -> Refused
+  {
+    Refused(
+      "\(machine.path) gives no reviewer \(name), but \(all.map(\.name).joined(separator: ", ")): name one of those, or "
+        + "give it there")
   }
 }
 
@@ -125,7 +130,8 @@ func reviewPlan(
   let root = try Repository(holding: folder).root
   let repository = try reviewedName(of: root)
   let fetched = try holdingTheRefsOfReviews(of: root, say: say) {
-    try attempt(git(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
+    try attempt(
+      gitThatWritesRefs(["fetch", "--quiet", "origin"]), in: root, stoppingAfter: networkBound)
   }
   guard fetched.end == .exited(0) else {
     throw Refused(

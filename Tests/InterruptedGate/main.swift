@@ -610,6 +610,28 @@ if place == "range-with-a-bound" {
       }
     })
 }
+if place == "review-of-a-branch" {
+  // one-gate review branch in the folder's checkout, with the seconds after which a command that started nothing is asked
+  // again, those that a review has, and those for which fetches of no known cause are tried, 0 for its own
+  let words = Array(CommandLine.arguments.dropFirst(2))
+  exit(
+    saidWhenSignalled {
+      guard words.count >= 3, let next = Int(words[0]), let bound = Int(words[1]),
+        let fetches = Int(words[2])
+      else {
+        say(
+          .failed(
+            "review-of-a-branch takes <seconds> <seconds> <seconds> <branch> [--reviewer <name>]"))
+        return 1
+      }
+      var times = TimesOfARun(untilABranchIsAskedAgain: next)
+      if bound > 0 { times.ofARange = bound }
+      if fetches > 0 { times.ofFetchesOfNoKnownCause = fetches }
+      return reviewABranch(
+        Array(words.dropFirst(3)), in: FileManager.default.currentDirectoryPath,
+        home: NSHomeDirectory(), times: times, say: { say($0) })
+    })
+}
 if place == "passed-on" {
   // what a program prints, asked to end after so many seconds and killed so many later: how many lines and bytes came, how it
   // ended, and the most memory this process has held by then

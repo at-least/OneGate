@@ -111,8 +111,37 @@ private func interrupted(in place: String) throws -> (end: End, text: String, fo
         [.posixPermissions: 0o555], ofItemAtPath: "\(folder)/locked")
     }
   } throws: {
-    "\($0)".hasPrefix("\(kept) cannot be removed: ") && "\($0)".contains("then rm -rf '\(kept)'")
+    "\($0)".hasPrefix("\(kept) cannot be removed: ")
+      && "\($0)".hasSuffix(
+        "; once nothing is mounted in it, chmod -R u+rwX '\(kept)' && rm -rf '\(kept)' removes it")
   }
+  try removeWhatWasKept(kept)
+}
+
+/// What a mount may stand in is told with no command that would empty it, by the caller as by the removal: whether the
+/// work itself passed or failed.
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a folder whatever its rights, so none is refused: run this test as another user"),
+  arguments: [true, false])
+func aFolderNotAllOfWhichWasSeenIsRefusedWithNoCommandThatRemovesIt(passes: Bool) throws {
+  var kept = ""
+  let refused = try #require(
+    throws: Refused.self,
+    performing: {
+      try inFolder { folder in
+        kept = folder
+        try FileManager.default.createDirectory(
+          atPath: "\(folder)/locked/inside", withIntermediateDirectories: true)
+        try FileManager.default.setAttributes(
+          [.posixPermissions: 0], ofItemAtPath: "\(folder)/locked")
+        if !passes { throw Refused("kite") }
+      }
+    })
+  let said = "\(refused)"
+  #expect(said.contains("not all that stands in '\(kept)' could be looked at"), "\(said)")
+  #expect(!said.contains("rm -rf"), "\(said)")
   try removeWhatWasKept(kept)
 }
 

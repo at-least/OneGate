@@ -70,5 +70,41 @@ private func names(_ counts: [String: Int]) -> NamesInAFolder {
   let letters = Array("abcdefghijklmnopqrstuvwxyz").map(String.init)
   for one in letters { for two in letters { for three in letters { many.add(one + two + three) } } }
   #expect(many.count == 26 * 26 * 26)
-  #expect(many.byBeginning.count == NamesInAFolder.beginningsKept)
+  #expect((1...NamesInAFolder.beginningsKept).contains(many.byBeginning.count))
+  #expect(
+    many.saidOfThoseLeft(since: names([:]), in: "/tmp/x")?.hasSuffix(
+      ", and more is not known, as the names there begin in more than 1000 ways, too many to count each: what makes one is "
+        + "to delete it") == true)
+  #expect(
+    many.saidOfThoseLeft(since: beginnings(10_000), in: "/tmp/x")
+      == "left 7576 entries in the run's temporary folder /tmp/x: how they begin is not known, as the names there begin in "
+      + "more than 1000 ways, too many to count each: what makes one is to delete it")
+}
+
+/// So many names, each of a beginning of its own.
+private func beginnings(_ count: Int) -> NamesInAFolder {
+  var names = NamesInAFolder()
+  for name in namesOfTheirOwn(count) { names.add(name) }
+  return names
+}
+
+private func namesOfTheirOwn(_ count: Int) -> [String] {
+  (0..<count).map { at in
+    String([at / 676, at / 26 % 26, at % 26].map { Character(UnicodeScalar(UInt8(97 + $0))) })
+  }
+}
+
+/// The folder's list has them in any order.
+@Test(arguments: [0, 500, 1000])
+func whatAStepLeftBehindAThousandOtherBeginningsIsNamed(after others: Int) throws {
+  let own = namesOfTheirOwn(NamesInAFolder.beginningsKept)
+  let left = (0..<150).map { "kite.\($0)" }
+  var after = NamesInAFolder()
+  for name in own.prefix(others) + left + own.dropFirst(others) { after.add(name) }
+  let said = try #require(after.saidOfThoseLeft(since: beginnings(own.count), in: "/tmp/x"))
+  #expect(
+    said
+      == "left 150 entries in the run's temporary folder /tmp/x: at least 149 of kite.…, and more is not known, as the "
+      + "names there begin in more than 1000 ways, too many to count each: what makes one is to delete it"
+  )
 }

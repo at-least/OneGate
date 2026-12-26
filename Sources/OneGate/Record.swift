@@ -218,14 +218,14 @@ extension Repository {
   }
 }
 
-/// Seconds that git is given to delete a ref, one small file, for whose lock it waits a second at the most.
+/// Seconds that git is given to delete a ref, one small file, for whose lock it waits `refLockWaitedFor` at the most.
 private let refDeletedWithin = 60
 
 /// Deletes the ref a note was built in once it is pushed or given up, and says where it is left (`tellOfWhatIsLeft`). Git
 /// refuses none that was never written.
 func deleteAWrittenRef(_ ref: String, in root: String, say: (Line) -> Void) {
   let end = attemptOfACleanup(
-    git(["update-ref", "-d", ref]), in: root, stoppingAfter: refDeletedWithin)?.end
+    gitThatWritesRefs(["update-ref", "-d", ref]), in: root, stoppingAfter: refDeletedWithin)?.end
   if end != .exited(0) {
     tellOfWhatIsLeft(
       "the ref \(ref) of \(root): git update-ref -d \(ref) deletes it", say: say)
