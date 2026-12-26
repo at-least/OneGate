@@ -353,18 +353,21 @@ func timeNoted(_ line: String, by reviewer: String, in clone: String) throws -> 
 }
 
 /// Origin's default branch as `clone` knows it, `refs/remotes/origin/<name>`, and its last commit, whole. Refused where
-/// refs/remotes/origin/HEAD names a ref that is gone too, as a fetch that prunes leaves it once the branch was renamed.
+/// refs/remotes/origin/HEAD names a ref that is gone too, as a fetch that prunes leaves it once the branch was renamed, and,
+/// with another mend, where git cannot read the one or the other (`isThere(ref:)`).
 func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
   func unknown(_ why: String) -> Refused {
     Refused(
       "\(clone) does not know origin's default branch, as refs/remotes/origin/HEAD names \(why): set it with git remote "
         + "set-head origin --auto, then run the command again")
   }
-  let head = try answerWhereItPasses(
-    git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), in: clone)
-  guard let head, head.hasPrefix("refs/remotes/origin/") else { throw unknown("none") }
+  let link = "refs/remotes/origin/HEAD"
+  let isThere = try isThere(
+    ref: link, in: clone, asking: "origin's default branch in \(clone)")
+  let head = try refMeant(by: link, in: clone)
+  guard head != link, head.hasPrefix("refs/remotes/origin/") else { throw unknown("none") }
   let last = "the last commit of \(head)"
-  if let tip = try commitNamed(head, whichTells: last, in: clone) { return (head, tip) }
+  if isThere, let tip = try commitNamed(head, whichTells: last, in: clone) { return (head, tip) }
   throw unknown("\(head), which is gone there")
 }
 
