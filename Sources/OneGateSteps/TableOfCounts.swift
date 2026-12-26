@@ -40,7 +40,13 @@ package let countsOfSteps = CountsOfSteps(
         "an xcodebuild of its words that is given SWIFT_WARNINGS_AS_WARNINGS_GROUPS, by which a group of warnings is kept "
           + "from being errors, is refused as it starts",
         sha256: "cbe0b12c")
-    case .swiftTest: StepCount(1, "nothing, as this is its first count", sha256: "a7b39e7f")
+    case .swiftTest:
+      StepCount(
+        2,
+        "the list of a package's tests, by which a test that no entry runs is refused, stands for each "
+          + "\"swift-test\" of the package, where the pass of one build system's list outlasted the entry by another "
+          + "that was taken out of one-gate.json",
+        sha256: "2f61cdb4")
     case .xcodebuildTest:
       StepCount(
         4,
@@ -56,11 +62,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "0385ee31f4127ffff75dfb537550564e5fd6fffa4aa7d075a3245884ca6130a8"
+package let hashOfWhatRunsAStep = "0b2115238e15acdbc2329b4d246b533c05ce23cd96a0ccaebe7d46cb94bbbc75"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "0385ee31: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
-  + "that a pass of before had skipped, and none is skipped that ran: how one is run and judged is as before"
+  "0b211523: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
+  + "that a pass of before had skipped, and none is skipped that ran: how one is run and judged is as before; "
+  + "the entries that the pass of a list of tests is kept for are those of its package, for which the count "
+  + "of \"swift-test\" is raised, and no other kind lists tests"
