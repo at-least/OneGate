@@ -1096,6 +1096,29 @@ func aSwiftFileThatIsNotReadLeavesTheOtherLanguagesLaidOut(command: String, says
   }
 }
 
+/// Its first line may name a shell or Python, and one that is not asked for its layout is told once the others have theirs. The
+/// lists of the shell scripts and of the Python files both ask it.
+@Test func aScriptWhoseFirstLineIsNotReadIsToldOnceAndTheOthersAreLaidOut() throws {
+  let git = """
+    PATH=${PATH#*:} git "$@" || exit
+    case "$*" in *check-attr*) chmod 0 "$repository/run" ;; esac
+    """
+  try format(
+    ["a.css": "a{}\n", "b.sh": "#!/bin/sh\n", "run": "#!/bin/sh\necho $1\n"],
+    by: ["biome": "echo 'a {}' >a.css", "shfmt": "echo '#!/bin/bash' >b.sh", "git": git]
+  ) { folder, ended in
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o644], ofItemAtPath: "\(folder)/run")
+    #expect(ended.end == .exited(1), "\(ended.text.asOneLog)")
+    let said = "/run was not read, as the system answered Permission denied: "
+    #expect(
+      ended.text.asOneLog.components(separatedBy: said).count == 2, "\(ended.text.asOneLog)")
+    #expect(
+      try texts(["a.css", "b.sh"], in: folder) == ["a {}\n", "#!/bin/bash\n"],
+      "\(ended.text.asOneLog)")
+  }
+}
+
 #if os(Linux)
   /// The bytes of every file held to the end would grow with the repository.
   @Test func theFilesLaidOutAreNotHeldInMemory() throws {

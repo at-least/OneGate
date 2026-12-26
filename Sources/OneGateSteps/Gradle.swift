@@ -306,12 +306,19 @@ func javaAnswer(home: String?) -> String? {
     ? nil : "JAVA_HOME \(home) holds no bin/java"
 }
 
-private let javaOnThePath: String? = {
-  guard let (end, text) = try? attempt(["java", "-version"]) else {
-    return "no java is on the PATH"
+private let javaOnThePath: String? = answerOfTheJava(onThePathOf: .ofThisProcess())
+
+/// Nil when the `java` on the PATH of `environment` runs. One that is there and does not start is told by why.
+func answerOfTheJava(onThePathOf environment: ProgramEnvironment) -> String? {
+  do {
+    guard
+      let (end, text) = try attemptWhereItIsFound(["java", "-version"], environment: environment)
+    else { return "no java is on the PATH" }
+    return end == .exited(0) ? nil : "java -version ended with \(end): \(text.asOneLog)"
+  } catch {
+    return "\(error)"
   }
-  return end == .exited(0) ? nil : "\(text.asOneLog)"
-}()
+}
 
 /// The `JAVA_HOME` of each Java that the words start by Gradle's wrapper or detekt's words, nil for the one on the PATH.
 func homesOfJava(startedBy words: [String], environment: [String: String]) -> [String?] {

@@ -546,13 +546,11 @@ private final class SwiftRules: SyntaxVisitor {
         refuse(stop, node, in: target)
       }
     }
-    if tests, !isInAnExitTest(node), Stop.functions.contains(called),
-      Stop.isGivenAsSwifts(node.arguments, of: called)
-    {
+    if tests, !isInAnExitTest(node), let stop = Stop(node) {
       refuse(
-        node, "\(called)(…) ends the test process, and with it every other test's result",
+        node, "\(stop.function)(…) ends the test process, and with it every other test's result",
         rule: .noCrashInTests,
-        fix: called == "precondition"
+        fix: stop.function == "precondition"
           ? "\(required) the condition, or throw an error that says what was wanted"
           : "throw an error that says what was wanted, or Issue.record(\"…\") and return")
     }
