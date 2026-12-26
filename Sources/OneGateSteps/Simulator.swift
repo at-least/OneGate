@@ -437,8 +437,8 @@ private func deviceTool(
     if isOfTheCleanup { try refuseACleanupWithNoTimeLeft(all) }
     let running = try Running(
       starting: all, output: .file(output), errors: .file(errors),
-      endingWithin: isOfTheCleanup ? timeACleanupHasToEnd : Running.timeToEnd, atASignal: atASignal)
-    started()
+      endingWithin: isOfTheCleanup ? timeACleanupHasToEnd : Running.timeToEnd, atASignal: atASignal,
+      begun: started)
     var isSaid = false
     let end = try running.waitInTurns(stoppingAfter: .seconds(bound)) { ran in
       guard !isSaid, ran >= .seconds(unsaid) else { return }

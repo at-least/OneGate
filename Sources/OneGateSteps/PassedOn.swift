@@ -47,8 +47,8 @@ private let mostBytesOfAPipe = 1 << 20
 /// asked to end, and that is `.stoppedByThisProcess`; at a signal to this process it is asked too, and this throws. Either way what it
 /// prints until it has ended is given too. Where it has not after `grace` it is killed, and what it started has as long
 /// again. What a program that ended left running is not waited for, though that may hold its output open and write there
-/// on. `begun` is called once it has started: what is thrown before that is why it has not. The file `input` is its standard
-/// input.
+/// on. `begun` is called once it has started, also where its start is refused then: what is thrown before that is why it has
+/// not. The file `input` is its standard input.
 package func passingOn(
   whatIsPrintedBy words: [String], in folder: String, input: String = "/dev/null",
   stoppingAfter bound: Duration, endingWithin grace: Duration, begun: () -> Void,
@@ -58,9 +58,8 @@ package func passingOn(
     let (pipe, descriptor) = try pipeToRead(in: scratch, whatIsPrintedBy: words)
     defer { close(descriptor) }
     var program = try Running(
-      words, in: folder, input: input, output: .file(pipe), errors: .file(pipe), endingWithin: grace
-    )
-    begun()
+      words, in: folder, input: input, output: .file(pipe), errors: .file(pipe),
+      endingWithin: grace, begun: begun)
     var lines = LinesOfBlocks()
     var block = [UInt8](repeating: 0, count: bytesReadAtOnce)
     /// Takes what is there to be read, at most a block of it: how many bytes that was, 0 at the end, where each that could write

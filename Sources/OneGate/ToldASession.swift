@@ -15,7 +15,7 @@ enum ToldASession {
   case notKnown(why: String)
 
   /// Runs the program `words`. One that began and gave no status, as a signal or its bound ended it, may have sent the
-  /// message before.
+  /// message before, and so may one whose start was refused once it ran.
   init(by words: [String], stoppingAfter bound: Duration) {
     var hasBegun = false
     var end: End?
@@ -23,8 +23,8 @@ enum ToldASession {
     do {
       why = try inFolder { scratch in
         let output = "\(scratch)/output"
-        let program = try Running(words, output: .file(output), errors: .file(output))
-        hasBegun = true
+        let program = try Running(
+          words, output: .file(output), errors: .file(output), begun: { hasBegun = true })
         let itsEnd = try program.wait(stoppingAfter: bound)
         end = itsEnd
         let said = try printed(by: words, to: output, whichEndedWith: itsEnd)

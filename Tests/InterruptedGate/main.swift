@@ -677,6 +677,61 @@ if place == "passed-on" {
       return 0
     })
 }
+#if os(Linux)
+  /// Has each start from here on by this thread refused though its program ran: this process has the score of 500 by which the kernel
+  /// chooses what it kills out of memory, and each write of four bytes, as ProcessRunner's that sets it back to "500\n", fails, but one to
+  /// the output or the errors. The filter of the system's calls that does so stays with the programs that are started.
+  func haveEachStartRefusedOnceItsProgramRuns() throws {
+    try Data("500".utf8).write(to: URL(fileURLWithPath: "/proc/self/oom_score_adj"))
+    #if arch(x86_64)
+      let numberOfWrite: UInt32 = 1
+    #else
+      let numberOfWrite: UInt32 = 64
+    #endif
+    // code, where to go on by yes and by no, counted from the next, and the number that is meant
+    typealias Instruction = (code: UInt16, yes: UInt8, no: UInt8, number: UInt32)
+    let (load, isEqual, isGreater, end): (UInt16, UInt16, UInt16, UInt16) = (0x20, 0x15, 0x25, 0x06)
+    let filter: [Instruction] = [
+      (load, 0, 0, 0),  // the call's number
+      (isEqual, 0, 5, numberOfWrite),
+      (load, 0, 0, 32),  // its third argument, how many bytes
+      (isEqual, 0, 3, 4),
+      (load, 0, 0, 16),  // its first, the descriptor
+      (isGreater, 0, 1, 2),
+      (end, 0, 0, 0x0005_0000 | UInt32(EACCES)),
+      (end, 0, 0, 0x7fff_0000),  // allowed
+    ]
+    // of a variable number of arguments in C, so Swift has no such function
+    typealias Prctl = @convention(c) (Int32, UInt, UInt, UInt, UInt) -> Int32
+    guard let found = unsafe dlsym(nil, "prctl") else { throw Refused("there is no prctl") }
+    let prctl = unsafe unsafeBitCast(found, to: Prctl.self)
+    let (noNewRights, setsAFilter): (Int32, Int32) = (38, 22)
+    let isSet = filter.withUnsafeBufferPointer { instructions in
+      let its: (UInt16, UnsafeRawPointer?) = unsafe (
+        UInt16(instructions.count), UnsafeRawPointer(instructions.baseAddress)
+      )
+      return withUnsafePointer(to: its) { program in
+        prctl(noNewRights, 1, 0, 0, 0) == 0
+          && prctl(setsAFilter, 2, UInt(bitPattern: program), 0, 0) == 0
+      }
+    }
+    guard isSet else { throw Refused("no filter of the system's calls is set: \(systemsWords())") }
+  }
+  if place == "starts-refused-once-the-program-runs" {
+    // what is known of a message whose program is started so, and whether the program of a review that is given out counts as begun
+    exitOnError { try haveEachStartRefusedOnceItsProgramRuns() }
+    let words = ["sleep", "900"]
+    print("told: \(ToldASession(by: words, stoppingAfter: programTimeBound))")
+    var hasBegun = false
+    do {
+      let end = try passingOn(
+        whatIsPrintedBy: words, in: "/", stoppingAfter: programTimeBound,
+        endingWithin: .seconds(1), begun: { hasBegun = true }, take: { _ in })
+      print("passed on: \(end)")
+    } catch { print("passed on: \(hasBegun ? "had begun" : "had not begun"): \(error)") }
+    exit(0)
+  }
+#endif
 if place == "review-noted" {
   // on HEAD of the folder's checkout
   exit(
