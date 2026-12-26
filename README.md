@@ -2043,7 +2043,8 @@ long, as it may go on, and after that an entry whose command answers comes first
 and after 3 it goes on to the next entry. Any other status
 than those of the two tables, and a command that does not start, is a failure, after which the review is given to it again as
 after an error that came before a reviewer was started. A review that was ended by a signal where it is made is given again after as
-long. Where a status says that the review's end is on origin, and origin has none, that end is a false one, and the run fails:
+long. `one-gate review branch` takes these two, and a command that a signal ends, as it takes 5, since a reviewer may have
+been started: it looks at origin for the end, and ends with 5 where that has none. Where a status says that the review's end is on origin, and origin has none, that end is a false one, and the run fails:
 the command may run a OneGate of another version, or a clone of another origin. That entry is given no range and no part of
 the repository, or not that plan, for as long as after a review whose end is lost (`RestsAfterAnError.ofALostEnd` in
 Sources/OneGate/ReviewsUnderWay.swift), and comes after the others there. The others may have the review at once, by hand too, as

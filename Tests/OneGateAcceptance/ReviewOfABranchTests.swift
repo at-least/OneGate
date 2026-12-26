@@ -509,7 +509,10 @@ import Testing
     ("exit 5", 5, "its end did not come back"), ("exit 0", 75, "origin has none"),
     ("exit 80", 80, "fake's quota is spent"), ("exit 77", 77, "no reviewer was started"),
     ("echo 'it broke'; exit 81", 81, "its last line was: it broke"),
-    ("exit 75", 75, "its end is not on origin"), ("exit 9", 77, "the command failed"),
+    ("exit 75", 75, "its end is not on origin"), ("exit 9", 5, "the command failed"),
+    ("echo 'the way there is gone' >&2; exit 255", 5, "its last line was: the way there is gone"),
+    ("exit 143", 5, "the signal 15 ended the review where it was made"),
+    ("kill -9 $$", 5, "its end did not come back"),
   ])
   func theEndOfTheCommandIsTheEndOfTheReview(ends: String, status: Int32, says: String) throws {
     try withABranch { branch in
@@ -519,6 +522,18 @@ import Testing
       #expect(text.contains(says), "\(text)")
       #expect(try branch.reviewed.lines(of: "given").count == 1, "\(text)")
       #expect(try branch.noted() == [], "\(text)")
+    }
+  }
+
+  /// A review that was made, and noted, before its command came to an end that says nothing of it, is found on origin.
+  @Test(arguments: ["exit 255", "exit 143", "kill -9 $$"])
+  func theEndOfAReviewIsFoundThoughItsCommandLostIt(ends: String) throws {
+    try withABranch { branch in
+      try branch.reviewed.give(to: "\(branchsLine(branch)) || exit 81\n\(ends)")
+      let (end, text) = try branch.review()
+      #expect(end == .exited(0), "\(text)")
+      #expect(text.contains("is reviewed, by the line on origin"), "\(text)")
+      #expect(try branch.reviewed.lines(of: "given").count == 1, "\(text)")
     }
   }
 

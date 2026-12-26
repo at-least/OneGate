@@ -253,14 +253,19 @@ enum EndOfAGivenReview: Equatable {
 
   /// What the turn comes to by it, where origin bears that out (`turnHad`). A failure and a spent quota of a plan are as those
   /// of a range: the first is noted on origin, and the second is this one's to note once no other is left to ask.
-  var ofTheTurn: EndOfATurn {
+  ///
+  /// By a signal there, and by a status that nobody gave a meaning, as ssh's 255 after an hour, a reviewer may have been
+  /// started, and its end may be on origin. A daily review is given out again an hour later all the same, by what origin has
+  /// then. Whoever waits for the review of a branch is told that its end did not come, and not that nobody was started.
+  func ofTheTurn(of kind: NamedReview.Kind) -> EndOfATurn {
     switch self {
     case .ofTheReview(.reviewed), .ofTheReview(.noLongerToBeMade): .done
     case .ofTheReview(.quotaSpent): .quotaSpent
     case .ofTheReview(.failed): .failed
     case .ofTheReview(.notToldAll): .failedOnceNoted
     case .ofTheReview(.notOnOrigin): .notNoted
-    case .ofTheReview(.noReviewerStarted), .ofTheReview(.refused), .endedThere, .failed: .notBegun
+    case .ofTheReview(.noReviewerStarted), .ofTheReview(.refused): .notBegun
+    case .endedThere, .failed: if case .branch = kind { .noEndCame } else { .notBegun }
     case .ofTheCommand(.nothingStarted): .nothingStarted
     case .ofTheCommand(.noEndCame): .noEndCame
     }
@@ -348,7 +353,7 @@ private func givenOut(
   }
   let ended = EndOfAGivenReview(end)
   let told = "\(its), ended with \(end): \(ended.said) (\(seconds(since: began))s)"
-  let turn = ended.ofTheTurn
+  let turn = ended.ofTheTurn(of: named.kind)
   switch turn {
   case .done, .quotaSpent, .answered:
     say(.passed("\(reviewLineBegins)\(told)"))
