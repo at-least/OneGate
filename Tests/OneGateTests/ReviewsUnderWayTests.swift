@@ -148,6 +148,34 @@ extension ReviewsUnderWay {
   }
 }
 
+/// No reviewer holds back another: not by how long its reviews take, with every place of it taken by some that never end, nor
+/// by its spent quota, nor by its number of commits, by which its ranges come due sooner or later than another's. Each range
+/// of a third is begun at the look at which it is due, though the others wait for the same repositories since long before.
+@Test func aSlowReviewerAndOneOfASpentQuotaHoldBackNoOther() {
+  let repositories = ["x", "y", "z"]
+  let all = places(2, of: "slow") + places(3, of: "spent") + places(3, of: "third")
+  // of the same commits the slow one has its short ranges due at once, and the third its longer ones later, each at its time
+  let waiting = repositories.enumerated().flatMap { at, repository in
+    [
+      waits(repository, for: "slow", range: 1), waits(repository, for: "spent", range: 2),
+      waits(repository, for: "third", range: Double(100 * (at + 1))),
+    ]
+  }
+  let asked = turn("w", .range, by: "spent")
+  var run = ReviewsUnderWay([
+    turn("x", .range, by: "slow"), turn("y", .range, by: "slow"), asked,
+  ])
+  run.end(asked, as: .quotaSpent, at: time(50))
+  #expect(run.whatBegins(of: waiting, places: all, at: time(99)) == [])
+  for (at, repository) in repositories.enumerated() {
+    let own = turn(repository, .range, by: "third")
+    #expect(run.whatBegins(of: waiting, places: all, at: time(Double(100 * (at + 1)))) == [own])
+    run.begin(own)
+  }
+  #expect(run.placesTaken(by: "slow") == 2)
+  #expect(run.placesTaken(by: "third") == 3)
+}
+
 /// What an error ended is begun again in the same run, as that goes on for days: after an hour where no reviewer was started,
 /// and after a day where a review was made and its end is on origin nowhere. The rest goes on meanwhile. One whose end is on
 /// origin is begun by what the next look says of it.
