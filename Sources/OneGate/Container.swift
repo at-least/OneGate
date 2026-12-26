@@ -1210,7 +1210,7 @@ private func removeRunsFolder(_ folder: String, say: (Line) -> Void) -> Bool {
     tellOfTheEnd(deleted: "the folder \(folder)")
     return true
   } catch {
-    say(.failed("gate: \(folder) of a container's run cannot be deleted: \(error): delete it"))
+    say(.failed("gate: \(folder) of a container's run cannot be deleted: \(error)"))
     return false
   }
 }

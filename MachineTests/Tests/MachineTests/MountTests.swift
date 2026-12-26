@@ -139,7 +139,7 @@
           "\(ran.text)")
       }
       #expect(
-        ran.text.contains("; sudo rm -rf '\(its)' removes it, once nothing is mounted in it"),
+        ran.text.contains("; once nothing is mounted in it, sudo rm -rf '\(its)' removes it"),
         "\(ran.text)")
       #expect(ran.text.components(separatedBy: "sudo rm -rf").count == 2, "\(ran.text)")
     }

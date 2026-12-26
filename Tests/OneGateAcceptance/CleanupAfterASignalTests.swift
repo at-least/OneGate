@@ -259,6 +259,36 @@ private func names(in folder: String) throws -> [String] {
     }
   }
 
+  /// A mount in what a killed run's container left is not to be emptied by a word of the caller's after the removal's own.
+  @Test(.makesAMount)
+  func theFolderOfAKilledRunsContainerWithAMountIsLeftAndSaidByTheRemovalAlone() throws {
+    let killed = ".cache/one-gate/containers/gate-2147483000_1b00000000-aaaaaaaa"
+    let mounts = docker.replacing("kill -TERM $PPID", with: "exit 0")
+      .replacing(
+        "case \"$1 $2\" in",
+        with: """
+          [ "$1" != ps ] || mount --bind "$home/machines" "$home/\(killed)/mounted"
+          case "$1 $2" in
+          """)
+    try besideStandIns(
+      ["docker": mounts], files: ["one-gate.Dockerfile": "FROM a\n"],
+      under: ["unshare", "--user", "--map-root-user", "--mount"]
+    ) { _, home, run in
+      try write(
+        ["cgroup-driver": "systemd", "machines/file": "kept", "\(killed)/mounted/under": ""],
+        in: home)
+      let ran = try run("whole-run-in-a-container")
+      let its = "\(home)/\(killed)"
+      #expect(
+        ran.text.contains(
+          "gate: \(its) of a container's run cannot be deleted: \(its)/mounted: a mount, of which nothing is removed: "
+            + "umount '\(its)/mounted'; once nothing is mounted in it, rm -rf '\(its)' removes it\n"
+        ),
+        "\(ran.text)")
+      #expect(try String(contentsOfFile: "\(home)/machines/file", encoding: .utf8) == "kept")
+    }
+  }
+
   /// An image that is to be booted by systemd and holds none, by docker's own words of the start, or one whose /sbin/init
   /// ends at once: each is refused with what the image needs.
   @Test(arguments: [
@@ -373,7 +403,7 @@ private func names(in folder: String) throws -> [String] {
       }
       #expect(try names(in: home).filter { $0.hasPrefix("unit-") } == [], "\(ran.text)")
       #expect(try names(in: "\(home)/.cache/one-gate/reviews/.running") == [], "\(ran.text)")
-      #expect(!ran.text.contains("delete it by hand"), "\(ran.text)")
+      #expect(!ran.text.contains("cannot be deleted"), "\(ran.text)")
     }
   }
 
@@ -474,11 +504,12 @@ private func names(in folder: String) throws -> [String] {
       let running = "\(home)/.cache/one-gate/reviews/.running"
       let folder = "\(running)/\(try #require(try names(in: running).first, "\(ran.text)"))"
       let why =
-        "\(folder)/tmp/mounted: a mount, of which nothing is removed: umount '\(folder)/tmp/mounted'"
+        "\(folder)/tmp/mounted: a mount, of which nothing is removed: umount '\(folder)/tmp/mounted'; "
+        + "once nothing is mounted in it, rm -rf '\(folder)' removes it"
       let left = "the folder \(folder), which cannot be deleted: \(why)"
       #expect(ran.last.contains(" Left: \(asASignalsLineNames(left)). "), "\(ran.text)")
       #expect(
-        ran.text.contains("\(folder) is not deleted, delete it by hand: \(why)"), "\(ran.text)")
+        ran.text.contains("one-gate review: \(folder) cannot be deleted: \(why)\n"), "\(ran.text)")
       #expect(try names(in: folder) == ["tmp"], "\(ran.text)")
       #expect(try names(in: "\(folder)/tmp") == ["mounted"], "\(ran.text)")
       #expect(try String(contentsOfFile: "\(home)/machines/file", encoding: .utf8) == "kept")
