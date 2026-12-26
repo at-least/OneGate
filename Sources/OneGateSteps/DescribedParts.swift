@@ -472,7 +472,7 @@ private final class DescribedRun {
     let output = log.asOneLog
     let reports =
       FileManager.default.fileExists(atPath: folder)
-      ? try FileManager.default.contentsOfDirectory(atPath: folder)
+      ? try names(inFolder: folder)
         .filter { $0.hasSuffix(".xml") }.sorted()
         .map { try String(contentsOfFile: "\(folder)/\($0)", encoding: .utf8) }
       : []
@@ -884,7 +884,7 @@ private func contents(of path: String) throws -> [String: Data] {
   guard FileManager.default.fileExists(atPath: path) else { return [:] }
   guard isFolder(path) else { return ["": try Data(contentsOf: URL(fileURLWithPath: path))] }
   var held: [String: Data] = [:]
-  for inside in try FileManager.default.subpathsOfDirectory(atPath: path)
+  for inside in try pathsBelow(folder: path)
   where !isFolder("\(path)/\(inside)") {
     held[inside] = try Data(contentsOf: URL(fileURLWithPath: "\(path)/\(inside)"))
   }

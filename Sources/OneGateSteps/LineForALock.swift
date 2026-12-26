@@ -182,7 +182,7 @@ struct PlaceInTheLine {
     try look()
     var before = Before()
     var (first, firstPassedOver) = (began, began)
-    for name in try FileManager.default.contentsOfDirectory(atPath: files.line) {
+    for name in try names(inFolder: files.line) {
       let parts = name.split(separator: "-")
       guard parts.count == 3, let nanoseconds = UInt64(parts[0]), let process = Int32(parts[1])
       else { continue }

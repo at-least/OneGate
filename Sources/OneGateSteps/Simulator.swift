@@ -656,11 +656,11 @@ private func deleteAbandoned(heldIn holds: String, say: (Line) -> Void) {
           + "one may be left: \(why): mend that, or delete by its id each one-gate-… that xcrun simctl list devices shows "
           + "while no gate runs"))
   }
-  let names: [String]
-  do { names = try FileManager.default.contentsOfDirectory(atPath: holds) } catch {
-    return notLookedAt(holds, systemsWords(of: error))
+  let all: [String]
+  do throws(NotRead) { all = try names(inFolder: holds) } catch {
+    return notLookedAt(holds, error.why)
   }
-  for name in names.sorted() where !isInterrupted {
+  for name in all.sorted() where !isInterrupted {
     let hold: SimulatorHold
     do {
       // one held is a running gate's
