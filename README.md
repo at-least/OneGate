@@ -282,7 +282,8 @@ below).
   The paths
   that `"not-reviewed"` of `one-gate.json` names where the range begins and at its end alike, as the commits have it, stay
   in the reviewer's copy, which builds with them, and its prompt says that they are not reviewed, and why. A range whose
-  every commit changes such paths alone starts no reviewer and is noted as finished with 0 points. The note says beside a
+  every commit changes such paths alone, and whose end differs from each commit that it begins after in them alone, as a merge
+  may take back what was reviewed, starts no reviewer and is noted as finished with 0 points. The note says beside a
   range's end what was passed over and each entry that came or went (`RangeNotReviewed` in
   Sources/OneGate/NotReviewed.swift), beside the last end at the bound of a range that is given to nobody any more
   too. Where an entry went, no later range holds what was passed over, so its path is read whole, once, as

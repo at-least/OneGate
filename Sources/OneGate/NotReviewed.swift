@@ -113,7 +113,9 @@ struct RangeNotReviewed {
   let went: [String]
   /// The paths of those that count that a commit of it changes, and how many do.
   let passedOver: [(path: String, commits: Int)]
-  /// Whether its commits change nothing else, so that a reviewer has nothing of it to read.
+  /// Whether its commits change nothing else, and its end differs from each commit that it begins after in nothing else, so
+  /// that a reviewer has nothing of it to read. The first alone does not say so: git gives a merge's files without those that it took
+  /// from one parent as they were, by which it may take back what the other one had changed.
   let isNoneToReview: Bool
   /// What was taken for reviewed as its entry could not be read.
   let said: [String]
@@ -141,11 +143,12 @@ struct RangeNotReviewed {
       let count = commits.count { $0.contains(where: entry.holds) }
       return count > 0 ? (entry.path, count) : nil
     }
+    func areHeld(_ files: [String]) -> Bool {
+      files.allSatisfy { file in entries.contains { $0.holds(file) } }
+    }
     isNoneToReview =
-      !passedOver.isEmpty
-      && commits.allSatisfy { files in
-        files.allSatisfy { file in entries.contains { $0.holds(file) } }
-      }
+      try !passedOver.isEmpty && commits.allSatisfy(areHeld)
+      && range.excluded.allSatisfy { areHeld(try filesThatDiffer($0, range.tip, in: clone)) }
   }
 
   /// The lines that stand beside the range's own in its note, `reviewed` being the range's words. An older OneGate reads
@@ -197,6 +200,13 @@ struct NotReviewedLine: Equatable {
     default: return nil
     }
   }
+}
+
+/// The files in which the trees of two commits differ, by their paths.
+private func filesThatDiffer(_ one: String, _ other: String, in clone: String) throws -> [String] {
+  try answer(
+    git(["diff-tree", "-r", "--name-only", "-z", "--no-renames", one, other]), in: clone
+  ).split(separator: "\0").map(String.init)
 }
 
 /// The files that each commit of `range` changes, by their paths; of a merge those that it took from none of its parents

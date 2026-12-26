@@ -286,6 +286,32 @@ func aMistakenEntryIsRefusedByTheStandard(
     }
   }
 
+  /// A merge that takes the side's old copy of a file that main had changed writes nothing itself by git's word, as it took each
+  /// file from one parent as it was. The range takes that change back all the same, so a reviewer has it.
+  @Test func aMergeThatTakesBackAFileOfTheAppIsReviewed() throws {
+    try withRangesBegun(notReviewing: [port]) { reviewed, start in
+      let checkout = reviewed.checkout
+      try git(["switch", "--quiet", "--create", "side", start], in: checkout)
+      try write(["port/deep/b.txt": "side\n"], in: checkout)
+      try commit("The side", in: checkout)
+      try git(["switch", "--quiet", "main"], in: checkout)
+      let mended = try reviewed.pushed(["app/c.txt": "mended\n"], "The app is mended")
+      let ofTheMend = try reviewed.review("range", by: findsNothing)
+      try #require(ofTheMend.end == .exited(0), "\(ofTheMend.text)")
+      _ = try reviewed.promptGiven()
+      try git(["merge", "--quiet", "--no-commit", "side"], in: checkout)
+      try git(["checkout", "--quiet", start, "--", "app"], in: checkout)
+      let tip = try reviewed.pushed([:], "The merge")
+      let printed = try gitAnswer(
+        ["show", "--format=", "--name-only", "--diff-merges=combined", tip], in: checkout)
+      try #require(printed == "")
+      let (end, text) = try reviewed.review("range", by: findsNothing)
+      #expect(end == .exited(0), "\(text)")
+      #expect(try reviewed.promptGiven() != nil, "\(text)")
+      #expect(try reviewed.noted(on: tip).contains("fake a-model range \(mended)..\(tip) 0"))
+    }
+  }
+
   /// The timer's run gives each reviewer one turn, which a range that starts none does not take: the next one due has it.
   @Test func aRangeThatStartsNoReviewerTakesNoTurnOfTheTimers() throws {
     try withRangesBegun(notReviewing: [port]) { reviewed, _ in
