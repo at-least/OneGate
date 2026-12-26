@@ -105,7 +105,7 @@ below).
   told the two apart may hold such a wait: they are left out of the middle, which the lines then say, and where the newest
   run is one of them, each of its steps says so. A step of `"xcodebuild-test"` has its
   slowest suites too where its run passed, as many, by the record Xcode leaves, and how many are left out.
-  Every such run that ran a step keeps its times in the clone, whether it passed or failed, and `--note` adds them to
+  Every such run that ran a step, but one whose steps are traced, keeps its times in the clone, whether it passed or failed, and `--note` adds them to
   its commit on origin (`refs/notes/gate-times/linux`), which changes nothing of how the run ended. One that a signal or
   its bound ended keeps none: each step's seconds are in what it printed. Tests run side by side, so a test's time holds
   what it waited for the others; and one GitHub machine may be twice as fast as the next, so a trend of several runs is
@@ -1200,7 +1200,10 @@ is skipped when what it tests changed. So a gate has two runs:
   `"reads"` as well: it runs every check and step once more under `strace`, the `"refuse-lines"` one after another, and
   refuses one that opened a file of the repository its reads do not name, or ran the tests
   of a Swift target built of one, as swift test's own build system names its programs (the target, what it links, and
-  the packages taken by a path), each file named. `one-gate due` names it for a commit that passed, where `one-gate.json`
+  the packages taken by a path), each file named. The packages of a `package-lock.json` that `one-gate test` installs
+  before the first step ("The standard", above) are installed before the trace,
+  and git's index is refreshed, so that a step's `git status` opens no file for it: of a file changed and not staged it
+  still does, which is told, as no open of git's is left out. `one-gate due` names it for a commit that passed, where `one-gate.json`
   changed since the last look, or once `readsHoldFor` in Sources/OneGate/MainsNotes.swift has passed. It is no part of a pass: a
   program may end otherwise when it is traced, so a step that fails there is said and judged by what it opened till
   then. It does not see a source that a build had no need to read again, as it was built before, a file read by a
@@ -1211,7 +1214,10 @@ is skipped when what it tests changed. So a gate has two runs:
   it for the same cause, and is to be skipped where `TracerPid` in `/proc/self/status` is not 0, with the reason, which
   the step's line then says. So `one-gate test` in a process that is traced runs every step, records no pass of any, and
   says what traces it. `one-gate test --all` goes by the passes recorded and records its own there too, as docker's
-  daemon starts its container and nothing traces the tests in it.
+  daemon starts its container and nothing traces the tests in it. Where it runs the steps in the traced process itself, as
+  in a container already, it goes by none, records none and keeps no times. With `--note` a process that is traced is
+  refused before anything runs, wherever the steps would, and so with `--unattended`: it ends with 77, notes nothing and
+  names what traces it, as what is noted on a commit is to come from a run that nothing traces.
 - `one-gate test --all`, run by a timer of a machine of one's own, or for Linux on GitHub's machines ("Where the full gate
   runs", below), and by hand before a release and before a library's tag: every check and test step, and a pass recorded.
   With `--give-way` it ends, recording no pass, once another run waits for its checkout or for the gate's `"lock"`, and so
@@ -1677,6 +1683,7 @@ for each clone, with what is left out and why. Each object has the first three k
 and whose origin takes the push of a note. What else it needs is looked at before it begins, in this order, and what is
 lacking is no failure of the commit:
 
+- on Linux, a process that nothing traces, as strace does
 - an origin whose address names the repository
 - the files as the commit has them, as how the run ends is noted on it
 - a `one-gate.json` that this OneGate reads, and that names this system

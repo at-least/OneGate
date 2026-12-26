@@ -622,6 +622,45 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
     }
   }
 
+  /// Git opens a file whole where the index does not tell by its times that it is as it was: one written no earlier than the
+  /// index, and one whose times are others. No change of it changes what such a step does, so git is to have nothing to open;
+  /// what a step reads beside it, by itself or through git, is told.
+  @Test(.startsAStrace, arguments: [true, false])
+  func aFileThatGitAloneOpenedForItsIndexIsNotInWhatAStepReads(isWrittenAsTheIndexWas: Bool) throws
+  {
+    let steps = [
+      ("asks", "git status -s"), ("reads", "git status -s; cat b"),
+      ("through", "git status -s; git hash-object b"),
+    ].map { describedStep($0.0, $0.1, reads: "a") }
+    try inRepository([
+      "a": "1", "b": "1",
+      "one-gate.json": describedGate(steps.joined(separator: ",\n"), part: "p", systems: ["linux"]),
+    ]) { folder in
+      func write(_ path: String, at seconds: TimeInterval) throws {
+        try FileManager.default.setAttributes(
+          [.modificationDate: Date(timeIntervalSince1970: seconds)],
+          ofItemAtPath: "\(folder)/\(path)")
+      }
+      let files = ["a", "b", "one-gate.json"]
+      for file in files { try write(file, at: 1_500_000_000) }
+      try git(["update-index", "--refresh"], in: folder)
+      if isWrittenAsTheIndexWas {
+        try write(".git/index", at: 1_500_000_000)
+      } else {
+        for file in files { try write(file, at: 1_400_000_000) }
+      }
+      let (end, text) = try oneGate("reads", in: folder)
+      #expect(end == .exited(1), "\(text.asOneLog)")
+      #expect(!text.asOneLog.contains("p/asks reads files"), "\(text.asOneLog)")
+      for step in ["reads", "through"] {
+        #expect(
+          text.asOneLog.contains(
+            "p/\(step) reads files its reads do not name:\n  b, which it opened\n"),
+          "\(text.asOneLog)")
+      }
+    }
+  }
+
   /// The first line tells that the whole gate runs, and how long it took where the clone holds the time of a run, with whose
   /// machine that ran on. The run is given the variable that tells GitHub's, empty for a machine of one's own, as the tests
   /// themselves run on both.
@@ -745,6 +784,12 @@ func aGitThatReadsNoAttributesOfACommitIsRefused(words: String, since: String) t
           )
           #expect(said.count == 1, "\(text.asOneLog)")
           #expect(ran("\(folder)/../ran") == count, "\(text.asOneLog)")
+          // they are not those of the steps, which a tracer slows
+          let times = "\(folder)/.git/gate-records/times"
+          #expect(!FileManager.default.fileExists(atPath: times), "\(text.asOneLog)")
+          #expect(
+            text.asOneLog.contains("gate: how long each step took is kept nowhere, as ")
+              == words.contains("--all"), "\(text.asOneLog)")
         }
         // a shell that a gate of another tracer left running holds that one's name
         let (end, text) = try attempt(
