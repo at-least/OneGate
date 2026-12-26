@@ -7,9 +7,6 @@ let charactersOfOutputTold = 6000
 /// How much of a log's end is read for what is told of it: a run prints for hours, which nothing bounds.
 private let bytesOfTheEndRead = 256 * 1024
 
-/// No key of a service is longer, a private key of 16384 bits among them.
-private let mostBytesOfAKey = 32 * 1024
-
 /// How much is held of a line that is looked at for a failure, and how much of one is told.
 private let (bytesOfALineHeld, charactersOfALineTold) = (64 * 1024, 1000)
 
@@ -19,22 +16,19 @@ private func reading(_ log: String) throws -> BytesRead {
   try BytesRead(file: log, printedBy: ["one-gate", "test"])
 }
 
-/// The end of what a run printed, `bytesOfTheEndRead` at most, from a line's start where one is among them. What is not
-/// UTF-8 in it reads as marks.
+/// The end of what a run printed, `bytesOfTheEndRead` at most, with each key in it told by its kind, and with none of what
+/// may be the rest of one that begins before them (`withoutKeys(inTheEndOfAText:)`). What is not UTF-8 in it reads as marks.
 private struct EndOfALog {
   let text: String
   let isWhole: Bool
-  /// What stands before it may be the beginning of a private key, whose other lines nothing tells for a key's then.
-  let mayBeginWithinAKey: Bool
 
   init(of log: String) throws {
     var file = try reading(log)
     let (bytes, areAll) = try file.last(bytesOfTheEndRead)
-    let start = areAll ? 0 : bytes.firstIndex(of: newline).map { $0 + 1 } ?? 0
-    text = String(decoding: bytes[start...], as: UTF8.self)
+    text =
+      areAll
+      ? withoutKeys(String(decoding: bytes, as: UTF8.self)) : withoutKeys(inTheEndOfAText: bytes)
     isWhole = areAll
-    // behind a longer line no key goes on
-    mayBeginWithinAKey = !areAll && start < mostBytesOfAKey
   }
 }
 
@@ -82,7 +76,7 @@ private func endToldOf(_ log: String) throws -> String {
     let lines = end.firstIndex(of: "\n").map { end[end.index(after: $0)...] } ?? end[...]
     return "\(before)\n\(lines)"
   }
-  return read.mayBeginWithinAKey
+  return end.isEmpty
     ? "(its last \(bytesOfTheEndRead) bytes are hardly more than keys and ends of lines, so none is told)"
     : "\(before)\n\(end)"
 }
