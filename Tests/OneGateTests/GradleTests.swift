@@ -321,6 +321,24 @@ func aQuoteThatOpensNoStringHidesNoSuppression(quoted: String) {
   #expect(javaAnswer(home: "/nowhere") == "JAVA_HOME /nowhere holds no bin/java")
 }
 
+/// Told that no java is there, its reader would install one beside it.
+@Test func aJavaThatIsThereAndDoesNotStartOrFailsIsToldAsThat() throws {
+  try inFolder { folder in
+    let environment = ProgramEnvironment.only(["PATH": folder])
+    #expect(answerOfTheJava(onThePathOf: environment) == "no java is on the PATH")
+    let java = "\(folder)/java"
+    try write(["java": "#!/nowhere/at/all\n"], in: folder)
+    try makeExecutable(java)
+    let answer = try #require(answerOfTheJava(onThePathOf: environment))
+    #expect(answer.hasPrefix("cannot start java -version: "), "\(answer)")
+    try write(["java": "#!/bin/sh\nexit 3\n"], in: folder)
+    #expect(
+      answerOfTheJava(onThePathOf: environment) == "java -version ended with exit status 3: ")
+    try write(["java": "#!/bin/sh\n"], in: folder)
+    #expect(answerOfTheJava(onThePathOf: environment) == nil)
+  }
+}
+
 /// detekt's main class starts detekt's program whatever its jar is named.
 @Test func detektsMainClassFromARenamedJarIsRefused() {
   #expect(

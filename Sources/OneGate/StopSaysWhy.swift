@@ -20,6 +20,8 @@ struct Stop {
   private let call: FunctionCallExprSyntax
   /// `Swift.` where it is written.
   private let module: String
+  /// Whether `Swift.` says that it is Swift's own, whatever else has the name there.
+  var namesItsModule: Bool { !module.isEmpty }
   /// What a `precondition` or an `assert` holds.
   private let condition: LabeledExprSyntax?
   /// The message where one is given, and `file:` and `line:`.
@@ -52,7 +54,7 @@ struct Stop {
 
   /// Whether the arguments are those Swift's own function of the name takes: a condition with no label where it holds one,
   /// a message with none, then `file:` and `line:`, each but the condition left out or given, in that order.
-  static func isGivenAsSwifts(_ given: LabeledExprListSyntax, of function: String) -> Bool {
+  private static func isGivenAsSwifts(_ given: LabeledExprListSyntax, of function: String) -> Bool {
     var labels = given.map { $0.label?.text }[...]
     if holdACondition.contains(function) {
       guard let first = labels.popFirst(), first == nil else { return false }

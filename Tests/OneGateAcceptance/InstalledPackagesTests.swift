@@ -109,6 +109,42 @@ private func withUv(
   }
 }
 
+#if os(Linux)
+  /// A step runs what a package brings, which a clone without it lacks: it is there under strace as in every other run, and
+  /// npm, whose own files are no step's, is started outside of the trace. One that fails leaves nothing judged.
+  @Test(.startsAStrace) func aLookAtTheReadsInstallsThePackagesBeforeItTraces() throws {
+    let web = [
+      "web/package.json": "{ \"type\": \"module\" }\n",
+      "web/package-lock.json": "{ \"lockfileVersion\": 3, \"packages\": {} }\n",
+      "web/a.js": "globalThis.a = 1;\n", ".gitignore": "node_modules/\n",
+    ]
+    let npm = """
+      [ "$1" = ci ] || exit 1
+      [ ! -e ../../no-network ] || { echo no network; exit 2; }
+      sed -n 's/^TracerPid:[[:space:]]*//p' /proc/self/status >>../../tracers
+      mkdir node_modules; cp package-lock.json node_modules/.package-lock.json
+      """
+    let gate = describedGate(describedStep("unit", "cat web/node_modules/.package-lock.json"))
+    try with("npm", saying: npm, in: web) { folder, environment in
+      try write(["one-gate.json": gate], in: folder)
+      try write(["no-network": ""], in: "\(folder)/..")
+      let failed = try oneGate("reads", in: folder, environment: environment)
+      #expect(failed.end == .exited(69), "\(failed.text.asOneLog)")
+      #expect(failed.text.asOneLog.contains("no network"), "\(failed.text.asOneLog)")
+      #expect(!failed.text.asOneLog.contains("src: unit"), "\(failed.text.asOneLog)")
+      try FileManager.default.removeItem(atPath: "\(folder)/../no-network")
+
+      let look = try oneGate("reads", in: folder, environment: environment)
+      #expect(look.end == .exited(0), "\(look.text.asOneLog)")
+      #expect(
+        look.text.asOneLog.contains("gate: installed web/node_modules, which was not there"),
+        "\(look.text.asOneLog)")
+      #expect(
+        said(in: "\(folder)/../tracers") == "0\n", "once, untraced: \(look.text.asOneLog)")
+    }
+  }
+#endif
+
 /// The members of a workspace share one .venv: an install of it that ended is begun again for none of them, after a signal
 /// least of all.
 @Test func anInstallThatEndedIsNotBegunAgainForAnotherMemberOfItsWorkspace() throws {

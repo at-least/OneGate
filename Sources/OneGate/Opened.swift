@@ -27,7 +27,7 @@ struct TracedEnd: Codable {
   }
 
   static func read(beside steps: String) throws -> TracedEnd? {
-    guard let data = FileManager.default.contents(atPath: file(beside: steps)) else { return nil }
+    guard let data = try bytesIfThere(ofFile: file(beside: steps)) else { return nil }
     return try JSONDecoder().decode(TracedEnd.self, from: data)
   }
 }
@@ -221,10 +221,8 @@ final class BuiltOf: ~Sendable {
     var paths: Set<String> = []
     var seen: Set<String> = []
     try follow(target, in: folder, paths: &paths, seen: &seen)
-    let inside = paths.compactMap { path in
-      path.hasPrefix("\(root)/") ? String(path.dropFirst(root.count + 1)) : nil
-    }
-    let found = files.filter { file in inside.contains { isInside(file, folder: $0) } }
+    // a target's folder may be its package's own, and that the repository's
+    let found = files.filter { file in paths.contains { isInside("\(root)/\(file)", folder: $0) } }
     answers[key] = found
     return found
   }
@@ -243,7 +241,7 @@ final class BuiltOf: ~Sendable {
     guard let target = package.targets.first(where: { $0.name == target || $0.c99name == target })
     else { return }
     paths.insert("\(package.path)/Package.swift")
-    paths.insert("\(package.path)/\(target.path)")
+    paths.insert("/\(pathAsGitListsIt(package.path, target.path))")
     for name in target.targetDependencies ?? [] {
       try follow(name, in: folder, paths: &paths, seen: &seen)
     }
@@ -306,34 +304,76 @@ func rootStraceCanTrace(in repository: Repository) throws -> String {
   #endif
 }
 
+/// Has git's index tell by the times of the files that each is as the index has it, where it is. A git that a step runs,
+/// `git status` as SwiftPM does too, opens a file whole where they do not decide: where the file was written no earlier than
+/// the index, by whole seconds, as those of a new clone are, or where its times are others than the index holds. Such an open
+/// would be told as one of the step's, though no change of the file changes what the step does. Of a process of git's none is
+/// left out instead, as `git grep` and `git hash-object` open a file for what it holds. What is still opened so is a file
+/// changed and not staged, one that a step writes, and one whose time is yet to come.
+func refreshTheIndex(of repository: Repository) throws {
+  // until each file written before this is of an earlier second than the index is then; a file's time may lag the clock's by
+  // a tick of the kernel's
+  let now = Date().timeIntervalSince1970
+  Thread.sleep(forTimeInterval: now.rounded(.down) + 1.05 - now)
+  // no hook of the user's is run for it (post-index-change). With -q a file that is changed is no error, and git says
+  // nothing of why it cannot write the index either
+  do {
+    try repository.read([
+      "-c", "core.hooksPath=/dev/null", "update-index", "-q", "--unmerged", "--refresh",
+    ])
+  } catch {
+    try refuseIfInterrupted()
+    throw NotJudged(
+      description:
+        "one-gate reads ran no step, as git could not write its index, and would open files for it that no step reads: git "
+        + "update-index --refresh in \(repository.root) says why. Where it is a file index.lock, run one-gate reads again "
+        + "once the git that works there has ended, or, where none does, delete that file, which one that was killed left: "
+        + "\(error)")
+  }
+}
+
 /// `one-gate reads`: runs every check and step once more under strace and refuses a step, or a check that has
 /// `"reads"`, that opened a file, or ran tests built of one, that its reads do not name, as `one-gate test` would skip
 /// it when that file alone changed. `words` are none or `--give-way`; `program` is the file of this one.
+///
+/// What a run that is not traced has made in the checkout before its first step is made here, outside of the trace
+/// (`prepareTheCheckout`), so this process holds the checkout from before that until the traced gate has ended.
 func refuseReadsThatMissAFile(
-  words: [String], program: String, repository folder: String, say: (Line) -> Void
+  words: [String], program: String, repository folder: String, frozen: Set<String>,
+  say: (Line) -> Void
 ) throws -> Int32 {
   #if os(macOS)
     throw readsRunOnLinux
   #else
     let repository = try Repository(holding: folder)
     let root = try rootStraceCanTrace(in: repository)
-    // before the run, as what a step writes is no file its reads could name
-    let files = try repository.files()
     say(
       .passed(
         "gate: every check and step of the gate that Linux runs is run now, under strace, whatever "
           + "passed; \(try saidOfTheLastRunThatPassed(in: repository))"))
-    // listed before the traced gate links the paths of LABEL one-gate.reads a worktree lacks
-    // (linkReadsTheWorktreeLacks), as a link is a file to git where a folder's pattern (data/) ignores the folder alone
+    try holdTheCheckout(
+      repository.root, givingWay: words.contains("--give-way"), say: { say($0) })
+    try prepareTheCheckout(of: repository, frozen: frozen)
+    // before the run, as what a step writes is no file its reads could name, and before the traced gate links the paths
+    // of LABEL one-gate.reads a worktree lacks (linkReadsTheWorktreeLacks), as a link is a file to git where a folder's
+    // pattern (data/) ignores the folder alone
+    let files = try repository.files()
+    try refreshTheIndex(of: repository)
     return try inFolder { scratch in
       let log = "\(scratch)/opened"
       let noted = "\(scratch)/steps"
       try createIfMissing(noted)
-      let (end, ended) = try endOfTheTraced(
-        try straceKeeping(in: log, theFilesOf: root, scratch: scratch) + [
-          program, "test", "--all",
-          "\(Run.stepsTo)\(noted)",
-        ] + words, in: repository.root, noted: noted, say: say)
+      // the traced gate says there what it does, for one that waits for the checkout and for a signal's lines; strace gives
+      // it the variables, and goes without them itself
+      let place = "\(scratch)/what-the-gate-does"
+      let variables = ["\(holdsTheCheckoutVariable)=\(getpid())", "\(placeVariable)=\(place)"]
+      let (end, ended) = try during("the traced run of the gate", inside: place) {
+        try endOfTheTraced(
+          try straceKeeping(in: log, theFilesOf: root, scratch: scratch)
+            + variables.flatMap { ["-E", $0] }
+            + [program, "test", "--all", "\(Run.stepsTo)\(noted)"] + words, in: repository.root,
+          noted: noted, say: say)
+      }
       if end == .exited(128 + SIGTERM) { return 128 + SIGTERM }
       // before the steps' file is read, which may end in half a line then
       if let notNoted = ended?.notNoted, !notNoted.isEmpty {
@@ -427,6 +467,19 @@ private func placesOfTheSteps(_ steps: [StepRan], repository: Repository) throws
 }
 
 #if !os(macOS)
+  /// Makes what the steps of a run that is not traced find in the checkout: the packages of its locks, which that run's look
+  /// at the standard installs. Where that fails no step ran, so nothing is judged.
+  private func prepareTheCheckout(of repository: Repository, frozen: Set<String>) throws {
+    do {
+      try installPackagesOfTheLocks(repository: repository.root, frozen: frozen)
+    } catch {
+      try refuseIfInterrupted()
+      throw NotJudged(
+        description:
+          "one-gate reads ran no step, as the packages its steps may run are not there: \(error)")
+    }
+  }
+
   /// The end of strace, or the traced gate's own once it is written: strace waits for every process, one a step left
   /// running for hours too (Gradle's daemon), and ends it when it is ended itself.
   private func endOfTheTraced(

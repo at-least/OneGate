@@ -230,6 +230,43 @@ func eachSubcommandAnswersHelpWithItsUsage(_ name: String) throws {
   }
 }
 
+/// The program's own words around the looks, which a call of `gateRun` does not pass through: the description it cannot
+/// take, and a commit's trailers, read of what origin lacks alone.
+@Test func theProgramRefusesBeforeATestWhatItsTestRefuses() throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+    func refusals() throws -> [String] {
+      try ["test", "look-before-test"].map { name in
+        let ran = try oneGateOnAMachineOfItsOwn(name, in: folder)
+        #expect(ran.end == .exited(1), "\(ran.text.asOneLog)")
+        let text = ran.text.asOneLog
+        // from the refusal on: what stands before it names the subcommand
+        let refusal = text.firstRange(of: "gate: commit ") ?? text.firstRange(of: "one-gate: ")
+        return String(text[(try #require(refusal, "\(text)")).lowerBound...])
+      }
+    }
+    // the first commit has no trailers, and origin holds it
+    try git(["clone", "--quiet", "--bare", ".", "\(folder)/../origin"], in: folder)
+    try git(["remote", "add", "origin", "\(folder)/../origin"], in: folder)
+    try git(["fetch", "--quiet", "origin"], in: folder)
+    let held = try oneGate("look-before-test", in: folder)
+    #expect(held.end == .exited(0), "\(held.text.asOneLog)")
+    #expect(held.text.asOneLog.contains("no commit waits for a push"), "\(held.text.asOneLog)")
+
+    try write(["src/a": "2"], in: folder)
+    try commit("Two", in: folder)
+    let ofTrailers = try refusals()
+    #expect(ofTrailers[0] == ofTrailers[1])
+    #expect(
+      ofTrailers[0].contains(" Two: git reads no Gate: and Untested: trailer"), "\(ofTrailers)")
+
+    try write(["one-gate.json": gate.replacing("\"fix\"", with: "\"fxi\"")], in: folder)
+    let ofTheDescription = try refusals()
+    #expect(ofTheDescription[0] == ofTheDescription[1])
+    #expect(ofTheDescription[0].contains("fxi"), "\(ofTheDescription)")
+  }
+}
+
 /// Its writer would be told to write a file that is there.
 @Test func aDescriptionThatCannotBeReadIsNotSaidToBeMissing() throws {
   let gate = describedGate(describedStep("unit", "true"))

@@ -28,7 +28,7 @@ package struct QuestionsAfterXcodesTests: Sendable {
   let reports: String
   /// The seconds xcresulttool is given to print the run's record.
   let secondsForTheRecord: Int
-  /// The seconds each program is given that is asked of a crash.
+  /// The seconds each program is given that is asked of a crash, or of a test's warnings.
   let secondsForAnAnswer: Int
   /// The seconds a report being written is waited for.
   let secondsForAReport: Int
@@ -66,6 +66,8 @@ struct CrashesSinceTheTests {
   let log: CrashesInTheLog?
   /// Why a report may be missing though its crash is not told either.
   let notWhole: String?
+  /// How long after a crash macOS may still date an old report anew for it.
+  private let secondsForAReport: Int
 
   /// `say` is told what the log came to. It throws where the reports cannot be read.
   init(
@@ -75,6 +77,7 @@ struct CrashesSinceTheTests {
       Refused("macOS's reports of crashes in \(questions.reports) cannot be read: \(error)")
     }
     do { then = try run.before.get() } catch { throw cannotBeRead(error) }
+    secondsForAReport = questions.secondsForAReport
     let began = ContinuousClock.now
     // from before the tests on, as the report of an earlier crash may come since, or an old one be dated anew for it
     let asked = try CrashesAsked(
@@ -138,27 +141,37 @@ struct CrashesSinceTheTests {
   }
 
   /// The old reports of processes named `names` that macOS dated anew since the tests began, each with the crash that
-  /// accounts for it: one of its name that the log tells of, begun before that date, with no report of its own, and each
-  /// for one file. nil where none does: it was dated for a crash that the log does not tell of, or to make room for the
-  /// report of another.
+  /// accounts for it (`accounts(of:by:within:)`): one that the log tells of, with no report of its own. nil where none does:
+  /// it was dated for a crash that the log does not tell of, or to make room for the report of another.
   func datedAnew(of names: Set<String>) -> [(path: String, crash: CrashInTheLog?)] {
-    var left = (log?.ended ?? []).filter { $0.savedAs == nil }
-    // the earliest first, as each crash that came before it came before the later ones too
-    return now.renewed(since: then).filter {
-      process(ofTheReport: $0).map(names.contains) ?? false
-    }.map { path in
-      let its = left.indices.filter {
-        isReport(path, ofA: left[$0].process) && left[$0].began <= now.date(of: path)
-      }.max { left[$0].began < left[$1].began }
-      return (path, its.map { left.remove(at: $0) })
-    }
+    accounts(
+      of: now.renewed(since: then).filter { process(ofTheReport: $0).map(names.contains) ?? false }
+        .map { ($0, now.date(of: $0)) },
+      by: (log?.ended ?? []).filter { $0.savedAs == nil }, within: secondsForAReport)
+  }
+}
+
+/// Each of the old reports `dated` anew, the earliest date first, with the crash of `crashes` that accounts for it: one of its
+/// name that was begun before that date and no more than `seconds` before it, as macOS dates a report anew while it takes up
+/// the crash, and each for one file. Of several it is the last one begun. nil where none does.
+func accounts(
+  of dated: [(path: String, date: Date)], by crashes: [CrashInTheLog], within seconds: Int
+) -> [(path: String, crash: CrashInTheLog?)] {
+  var left = crashes
+  return dated.map { path, date in
+    let its = left.indices.filter {
+      isReport(path, ofA: left[$0].process)
+        && (0...Double(seconds)).contains(date.timeIntervalSince(left[$0].began))
+    }.max { left[$0].began < left[$1].began }
+    return (path, its.map { left.remove(at: $0) })
   }
 }
 
 /// The reports macOS wrote since `before` of a crash of a process that had something loaded of `build`. A process
 /// that crashes as it exits, after its last test, is told by its report alone: xcodebuild ends with 0, and neither
-/// its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on 2026-12-24 and is
-/// held by no test, since the crash of a process named xctest fails whatever UI test runs on the Mac at that time.
+/// its lines nor its result bundle name the crash, as was seen with Xcode 27.2 on macOS 27.3.1 on 2026-12-24. The test
+/// `aRunWhoseProcessCrashesAsItExitsIsRefusedByMacOSsReportOfIt` holds it with a program of another name than xctest,
+/// since the crash of a process named xctest fails whatever UI test runs on the Mac at that time.
 /// Of a crash that macOS saved no report of its log tells, and whose it was by the number of the process, which `numbers`
 /// answers of those that ran the tests, in seconds and with room on the disk, so it is asked for such a crash alone.
 /// `say` is told where the reports may not be whole. It throws where there are reports and it is not known whose they

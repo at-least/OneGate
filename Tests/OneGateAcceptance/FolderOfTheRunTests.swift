@@ -562,4 +562,65 @@ func aFolderOfTheirFilesThatIsNotItsUsersAloneIsRefused(rights: Int) throws {
       #expect(try said("said", beside: repository) == "/kite none")
     }
   }
+
+  /// The user's own temporary folder, whatever run these tests are in, as macOS guards what is one folder below it alone.
+  private func usersTemporaryFolder() throws -> String {
+    // getconf goes by no variable that a run sets
+    URL(fileURLWithPath: try answer(["getconf", "DARWIN_USER_TEMP_DIR"])).path
+  }
+
+  /// Whether macOS lets these tests list the user's own `TemporaryItems`, as it does a program with Full Disk Access.
+  private func mayListWhatMacOSGuards() -> Bool {
+    guard let folder = try? usersTemporaryFolder() else { return false }
+    let its = unsafe open("\(folder)/TemporaryItems", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    guard its >= 0 else { return errno == ENOENT }
+    close(its)
+    return true
+  }
+
+  /// macOS lets no program without Full Disk Access list or remove a `TemporaryItems` one folder below the user's temporary
+  /// folder, the run that has it in its own folder neither. That is told once, by the run as it ends or, where it was killed,
+  /// by the next, and a run that has the right removes the folder. Another run on the machine may do so at
+  /// any time here. One case after the other, as a run of the one would tell of what the other's killed run left.
+  @Test(
+    .enabled(
+      if: mayListWhatMacOSGuards(),
+      "macOS lets these tests remove no TemporaryItems, so what they made would stay: run them from a program with Full Disk Access"
+    ), .serialized, arguments: ["true", "kill -KILL $PPID"])
+  func whatMacOSGuardsIsToldOnceAndGoesWithARunThatMayRemoveIt(ends: String) throws {
+    let step = describedStep(
+      "makes",
+      "mkdir $TMPDIR/TemporaryItems && echo a >$TMPDIR/made && echo ${TMPDIR%/} >../its; \(ends)")
+    try inRepository(["src/a": "1", "one-gate.json": describedGate(step)]) { repository in
+      let machine = ["TMPDIR": try usersTemporaryFolder()]
+      func withoutTheRight(_ part: String) throws -> (end: End, text: OutputAndErrors) {
+        try attempt(
+          [
+            try besideTheTests("interrupted-gate"), "answers-for-itself",
+            try besideTheTests("one-gate"), "test", part,
+          ], in: repository, environment: .ofThisProcess(adding: machine))
+      }
+      let run = try withoutTheRight("src")
+      let its = try said("its", beside: repository)
+      try #require(its.contains("/T/og-"), "\(its): \(run.text.asOneLog)")
+      let told = "\(its)/TemporaryItems: Operation not permitted, as macOS lets only a program with"
+      if ends == "true" {
+        #expect(run.end == .exited(0), "\(run.text.asOneLog)")
+        #expect(run.text.asOneLog.contains(told), "\(run.text.asOneLog)")
+        #expect(run.text.asOneLog.contains("this is told once"), "\(run.text.asOneLog)")
+      } else {
+        #expect(run.end == .signaled(SIGKILL), "\(run.text.asOneLog)")
+        // a part there is none of, so that no step is run
+        let next = try withoutTheRight("kite")
+        if isThere(its) { #expect(next.text.asOneLog.contains(told), "\(next.text.asOneLog)") }
+      }
+      #expect(!isThere("\(its)/made"), "all but what macOS guards is gone")
+      let later = try withoutTheRight("kite")
+      #expect(!later.text.asOneLog.contains(its), "\(later.text.asOneLog)")
+      let last = try oneGate("test", "kite", in: repository, environment: machine)
+      #expect(!isThere(its), "\(last.text.asOneLog)")
+      let name = URL(fileURLWithPath: its).lastPathComponent
+      #expect(!isThere("\(machine["TMPDIR"] ?? "")/one-gate-runs/\(name)"))
+    }
+  }
 #endif

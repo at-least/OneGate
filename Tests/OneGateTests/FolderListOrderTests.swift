@@ -140,6 +140,77 @@ private let urls = "files.contentsOfDirectory(at: u, includingPropertiesForKeys:
     "for url in try \(urls) where url.standardizedFileURL.pathExtension == \"a\" { print(url) }",
     "a loop prints its names"
   ),
+  // what runs for every name but the one
+  (
+    "for name in try \(names) { if name == \".DS_Store\" { g() } else { print(name) } }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { if name == \"a\" { g() } else if name == \"b\" { h() } else { print(name) } }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { switch name { case \"a\": g()\ndefault: print(name) } }",
+    "a loop prints its names in line 3"
+  ),
+  (
+    "for name in try \(names) { switch name { case \"a\": g()\ncase let other: print(other) } }",
+    "a loop prints its names in line 3"
+  ),
+  (
+    "for name in try \(names) { switch name { case \"a\": g()\ncase let other where other.hasSuffix(\".b\"): print(other)\ndefault: g() } }",
+    "a loop prints its names in line 3"
+  ),
+  (
+    "for name in try \(names) { switch name { case \"a\": g()\ncase _ where more: print(name)\ndefault: g() } }",
+    "a loop prints its names in line 3"
+  ),
+  (
+    "for name in try \(names) { switch name { case \"a\": g()\n#if os(Linux)\ndefault: print(name)\n#endif\n} }",
+    "a loop prints its names in line 4"
+  ),
+  // the one name that a nested block goes on with is not that of what stands after it
+  (
+    "for name in try \(names) { if more { guard name == \"a\" else { continue }; g() }; print(name) }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { if more { if name != \"a\" { continue } }; print(name) }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { if more { g() } else if name != \"a\" { continue }; print(name) }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { for b in all { guard name == \"a\" else { continue }; g(b) }; print(name) }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { all.forEach { guard name == \"a\" else { return }; g($0) }; print(name) }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { switch more { case true: guard name == \"a\" else { continue }\ndefault: g() }; print(name) }",
+    "a loop prints its names in line 3"
+  ),
+  (
+    "for name in try \(names) { do { try g(); guard name == \"a\" else { continue } } catch {}; print(name) }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { one: do { guard name == \"a\" else { break one } }; print(name) }",
+    "a loop prints its names"
+  ),
+  (
+    "for name in try \(names) { guard name == \"a\" else { print(name); continue } }",
+    "a loop prints its names"
+  ),
+  ("print(try \(names)\n.dropFirst()\n.last ?? \"\")", "a part of the list is taken by its place"),
+  (
+    "let a = files.enumerator(atPath: p)?.compactMap { $0\nas? String }.first",
+    "the first of the list is taken"
+  ),
   ("let all = try \(names)\nlet other = 1\nprint(all)", "the list is printed in line 4"),
   ("guard let all = try? \(names) else { return }\nprint(all)", "the list is printed in line 3"),
   ("if let all = try? \(names) {\nprint(all)\n}", "the list is printed in line 3"),
@@ -158,6 +229,7 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "let a = try \(names).filter { $0 == \"a\" }.first", "#expect(try \(names) == [\"a\"])",
   "#expect(try \(names) == [])", "#expect(try Set(\(names)) == [\"a\", \"b\"])",
   "#expect(a, \"\\(try \(names))\")", "Issue.record(\"left: \\(try \(names))\")",
+  "Issue\n.record(\"left: \\(try \(names))\")",
   "let all = try \(names).joined()\n#expect(all.contains(\"a\"))\n#expect(!all.contains(\"b\"), \"\\(all)\")",
   "let files = try \(names)\nlet all = try files.map(text).joined()\nif all.contains(\"a\") { g() }",
   "if (try? \(names))?.joined().contains(\"a\") == true { g() }",
@@ -193,6 +265,18 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "for name in try \(names) { if name == \"a\" { print(name) } }",
   "for name in try \(names) { guard name == \"a\" else { continue }; print(name) }",
   "for name in try \(names) { if name != \"a\" { continue }; print(name) }",
+  // the one name alone, beside what runs for every other
+  "for name in try \(names) { if name == \"a\" { print(name) } else { g() } }",
+  "for name in try \(names) { if name == \"a\" { g() } else if name == \"b\" { print(name) } else { h() } }",
+  "for name in try \(names) { if name != \"a\" { g() } else { print(name) } }",
+  "for name in try \(names) { switch name { case \"a\": print(name)\ndefault: g() } }",
+  "for name in try \(names) { switch name { case let other where other == \"a\": print(other)\ndefault: g() } }",
+  "for name in try \(names) { if more { guard name == \"a\" else { continue }; print(name) } }",
+  "for name in try \(names) { if more { if name != \"a\" { continue }; print(name) } }",
+  "for name in try \(names) { if name != \"a\" { continue } else { print(name) } }",
+  "for name in try \(names) { guard name == \"a\" else { continue }; if more { g() }; print(name) }",
+  "for name in try \(names) { do { guard name == \"a\" else { continue } }; print(name) }",
+  "for name in try \(names) { guard name != \"a\" else { print(name); continue } }",
   "for name in try \(names) { var one = SHA256(); one.update(data: Data(name.utf8)); all[name] = one.finalize() }",
   "for url in try \(urls) { let own = try FileHandle(forWritingTo: url); try own.write(contentsOf: Data(url.path.utf8)) }",
   "for name in try \(names) { var line = \"\"; line += \"\\(name).\"; lines.insert(line) }",
@@ -200,6 +284,7 @@ func aListUsedInTheSystemsOrderIsFound(body: String, use: String) {
   "guard try \(names).first != nil else { return }", "let a = try \(names).dropFirst().isEmpty",
   "let all = try \(names)\nif let first = all.first, all.dropFirst().isEmpty { print(first) }",
   "var all = try \(names)\nall.sort()\nprint(all)",
+  "let all = try \(names)\nif let first = all.first, all\n.dropFirst()\n.isEmpty { print(first) }",
   "let all = try \(names)\n#expect(all.count == 1)\nprint(all[0])",
   "let all = try \(names)\nlet g = { (all: [Int]) in print(all) }",
   "let all = try \(names) + more\nprint(all)",
@@ -228,6 +313,7 @@ private func mended(_ line: String) throws -> String {
 @Test func eachMendGivesTheNamesInTheirOrder() throws {
   let shapes = [
     "for name in try files.contentsOfDirectory(atPath: p) { print(name) }",
+    "for name in try files.contentsOfDirectory(atPath: p) { switch name { case \".DS_Store\": break; case let other: print(other) } }",
     "print(try files.subpathsOfDirectory(atPath: p).joined(separator: \"\\n\"))",
     "print(files.subpaths(atPath: p)?.joined(separator: \"\\n\") ?? \"\")",
     "print((files.subpaths(atPath: p) ?? []).joined(separator: \"\\n\"))",

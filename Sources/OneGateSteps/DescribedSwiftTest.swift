@@ -296,8 +296,7 @@ struct SwiftPackageRead {
   /// The folder of a target, where git lists a file of it: a binary one fetched by its URL has none. One that is the
   /// repository's root itself is each file and folder there.
   private func tracked(_ path: String) -> [String] {
-    let within = path.split(separator: "/").filter { $0 != "." }.joined(separator: "/")
-    let whole = folder == "." ? within : within.isEmpty ? folder : "\(folder)/\(within)"
+    let whole = pathAsGitListsIt(folder, path)
     if whole.isEmpty {
       return Array(Set(files.map { String($0.prefix { $0 != "/" }) }))
     }

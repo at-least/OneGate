@@ -265,6 +265,22 @@ func anImportedStylesheetThatIsNotReadIsRefusedByItsName(closed: String) throws 
   }
 }
 
+/// Taken for one that is not there, it would have each package told as one that npm did not install, or that no lock names.
+@Test(arguments: ["package-lock.json", "node_modules/.package-lock.json"])
+func aLockOfNpmsThatIsNotReadIsRefusedByItsPath(file: String) throws {
+  try inFolder { folder in
+    let lock = #"{"packages": {"node_modules/kit": {"version": "1.0.0"}}}"#
+    let locks = ["package-lock.json": lock, "node_modules/.package-lock.json": lock]
+    try write(locks, in: folder)
+    #expect(try packagesOffTheLock(in: folder) == [])
+    try FileManager.default.removeItem(atPath: "\(folder)/\(file)")
+    // a folder is no file to be read
+    try write(["\(file)/a": ""], in: folder)
+    let refused = #expect(throws: NotRead.self) { try packagesOffTheLock(in: folder) }
+    #expect(refused?.path == "\(folder)/\(file)")
+  }
+}
+
 @Test func gateFormatLaysOutTypeScriptAndCSSAndSortsTheirImports() throws {
   try inRepository(
     project.merging([

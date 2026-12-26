@@ -90,7 +90,7 @@ private func isAnArray(_ expression: ExprSyntax?) -> Bool {
   }
   let type = called.as(GenericSpecializationExprSyntax.self)?.expression ?? called
   return type.is(ArrayExprSyntax.self)
-    || ["Array", "ContiguousArray"].contains(type.trimmedDescription)
+    || ["Array", "ContiguousArray"].contains(chainOnOneLine(type))
 }
 
 /// One call of a row of replacements.
@@ -131,7 +131,7 @@ private struct Replacement {
     // options: [] says nothing; .literal and .regularExpression find each quote, and a call with a bound or a range is
     // passed over
     let given = call.arguments.filter {
-      $0.label?.text != "options" || $0.expression.trimmedDescription != "[]"
+      $0.label?.text != "options" || chainOnOneLine($0.expression) != "[]"
     }
     guard call.trailingClosure == nil, let first = given.first, let last = given.last,
       given.map({ $0.label?.text }) == [name.text == "replacingOccurrences" ? "of" : nil, "with"],
@@ -250,8 +250,9 @@ private final class QuotesEscaped: SyntaxVisitor {
     return .visitChildren
   }
 
-  /// Whether the syntax tells that it is a String or a Substring: `self` in an extension of one, or a name that the
-  /// function around it declares once, with its type written or a literal given.
+  /// Whether the syntax tells that it is a String or a Substring: `self` in an extension of one, or a name that a
+  /// function or a closure around it, or the file itself, declares once where the loop sees it, with its type written or a
+  /// literal given.
   private func isAText(_ expression: ExprSyntax) -> Bool {
     guard let name = expression.as(DeclReferenceExprSyntax.self)?.baseName.text else {
       return false
@@ -261,7 +262,7 @@ private final class QuotesEscaped: SyntaxVisitor {
       above = here.parent
       if name == "self" {
         if let extended = here.as(ExtensionDeclSyntax.self)?.extendedType {
-          return textTypes.contains(extended.trimmedDescription)
+          return textTypes.contains(chainOnOneLine(extended))
         }
         if here.asProtocol((any DeclGroupSyntax).self) != nil { return false }
         continue
@@ -272,7 +273,7 @@ private final class QuotesEscaped: SyntaxVisitor {
           || here.is(ClosureExprSyntax.self) || here.is(AccessorBlockSyntax.self)
           || here.is(SourceFileSyntax.self)
       else { continue }
-      let declarations = Declarations(of: name)
+      let declarations = Declarations(of: name, seenFrom: expression)
       declarations.walk(here)
       if !declarations.areTexts.isEmpty { return declarations.areTexts == [true] }
     }
@@ -284,24 +285,51 @@ private let textTypes: Set = [
   "String", "Substring", "Swift.String", "Swift.Substring", "StringProtocol", "some StringProtocol",
 ]
 
-/// Each declaration of a name within a node, and whether it is seen to be of a text.
-private final class Declarations: SyntaxVisitor {
+/// Each declaration of a name within a node that a loop over `looped` sees, and whether it is seen to be of a text: none
+/// that stands in a function, a type or a block beside the loop.
+private final class Declarations: SyntaxAnyVisitor {
   private(set) var areTexts: [Bool] = []
   private let name: String
+  private let looped: AbsolutePosition
+  /// All that the loop stands in.
+  private let around: Set<SyntaxIdentifier>
 
-  init(of name: String) {
+  init(of name: String, seenFrom looped: ExprSyntax) {
     self.name = name
+    self.looped = looped.position
+    around = Set(sequence(first: Syntax(looped), next: \.parent).map(\.id))
     super.init(viewMode: .sourceAccurate)
+  }
+
+  /// Whether what is declared in it is seen in it alone.
+  private func isAScope(_ node: Syntax) -> Bool {
+    node.is(FunctionDeclSyntax.self) || node.is(InitializerDeclSyntax.self)
+      || node.is(ClosureExprSyntax.self) || node.is(AccessorBlockSyntax.self)
+      || node.is(MemberBlockSyntax.self) || node.is(CodeBlockSyntax.self)
+      || node.is(SwitchCaseSyntax.self) || node.is(CatchClauseSyntax.self)
+      || node.is(IfExprSyntax.self) || node.is(ForStmtSyntax.self) || node.is(WhileStmtSyntax.self)
+  }
+
+  override func visitAny(_ node: Syntax) -> SyntaxVisitorContinueKind {
+    isAScope(node) && !around.contains(node.id) ? .skipChildren : .visitChildren
+  }
+
+  /// Whether it is a variable's of a function or a closure, declared behind the loop: up to there Swift takes the name for
+  /// that of another, and one of the file itself is seen in all of it.
+  private func isDeclaredTooLate(_ node: IdentifierPatternSyntax) -> Bool {
+    node.position > looped
+      && sequence(first: Syntax(node), next: \.parent).contains(where: isAScope)
   }
 
   private func add(_ declared: TokenSyntax, _ type: TypeSyntax?) {
     guard declared.text == name else { return }
     // inout, borrowing and their like stand before the type
     let bare = type?.as(AttributedTypeSyntax.self)?.baseType ?? type
-    areTexts.append(bare.map { textTypes.contains($0.trimmedDescription) } ?? false)
+    areTexts.append(bare.map { textTypes.contains(chainOnOneLine($0)) } ?? false)
   }
 
   override func visit(_ node: IdentifierPatternSyntax) -> SyntaxVisitorContinueKind {
+    if isDeclaredTooLate(node) { return .visitChildren }
     let binding = node.parent?.as(PatternBindingSyntax.self)
     if node.identifier.text == name, binding?.typeAnnotation == nil,
       binding?.initializer?.value.is(StringLiteralExprSyntax.self) == true

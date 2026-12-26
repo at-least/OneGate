@@ -244,10 +244,18 @@ private func lineComments(
 private enum GivenTo {
   /// `Box(state: Mutex(0))`: `state` of `Box`; the label is `_` where none is written, `called` nil where nothing names it.
   case argument(label: String, called: String?)
-  /// `state = Mutex(0)` in `type`, nil where the name is another value's (`box.state`).
-  case assigned(name: String, type: String?)
+  /// `state = Mutex(0)`.
+  case assigned(name: String, of: HolderOfAName)
   /// `lock.initialize(to: os_unfair_lock())`, `locks[0] = NSLock()`: what `name` holds already.
-  case held(name: String, type: String?)
+  case held(name: String, of: HolderOfAName)
+}
+
+/// Whose a name is, where it is a member's.
+private enum HolderOfAName {
+  /// `state` and `self.state`: the type around them, nil outside every type, where the name is no member's.
+  case typeAround(String?)
+  /// `box.state`, of which the syntax does not tell the type.
+  case anotherValue
 }
 
 /// One declaration, parameter or call that names a lock.
@@ -290,9 +298,9 @@ private struct PlaceOfALock {
         variable.parent?.is(MemberBlockItemSyntax.self) == true ? typeAround(variable) : nil
       return isGivenLater(variable, binding) && type != nil && label == name(of: binding)
         && (called == nil || called == type)
-    case (.variable(let variable, let binding), .assigned(let name, let type)):
-      return isGivenLater(variable, binding) && isNamed(name, in: type)
-    case (.variable, .held(let name, let type)): return isNamed(name, in: type)
+    case (.variable(let variable, let binding), .assigned(let name, let holder)):
+      return isGivenLater(variable, binding) && isNamed(name, of: holder)
+    case (.variable, .held(let name, let holder)): return isNamed(name, of: holder)
     case (.parameter(let label, _, let function), .argument(let given, let called)):
       return label == given && (called == nil || called == function)
     case (.parameter(_, let name, _), .assigned(let given, _)),
@@ -308,13 +316,16 @@ private struct PlaceOfALock {
     binding.initializer == nil || variable.bindingSpecifier.text == "var"
   }
 
-  /// Whether `name`, written in `type`, may be this variable: one of another type is named by its value.
-  private func isNamed(_ written: String, in type: String?) -> Bool {
+  /// Whether the name `written` may be this variable's: a member of another type is named by its value.
+  private func isNamed(_ written: String, of holder: HolderOfAName) -> Bool {
     guard case .variable(let variable, let binding) = kind, name(of: binding) == written else {
       return false
     }
-    let isAMember = variable.parent?.is(MemberBlockItemSyntax.self) == true
-    return !isAMember || type == nil || type == typeAround(variable)
+    if variable.parent?.is(MemberBlockItemSyntax.self) != true { return true }
+    return switch holder {
+    case .typeAround(let type): type == typeAround(variable)
+    case .anotherValue: true
+    }
   }
 
   // MARK: Of an exception
@@ -488,7 +499,7 @@ private final class UsesOfALock: SyntaxVisitor {
         clause.parameters.contains { ($0.secondName ?? $0.firstName).identifier?.name == name }
       case nil: false
       }
-    if !isCapturedAnew && !isNamedAnew && !declaresTheNameAnew(node) { return .visitChildren }
+    if !isCapturedAnew && !isNamedAnew { return .visitChildren }
     // what it captures is named outside it
     if let captured = node.signature?.capture { walk(captured) }
     return .skipChildren
@@ -498,27 +509,39 @@ private final class UsesOfALock: SyntaxVisitor {
   override func visit(_ node: ClosureCaptureSyntax) -> SyntaxVisitorContinueKind {
     let closure = node.parent?.parent?.parent?.parent?.as(ClosureExprSyntax.self)
     if node.initializer == nil, node.name.identifier?.name == name,
-      closure.map(isOfAThreadWaitedFor) != true
+      closure.map(isOfAThreadWaitedFor) != true, !isDeclaredAnew(before: node)
     {
       mayOutliveIt = true
     }
     return .visitChildren
   }
 
-  /// `{ let answers = 1; … }`, and not `{ let answers = answers; … }`.
-  private func declaresTheNameAnew(_ closure: ClosureExprSyntax) -> Bool {
-    closure.statements.contains { statement in
-      statement.item.as(VariableDeclSyntax.self)?.bindings.contains { binding in
-        OneGate.name(of: binding) == name
-          && binding.initializer?.tokens(viewMode: .sourceAccurate).contains {
-            $0.identifier?.name == name
-          } != true
-      } == true
+  /// Whether a closure around `node` has a name of its own there in place of the lock's, by a statement before it:
+  /// `{ let answers = 1; … }`. All that stands before that one still names the lock, as Swift 6.4.3 takes it, in the
+  /// closure's own block as in a block or a closure within it, and so does its initializer (`let answers = answers.load()`).
+  private func isDeclaredAnew(before node: some SyntaxProtocol) -> Bool {
+    var above = node.parent
+    while let here = above, here.id != function {
+      if let closure = here.as(ClosureExprSyntax.self), let begins = whereItsOwnNameBegins(closure),
+        node.position >= begins
+      {
+        return true
+      }
+      above = here.parent
     }
+    return false
+  }
+
+  private func whereItsOwnNameBegins(_ closure: ClosureExprSyntax) -> AbsolutePosition? {
+    let declared = closure.statements.lazy
+      .flatMap { $0.item.as(VariableDeclSyntax.self).map { Array($0.bindings) } ?? [] }
+      .first { OneGate.name(of: $0) == name }
+    return declared.map { $0.initializer?.endPosition ?? $0.pattern.endPosition }
   }
 
   override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
-    guard node.baseName.identifier?.name == name, !isAMember(node) else { return .visitChildren }
+    guard node.baseName.identifier?.name == name, !isAMember(node), !isDeclaredAnew(before: node)
+    else { return .visitChildren }
     var closures: [ClosureExprSyntax] = []
     var below = Syntax(node)
     var above = node.parent
@@ -550,7 +573,7 @@ private final class UsesOfALock: SyntaxVisitor {
   }
 
   private func isOfAThreadWaitedFor(_ closure: ClosureExprSyntax) -> Bool {
-    let called = callGiven(closure)?.calledExpression.trimmedDescription
+    let called = (callGiven(closure)?.calledExpression).map(chainOnOneLine)
     return threads.closures.contains(closure.id)
       || called == "DispatchQueue.concurrentPerform"
       || called == "Dispatch.DispatchQueue.concurrentPerform"
@@ -666,7 +689,7 @@ private final class ValuesOfLocks: SyntaxVisitor {
     if let wrapped = type.as(OptionalChainingExprSyntax.self)?.expression {
       return isAType(wrapped)
     }
-    let generic = type.as(GenericSpecializationExprSyntax.self)?.expression.trimmedDescription
+    let generic = (type.as(GenericSpecializationExprSyntax.self)?.expression).map(chainOnOneLine)
     return ["Optional", "Swift.Optional", "Result", "Swift.Result"].contains(generic)
   }
 
@@ -899,24 +922,23 @@ private final class PlacesOfLocks: SyntaxVisitor {
       if let element = target.as(SubscriptCallExprSyntax.self) {
         return heldBy(element.calledExpression)
       }
-      return nameWritten(target).map { .assigned(name: $0, type: $1) }
+      return nameWritten(target).map { .assigned(name: $0, of: $1) }
     }
   }
 
   private func heldBy(_ value: ExprSyntax) -> GivenTo? {
-    nameWritten(value).map { .held(name: $0, type: $1) }
+    nameWritten(value).map { .held(name: $0, of: $1) }
   }
 
-  /// `state` and `self.state` with the type around them, `box.state` with none.
-  private func nameWritten(_ value: ExprSyntax) -> (String, String?)? {
+  private func nameWritten(_ value: ExprSyntax) -> (String, HolderOfAName)? {
     if let name = value.as(DeclReferenceExprSyntax.self)?.baseName.identifier?.name {
-      return (name, typeAround(value))
+      return (name, .typeAround(typeAround(value)))
     }
     guard let member = value.as(MemberAccessExprSyntax.self),
       let name = member.declName.baseName.identifier?.name
     else { return nil }
     let isOwn = ["self", "Self"].contains(member.base?.trimmedDescription)
-    return (name, isOwn ? typeAround(value) : nil)
+    return (name, isOwn ? .typeAround(typeAround(value)) : .anotherValue)
   }
 
   /// `Box` of `Box(…)`, `Box<Int>(…)` and `Box.init(…)`, `fill` of `kite.fill(…)`; nil of `self.init(…)` and `.init(…)`.

@@ -149,6 +149,23 @@ func aLockMadeForItsDeclarationIsFoundOnce(text: String) throws {
     ])
 }
 
+/// A name that no value stands before is a member's in a type or its extension alone: in a function outside every type it
+/// is that of another variable, which may stand in another file.
+@Test(arguments: ["state = NSLock()", "state.append(NSLock())", "state[0] = NSLock()"])
+func aLockGivenToANameOutsideEveryTypeIsNoMembers(given: String) throws {
+  let member = "struct Wing {\n  var state: NSLock\n}"
+  let declared = named(2, "the declaration of state", "NSLock")
+  #expect(
+    try owners("\(member)\nfunc f() { \(given) }\n") == [declared, named(4, "a call", "NSLock")])
+  for one in [
+    "\(member)\nextension Wing { mutating func f() { \(given) } }\n",
+    "\(member)\nfunc f(wing: inout Wing) { wing.\(given) }\n",
+  ] { #expect(try owners(one) == [declared], "\(one)") }
+  // one that is no member's is the file's own
+  #expect(
+    try owners("\nvar state: NSLock?\nfunc f() { \(given) }\n") == [declared])
+}
+
 /// The lock is one, however many inits make it; an init alone is all there is to see where the type is in another file.
 @Test func aLockThatAnInitMakesIsOneFindingAtItsDeclaration() throws {
   let declared = """
@@ -290,7 +307,8 @@ func anExceptionOfEachKindHolds(kind: KindOfException) throws {
   "Mutex([Value()])", "Mutex([0: Value()])", "Mutex(Set<Value>())", "Mutex.init(nil as Value?)",
   "Mutex(try! Value())", "Mutex([Value(): 0])", "Mutex(Value?.some(first))",
   "Mutex([Value]?.some(all))", "Mutex([String: Value]?.none)", "Mutex(Value??.none)",
-  "Mutex(Optional<Value>.some(first))", "Mutex(Result<Value, any Error>.success(first))",
+  "Mutex(Swift\n.Optional<Value>.none)", "Mutex(Optional<Value>.some(first))",
+  "Mutex(Result<Value, any Error>.success(first))",
 ])
 func anExceptionAboveABoxWhoseValueIsInferredIsRefused(made: String) throws {
   let found = try owners(ofABoxWith: "private let state = \(made)")
@@ -478,6 +496,10 @@ private func shape(
     shape(lock: "let answers = Synchronization.Mutex<[Int: Int]>.init([:])"),
     shape(lock: "let answers: Mutex<[Int: Int]> = .init([:])"),
     shape(lock: "let answers = try Mutex(read())"),
+    shape(
+      call:
+        "Dispatch\n    .DispatchQueue\n    .concurrentPerform(iterations: 2) { at in answers.withLock { $0[at] = 1 } }"
+    ),
     shape(lock: "let answers = try unsafe Mutex(pointer.pointee)"),
     shape(
       call:
@@ -489,6 +511,15 @@ private func shape(
     // a value read in the arguments of another call
     shape(end: "return sorted(answers.withLock { $0 })"),
     shape(end: "return names.map { name in\n    let answers = name.count\n    return answers\n  }"),
+    // the closure's own once it is declared, by what a thread waited for read of the lock too
+    shape(
+      end:
+        "return names.map { name in\n    let answers = name.count\n    return { [answers] in hold(answers) }\n  }"
+    ),
+    shape(
+      call:
+        "DispatchQueue.concurrentPerform(iterations: 2) { at in\n    let answers = answers.withLock { $0.count }\n    hold(answers)\n  }"
+    ),
     shape(
       call:
         "if count > 1 {\n    DispatchQueue.concurrentPerform(iterations: 2, execute: { answers.withLock { $0[1] = $0 } })\n  }"
@@ -521,6 +552,14 @@ private func shape(
   shape(
     end: "later = { [kept = answers] in\n    let answers = kept.count\n    return answers\n  }"),
   shape(end: "later = { [kept = answers] answers in kept.add(answers) }"),
+  // what stands before the closure's own of the name, in its block or in one within it, and that one's initializer
+  shape(
+    end:
+      "Task { if count > 0 { answers.withLock { print($0) } }; let answers = 1; _ = answers }"),
+  shape(end: "Task { answers.withLock { print($0) }; let answers = 1; _ = answers }"),
+  shape(end: "Task { let work = { [answers] in 1 }; let answers = 1; _ = answers }"),
+  shape(end: "Task { let count = answers.withLock { $0.count }, answers = 1; _ = answers }"),
+  shape(end: "Task { let answers = answers.withLock { $0.count }; _ = answers }"),
   // the lock is another's already
   shape(lock: "let answers = registered(Mutex<[Int: Int]>([:]))"),
   shape(lock: "let answers: Mutex<[Int: Int]> = shared"),
@@ -566,6 +605,11 @@ private func threads(
       """, end: end)
 }
 
+/// An `enter()`, and a thread that leaves the group, in an expression between `before` and `after`.
+private func made(in before: String, _ after: String) -> String {
+  "running.enter()\n  \(before)Thread { answers.withLock { $0[0] = 0 }\n running.leave() }\(after)"
+}
+
 @Test func theLetInWhichThreadsLeaveTheirAnswersThatTheFunctionWaitsForIsNoFinding() throws {
   for text in [
     threads(), threads(group: "let running = Dispatch.DispatchGroup()"),
@@ -575,6 +619,13 @@ private func threads(
     ),
     threads(thread: "Thread { [answers] in\n answers.withLock { $0[at] = at }\n running.leave() }"),
     threads(between: "print(try? read(), names.map { name in return name })"),
+    // a try? takes what a try in it throws
+    threads(between: "print(try? read(try open()))"),
+    threads(group: "let running = Dispatch\n    .DispatchGroup()"),
+    threads(
+      thread:
+        "Foundation\n    .Thread(block: {\n defer { running.leave() }\n answers.withLock { $0[at] = at } })"
+    ),
     threads().replacing("let thread = Thread {", with: "Thread.detachNewThread {")
       .replacing("    thread.start()\n", with: ""),
     // each of two holds is waited for
@@ -582,6 +633,23 @@ private func threads(
       end:
         "running.enter()\n  Thread { answers.withLock { $0[0] = 0 }\n running.leave()\n }.start()\n  running.wait()"
     ),
+    // a thread of the function's own that the group does not hold and that has nothing of the lock
+    threads(group: "let running = DispatchGroup()\n  Thread { print(count) }.start()"),
+    threads(
+      group: "let running = DispatchGroup()\n  Thread { print(count) }.start()",
+      enter: "", thread: "at",
+      between: """
+        running.enter()
+          Thread { answers.withLock { $0[0] = 0 }\n running.leave() }.start()
+        """
+    ).replacing("    thread.start()\n", with: ""),
+    threads(enter: "running.enter()\n    Thread { print(at) }.start()"),
+    // what a for goes over is made once
+    threads(between: made(in: "for thread in [", "] { thread.start() }")),
+    // a condition that is asked once, and the body of a loop, whose enter() is run as often
+    threads(between: made(in: "if ready(", ") { print(count) }")),
+    threads(
+      between: "while ready() {\n    \(made(in: "start(", ")"))\n  }"),
   ] {
     #expect(try owners(text) == [], "\(text)")
   }
@@ -608,6 +676,14 @@ private func threads(
   threads(end: "Thread { answers.withLock { $0[0] = 0 } }.start()"),
   threads(
     end: "running.enter()\n  Thread { answers.withLock { $0[0] = 0 }\n running.leave() }.start()"),
+  // a defer of the function's runs after the wait
+  threads(between: "defer {\n    \(made(in: "start(", ")"))\n  }"),
+  threads(between: "defer { do {\n    \(made(in: "start(", ")"))\n  } }"),
+  // a loop's condition makes a thread each time it is asked, for one enter()
+  threads(between: made(in: "while ready(", ") { print(count) }")),
+  threads(between: made(in: "while let one = ready(", ") { print(one) }")),
+  threads(between: made(in: "repeat { print(count) } while ready(", ")")),
+  threads(between: made(in: "for at in 0..<count where ready(", ") { print(at) }")),
   // one that uses the lock once it has left the group
   threads(thread: "Thread {\n running.leave()\n answers.withLock { $0[at] = at } }"),
   threads(

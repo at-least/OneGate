@@ -135,24 +135,24 @@ if place == "tells-of-a-gate-inside" {
 }
 if place == "places-side-by-side" {
   // where the gate says it is: as two threads each wait, as the one that began first has ended, and once both have
-  let (begun, ended) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+  // each thread waits at the other's signal alone, so neither takes one of its own, however long the other is held up
+  let (ofTheFirst, ofTheSecond) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
   during("the check") {
     _ = eachOnAThread([1, 2], atMost: 2) { item in
       if item == 1 {
         during("the wait 1") {
-          begun.signal()
-          ended.wait()
+          ofTheFirst.signal()
+          ofTheSecond.wait()
         }
         print(workNow()?.text ?? "none")
-        ended.signal()
+        ofTheFirst.signal()
       } else {
-        begun.wait()
+        ofTheFirst.wait()
         during("the wait 2") {
           print(workNow()?.text ?? "none")
-          ended.signal()
+          ofTheSecond.signal()
           // until the first has said where the gate is then
-          usleep(200_000)
-          ended.wait()
+          ofTheFirst.wait()
         }
       }
     }
@@ -521,8 +521,14 @@ if place == "whole-run-in-a-container" || place == "test" {
     let asked =
       place == "test"
       ? try Run.asked(by: Array(CommandLine.arguments.dropFirst(2))) : Asked(run: .all)
+    let folder = FileManager.default.currentDirectoryPath
+    // as one-gate test does before it begins a container
+    try LooksWithNoTool(
+      repository: folder, systems: [.linux], parts: [], areOfAWholeRun: true,
+      privateRepositories: { [] }, say: say
+    ).make(.containerFile)
     return try runInAContainer(
-      repository: Repository(holding: FileManager.default.currentDirectoryPath), names: ["src"],
+      repository: Repository(holding: folder), names: ["src"],
       secondTry: try SecondTry.ofThisRun(asked), program: { "/bin/sh" }, say: say)
   }
   exit(ran.status)
@@ -721,6 +727,22 @@ if place == "deletes-folders-of-ended-runs" {
     print(NSTemporaryDirectory())
     print(environmentOfTheGate["TMPDIR"] ?? "none")
     exit(0)
+  }
+  if place == "answers-for-itself" {
+    // becomes the program that the words after it name by its path, for which macOS then goes by that program's own rights
+    // and not by those of what started the tests. No header has the call that asks for it.
+    typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+    guard CommandLine.arguments.count > 2,
+      let disclaim = unsafe dlsym(
+        UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim")
+    else { fatalError("no program is named, or macOS has no call by which one answers for itself") }
+    var attributes: posix_spawnattr_t?
+    unsafe posix_spawnattr_init(&attributes)
+    unsafe posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETEXEC))
+    let refused = unsafe unsafeBitCast(disclaim, to: Disclaim.self)(&attributes, 1)
+    let code = unsafe posix_spawn(
+      nil, CommandLine.arguments[2], nil, &attributes, CommandLine.unsafeArgv + 2, environ)
+    fatalError("\(CommandLine.arguments[2]) did not begin: \(refused), \(code)")
   }
 #endif
 if place == "says" {

@@ -223,17 +223,17 @@ private final class DescribedRun {
   }
 
   /// The list of a package's tests, by which a test that no entry runs is refused, is kept for what every `swift-test`
-  /// of the package says, so that one taken out of the description has it asked again. A file of the package has it asked
+  /// of the package says, by whichever build system, so that one taken out of the description has it asked again. A file of the package has it asked
   /// again by the entries here that read it, as the list is asked wherever one of the part runs, and by what is read by
   /// those that this run leaves out whatever changed: a step of the run of all alone, and the written `"reads"` of one
   /// left to the other system. What `"reads-its-sources"` adds to the latter is known there alone, and so is a new test
   /// in it that no entry runs. Nil where SwiftPM does not say what is read, which the listing itself then refuses.
   private func recordedList(of tests: DescribedSwiftTest) -> StepOfARecord? {
     let entries = description.parts.flatMap { $0.checks + $0.steps }
-      .filter { $0.swiftTest?.listName == tests.listName }
+      .filter { $0.swiftTest?.package == tests.package }
     let leftOut = description.parts.flatMap { part in
       (part.checks + part.steps).filter { entry in
-        entry.swiftTest?.listName == tests.listName
+        entry.swiftTest?.package == tests.package
       }.map { (entry: $0, isHere: ($0.onlyOn ?? part.onlyOn ?? .current) == .current) }
     }.filter { !$0.isHere || $0.entry.onlyInAll }
     guard
@@ -610,26 +610,21 @@ private final class DescribedRun {
       "\(running.entry.name): built in \(secondsOfTheBuild)s, its tests listed in \(secondsOfTheList)s and run in "
         + "\(secondsOfTheTests)s\(waits.isEmpty ? ", with no wait for a turn" : waits)"
     )
-    steps.say("\(running.entry.name): \(warningsOfXcodesTestsAreNotRead)")
     let output = log.asOneLog
     // the whole record of a run that is refused, its screenshots with it, is kept beside what it printed
     func refused(_ lines: String, _ said: String) -> Refused {
-      let record = "\(failuresFolder)/\(name).xcresult"
-      let kept =
-        (try? FileManager.default.createDirectory(
-          atPath: failuresFolder, withIntermediateDirectories: true)) != nil
-        && (try? FileManager.default.moveItem(atPath: bundle, toPath: record)) != nil
+      let ofTheRecord = keptRecord(bundle, as: "\(name).xcresult", in: failuresFolder)
       return Refused(
-        failure(
-          output, why: lines, said: said + (kept ? " (the run's whole record: \(record))" : "")),
-        end: end == .exited(0) ? nil : end)
+        failure(output, why: lines, said: said + ofTheRecord), end: end == .exited(0) ? nil : end)
     }
-    func record(_ part: String) throws -> Data {
+    func record(_ part: [String], within seconds: Int) throws -> Data {
       Data(
         try answer(
-          ["xcrun", "xcresulttool", "get", "test-results", part, "--path", bundle, "--compact"],
+          ["xcrun", "xcresulttool", "get", "test-results"] + part + [
+            "--path", bundle, "--compact",
+          ],
           environment: .ofThisProcess(adding: environment),
-          stoppingAfter: questions.secondsForTheRecord
+          stoppingAfter: seconds
         ).utf8)
     }
     // before the tests that failed, which it may be the cause of
@@ -640,10 +635,17 @@ private final class DescribedRun {
     if case .exited(let status) = end, settings == nil,
       status == 0 || FileManager.default.fileExists(atPath: bundle)
     {
-      ran = Result { try xcodeTestsRan(record("tests")) }
+      ran = Result { try xcodeTestsRan(record(["tests"], within: questions.secondsForTheRecord)) }
       try refuseIfInterrupted()
       switch ran {
       case .success(let ran):
+        // before how they ended, as a run that failed recorded some too
+        for said in saidOfXcodesWarnings(
+          ran.warnings, asking: { try record($0, within: questions.secondsForAnAnswer) })
+        {
+          steps.say("\(running.entry.name): \(said)")
+        }
+        try refuseIfInterrupted()
         var asIfTheyPassed = ran
         for test in ran.failed { asIfTheyPassed.ends[test] = "Passed" }
         crash = try ran.crashThatFailedTests(
@@ -657,7 +659,10 @@ private final class DescribedRun {
             output.contains(startedAgain)
               ? "xcodebuild started the tests' process again after it crashed or stood still" : nil,
             tests.refusal(listed: listed.on, ran: asIfTheyPassed),
-          ].compactMap(\.self), began: { try whenXcodesTestsBegan(record("summary")) },
+          ].compactMap(\.self),
+          began: {
+            try whenXcodesTestsBegan(record(["summary"], within: questions.secondsForTheRecord))
+          },
           asking: questions, say: { steps.say("\(running.entry.name): \($0)") })
       case .failure(let error):
         crash = .besideTheFailure(
@@ -665,7 +670,16 @@ private final class DescribedRun {
             + "xcrun xcresulttool: \(error)")
       }
     } else {
-      ran = .failure(Refused("xcodebuild ended with \(end)"))
+      ran = .failure(
+        Refused(
+          settings == nil
+            ? "xcodebuild ended with \(end)"
+            : "\"under\" gave the run build settings, for which it is refused"))
+    }
+    if case .failure(let error) = ran {
+      steps.say(
+        "\(running.entry.name): whether its tests recorded warnings is not told, as the run's record was not read: "
+          + onOneLineWithoutKeys("\(error)"))
     }
     let beside = if case .besideTheFailure(let said) = crash { "; \(said)" } else { "" }
     // with no "fix" of the entry's, which is of what is to be mended here
@@ -889,11 +903,6 @@ private let startedAgain = "Restarting after unexpected exit"
 
 /// What this Mac's own xcodebuild prints as it waits for another project's tests, which is no silence of these.
 private let waitsForTheScreen = "waiting for another project's macOS UI tests"
-
-/// Said of each run of an `xcodebuild-test`, as which node of its result bundle holds a warning, if one does, is told by a
-/// Mac alone, and nobody has looked at one there yet.
-private let warningsOfXcodesTestsAreNotRead =
-  "whether its tests recorded warnings is not told, as OneGate reads none from the run's record"
 
 /// The stacks of each app the run started, as its build folder or its simulator holds its program, said to be read where
 /// they are kept: a test that hangs waits for one of them, and its own process is the app's, which no one started here.

@@ -32,6 +32,7 @@ package let subcommands: [Subcommand] = [
   Subcommand("due", wordsOfEachClone, at: .anywhere),
   Subcommand("format"),
   Subcommand("gradle", "<folder> <Gradle's words>"),
+  Subcommand(lookBeforeTest, "[--all]"),
   Subcommand("passed", "[<commit>|\(RunByHand.here)]"),
   Subcommand(
     "private-names", "--commit <commit>…", "--commit --stdin",
@@ -118,18 +119,17 @@ private func gateAnswer(
             + "\(GateSystem.current.rawValue): run one-gate test there")
       }
       let asked = try Run.asked(by: rest)
+      if asked.notes { try refuseANoteWhereTraced() }
       let secondTry = try SecondTry.ofThisRun(asked)
       try beforeATest()
       try during("the wait for memory") { try waitForMemory(say: say) }
       let parts = try parts()
-      try looking(at: .description) {
-        if let part = parts.first(where: { part in part.system.map(systems.contains) == false }) {
-          throw Refused(
-            "the part \(part.name) is left to \(part.system?.rawValue ?? ""), where the gate does not say that it runs: "
-              + "add that system to \(said(.systems)), which names \(systemsSaid)")
-        }
-      }
+      let looks = LooksWithNoTool(
+        repository: repository, systems: systems, parts: parts,
+        areOfAWholeRun: asked.run == .all || secondTry != nil,
+        privateRepositories: privateRepositories, say: say)
       if case .traced = asked.run {
+        try looks.make(.description)
         say(
           .passed(
             "gate: the standard is not checked, as this run is for the steps' reads alone"
@@ -137,16 +137,18 @@ private func gateAnswer(
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
         return runGate(parts, repository: repository, run: asked.run, say: say)
       }
-      // before the standard, which would have the workflow mended first
-      func workflowLookedAtOutsideAContainer() throws {
-        if !inAContainer { return try workflowLookedAt() }
+      // before the standard, which would have the workflow mended first, and before a container is begun
+      if inAContainer {
+        try looks.make(.description)
         say(
           .passed(
             "gate: keys, private repositories' names, whether the repository is to have GitHub's workflow, the plans' "
               + "reviews and the commits' trailers were looked at by the gate that started this container"
           ))
+      } else {
+        try looks.makeAll()
       }
-      func filesAndCommitsLookedAt(on toolchain: String, asOf look: LookAtTheFiles? = nil) throws {
+      func filesLookedAt(on toolchain: String, asOf look: LookAtTheFiles? = nil) throws {
         try looking(at: .standard) {
           try during("the check of the standard") {
             _ = try refuseWhatIsNotTheStandardOnce(
@@ -154,39 +156,7 @@ private func gateAnswer(
               simulatorKeepers: simulatorKeepers, on: toolchain, asOf: look, say: say)
           }
         }
-        if !inAContainer { try commitsLookedAt() }
         try linkReadsTheWorktreeLacks(repository: repository, say: say)
-      }
-      // what the machine's keys ask of GitHub and origin, which no container is given, and what no record of the tree
-      // holds: so each is looked at on each run, and before a container is begun
-      func workflowLookedAt() throws {
-        try looking(at: .workflow) {
-          try during("the look at whether the repository is to have GitHub's workflow") {
-            try refuseAWorkflowOfAPrivateRepository(
-              repository: repository, say: say, privateRepositories: privateRepositories)
-            try refuseAPublicRepositoryWithNoWorkflow(
-              repository: repository, systems: systems, say: say,
-              privateRepositories: privateRepositories)
-          }
-        }
-      }
-      func commitsLookedAt() throws {
-        try looking(at: .keysAndPrivateNames) {
-          try during("the look for keys and private repositories' names") {
-            try refuseKeysAndPrivateNames(
-              repository: repository, say: say, privateRepositories: privateRepositories)
-          }
-        }
-        try looking(at: .planReviews) {
-          try during("the look for the plans' reviews") {
-            try refuseWorkOnPlansNotReviewed(repository: repository, say: say)
-          }
-        }
-        try looking(at: .trailers) {
-          try during("the look at the commits' trailers") {
-            try refuseMessagesWithoutTheirTrailers(repository: repository, say: say)
-          }
-        }
       }
       // a second try is made as the first was, though it is of some steps alone
       let beginsAContainer =
@@ -195,10 +165,9 @@ private func gateAnswer(
       guard asked.run == .all || beginsAContainer else {
         // the look at the files comes after what may take seconds, as a file that changed in them would be held to nothing
         // where the files had met the standard before
-        try workflowLookedAtOutsideAContainer()
         let on = try during("the check of the standard") { try toolchain() }
         let began = try FilesAsARunBegan(in: repository)
-        do { try filesAndCommitsLookedAt(on: on, asOf: began.look) } catch {
+        do { try filesLookedAt(on: on, asOf: began.look) } catch {
           began.sayWhichChanged(say)
           throw error
         }
@@ -213,8 +182,6 @@ private func gateAnswer(
       let on: String
       let times: RunTimes?
       if beginsAContainer {
-        try workflowLookedAt()
-        try commitsLookedAt()
         let names = parts.map(\.name)
         if let earlier = try passedInAnEarlierRun(
           names, in: holding, secondTry: secondTry, say: say)
@@ -235,12 +202,12 @@ private func gateAnswer(
         }
       } else {
         let timer = RunTimer()
+        let tracer = try tracerOfThisGate()
         let commit = try holding.commitOfTheFiles()
         // before the steps, as it is a question to a program whose failure would else be taken for theirs
         on = try toolchain()
         status = try RunTimer.$current.withValue(timer) {
-          try workflowLookedAtOutsideAContainer()
-          try filesAndCommitsLookedAt(on: on)
+          try filesLookedAt(on: on)
           if let checks = secondTry?.checks, !checks.isEmpty {
             try during("the deletion of what failed to build") {
               try deleteWhatFailedToBuild(
@@ -256,9 +223,18 @@ private func gateAnswer(
           isInterrupted ? .success(nil) : Result { try holding.commitOfTheFiles() }
         switch held {
         case .success(let held):
-          times =
-            isInterrupted
-            ? nil : timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
+          if let tracer, !isInterrupted {
+            times = nil
+            say(
+              .passed(
+                "gate: how long each step took is kept nowhere, as this process is traced by \(tracer), under which a step "
+                  + "takes longer than it does"))
+          } else {
+            times =
+              isInterrupted
+              ? nil
+              : timer.times(commit: commit == held ? commit : nil, on: on, passed: status == 0)
+          }
         case .failure(let error):
           try refuseIfInterrupted()
           times = nil
@@ -284,6 +260,15 @@ private func gateAnswer(
       }
       return status == 0 ? try noted(parts, on: on, for: systems, in: holding, say: say) : status
     }
+    if name == lookBeforeTest {
+      // whatever system this is, as the run they are made before may go to a machine of another
+      try lookBeforeATest(rest, usage: usage, say: say) { areOfAWholeRun in
+        LooksWithNoTool(
+          repository: repository, systems: systems, parts: try parts(),
+          areOfAWholeRun: areOfAWholeRun, privateRepositories: privateRepositories, say: say)
+      }
+      return 0
+    }
     if name == "passed" {
       guard rest.count <= 1 else {
         throw Refused("one-gate passed takes one commit, HEAD when none is given: \(usage)")
@@ -304,7 +289,7 @@ private func gateAnswer(
       let look = {
         try refuseReadsThatMissAFile(
           words: rest.filter { $0 != "--note" }, program: try ownProgram(), repository: repository,
-          say: say)
+          frozen: Set(frozen.keys), say: say)
       }
       return rest.contains("--note")
         ? try notingTheLook(in: try Repository(holding: repository), say: say, look) : try look()
@@ -400,6 +385,7 @@ private func gateAnswer(
     if arguments.first == "test", let flag = arguments.first(where: { $0.hasPrefix(Run.stepsTo) }) {
       TracedEnd.write(refusal: error, beside: String(flag.dropFirst(Run.stepsTo.count)), say: say)
     }
+    if error is NotBegun { return couldNotRun }
     return error is NotJudged ? notJudged : 1
   }
 }

@@ -70,6 +70,7 @@ func aGateOfARunThatWasStartedWithASignalIgnoredIsEndedByItAllTheSame(name: Stri
     try inRepository([
       "src/a": "1", "one-gate.json": describedGate(describedStep("unit", "true")),
       "Package.swift": "// swift-tools-version: 6.2\n",
+      "one-gate.Dockerfile": "FROM swift:6.4.3-trixie\n",
       "Package.resolved": #"{"originHash": "00", "pins": [], "version": 3}"#,
     ]) { folder in
       let bin = "\(folder)/../bin"

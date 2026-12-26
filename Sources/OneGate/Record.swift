@@ -481,9 +481,7 @@ func passedInAnEarlierRun(
   _ names: [String], in repository: Repository, secondTry: SecondTry?, say: (Line) -> Void
 ) throws -> String? {
   let (tree, untrusted) = try repository.writeTree()
-  // with no such file the run is refused with the one to write
   guard untrusted == nil,
-    FileManager.default.fileExists(atPath: "\(repository.root)/\(containerFile)"),
     let pass = try recordedPass(of: names, repository: repository.root, secondTry: secondTry)
   else { return nil }
   let again = try shippedFromAnotherCommit(in: repository, tree: tree)

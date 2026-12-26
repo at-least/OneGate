@@ -74,18 +74,25 @@ package func holdTheCheckout(
   let ofATry = lock(
     "gate-run.try", "the checkout \(root), in which a try of a run that was killed goes on")
   if let holder = environmentOfTheGate[holdsTheCheckoutVariable].flatMap(Int32.init),
-    processesAbove().contains(holder)
+    try processesAbove().contains(holder)
   {
     let hasEnded =
       "gate: process \(holder), which held the checkout \(root) for this run, has ended, so this one ends, as another "
       + "may work there now"
     Thread.detachNewThread {
-      while processesAbove().contains(holder) { sleep(1) }
-      endThisRun(saying: .passed(hasEnded))
+      do {
+        while try processesAbove().contains(holder) { sleep(1) }
+        endThisRun(saying: .passed(hasEnded))
+      } catch {
+        endThisRun(
+          saying: .failed(
+            "gate: whether process \(holder), which held the checkout \(root) for this run, has ended is not known, so this "
+              + "one ends, as another may work there now: \(error)"))
+      }
     }
     _ = try holding(ofATry, asksOthersToGiveWay: false, sayingEach: period, say: say)
     // one that took the checkout before this held the file found it free, and is at work
-    if !processesAbove().contains(holder) { throw Refused(hasEnded) }
+    if try !processesAbove().contains(holder) { throw Refused(hasEnded) }
     return
   }
   try holdToTheEnd(
@@ -150,7 +157,7 @@ private func heldForNow(
     let place = try PlaceInTheLine(for: files, flock: call)
     var before = PlaceInTheLine.Before()
     func refuseToWaitForWhatStartedThis(_ holder: HolderOfALock) throws {
-      guard holder.isNumberedAsHere, processesAbove().contains(holder.process) else { return }
+      guard holder.isNumberedAsHere, try processesAbove().contains(holder.process) else { return }
       throw Refused(
         "this run would wait for itself for ever: \(lock.what) (\(files.lock)) is held by the run that started it, "
           + "\(holder.said(at: Date())): take \(HolderOfALock.thisProcess(since: Date(), work: nil).command) out of "
@@ -250,24 +257,33 @@ private final class LocksHeld: Sendable {
     }
   }
 
-  /// One that cannot be told leaves what was told before, whose time says how old it is.
-  func tell(_ work: HolderOfALock.Work?) {
+  /// One that cannot be told leaves what was told before, whose time says how old it is: answers why, for each lock that it
+  /// is so of, but where a signal ends this run, which is no fault of the file's.
+  func tell(_ work: HolderOfALock.Work?) -> [String] {
     held.withLock { held in
+      var untold: [String] = []
       for at in held.indices {
         let its = held[at]
-        guard isStillNamed(its.files.holder, its.holder),
-          let new = try? PlaceInTheLine(for: its.files).becomeTheHolder(
+        guard isStillNamed(its.files.holder, its.holder) else { continue }
+        do {
+          let new = try PlaceInTheLine(for: its.files).becomeTheHolder(
             saying: .thisProcess(since: its.since, work: work))
-        else { continue }
-        OneGateSteps.letGo(of: its.holder)
-        held[at].holder = new
+          OneGateSteps.letGo(of: its.holder)
+          held[at].holder = new
+        } catch {
+          if !isInterrupted { untold.append("\(error)") }
+        }
       }
+      return untold
     }
   }
 }
 
-/// Tells those that wait for what this process holds that it does another thing now.
-func tellThoseThatWait(_ work: HolderOfALock.Work?) { LocksHeld.ofThisProcess.tell(work) }
+/// Tells those that wait for what this process holds that it does another thing now, and answers why, for each lock whose
+/// waiters it could not tell.
+func tellThoseThatWait(_ work: HolderOfALock.Work?) -> [String] {
+  LocksHeld.ofThisProcess.tell(work)
+}
 
 // MARK: The wait
 
