@@ -505,6 +505,50 @@ private func runOfTestsThatFail(
     inASandbox: inASandbox)
 }
 
+/// Before how the run ended, and whether it passed or failed; a run whose record is not read says that it tells none.
+@Test func theWarningsOfTheTestsAreToldFromTheRecordOfAStepOfXcodes() throws {
+  let test = "test://com.apple.xcode/Heron/HeronTests/two()"
+  let planted = [
+    "details.json": XcodesRecordOfWarnings.twoOfHeron,
+    "record.json": """
+    {"testNodes": [{"name": "KiteTests", "nodeType": "Unit test bundle", "children": [{"name": "flies()",
+      "nodeType": "Test Case", "nodeIdentifier": "flies()", "nodeIdentifierURL": "\(test)", "result": "Passed",
+      "children": [{"name": "Multiple Runtime Warnings", "nodeType": "Runtime Warning"}]}]}]}
+    """,
+    "xcresulttool-does": """
+    case "$4 $6" in
+      tests*) cat "$state/record.json" ;;
+      "test-details \(test)") cat "$state/details.json" ;;
+      *) echo "asked for $*" >&2; exit 64 ;;
+    esac
+    exit
+    """,
+  ]
+  let told = """
+    p: tests: the run's record holds 2 warnings of its tests (any that Xcode itself gave as they ran is among them, as the record does not tell them apart)
+    p: tests: warning: KiteTests/flies() at Heron.swift:8: the first of two
+    p: tests: warning: KiteTests/flies() at Heron.swift:9: the second of two
+
+    """
+  let passed = try run(planted)
+  #expect(passed.end == .exited(0), "\(passed.text)")
+  #expect(passed.text.contains(told), "\(passed.text)")
+  let failed = try run(planted.merging(["run-does": "exit 65"]) { $1 })
+  #expect(failed.end == .exited(1), "\(failed.text)")
+  #expect(failed.text.contains(told), "\(failed.text)")
+
+  let none = try run([:])
+  #expect(
+    none.text.contains("p: tests: the run's record holds no warning of its tests\n"), "\(none.text)"
+  )
+  let notRead = try run(["xcresulttool-does": "echo 'it is locked' >&2; exit 64"])
+  #expect(
+    notRead.text.contains(
+      "p: tests: whether its tests recorded warnings is not told, as the run's record was not read: it is locked "
+    ),
+    "\(notRead.text)")
+}
+
 /// Of tests in worker processes xcodebuild prints how each ended alone, and the bundle alone has the words.
 @Test func whatFailedATestIsToldFromTheRecordWhereXcodebuildPrintedNoWordOfIt() throws {
   let failures = ["flies()": ["Expectation failed: 1 + 1 == 3"], "lands()": ["no wind"]]

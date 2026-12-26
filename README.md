@@ -473,25 +473,30 @@ is `true` is left out where it is not so.
     of that name as macOS keeps is said then too, and a crash of which it wrote no report, and for which it dated none
     anew, is not seen. A run whose result bundle cannot be read is refused, as nothing else says what each test came to,
     and the bundle is kept. A test ends by the worst of its runs: one that failed in a configuration of its plan and was
-    skipped in another failed. The tests skipped are named, with the reason where the bundle has it. A line says that the
-    warnings its tests recorded are not told, as OneGate reads none from the bundle. A test the build leaves out, as one
-    under an `#if` it does not meet or in a file its project excludes, is in no such list. On a Mac a crash of a
-    process named `xctest`, of whatever repository's tests, fails the UI tests that run at that time, with
-    "Critical process xctest crashed in <function>" and none of their assertions failed. The step is refused as that,
-    with nothing in the repository to be mended for it and the words to run it again, where nothing else failed, each
-    such test has a report `xctest-<time>.ips` of its own in `~/Library/Logs/DiagnosticReports`, of a crash after the
-    tests began, whose crashed thread stood in that function and which names something beside the system's, a
-    simulator's and Xcode's own (of a repository on another volume nothing does, as macOS writes a simulator's libraries
-    by such a path too), macOS's log tells of no crash with no report that may be of this run, and none of the reports
-    since the run began names, by its UUID, a program, a library or a bundle that this run built; what the Xcode in use
-    copied into the build, of a UUID it has itself, is none of these, and tells of no other repository either. It names
-    the report and the program that crashed, and an unattended run notes no failure of the commit then (below). In every
-    other case the step fails as it did, with what else failed and what is known of the crash beside it: that it was of
-    what this run built, to be mended by that report, or that it is not known whose it was, with the reports there are,
-    as where macOS wrote none, or still writes one, or where the app that runs UI tests crashed before it had loaded
-    any, which is Xcode's in each repository's build. Where macOS wrote none, run yours again; it moves old ones to the
-    folder `Retired` there. That the folder holds as many of that name as macOS keeps is said beside it, and keeps no
-    crash that has its report from being told as another's.
+    skipped in another failed. The tests skipped are named, with the reason where the bundle has it. The warnings its
+    tests recorded are read from the bundle and told in the bounds of a `"swift-test"`'s, whether the run passed or
+    failed, each with its test, the values of its arguments, its file and line, and its words; where some are left out,
+    the file named holds the words of those that were read. Those that Xcode itself gave of a test as it ran (a runtime
+    issue) stand among them, as the bundle does not tell them apart. Of a run whose bundle is not read, as one that a
+    signal ended, it is said that none is told. A suite's own scope (`TestScoping`) that records one crashes the tests'
+    process under xcodebuild, as XCTest of Xcode 27.2 takes no issue of a suite, so such a suite goes into a target that
+    `swift test` runs. A test the build leaves out, as one under an `#if` it does not meet or in a file its project
+    excludes, is in no such list. On a Mac a crash of a process named `xctest`, of whatever repository's tests, fails
+    the UI tests that run at that time, with "Critical process xctest crashed in <function>" and none of their
+    assertions failed. The step is refused as that, with nothing in the repository to be mended for it and the words to
+    run it again, where nothing else failed, each such test has a report `xctest-<time>.ips` of its own in
+    `~/Library/Logs/DiagnosticReports`, of a crash after the tests began, whose crashed thread stood in that function
+    and which names something beside the system's, a simulator's and Xcode's own (of a repository on another volume
+    nothing does, as macOS writes a simulator's libraries by such a path too), macOS's log tells of no crash with no
+    report that may be of this run, and none of the reports since the run began names, by its UUID, a program, a library
+    or a bundle that this run built; what the Xcode in use copied into the build, of a UUID it has itself, is none of
+    these, and tells of no other repository either. It names the report and the program that crashed, and an unattended
+    run notes no failure of the commit then (below). In every other case the step fails as it did, with what else failed
+    and what is known of the crash beside it: that it was of what this run built, to be mended by that report, or that
+    it is not known whose it was, with the reports there are, as where macOS wrote none, or still writes one, or where
+    the app that runs UI tests crashed before it had loaded any, which is Xcode's in each repository's build. Where
+    macOS wrote none, run yours again; it moves old ones to the folder `Retired` there. That the folder holds as many of
+    that name as macOS keeps is said beside it, and keeps no crash that has its report from being told as another's.
   - `"gradle-test"` runs a test task and holds its JUnit reports to the tests `"sources"` declare.
   - `"node-test"` runs the files of node's tests among some folders, and refuses a file that holds none or ended early.
     It needs node 26, and names the tests that were skipped, each with its reason or that it gave none.

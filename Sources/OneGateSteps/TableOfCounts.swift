@@ -63,4 +63,8 @@ package let hashOfWhatRunsAStep = "114d9f95a4fbb25b8df26263568203135b3d965454ad3
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
   "114d9f95: a TemporaryItems that macOS guards in the temporary folder of a run is told of once, as the run ends or by the "
-  + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise"
+  + "next, and no more by each later run; the line fails nothing, and no step is started, given, bounded or judged otherwise; "
+  + "the warnings of an \"xcodebuild-test\"'s tests are read from its run's record and told, where the line said that it reads none: "
+  + "the record is asked again for the tests that recorded several, an answer that does not come is said alone, and no step is judged by a warning; "
+  + "a line of Swift Testing's is known by its mark of SF Symbols too, and behind the space of no width that xcodebuild sets before some: "
+  + "a refusal shows why a test failed there, and the last line of a run is made whole where it was cut, so a run is passed that was refused, and none is refused that passed"

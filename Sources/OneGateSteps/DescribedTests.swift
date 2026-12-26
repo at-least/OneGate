@@ -191,6 +191,8 @@ struct XcodeTestsRan {
   var failures: [String: [String]] = [:]
   /// What the record says failed outside every test.
   var failuresOfNoTest: [String] = []
+  /// Of each test that recorded one, in the record's order.
+  var warnings: [WarningsInTheRecord] = []
 
   /// The bundles that ran, as a test's name begins with its own.
   var bundles: Set<String> { Set(ends.keys.map { String($0.prefix { $0 != "/" }) }) }
@@ -215,64 +217,76 @@ func whenXcodesTestsBegan(_ json: Data) throws -> Date {
     timeIntervalSince1970: try JSONDecoder().decode(Summary.self, from: json).startTime)
 }
 
-/// `json` is what `xcresulttool get test-results tests` prints.
-func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
-  struct Node: Decodable {
-    package let name: String
-    let nodeType: String
-    let nodeIdentifier: String?
-    let result: String?
-    let durationInSeconds: Double?
-    let children: [Node]?
+/// A node of the tree that `xcresulttool get test-results` prints of a run's tests, and of one test.
+struct XcodeTestNode: Decodable {
+  package let name: String
+  let nodeType: String
+  let nodeIdentifier: String?
+  /// `test://…`, which names the test among those of every bundle, where `nodeIdentifier` does not.
+  let nodeIdentifierURL: String?
+  let result: String?
+  let durationInSeconds: Double?
+  let sourceLocation: Place?
+  let children: [XcodeTestNode]?
 
-    /// A test a plan tries again is "Passed" by its last try, and one a configuration skips may be "Skipped" though it
-    /// failed in another: each try is a node beneath it.
-    var failedATry: Bool {
-      (children ?? []).contains {
-        ($0.nodeType != "Failure Message" && $0.result == "Failed") || $0.failedATry
-      }
-    }
+  struct Place: Decodable {
+    // neither is asked for: a run is not to be refused for the place of a warning
+    let filePath: String?
+    /// 0 where the test gave no place.
+    let lineNumber: Int?
+  }
 
-    /// The text of each failure in it, and of what failed in it with none, one that says so.
-    var failures: [String] {
-      if nodeType == "Failure Message" { return result == "Skipped" ? [] : [name] }
-      let texts = (children ?? []).flatMap(\.failures)
-      return texts.isEmpty && result == "Failed" ? [failedWithNoText] : texts
-    }
-
-    var failedWithNoText: String {
-      "the \(nodeType) \(name)\(failedWithNoTextOfWhy)"
-    }
-
-    /// How a test ended, by the worst of its tries: the record gives it the result of one of them.
-    var end: String {
-      guard let result, result != "Failed", failedATry else { return result ?? "unknown" }
-      return result == "Passed" ? failedAndPassed : "Failed"
-    }
-
-    /// Whether it tells of a failure, a test's own or one of no test.
-    var hasFailed: Bool {
-      switch nodeType {
-      case "Failure Message": result != "Skipped"
-      case "Test Case": !endsOfNoFailure.contains(end)
-      default: result == "Failed" || (children ?? []).contains(where: \.hasFailed)
-      }
-    }
-
-    /// A message beneath a test that was skipped, beneath its run on a device where it ran on several: a node of its own
-    /// type since Xcode 27, a failure's before. XCTest's begins with "Test skipped - ", Swift Testing's with
-    /// "Test skipped: ".
-    var reasonOfTheSkip: String? {
-      if nodeType == "Skip Message" || (nodeType == "Failure Message" && result == "Skipped") {
-        let said = name.firstMatch(of: /Test skipped(?: - |: |$)/)
-        return said.map { String(name[$0.range.upperBound...]) } ?? name
-      }
-      return (children ?? []).lazy.compactMap(\.reasonOfTheSkip).first
+  /// A test a plan tries again is "Passed" by its last try, and one a configuration skips may be "Skipped" though it
+  /// failed in another: each try is a node beneath it.
+  var failedATry: Bool {
+    (children ?? []).contains {
+      ($0.nodeType != "Failure Message" && $0.result == "Failed") || $0.failedATry
     }
   }
-  struct Results: Decodable { let testNodes: [Node] }
+
+  /// The text of each failure in it, and of what failed in it with none, one that says so.
+  var failures: [String] {
+    if nodeType == "Failure Message" { return result == "Skipped" ? [] : [name] }
+    let texts = (children ?? []).flatMap(\.failures)
+    return texts.isEmpty && result == "Failed" ? [failedWithNoText] : texts
+  }
+
+  var failedWithNoText: String {
+    "the \(nodeType) \(name)\(failedWithNoTextOfWhy)"
+  }
+
+  /// How a test ended, by the worst of its tries: the record gives it the result of one of them.
+  var end: String {
+    guard let result, result != "Failed", failedATry else { return result ?? "unknown" }
+    return result == "Passed" ? failedAndPassed : "Failed"
+  }
+
+  /// Whether it tells of a failure, a test's own or one of no test.
+  var hasFailed: Bool {
+    switch nodeType {
+    case "Failure Message": result != "Skipped"
+    case "Test Case": !endsOfNoFailure.contains(end)
+    default: result == "Failed" || (children ?? []).contains(where: \.hasFailed)
+    }
+  }
+
+  /// A message beneath a test that was skipped, beneath its run on a device where it ran on several: a node of its own
+  /// type since Xcode 27, a failure's before. XCTest's begins with "Test skipped - ", Swift Testing's with
+  /// "Test skipped: ".
+  var reasonOfTheSkip: String? {
+    if nodeType == "Skip Message" || (nodeType == "Failure Message" && result == "Skipped") {
+      let said = name.firstMatch(of: /Test skipped(?: - |: |$)/)
+      return said.map { String(name[$0.range.upperBound...]) } ?? name
+    }
+    return (children ?? []).lazy.compactMap(\.reasonOfTheSkip).first
+  }
+}
+
+/// `json` is what `xcresulttool get test-results tests` prints.
+func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
+  struct Results: Decodable { let testNodes: [XcodeTestNode] }
   var ran = XcodeTestsRan()
-  func walk(_ node: Node, in bundle: String?) {
+  func walk(_ node: XcodeTestNode, in bundle: String?) {
     let bundle = node.nodeType.hasSuffix("test bundle") ? node.name : bundle
     if node.nodeType == "Test Case", let bundle, let name = node.nodeIdentifier {
       let end = node.end
@@ -284,9 +298,12 @@ func xcodeTestsRan(_ json: Data) throws -> XcodeTestsRan {
         ran.reasons["\(bundle)/\(name)"] = reason
       }
       ran.failures["\(bundle)/\(name)", default: []] += node.failures
+      ran.keepWarnings(of: node, named: "\(bundle)/\(name)")
       return
     }
-    if node.nodeType == "Failure Message" {
+    if node.nodeType == XcodeTestNode.warning {
+      ran.keepWarnings(of: node, named: bundle ?? "no test")
+    } else if node.nodeType == "Failure Message" {
       ran.failuresOfNoTest += node.failures
     } else if node.result == "Failed", !(node.children ?? []).contains(where: \.hasFailed) {
       // a suite or a bundle is "Failed" for what failed in it, and by itself where nothing did

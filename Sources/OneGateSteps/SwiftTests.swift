@@ -207,7 +207,7 @@ func saidOfTestsNotStarted(_ output: String, listed: [ListedSwiftTest], end: End
 /// Each test a run skipped, and each that cancelled itself. XCTest writes the reason on a line before the test's; the
 /// lines between the two are more of the reason, or what the test printed after it, which nothing tells apart.
 func swiftTestsSkipped(_ output: String) -> [SkippedTest] {
-  let lines = output.split(separator: "\n")
+  let lines = linesOfTests(in: output)
   var saidByXCTest: [Substring: (reason: Substring, at: Int)] = [:]
   var skipped: [SkippedTest] = []
   for (at, line) in lines.enumerated() {
@@ -237,7 +237,7 @@ private let byWordsOfItsOwn = ": Issue recorded"
 /// `↳` for each comment, and the further lines of a comment indented by two spaces, by which the last of them is told, but
 /// where the test printed a line so indented next.
 func swiftTestsWarnings(_ output: String) -> [String] {
-  let lines = output.split(separator: "\n")
+  let lines = linesOfTests(in: output)
   var warnings: [String] = []
   var at = 0
   while at < lines.count {
@@ -280,18 +280,10 @@ func swiftTestsWarnings(_ output: String) -> [String] {
   return warnings
 }
 
-/// What follows the mark of a line that tells more of the issue before it, nil of any other line: `↳` of a comment, `±` of
-/// a difference, and what stands for each in Apple's SF Symbols.
+/// What follows the mark of a line that tells more of the issue before it, nil of any other line.
 private func comment(of line: Substring) -> Substring? {
-  guard let mark = line.first, ["↳", "±", "\u{100135}", "\u{10017A}"].contains(mark) else {
-    return nil
-  }
+  guard let mark = line.first, marksOfMoreOfAnIssue.contains(mark) else { return nil }
   return line.dropFirst().drop { $0 == " " }
-}
-
-/// Whether Swift Testing wrote the line, or its first, as each begins with a sign that is none of ASCII's.
-private func beginsWithAMark(_ line: Substring) -> Bool {
-  line.prefixMatch(of: /[^\w\s"]\ /) != nil && line.first?.isASCII == false
 }
 
 /// `quoted` is what follows the opening quote on the test's line, and `rest` the lines after it. Swift Testing writes the
@@ -396,7 +388,7 @@ private func testName(_ written: Substring) -> String? {
 
 /// `warnings` are those the run counts in its last line, as `with 2 warnings` or `with 3 issues (including 2 warnings)`.
 func swiftTestRuns(in output: String) -> [(tests: Int, passed: Bool, warnings: Int)] {
-  linesOfRunsMended(output.split(separator: "\n")).compactMap { line in
+  linesOfRunsMended(linesOfTests(in: output)).compactMap { line in
     guard let start = line.range(of: "Test run with "),
       let tests = Int(line[start.upperBound...].prefix { $0.isNumber })
     else { return nil }
@@ -412,8 +404,10 @@ func swiftTestRuns(in output: String) -> [(tests: Int, passed: Bool, warnings: I
 /// before it where the two make a run's last line whole.
 func linesOfRunsMended(_ lines: [Substring]) -> [Substring] {
   let wholeRun =
-    /[^\w\s] Test run with [0-9]+ tests?(?: in [0-9]+ suites?)? (?:passed|failed) after [0-9]+\.[0-9]+ seconds(?: with [0-9]+ (?:known )?(?:issue|warning)s?(?: and [0-9]+ known issues?| \(including [^()]*\))?)?\./
-  let head = " Test run with "
+    /[^\w\s] +Test run with [0-9]+ tests?(?: in [0-9]+ suites?)? (?:passed|failed) after [0-9]+\.[0-9]+ seconds(?: with [0-9]+ (?:known )?(?:issue|warning)s?(?: and [0-9]+ known issues?| \(including [^()]*\))?)?\./
+  // as SF Symbols have one space more before the words
+  let heads = [" Test run with ", "  Test run with "]
+  let longest = heads.map(\.count).max() ?? 0
   var mended = lines
   for (at, rest) in lines.enumerated() {
     guard let first = rest.first, first.isASCII, rest.hasSuffix("."),
@@ -424,10 +418,10 @@ func linesOfRunsMended(_ lines: [Substring]) -> [Substring] {
       let cut = lines[start]
       guard let sign = cut.first, !sign.isASCII else { continue }
       // a line of a test, as most are, is cut no further in than the run's own words
-      let isARun = cut.dropFirst().hasPrefix(head)
-      let found = (1...(isARun ? cut.count : min(cut.count, head.count))).reversed().lazy
+      let isARun = heads.contains(where: cut.dropFirst().hasPrefix)
+      let found = (1...(isARun ? cut.count : min(cut.count, longest))).reversed().lazy
         .map { cut.prefix($0) }
-        .filter { isARun || head.hasPrefix($0.dropFirst()) }
+        .filter { cut in isARun || heads.contains { $0.hasPrefix(cut.dropFirst()) } }
         .map { $0 + rest }
         .first { $0.wholeMatch(of: wholeRun) != nil }
       if let found {
