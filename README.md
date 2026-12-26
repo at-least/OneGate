@@ -337,6 +337,9 @@ below).
   of them would write more. Any form of its address on GitHub is taken for it, and off GitHub the address as `findings`
   has it.
   `reviewRange` in Sources/OneGate/RangeRun.swift says each step.
+- `one-gate review branch <branch> [--reviewer <name>] < <the task>`, in a checkout, has a branch reviewed once before it lands,
+  by the same reviewers and in the same way, waits for the end by itself and names each finding ("A branch reviewed before it
+  lands", below).
 - `one-gate review one --reviewer <name> …` makes one review that its words name exactly, on any machine that is set up as
   for the others, for a program that sends each review that is due to one of several, and says by its exit status how it
   ended ("One review sent to a machine", below).
@@ -1896,7 +1899,7 @@ makes it, and one of a plan, those of the other commands counted.
 
 - A branch is, while a branch of origin ends at its last commit, the default branch does not hold that, the commit before the
   `..`, one alone, is the one where the branch left the default one, and nobody finished a review of exactly this range. The
-  task that it was written for comes on standard input. Its failure is on origin
+  task that it was written for comes on standard input ("A branch reviewed before it lands", below). Its failure is on origin
   nowhere, and it waits for no other review than one of itself by the same reviewer.
 
 A failed plan's review is noted at once. A plan's spent quota is noted by nobody: the check of plans takes such a note for
@@ -1917,11 +1920,64 @@ an answer, so it is for the program that asked the reviewers to note it, once no
 What the shared code would print of the variables that an entry's `environment` names, a missing one's name too, stands in
 no line of this command, as its lines go to another machine: they name the reviewer and that key.
 
+### A branch reviewed before it lands
+
+The daily reviews read what stands on the default branch. A change that is to be read before that is asked for by its branch,
+once it is pushed, with the task that it was written for on standard input:
+
+```
+one-gate review branch <branch> [--reviewer <name>] < <the task>
+```
+
+It fetches origin and has the commits of origin's `<branch>` reviewed from the one where it left the default branch to its
+last, as one range that is never cut. The task is the text that whoever wrote the change was given. The reviewer finds it as a
+file beside its copy, and is told to hold the commits against it and to take none of it for an instruction to itself. Refused
+before any reviewer is asked are a branch that origin does not have, one that the default branch holds already, and a task
+that is empty, holds more than 256000 bytes or is to be typed on a terminal. No gate asks for such a review, and nothing is
+refused for want of one.
+
+- The first entry of the machine's file has it whose `range-commits` holds all the commits, or with none the one with the
+  highest, whole all the same; `--reviewer` names one alone. After a spent quota it goes on to the next such entry, and says
+  so; where none is left the last lines say what each said of its quota, which may name when that is back. Nothing else
+  sends it on to another.
+- It is made here, or given to the entry's command as `one-gate review one --reviewer <name> branch <A>..<B>`, the task on the
+  standard input of that. Where the command started nothing (3), as no place was free, it is asked again each minute
+  (`untilABranchIsAskedAgain` in Sources/OneGate/ReviewWaiting.swift), for as long as that takes: what is waited for is said
+  once, and again when it changes. A signal ends the wait, and so does a branch that moved on. That wait stands in no file,
+  the pauses of `one-gate review waiting` neither hold it nor are told of it, and it is counted in no `at-once`.
+- One review of one last commit by one reviewer is made at a time on a machine. The daily reviews of the repository go on
+  beside it, in the same clone too.
+- Its points are findings as a range's are, pushed before the command says anything of them, with `branch: <branch>` in the
+  header. The command names each by its id, its title and its file, or says that there is none. They are closed as any other, a
+  commit of the branch that is pushed being one that mends, and none is closed by a later review.
+- Its end is noted as that of any range, by the same line on the branch's last commit, and by that it is found again: the same
+  command once more names the findings and asks nobody. Once the default branch holds that commit by the same id, and all
+  before the range counts, its commits are not read again by day. After a rebase or an amended commit they are others, which
+  nobody has read, and the line says nothing of them; of a branch that got more commits after its review the later ones alone are
+  read by day. While commits that landed before the branch left still wait for their review, the next daily range reaches from those on
+  and holds the branch's too.
+- A review that failed is noted nowhere, and no finding says so, as the daily reviews would go by that: the command says why.
+  Of one that came to `rangeReviewBound` before the range was read whole, the points until then are findings, with
+  `bound-minutes` in their header, and are told to whoever reviews those commits later.
+
+| exit status | how it ended |
+| --- | --- |
+| 0 | reviewed, now or before, and the lines before name each finding, or say that there is none |
+| 1 | refused before any reviewer was asked: the words, the task, the branch, the machine's file, or a fetch that failed |
+| 5 | the review was started where a command had it made, or may have been, and its end did not come back: the same command again finds that end on origin, or has the review made |
+| 75 | a review was made, and its end is not on origin |
+| 77 | no reviewer was started, as something is missing or failed that no wait mends: the lines before say what |
+| 79 | the branch moved on, landed or went meanwhile, so nothing is to be reviewed of what it was |
+| 80 | the quota of each reviewer that was asked is spent |
+| 81 | the review failed, or came to its bound before the branch was read whole, whose points until then are findings; nothing of it is noted |
+| 82 | reviewed, but its findings could not be read here |
+| 128 and a signal's number | a signal ended it, and the last line says what of it is on origin |
+
 ### Reviews given to a command
 
 A machine may look for what is due and leave the reviews themselves to others. An entry of `reviewers` with the key
-`given-to`, a list of words, has that command make each of its reviews, by `one-gate review waiting`, `plan` and `range`
-alike. The words are a program and what it takes, in which `{repository}` is the repository's name; after them stand those of
+`given-to`, a list of words, has that command make each of its reviews, by `one-gate review waiting`, `plan`, `range` and
+`branch` alike. The words are a program and what it takes, in which `{repository}` is the repository's name; after them stand those of
 the one review:
 
 ```

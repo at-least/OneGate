@@ -47,6 +47,7 @@ package let subcommands: [Subcommand] = [
       "close <id> [<id>…] mended <commit>",
       "close <id> [<id>…] no-fault \"<why>\"", "close <id> [<id>…] not-taken-up \"<why>\"",
       "plan <commit> [\(byAReviewer) <name>]", "range [\(byAReviewer) <name>]",
+      usageOfABranchsReview,
       "waiting \(wordsOfEachClone)",
     ] + usagesOfOneReview, at: .anywhere),
   Subcommand("shipped", "<folder>"),

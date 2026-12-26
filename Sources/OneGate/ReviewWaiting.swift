@@ -20,6 +20,8 @@ struct TimesOfARun: Sendable {
   var aroundAGivenReview = timeAroundAGivenReview
   var untilTheNextLook = lookAgainAfter
   var afterAnError = RestsAfterAnError()
+  /// How long `one-gate review branch` waits before it asks a command again that started nothing.
+  var untilABranchIsAskedAgain = 60
 }
 
 /// `one-gate review waiting --each <folder of clones> [--repository <folder>]…`, for the timer of the machine that

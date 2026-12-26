@@ -80,6 +80,10 @@ package func oneGate(_ words: [String], in folder: String, home: String) -> Int3
     return saidWhenSignalled {
       reviewOne(Array(rest.dropFirst()), in: folder, home: home, say: { say($0) })
     }
+  case "review" where asksForABranchsReview(words):
+    return saidWhenSignalled {
+      reviewABranch(Array(rest.dropFirst()), in: folder, home: home, say: { say($0) })
+    }
   case "review":
     return saidWhenSignalled {
       ending {
