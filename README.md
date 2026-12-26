@@ -792,7 +792,8 @@ and what Xcode resolves of a target's settings, which waits for the project to b
     - a `for` over a text, with an `if` or a `switch` that compares the Character with such a quote (`==`, a `case`
       of the `switch`, `"'\"".contains(c)`) and writes a literal of quotes and backslashes alone there (`+=`, `append`,
       the branch's value). The text is `self` in an extension of String, Substring or StringProtocol, or a name that
-      the function declares once, as one of these or by a literal.
+      a function or a closure around the loop, or the file itself, declares once where the loop sees it, as one of these
+      or by a literal.
 
     The finding of a call writes its mend, `text.unicodeScalars.split(…).map(String.init).joined(…)`, as
     `quotedForTheShell` in Sources/OneGateSteps/WordsInAShell.swift has it. It looks for the quote among the scalars, needs no
