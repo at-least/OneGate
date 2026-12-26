@@ -141,6 +141,33 @@ private func setTheBranch(to commit: String, in clone: String) throws {
   }
 }
 
+/// An old range of a side branch that was merged after the first start says nothing of the commits before it, whatever reviewer
+/// starts after the merge: that one's start reaches the range's end, and the first does not.
+@Test func theStartOfALaterReviewerHidesNothingOfASideBranch() throws {
+  try cloneWithCommits(["start"]) { clone, commits in
+    var side: [String] = []
+    try git(["switch", "--quiet", "--create", "side", commits[0]], in: clone)
+    for name in ["u", "x", "y"] {
+      try write(["\(name).txt": "\(name)\n"], in: clone)
+      try commit(name, in: clone)
+      side.append(try gitAnswer(["rev-parse", "HEAD"], in: clone))
+    }
+    try git(["switch", "--quiet", "main"], in: clone)
+    try git(["merge", "--quiet", "--no-ff", "--message", "merge", "side"], in: clone)
+    let merge = try gitAnswer(["rev-parse", "HEAD"], in: clone)
+    try setTheBranch(to: merge, in: clone)
+    try noted("fake m start \(commits[1])", on: commits[1], in: clone)
+    try noted("fake m range \(side[1])..\(side[2]) 0", on: side[2], in: clone)
+    #expect(try begins(clone).after == [commits[1]])
+    #expect(try Set(begins(clone).commits) == Set(side + [merge]))
+    try noted("other m start \(merge)", on: merge, in: clone)
+    for reviewer in ["fake", "other"] {
+      #expect(try begins(clone, by: reviewer).after == [commits[1]])
+      #expect(try Set(begins(clone, by: reviewer).commits) == Set(side + [merge]))
+    }
+  }
+}
+
 /// A range that begins after a commit which the clone lacks, or which the branch does not reach any more, says nothing of what
 /// stands before it: a start that counts is gone back to.
 @Test func aRangeThatBeginsAfterACommitTheBranchLacksDoesNotCount() throws {

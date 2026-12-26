@@ -431,9 +431,10 @@ func defaultBranch(of clone: String) throws -> (branch: String, tip: String) {
 ///
 /// The first are the starts that reach no other start. Then each finished range counts whose every A is reached by a commit
 /// that counts, until none is added. The old program noted no start, and ranges of branches that were not merged: a finished
-/// range is taken for a start's like, by its B, where there is no start on the branch, or where a start reaches it, as that is
-/// of a reviewer that began later. What is counted so was read, or stands before the first line of all, of which nobody was
-/// asked. At worst commits are read twice.
+/// range is taken for a start's like, by its B, where there is no start on the branch, or where one of the first starts
+/// reaches it, as that is of a reviewer that began later. A start that reaches another says nothing of it: what was merged
+/// between the two, as a side branch that began before the first, holds commits that nobody read. What is counted so was read, or
+/// stands before the first line of all, of which nobody was asked. At worst commits are read twice.
 struct CountedCommits: Equatable {
   /// Those that the first of all lines are of: what was reviewed before them the notes do not say.
   let first: [String]
@@ -504,10 +505,13 @@ struct CountedCommits: Equatable {
         && ends.contains(one.after[0])
       if !isBehindAnother { roots.append(one.tip) }
     }
+    let firstStarts = try starts.filter { one in
+      try !starts.contains { try reaches(one, $0) }
+    }
     var first: [String] = []
     for root in roots where try !roots.contains(where: { try reaches(root, $0) }) {
       if try starts.isEmpty || starts.contains(root)
-        || starts.contains(where: { try reaches($0, root) })
+        || firstStarts.contains(where: { try reaches($0, root) })
       {
         first.append(root)
       }
