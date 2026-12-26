@@ -711,14 +711,20 @@ struct WhereRangesBegin {
     return found
   }
 
-  /// `rangeNamed`, whatever number of commits a range is to hold now.
-  func stillWaiting(_ named: NamedRange, for reviewer: String) throws -> RangeNamed {
+  /// `rangeNamed`, whatever number of commits a range is to hold now. Of a range whose review `isMade` it is enough that the
+  /// ranges begin after no commit of those before it or a later one: a shorter range that ended meanwhile, as a branch's
+  /// that landed, leaves the rest of its commits waiting, and its own line counts all the same.
+  func stillWaiting(
+    _ named: NamedRange, for reviewer: String, whoseReviewIsMade isMade: Bool = false
+  )
+    throws -> RangeNamed
+  {
     let short = named.tip.prefix(12)
     let asked = "whether \(short), the last commit of the range, is a commit"
     guard let tip = try commitNamed(named.tip, whichTells: asked, in: clone),
       try isReached(tip, by: last, called: branch, in: clone)
     else { return .noLonger(why: "\(branch) does not hold its last commit, \(short)") }
-    guard Set(excluded) == Set(named.excluded) else {
+    guard try Set(excluded) == Set(named.excluded) || isMade && counts(named.excluded) else {
       let after = excluded.map { String($0.prefix(12)) }.joined(separator: ", ")
       return .noLonger(
         why: excluded.isEmpty
@@ -732,6 +738,17 @@ struct WhereRangesBegin {
       return .noLonger(why: "its last commit, \(short), is reviewed")
     }
     return .toBeMade(range)
+  }
+
+  /// Whether each of `commits` is one that the ranges begin after, or that one of those reaches.
+  private func counts(_ commits: [String]) throws -> Bool {
+    try commits.allSatisfy { given in
+      let asked = "whether \(given.prefix(12)), which a range begins after, is a commit"
+      guard let commit = try commitNamed(given, whichTells: asked, in: clone) else { return false }
+      return try excluded.contains {
+        try isReached(commit, by: $0, called: String($0.prefix(12)), in: clone)
+      }
+    }
   }
 
   /// `rangeToReview`, and what is to be said of how it was cut for that reviewer.
@@ -789,13 +806,18 @@ func rangeNamed(_ named: NamedRange, in clone: String, by reviewer: String) thro
 
 /// Why nothing that came of a review of the range `named` is to be written any more, by the notes fetched into
 /// `reviewNotesFetched`: another machine noted that review, whichever reviewer it had make it, a failed one too, since
-/// `before` were all the lines, or its commits wait no longer after those it begins after. nil where they do. How many a
-/// range is to hold by now is not asked, as the review is made.
+/// `before` were all the lines, or its last commit waits no longer, or not all before it counts any more. nil where neither
+/// is so. Where the ranges begin by now, as after a shorter one that ended meanwhile, and how many commits one is to hold is not
+/// asked, as the review is made.
 func whyNoLongerWritten(
   _ named: NamedRange, in clone: String, by reviewer: String, since before: Set<String>
 ) throws -> String? {
   let begin = try WhereRangesBegin(in: clone)
-  if case .noLonger(let why) = try begin.stillWaiting(named, for: reviewer) { return why }
+  if case .noLonger(let why) = try begin.stillWaiting(
+    named, for: reviewer, whoseReviewIsMade: true)
+  {
+    return why
+  }
   let new = begin.lines.first { line in
     guard !before.contains(line), let read = RangeLine(line) else { return false }
     return read.range.isTheSame(as: named)

@@ -383,3 +383,29 @@ func endsAtTheBoundOfARangeThatCannotBeCutPassItOver(isAMerge: Bool) throws {
         == .noLonger(why: "the ranges begin after \(commits[1].prefix(12)) now"))
   }
 }
+
+/// A shorter range of the same commits that ended while a review was made, as that of a branch that landed, leaves the rest
+/// waiting: the review is written, and its line counts. Its last commit once reviewed, or what stands before it no more
+/// counted, nothing of it is.
+@Test func aReviewIsWrittenThoughTheRangesBeginLaterMeanwhile() throws {
+  try cloneWithCommits(["two", "three", "four"]) { clone, commits in
+    try noted("fake m start \(commits[0])", on: commits[0], in: clone)
+    let named = NamedRange(excluded: [commits[0]], tip: commits[2])
+    let before = Set(try linesNoted(in: clone))
+    try noted("other m range \(commits[0])..\(commits[1]) 0", on: commits[1], in: clone)
+    #expect(try whyNoLongerWritten(named, in: clone, by: "fake", since: before) == nil)
+    // as one that is not begun yet it is another by now
+    #expect(
+      try rangeNamed(named, in: clone, by: "fake")
+        == .noLonger(why: "the ranges begin after \(commits[1].prefix(12)) now"))
+    let behindAGap = NamedRange(excluded: [commits[2]], tip: commits[3])
+    #expect(
+      try whyNoLongerWritten(behindAGap, in: clone, by: "fake", since: before)
+        == "the ranges begin after \(commits[1].prefix(12)) now")
+    try noted("fake m range \(named.words) 0", on: commits[2], in: clone)
+    #expect(try theRange(foundIn: clone).excluded == [commits[2]])
+    #expect(
+      try whyNoLongerWritten(named, in: clone, by: "other", since: before)
+        == "its last commit, \(commits[2].prefix(12)), is reviewed")
+  }
+}
