@@ -275,6 +275,25 @@ func aSystemThatGivesNoLockEndsTheRunInItsWords(why: Int32) throws {
   #expect(!above.contains(getpid()))
 }
 
+/// A number of another container or sandbox names another process here, one above this run too.
+@Test(
+  arguments: [
+    ("pid:[1]", [7, 1], "pid:[1]", .holds), ("pid:[1]", [1], "pid:[1]", .hasEnded),
+    ("pid:[1]", [7, 1], "pid:[2]", .isNotOfHere), ("pid:[1]", [1], "pid:[2]", .isNotOfHere),
+    (numbersNotKnown, [7, 1], numbersNotKnown, .holds),
+    (numbersNotKnown, [1], numbersNotKnown, .isNotOfHere),
+  ] as [(String, [Int32], String, HolderForATry.Standing)])
+func aHolderThatIsNoLongerAboveItsTryHasEndedWhereItsNumberIsOneOfHere(
+  its: String, above: [Int32], here: String, standing: HolderForATry.Standing
+) throws {
+  let holder = try #require(HolderForATry(HolderForATry(process: 7, numbers: its).value))
+  #expect(holder.standing(above: above, numbers: here) == standing)
+}
+
+@Test func whatNamesNoProcessWithItsNumbersIsNoHolder() {
+  for value in ["", "7", "kite pid:[1]"] { #expect(HolderForATry(value) == nil) }
+}
+
 private func descriptorsOfThisProcess(onTheFileOf descriptor: Int32) throws -> Int {
   /// Nil where the descriptor is closed, as another test may close one of its own meanwhile.
   func file(of descriptor: Int32) throws -> stat? {

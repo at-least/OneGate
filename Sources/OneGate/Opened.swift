@@ -368,7 +368,9 @@ func refuseReadsThatMissAFile(
       // the traced gate says there what it does, for one that waits for the checkout and for a signal's lines; strace gives
       // it the variables, and goes without them itself
       let place = "\(scratch)/what-the-gate-does"
-      let variables = ["\(holdsTheCheckoutVariable)=\(getpid())", "\(placeVariable)=\(place)"]
+      let variables = [
+        "\(holdsTheCheckoutVariable)=\(HolderForATry().value)", "\(placeVariable)=\(place)",
+      ]
       let (end, ended) = try during("the traced run of the gate", inside: place) {
         try endOfTheTraced(
           try straceKeeping(in: log, theFilesOf: root, scratch: scratch)

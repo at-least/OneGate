@@ -57,7 +57,7 @@ func runUnattended(
           try runOfAGate(
             words, of: name, in: ready.repository.root,
             environment: variables.merging([
-              holdsTheCheckoutVariable: "\(getpid())", placeVariable: place,
+              holdsTheCheckoutVariable: HolderForATry().value, placeVariable: place,
             ]) { $1 }, logs: ready.logs, began: { logs.append($0) }, say: say)
         }
       }

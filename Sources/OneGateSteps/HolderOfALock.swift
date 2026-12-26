@@ -85,7 +85,8 @@ package func saidOfThePlace(in file: String) throws -> String {
   return ", as its gate was \(onOneLineWithoutKeys(place))\(work.saidInside)"
 }
 
-private let numbersNotKnown = "not known"
+/// What `numbersOfProcesses` answers where the system does not say.
+let numbersNotKnown = "not known"
 
 /// What `numbersOfProcesses` answers outside every container and sandbox: on Linux the kernel gives the machine's first set
 /// this name always (PROC_PID_INIT_INO).
@@ -99,7 +100,7 @@ private let numbersOfTheMachine: String = {
 
 /// Names the set that this process's number is one of, as each container and most sandboxes on Linux have a set of their own,
 /// and a number of one names another process, or none, in the next. macOS has one for all.
-private func numbersOfProcesses() -> String {
+func numbersOfProcesses() -> String {
   #if os(Linux)
     (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/ns/pid"))
       ?? numbersNotKnown
