@@ -66,6 +66,44 @@
     }
   }
 
+  /// More folders that stay by their marks than were once looked at stand beside a mount and a file, which are met all the
+  /// same.
+  @Test(
+    .enabled(
+      if: mayMount,
+      "the system lets this user make no mount of its own, as Ubuntu does, and the test needs one: make test on a Debian machine runs it"
+    ))
+  func aMountBesideAThousandFoldersThatStayIsNamed() throws {
+    try inRepository(["a": "a"]) { repository in
+      let beside = "\(repository)/.."
+      try write(
+        ["temporary/og-killed/a": "a", "temporary/one-gate-runs-0/og-killed": ""], in: beside)
+      let script = """
+        cd "$1" && mkdir mounted && mount -t tmpfs none mounted && echo kept >mounted/file || exit 9
+        seq 1100 | sed 's/.*/kite.&/' | xargs mkdir
+        seq 1100 | sed 's/.*/kite.&.one-gate-keeps/' | xargs mkdir
+        seq 1100 | sed 's/.*/goes.&/' | xargs touch
+        chmod 700 "$2/one-gate-runs-0" && stat -c "%d %i" "$1" >"$2/one-gate-runs-0/og-killed"
+        TMPDIR="$2" "$3" test
+        echo "left [$(ls | grep -c kite)] beside [$(ls | grep -v kite)] file [$(cat mounted/file)]"
+        """
+      let folder = try answer(["realpath", beside], in: repository)
+      let its = "\(folder)/temporary/og-killed"
+      let ran = try attempt(
+        [
+          "unshare", "--user", "--map-root-user", "--mount", "sh", "-c", script, "sh", its,
+          "\(folder)/temporary", try programUnderTest(),
+        ], in: repository)
+      #expect(ran.end == .exited(0), "\(ran.text)")
+      for said in [
+        "\(its)/mounted: a mount, of which nothing is removed: umount '\(its)/mounted'",
+        "left [2200] beside [mounted] file [kept]",
+      ] {
+        #expect(ran.text.contains(said), "\(said): \(ran.text)")
+      }
+    }
+  }
+
   /// A step's container leaves files of root's in the run's folder, which this user cannot remove: each `one-gate test` names
   /// the one command that does, for any number of them, until somebody runs it.
   @Test func whatIsOfAnotherUserIsToldWithTheCommandThatRemovesIt() throws {

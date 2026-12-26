@@ -35,7 +35,8 @@ struct IdentityOfAFolder: Equatable, Sendable, CustomStringConvertible {
   var description: String { "\(device) \(inode)" }
 }
 
-/// Removes `folder` with all it holds, and refuses, naming the first of them, where anything of it is left. One that is
+/// Removes `folder` with all it holds, and refuses, naming the first of them, where anything of it is left: each name in it
+/// is looked at, whatever stays before it, and where one could not be, the refusal says so. One that is
 /// gone is removed. `leavingWhatIsKept` is for the folder of a run: what `keep` marked stays, with the folders around it,
 /// and is no refusal. A folder of one call or one part goes with what is marked in it, as whoever made it read what was told.
 ///
@@ -116,6 +117,8 @@ struct LeftByARemoval {
   private var guarded = 0
   /// Whether something is left that another user made, as root alone, or that user, can remove it.
   private var isAnotherUsersInPart = false
+  /// The first of which it is not known that all in it was looked at, so a mount may stand there that is not told of.
+  private var notAllSeen: String?
 
   mutating func add(mount path: String) {
     count += 1
@@ -137,10 +140,16 @@ struct LeftByARemoval {
     if others.count < Self.named { others.append("\(path): \(why)") }
   }
 
+  /// As the other, of one in which something may stand that was not looked at.
+  mutating func add(notAllSeen path: String, because error: any Error, of owner: uid_t) {
+    if notAllSeen == nil { notAllSeen = path }
+    add(path, because: error, of: owner)
+  }
+
   mutating func add(guarded path: String, because error: any Error) {
     guarded += 1
     add(
-      path,
+      notAllSeen: path,
       because: Refused(
         "\(error), as macOS lets only a program with Full Disk Access, its own or that of the program it was started by, "
           + "list or remove this folder, which Foundation makes to write a file whole"),
@@ -151,10 +160,18 @@ struct LeftByARemoval {
 
   func said(of folder: String) -> String {
     let told = (mounts + others).prefix(Self.named)
-    // one command for the whole of it, as a container may have left any number of files
-    let command =
-      isAnotherUsersInPart
-      ? "; sudo rm -rf \(quotedForTheShell(folder)) removes it, once nothing is mounted in it" : ""
+    let command: String
+    if let notAllSeen, !isGuardedAlone {
+      command =
+        "; not all that stands in \(notAllSeen) could be looked at, so something may be mounted there that is not named "
+        + "here: look for it in what the command mount prints, before anything is removed with root's rights"
+    } else if isAnotherUsersInPart {
+      // one command for the whole of it, as a container may have left any number of files
+      command =
+        "; sudo rm -rf \(quotedForTheShell(folder)) removes it, once nothing is mounted in it"
+    } else {
+      command = ""
+    }
     return told.joined(separator: "; ")
       + (count > told.count ? "; and \(count - told.count) more" : "") + command
   }
@@ -233,9 +250,46 @@ func text(ofName name: [CChar]) -> String {
   private let openedForItsPlaceAlone: Int32 = 0o10000000
 #endif
 
+/// The first `most` of the names it is given that come after `last` in the order of their bytes, of which no more than twice
+/// as many are in memory at once. By that order a folder of any number of names is gone through, each met once.
+struct FirstNames {
+  private let last: [CChar]
+  private let most: Int
+  private(set) var held: [[CChar]] = []
+  /// The last of the first `most`, once so many were given: none after it is one of them.
+  private var end: [CChar]?
+
+  /// Each name with the NUL at its end; `[0]` comes before every other.
+  init(_ most: Int, after last: [CChar]) { (self.most, self.last) = (most, last) }
+
+  private static func isBefore(_ one: [CChar], _ other: [CChar]) -> Bool {
+    unsafe strcmp(one, other) < 0
+  }
+
+  mutating func add(_ name: [CChar]) {
+    guard Self.isBefore(last, name) else { return }
+    if let end, !Self.isBefore(name, end) { return }
+    held.append(name)
+    if held.count >= 2 * most { cut() }
+  }
+
+  private mutating func cut() {
+    guard held.count > most else { return }
+    held.sort(by: Self.isBefore)
+    held.removeLast(held.count - most)
+    end = held.last
+  }
+
+  /// Those names, and the last of them where more come after it.
+  mutating func taken() -> (names: [[CChar]], next: [CChar]?) {
+    cut()
+    return (held, end)
+  }
+}
+
 private struct Removal {
-  /// How many names of a folder are in memory at once.
-  static let atOnce = 1000
+  /// How many names of a folder are removed by one reading of it (`FirstNames`).
+  static let atOnce = 10_000
 
   let givesRightsBack: Bool
   let leavesWhatIsKept: Bool
@@ -263,15 +317,27 @@ private struct Removal {
       beforeTheFirst()
     }
     if unsafe unlinkat(parent, name, flags) == 0 || errno == ENOENT { return true }
-    let isBusy = errno == EBUSY
+    let code = errno
     let error = DeniedByTheSystem.orRefused()
     // a file may be a mount, as one that docker gives a container is, and a folder may have become one since
-    if isBusy, isAMount(name, in: parent) { return leave(mount: path) }
+    if code == EBUSY, isAMount(name, in: parent) { return leave(mount: path) }
+    // what holds it may be a mount that cannot be told, what came into it meanwhile was looked at by nobody, and a folder
+    // may have taken a file's place
+    if [EBUSY, ENOTEMPTY, EEXIST, EISDIR].contains(code) {
+      return leave(notAllSeen: path, because: error, of: its.st_uid)
+    }
     return leave(path, because: error, of: its.st_uid)
   }
 
   private mutating func leave(_ path: String, because error: any Error, of owner: uid_t) -> Bool {
     left.add(path, because: error, of: owner)
+    return false
+  }
+
+  private mutating func leave(
+    notAllSeen path: String, because error: any Error, of owner: uid_t
+  ) -> Bool {
+    left.add(notAllSeen: path, because: error, of: owner)
     return false
   }
 
@@ -288,7 +354,7 @@ private struct Removal {
     guard unsafe fstatat(parent, name, &its, AT_SYMLINK_NOFOLLOW) == 0 else {
       // whose it is cannot be told
       return errno == ENOENT
-        ? true : leave(path, because: Refused(systemsWords()), of: geteuid())
+        ? true : leave(notAllSeen: path, because: Refused(systemsWords()), of: geteuid())
     }
     if let identity, identity != IdentityOfAFolder(its) { return true }
     guard its.st_mode & S_IFMT == S_IFDIR else {
@@ -306,25 +372,29 @@ private struct Removal {
         defer { close(folder) }
         guard try removeAll(in: folder, at: path) else { return false }
       }
-    } catch { return leave(path, because: error, of: its.st_uid) }
+    } catch { return leave(notAllSeen: path, because: error, of: its.st_uid) }
     return unlink(name, its, in: parent, at: path, flags: AT_REMOVEDIR)
   }
 
-  /// Whether nothing is left in the folder. Its names are read some at a time, as nothing bounds how many it holds.
+  /// Whether nothing is left in the folder. Each of its names is looked at once, whatever stays, and `atOnce` of them are
+  /// removed at a time, as nothing bounds how many it holds. None is removed of a folder that is being read, as APFS and
+  /// ext4 may pass over others then: it is read anew for the next ones.
   private mutating func removeAll(in folder: Int32, at path: String) throws -> Bool {
-    var stay: Set<[CChar]> = []
-    while true {
-      var names: [[CChar]] = []
+    var isEmpty = true
+    var last: [CChar]? = [0]
+    while let after = last {
+      var first = FirstNames(Self.atOnce, after: after)
       try eachName(inFolderOf: folder) { name in
-        if !stay.contains(name) { names.append(name) }
-        return names.count < Self.atOnce
+        first.add(name)
+        return true
       }
+      let (names, next) = first.taken()
       for name in names where !remove(name, in: folder, at: "\(path)/\(text(ofName: name))") {
-        stay.insert(name)
+        isEmpty = false
       }
-      // each more that cannot be removed would be read again for every other
-      if names.count < Self.atOnce || stay.count >= Self.atOnce { return stay.isEmpty }
+      last = next
     }
+    return isEmpty
   }
 
   /// Whether the folder is one that stays, or the mark of one that is there.

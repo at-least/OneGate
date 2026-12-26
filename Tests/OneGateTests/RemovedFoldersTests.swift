@@ -113,6 +113,95 @@ private func rights(of path: String) throws -> Int? {
   }
 }
 
+/// More that stays than one reading takes, each of it by its mark and so of no refusal, stands among what may go and what
+/// may not: all of the one goes, and all of the other is told of.
+@Test func whatStaysInAFolderKeepsNothingBesideItFromBeingLookedAt() throws {
+  try inFolder { folder in
+    let removed = "\(folder)/removed"
+    try FileManager.default.createDirectory(atPath: removed, withIntermediateDirectories: true)
+    let script = """
+      cd "$1" || exit 1
+      seq 5500 | sed 's/.*/kite.&/' | xargs mkdir
+      seq 5500 | sed 's/.*/kite.&\(markOfWhatStays)/' | xargs mkdir
+      seq 3000 | sed 's/.*/goes.&/' | xargs touch
+      for at in 1 2 3 4 5; do mkdir "$at.locked" && touch "$at.locked/a" && chmod 500 "$at.locked"; done
+      """
+    try run(
+      ["sh", "-c", script, "sh", removed], output: .ofThisProcess, errors: .ofThisProcess)
+    let refused = #expect(throws: Refused.self) {
+      try removeFolder(removed, leavingWhatIsKept: true)
+    }
+    let said = refused?.description.components(separatedBy: "; ").sorted()
+    #expect(said == (1...5).map { "\(removed)/\($0).locked/a: Permission denied" })
+    let left = try FileManager.default.contentsOfDirectory(atPath: removed)
+    #expect(left.count { $0.hasPrefix("kite.") } == 11_000)
+    #expect(left.count == 11_005, "what may go is gone")
+    // with the rights to it, and nothing kept, it goes whole
+    try removeFolder(removed, givingRightsBack: true)
+    #expect(!isThere(removed))
+  }
+}
+
+/// However many there are and in whatever order they come, each is met once and few are held.
+@Test func theNamesOfAFolderAreGoneThroughByTheirOrderWithFewInMemory() {
+  let most = 100
+  let all = (0..<5_000).map { Array("\($0 * 7_919 % 5_000)é".utf8CString) }
+  var met: [[CChar]] = []
+  var last: [CChar]? = [0]
+  var readings = 0
+  while let after = last {
+    var first = FirstNames(most, after: after)
+    for name in readings % 2 == 0 ? all : all.reversed() {
+      first.add(name)
+      #expect(first.held.count < 2 * most)
+    }
+    let (names, next) = first.taken()
+    #expect(names.count == most)
+    met += names
+    (last, readings) = (next, readings + 1)
+    if readings > 60 { break }
+  }
+  // the last of them is the last of a reading too, and no more than one reading finds that none comes after it
+  #expect(readings == 50)
+  #expect(met.count == all.count)
+  #expect(Set(met) == Set(all))
+}
+
+/// Root's command would remove what is mounted where nobody looked.
+@Test func aFolderNotAllOfWhichWasSeenIsSaidToBeThatWithNoCommandThatRemovesIt() throws {
+  var left = LeftByARemoval()
+  let denied = DeniedByTheSystem(description: "Permission denied")
+  left.add("/a/b", because: denied, of: geteuid() + 1)
+  #expect(left.said(of: "/a").contains("sudo rm -rf"))
+  left.add(notAllSeen: "/a/c", because: denied, of: geteuid() + 1)
+  let said = left.said(of: "/a")
+  #expect(!said.contains("rm -rf"), "\(said)")
+  #expect(
+    said.contains(
+      "; not all that stands in /a/c could be looked at, so something may be mounted there"))
+}
+
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a folder whatever its rights, so none is refused: run this test as another user")
+)
+func aFolderThatCannotBeReadIsSaidToBeNotAllSeen() throws {
+  try inFolder { folder in
+    let removed = "\(folder)/removed"
+    try write(["closed/a": "a"], in: removed)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0], ofItemAtPath: "\(removed)/closed")
+    let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
+    #expect(
+      refused?.description.hasPrefix(
+        "\(removed)/closed: Permission denied; not all that stands in \(removed)/closed could be looked at, "
+      )
+        == true, "\(String(describing: refused))")
+    try removeFolder(removed, givingRightsBack: true)
+  }
+}
+
 @Test func aFolderThatIsGoneIsRemoved() throws {
   try inFolder { folder in
     try removeFolder("\(folder)/none")
