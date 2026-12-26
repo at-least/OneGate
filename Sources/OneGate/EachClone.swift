@@ -34,7 +34,12 @@ func clones(
     throw Refused("\(command) \(eachClone) is given no folder of clones: \(usage)")
   }
   let together = path(first)
-  var clones = try names(inFolder: together).sorted()
+  guard let names = try namesIfThere(inFolder: together) else {
+    throw Refused(
+      "\(together) is no folder: \(command) \(eachClone) takes the folder that holds the clones, each in a folder of its "
+        + "own there: \(usage)")
+  }
+  var clones = names.sorted()
     .filter { !$0.hasPrefix(".") }.map { "\(together)/\($0)" }.filter(isClone)
   guard !clones.isEmpty else {
     throw Refused(

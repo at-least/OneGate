@@ -1,6 +1,7 @@
 import Foundation
 import OneGate
 import OneGateFixtures
+import Synchronization
 import Testing
 
 @testable import OneGateSteps
@@ -247,33 +248,51 @@ private func fill(_ folder: String, with count: Int) throws {
   }
 }
 
-/// Each folder that it is in is held open and takes of the stack, on which one that goes on for ever would end the program:
-/// what stands deeper than it goes is told of as not looked into, and what stands beside it goes.
+/// Makes so many folders in `folder`, each named d and in the one before: by one at a time, as no path may be so long.
+private func deepen(_ folder: String, by levels: Int) throws {
+  var at = unsafe open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+  guard at >= 0 else { throw Refused("\(folder) cannot be opened: \(systemsWords())") }
+  defer { close(at) }
+  for level in 1...levels {
+    guard unsafe mkdirat(at, "d", 0o700) == 0 else {
+      throw Refused("the folder \(level) deep cannot be made: \(systemsWords())")
+    }
+    let next = unsafe openat(at, "d", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    guard next >= 0 else {
+      throw Refused("the folder \(level) deep cannot be opened: \(systemsWords())")
+    }
+    close(at)
+    at = next
+  }
+}
+
+/// What `removeFolder` refuses on a thread of the stack that macOS gives each but the main one, nil where the folder is
+/// gone. Linux gives a thread that says nothing of it 8 MiB.
+private func refusalOnASmallStack(removing folder: String) -> String? {
+  let refusal = Mutex<String?>(nil)
+  let ended = DispatchSemaphore(value: 0)
+  let thread = Thread {
+    do {
+      let isGone = try removeFolder(folder)
+      if !isGone { refusal.withLock { $0 = "it stays, and nothing was refused" } }
+    } catch { refusal.withLock { $0 = "\(error)" } }
+    ended.signal()
+  }
+  thread.stackSize = 512 << 10
+  thread.start()
+  ended.wait()
+  return refusal.withLock { $0 }
+}
+
+/// Each folder that it is in is held open: what stands deeper than it goes is told of as not looked into, and what stands
+/// beside it goes. None takes of the stack, on which one that goes on for ever would end the program.
 @Test func aFolderDeeperThanTheRemovalGoesIsLeftAndSaid() throws {
   try inFolder { folder in
     let removed = "\(folder)/removed"
     try write(["beside": ""], in: removed)
-    /// By one folder at a time, as no path may be so long.
-    func deepen(by levels: Int) throws {
-      var at = unsafe open(removed, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-      guard at >= 0 else { throw Refused("\(removed) cannot be opened: \(systemsWords())") }
-      defer { close(at) }
-      for level in 1...levels {
-        guard unsafe mkdirat(at, "d", 0o700) == 0 else {
-          throw Refused("the folder \(level) deep cannot be made: \(systemsWords())")
-        }
-        let next = unsafe openat(at, "d", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard next >= 0 else {
-          throw Refused("the folder \(level) deep cannot be opened: \(systemsWords())")
-        }
-        close(at)
-        at = next
-      }
-    }
     // no more, as overlayfs, on which /tmp of a container is, makes none deeper than some 4000 (ENAMETOOLONG)
-    try deepen(by: 2 * Removal.deepest)
-    let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
-    let said = "\(String(describing: refused))"
+    try deepen(removed, by: 2 * Removal.deepest)
+    let said = try #require(refusalOnASmallStack(removing: removed))
     #expect(
       said.contains(
         "/d: it stands \(Removal.deepest) folders deep, and none deeper is looked into; "),
@@ -283,9 +302,41 @@ private func fill(_ folder: String, with count: Int) throws {
     #expect(try FileManager.default.contentsOfDirectory(atPath: removed) == ["d"])
     try run(["rm", "-rf", removed], output: .ofThisProcess, errors: .ofThisProcess)
     try write(["beside": ""], in: removed)
-    try deepen(by: Removal.deepest - 1)
-    try removeFolder(removed)
+    try deepen(removed, by: Removal.deepest - 1)
+    #expect(refusalOnASmallStack(removing: removed) == nil)
     #expect(!isThere(removed))
+  }
+}
+
+/// macOS gives a program that a shell starts 256 descriptors as a rule. In a process of its own, as the limit is the whole
+/// process's.
+@Test func aFolderDeeperThanTheDescriptorsReachIsLeftAndSaidAndAllBesideItGoes() async {
+  await #expect(processExitsWith: .success) {
+    try inFolder { folder in
+      let removed = "\(folder)/removed"
+      try write(["beside": "", "d/beside": ""], in: removed)
+      try deepen("\(removed)/d", by: 300)
+      #if os(Linux)
+        let openFiles = __rlimit_resource_t(RLIMIT_NOFILE.rawValue)
+      #else
+        let openFiles = RLIMIT_NOFILE
+      #endif
+      var limit = rlimit()
+      try #require(unsafe getrlimit(openFiles, &limit) == 0)
+      limit.rlim_cur = 256
+      try #require(unsafe setrlimit(openFiles, &limit) == 0)
+      let refused = #expect(throws: Refused.self) { try removeFolder(removed) }
+      let said = "\(String(describing: refused))"
+      try #require(said.contains("/d/d/d: "), "\(said)")
+      try #require(said.contains("Too many open files; not all that stands in "), "\(said)")
+      try #require(try FileManager.default.contentsOfDirectory(atPath: removed) == ["d"])
+      try #require(try FileManager.default.contentsOfDirectory(atPath: "\(removed)/d") == ["d"])
+      // each descriptor was given back, so with room for them it goes whole
+      limit.rlim_cur = min(limit.rlim_max, 4096)
+      try #require(unsafe setrlimit(openFiles, &limit) == 0)
+      try removeFolder(removed)
+      try #require(!isThere(removed))
+    }
   }
 }
 

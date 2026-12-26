@@ -169,17 +169,61 @@ func theMemoryOfALookAtWhatIsDueDoesNotFollowMainsLength(itsFirstPassed: Bool) t
   }
 }
 
-/// By each command that reads a folder of clones: with its path and the system's own answer, and not by Foundation's words.
-@Test(arguments: ["due", "standard"])
-func aFolderOfClonesThatIsNotThereIsToldWithItsPathAndTheSystemsAnswer(command: String) throws {
+/// A wrong path is mended by another word of the command, not by rights or a volume.
+@Test(arguments: [["due"], ["standard"], ["standard", "--coming"]], ["none", "file"])
+func aFolderOfClonesThatIsNoFolderIsRefusedWithWhatIsWanted(command: [String], path: String) throws
+{
   try inFolder { folder in
+    try write(["file": ""], in: folder)
     let ran = try attemptInOneLog(
-      ["\(try folderOfOneGate())/one-gate", command, "--each", "\(folder)/none"], in: folder)
+      ["\(try folderOfOneGate())/one-gate"] + command + ["--each", path], in: folder)
+    let text = ran.log
+    let called = "one-gate \(command.joined(separator: " ")) --each"
+    #expect(ran.end == .exited(1), "\(text)")
+    #expect(
+      text.contains("/\(path) is no folder: \(called) takes the folder that holds the clones"),
+      "\(text)")
+    #expect(text.contains(": \(called) <folder of clones> [--repository "), "\(text)")
+    #expect(!text.contains("was not read"), "\(text)")
+  }
+}
+
+@Test(
+  .enabled(
+    if: geteuid() != 0,
+    "root may read a folder whatever its rights, so none is refused: run this test as another user"),
+  arguments: ["due", "standard"])
+func aFolderOfClonesThatMayNotBeReadIsToldInTheSystemsWords(command: String) throws {
+  try inFolder { folder in
+    let closed = "\(folder)/closed"
+    try FileManager.default.createDirectory(
+      atPath: closed, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o300])
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: closed)
+    }
+    let ran = try attemptInOneLog(
+      ["\(try folderOfOneGate())/one-gate", command, "--each", closed], in: folder)
     let text = ran.log
     #expect(ran.end == .exited(1), "\(text)")
     #expect(
-      text.contains(
-        "\(folder)/none was not read, as the system answered No such file or directory: "),
+      text.contains("/closed was not read, as the system answered Permission denied: "), "\(text)")
+  }
+}
+
+/// An error of the system that no refusal is for is told as one whose fix OneGate does not know, and not by Foundation's
+/// words alone: here of the list of the files that a run shipped, which is no UTF-8.
+@Test func anErrorOfTheSystemsIsToldAsOneOfNoKnownFix() throws {
+  let gate = describedGate(describedStep("unit", "true"))
+  try inRepository(["src/a": "1", "one-gate.json": gate]) { folder in
+    let tree = try gitAnswer(["rev-parse", "HEAD^{tree}"], in: folder)
+    let kept = "\(folder)/.git/gate-shipped/\(tree)-\(GateSystem.current.rawValue)"
+    try FileManager.default.createDirectory(atPath: kept, withIntermediateDirectories: true)
+    try Data([0x46, 0xE9, 0x0A]).write(to: URL(fileURLWithPath: "\(kept)/manifest"))
+    let ran = try oneGate("shipped", "\(folder)/out", in: folder)
+    let text = ran.log
+    #expect(ran.end == .exited(1), "\(text)")
+    #expect(
+      text.contains("the system gave an error OneGate has no refusal for, so it knows no fix"),
       "\(text)")
   }
 }

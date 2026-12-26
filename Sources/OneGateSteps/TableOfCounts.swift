@@ -70,13 +70,14 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "c398fd2f67d25682871f8c2fb34d9dad8bf36546c7a6c000a5ed594a5705c1ce"
+package let hashOfWhatRunsAStep = "1b91e0a692d4151d5a9141bcf428890504e44ccb95560f889322f983f3789841"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "c398fd2f: "
+  "1b91e0a6: "
+  + "a line that waits for room at an output waits by select and not by poll, which on macOS tells nothing of the end of a pipe with a name: a run whose reader was gone waited there without end, and goes on as one with a pipe of no name does, so no step that passed is run or judged otherwise; "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
   + "a run that a gate started is told that whether that one still runs is not known, where /proc does not give a process above it, and ends as it did, when it was told that the gate had ended; before it holds the checkout it is refused, and no step has begun then; "
@@ -128,4 +129,7 @@ package let whyNoOtherCountIsRaised =
   + "of a run that hung, the cause for which the system's processes could not be read is said once: it is refused as before, in fewer words; "
   + "a program of the cleanup is ended in the time that a signal leaves the gate, and one that is asked to end there is killed 1 s later: no step is judged by a cleanup, and one that no signal shortens has its bounds as before; "
   + "the refusal of a step of any kind that was stopped at its bound names what it may wait for and \"stops-after\", and no test to mend where none is known to have failed; a tool that printed past 64 MiB is refused in other words, and a folder of what a program printed is kept whatever its path holds: each is refused as before; "
-  + "what else may run on is named beside a program that a signal killed: no step is judged by that line"
+  + "what else may run on is named beside a program that a signal killed: no step is judged by that line; "
+  + "a record of a \"swift-test\"'s event stream that is longer than is held is passed over where its kind is one of which nothing is read, as a case's with a long argument: such a stream is whole, so its run is judged by it as the count of \"swift-test\" is raised for, and no longer by what was printed, and a record that is read is judged as before; "
+  + "the removal of a folder goes down by a list of the folders it is in and by no call of itself, so a deep one ends no thread of a small stack: the same is removed, left and told in the same order, and no step is judged by it; "
+  + "a line of macOS's log that comes twice, by the same writer of the same process and time, tells of one crash, where the whole log was refused as not read: the crashes of an \"xcodebuild-test\" are then judged by the log and no longer by their reports alone, as in each run whose log gives the line once"

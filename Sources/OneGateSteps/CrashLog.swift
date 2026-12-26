@@ -179,7 +179,9 @@ private let pathOfTheReporter =
   "/System/Library/PrivateFrameworks/OSAnalyticsPrivate.framework/XPCServices/ReportCrashService.xpc/Contents/MacOS/"
   + reportWriter
 
-/// The crashes that `lines`, which `log show --style ndjson` printed, tell of processes of `user`.
+/// The crashes that `lines`, which `log show --style ndjson` printed, tell of processes of `user`. A line that comes twice, one
+/// right after the other, tells of no second crash: that a report began is told by its writer, the process and the time, and
+/// the end of one that has ended already is passed over.
 func crashes(toldBy lines: inout BytesRead, of user: UInt32) throws -> CrashesInTheLog {
   struct Line: Decodable {
     let eventMessage: String?
@@ -217,9 +219,11 @@ func crashes(toldBy lines: inout BytesRead, of user: UInt32) throws -> CrashesIn
       continue
     }
     if let crash {
-      guard begun[writer] == nil, let number = Int32(crash.output.1),
-        let at = line.timestamp.flatMap(date(ofACrash:))
-      else {
+      let number = Int32(crash.output.1)
+      let at = line.timestamp.flatMap(date(ofACrash:))
+      // log show that is asked in the moment in which a line is written may give that one line twice
+      if let begun = begun[writer], begun.number == number, begun.at == at { continue }
+      guard begun[writer] == nil, let number, let at else {
         throw Refused(
           "\(reportWriter) \(writer) says otherwise than on macOS 27.3.1 which crash it reports: \(said) (at "
             + "\(line.timestamp ?? "no time"))")
