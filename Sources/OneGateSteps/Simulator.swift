@@ -433,22 +433,20 @@ private func deviceTool(
     let all = ["xcrun", "simctl"] + words
     let bound = given ?? (words.first == "clone" ? cloneBound : deviceToolBound)
     let unsaid = min(secondsUnsaid, bound)
+    let isOfTheCleanup = atASignal == .runsAsCleanup
+    if isOfTheCleanup { try refuseACleanupWithNoTimeLeft(all) }
     let running = try Running(
-      starting: all, output: .file(output), errors: .file(errors), atASignal: atASignal)
+      starting: all, output: .file(output), errors: .file(errors),
+      endingWithin: isOfTheCleanup ? timeACleanupHasToEnd : Running.timeToEnd, atASignal: atASignal)
     started()
-    let end: End
-    switch try running.wait(upTo: .seconds(unsaid)) {
-    case .ended(let ended): end = ended
-    case .running(let still):
+    var isSaid = false
+    let end = try running.waitInTurns(stoppingAfter: .seconds(bound)) { ran in
+      guard !isSaid, ran >= .seconds(unsaid) else { return }
+      isSaid = true
       say(
         .passed(
           "simulator: \(all.joined(separator: " ")) has run for \(unsaid)s and is waited for, at most \(bound)s"
         ))
-      // stopped at the bound said above, counted from the start, not from this second wait
-      switch try still.wait(upTo: .seconds(bound - unsaid)) {
-      case .ended(let ended): end = ended
-      case .running(let hanging): end = try hanging.stop().past(.seconds(bound))
-      }
     }
     guard end == .exited(0) else {
       let hung =
@@ -549,6 +547,8 @@ func deleteAll(
       last += "\nno further try is made, as \(attempt) took \(seconds(since: began))s"
       break
     }
+    // the last try's words say what else kept it, or that no time was left for one
+    if attempt > 0, (try? refuseACleanupWithNoTimeLeft(["xcrun", "simctl"])) == nil { break }
     if attempt > 1 { sleep(1) }
     do {
       let there = try listedSimulators(

@@ -232,8 +232,14 @@ private func recordPassesThatEndAFailure(
 /// Seconds that docker's service is given to answer a question, which one that works answers at once.
 private let dockerAnswersWithin: Duration = .seconds(60)
 
+/// What the run in a container, asked to end, is given before it is killed: its gate ends the program of its step, then what
+/// that started in groups of its own, each asked and killed after `timeToEnd`. All else that it would clean up goes with the
+/// container. Its end may take twice as long, and of `graceOfAGate` what that leaves is for the container's deletion.
+let timeARunInAContainerHasToEnd: Duration = .seconds(30)
+
 /// Seconds that docker is given to delete a run's container or its image: it deletes the files of what the steps built
-/// there, some gigabytes, which a busy disk takes minutes over.
+/// there, some gigabytes, which a busy disk takes minutes over. After a signal it has what is left of `graceOfAGate`, and a
+/// later run deletes what stays.
 private let dockerDeletesWithin: Duration = .seconds(300)
 
 /// `systemd`, `cgroupfs` or `none`, as docker's service answers it: refused where it does not answer. Some of docker's
@@ -651,7 +657,7 @@ private func started(
       starting: run + ["--init", "--user", user, "--workdir", repository.root]
         + variables.sorted { $0.key < $1.key }.flatMap { ["--env", "\($0.key)=\($0.value)"] }
         + [image] + program,
-      output: .ofThisProcess, errors: .ofThisProcess, endingWithin: timeAGateHasToEnd)
+      output: .ofThisProcess, errors: .ofThisProcess, endingWithin: timeARunInAContainerHasToEnd)
   }
   let booted =
     run + [
@@ -691,7 +697,7 @@ private func started(
   // a program docker starts stands in the machine's init.scope, out of which the user's systemd may move nothing: so the
   // gate is a service of the user's manager. env finds the program on the PATH given here, as systemd-run goes by its own.
   // docker exec gives a signal to nothing in the container, so the run in there is not asked to end and needs no time for
-  // it (`timeAGateHasToEnd`): it goes with the container
+  // it (`timeARunInAContainerHasToEnd`): it goes with the container
   return try Running(
     [
       "docker", "exec", "--user", user, "--env", "XDG_RUNTIME_DIR=\(runtime)", name, "systemd-run",

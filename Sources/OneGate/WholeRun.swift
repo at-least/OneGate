@@ -14,15 +14,6 @@ enum RunEnd: Equatable {
 
 /// For a gate that hangs: each program it starts has a bound of its own, and its wait for an agent's run counts too.
 private let longestRun = programTimeBound * 3
-/// A gate that is ended gives the run in a container `timeAGateHasToEnd`, the longest any program of its has, but
-/// `timeToEnd` alone to one in a container that systemd boots (`started` in Container.swift says why), then ends what
-/// that left and cleans up. A cleanup's own bounds may be longer (`dockerDeletesWithin` is), so one that is not
-/// over by then is cut off as the gate is killed: it begins nothing more and says nothing of what it left, and the program
-/// it waited for, which leads a group of its own, runs on with no bound. The next run in a container deletes the
-/// container, the image and the folder of a run whose process is gone (`removeWhatEndedRunsLeft`), and the next on a
-/// simulator deletes the simulators of one (`deleteAbandoned`, `deleteHalfMade`), and the next of any
-/// subcommand that makes a temporary folder its own (`inAFolderOfItsOwn`). A ref that a note was built in (`pushNote`) stays, as no run looks for it.
-private let graceOfAGate: Duration = .seconds(120)
 private let logsKept: TimeInterval = 14 * 24 * 3600
 
 /// One run of a gate, a program of its own, that came to its end.
@@ -49,6 +40,7 @@ struct GateRun {
 }
 
 /// Runs `words`, a gate's, in `folder`, all it prints in a new file of the folder `logs`; `name` is the repository's.
+/// Ended, the gate has `graceOfAGate`, after which it is killed: a cleanup that is not over by then is cut off.
 /// `began` is told that file once the gate has started, as where a signal comes there is no run to answer. `bound` is
 /// `longestRun` but in a test, which gives a shorter one.
 ///
