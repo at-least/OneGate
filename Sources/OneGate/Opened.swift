@@ -306,6 +306,34 @@ func rootStraceCanTrace(in repository: Repository) throws -> String {
   #endif
 }
 
+/// Has git's index tell by the times of the files that each is as the index has it, where it is. A git that a step runs,
+/// `git status` as SwiftPM does too, opens a file whole where they do not decide: where the file was written no earlier than
+/// the index, by whole seconds, as those of a new clone are, or where its times are others than the index holds. Such an open
+/// would be told as one of the step's, though no change of the file changes what the step does. Of a process of git's none is
+/// left out instead, as `git grep` and `git hash-object` open a file for what it holds. What is still opened so is a file
+/// changed and not staged, one that a step writes, and one whose time is yet to come.
+func refreshTheIndex(of repository: Repository) throws {
+  // until each file written before this is of an earlier second than the index is then; a file's time may lag the clock's by
+  // a tick of the kernel's
+  let now = Date().timeIntervalSince1970
+  Thread.sleep(forTimeInterval: now.rounded(.down) + 1.05 - now)
+  // no hook of the user's is run for it (post-index-change). With -q a file that is changed is no error, and git says
+  // nothing of why it cannot write the index either
+  do {
+    try repository.read([
+      "-c", "core.hooksPath=/dev/null", "update-index", "-q", "--unmerged", "--refresh",
+    ])
+  } catch {
+    try refuseIfInterrupted()
+    throw NotJudged(
+      description:
+        "one-gate reads ran no step, as git could not write its index, and would open files for it that no step reads: git "
+        + "update-index --refresh in \(repository.root) says why. Where it is a file index.lock, run one-gate reads again "
+        + "once the git that works there has ended, or, where none does, delete that file, which one that was killed left: "
+        + "\(error)")
+  }
+}
+
 /// `one-gate reads`: runs every check and step once more under strace and refuses a step, or a check that has
 /// `"reads"`, that opened a file, or ran tests built of one, that its reads do not name, as `one-gate test` would skip
 /// it when that file alone changed. `words` are none or `--give-way`; `program` is the file of this one.
@@ -332,6 +360,7 @@ func refuseReadsThatMissAFile(
     // of LABEL one-gate.reads a worktree lacks (linkReadsTheWorktreeLacks), as a link is a file to git where a folder's
     // pattern (data/) ignores the folder alone
     let files = try repository.files()
+    try refreshTheIndex(of: repository)
     return try inFolder { scratch in
       let log = "\(scratch)/opened"
       let noted = "\(scratch)/steps"

@@ -20,6 +20,26 @@ private func what(_ line: String) throws -> Opened.What? {
   try openedAsRead(inLog: line).first?.what
 }
 
+/// Git goes by whole seconds: the files, their index and its refresh here would all be of one, but for the wait.
+@Test func theIndexIsRefreshedOnceTheFilesAreOlderThanIt() throws {
+  func second(of file: String) throws -> Double {
+    let modified = try FileManager.default.attributesOfItem(atPath: file)[.modificationDate]
+    return try #require(modified as? Date).timeIntervalSince1970.rounded(.down)
+  }
+  let now = Date().timeIntervalSince1970
+  Thread.sleep(forTimeInterval: now.rounded(.up) - now)
+  try inRepository(["a": "1"]) { folder in
+    let repository = try Repository(holding: folder)
+    try refreshTheIndex(of: repository)
+    #expect(try second(of: "\(folder)/a") < second(of: "\(folder)/.git/index"))
+
+    // an entry that is to be written anew, beside a git that holds the index
+    try write(["a": "1", ".git/index.lock": ""], in: folder)
+    let refused = #expect(throws: NotJudged.self) { try refreshTheIndex(of: repository) }
+    #expect(refused?.description.contains("Where it is a file index.lock, ") == true)
+  }
+}
+
 @Test func aLineOfStraceTellsTheFileOpenedToBeRead() throws {
   let begun = #"12 1.5 openat(AT_FDCWD</r>, "a", "#
   #expect(
