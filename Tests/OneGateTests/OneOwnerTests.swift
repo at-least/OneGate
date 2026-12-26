@@ -149,6 +149,23 @@ func aLockMadeForItsDeclarationIsFoundOnce(text: String) throws {
     ])
 }
 
+/// A name that no value stands before is a member's in a type or its extension alone: in a function outside every type it
+/// is that of another variable, which may stand in another file.
+@Test(arguments: ["state = NSLock()", "state.append(NSLock())", "state[0] = NSLock()"])
+func aLockGivenToANameOutsideEveryTypeIsNoMembers(given: String) throws {
+  let member = "struct Wing {\n  var state: NSLock\n}"
+  let declared = named(2, "the declaration of state", "NSLock")
+  #expect(
+    try owners("\(member)\nfunc f() { \(given) }\n") == [declared, named(4, "a call", "NSLock")])
+  for one in [
+    "\(member)\nextension Wing { mutating func f() { \(given) } }\n",
+    "\(member)\nfunc f(wing: inout Wing) { wing.\(given) }\n",
+  ] { #expect(try owners(one) == [declared], "\(one)") }
+  // one that is no member's is the file's own
+  #expect(
+    try owners("\nvar state: NSLock?\nfunc f() { \(given) }\n") == [declared])
+}
+
 /// The lock is one, however many inits make it; an init alone is all there is to see where the type is in another file.
 @Test func aLockThatAnInitMakesIsOneFindingAtItsDeclaration() throws {
   let declared = """
