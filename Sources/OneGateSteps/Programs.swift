@@ -1,7 +1,7 @@
 import Foundation
 
 // Each name of the library's that a target importing OneGate uses, and none of those that both declare (run, attempt,
-// answer, Running, Waited, programOnPath): of these a call finds this module's alone, which refuse what no gate may
+// attemptInOneLog, answer, Running, Waited, programOnPath): of these a call finds this module's alone, which refuse what no gate may
 // start, and never the library's, which would start it.
 @_exported public import enum ProcessRunner.AtASignal
 @_exported public import enum ProcessRunner.End
@@ -11,12 +11,15 @@ import Foundation
 @_exported public import struct ProcessRunner.Refused
 public import struct ProcessRunner.Running
 @_exported public import struct ProcessRunner.SignalReport
+@_exported public import struct ProcessRunner.Stop
+// what this file's own stand before, called by the library's name in front of theirs
+public import func ProcessRunner.attemptInBytes
+public import func ProcessRunner.attemptInOneLog
 @_exported public import func ProcessRunner.handleSignals
 @_exported public import var ProcessRunner.interruptingSignal
-@_exported public import var ProcessRunner.isInterrupted
-@_exported public import let ProcessRunner.programBound
-// what this file's own stand before, called by the library's name in front of theirs
 public import func ProcessRunner.programOnPath
+public import let ProcessRunner.programOutputBound
+@_exported public import let ProcessRunner.programTimeBound
 @_exported public import func ProcessRunner.refuseIfInterrupted
 @_exported public import func ProcessRunner.setSignalReport
 
@@ -92,17 +95,15 @@ private func variablesOfTheRunsFolder(notFor words: [String], given: [String: St
   return given["TMPDIR"] != nil || startsGradle(words) ? [variableOfTheSystemsFolders] : []
 }
 
-/// Starts a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes the
-/// files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
+/// Has the library run a program of a gate's by `start`: refuses before what would run by the project's own settings, and writes
+/// the files of the standard its words name. `isOwn` is of OneGate's own programs, which may be what it refuses of another:
 /// its simctl. `start` is given the variables without `gitVariablesThatChangeItsAnswers`, but for one that `environment`
 /// gives, and with `variablesOfEachGit` where it is a git of OneGate's; and without those of `variablesOfOneGate`; with `keepsItsFiles` those that `environment` gives are the program's
-/// own, and stay. Without `saysWhatToInstall` the refusal of a program that is not found is the library's in the container
-/// too, with its `notOnThePath`.
-private func started(
+/// own, and stay.
+private func ofAGate<Made: ~Copyable>(
   _ words: [String], environment: ProgramEnvironment = .ofThisProcess(), isOwn: Bool = false,
-  keepsItsFiles: Bool = false, saysWhatToInstall: Bool = true,
-  by start: (_ environment: ProgramEnvironment) throws -> ProcessRunner.Running
-) throws -> ProcessRunner.Running {
+  keepsItsFiles: Bool = false, by start: (_ environment: ProgramEnvironment) throws -> Made
+) throws -> Made {
   let environment = environment.adding(isAGitOfOneGates(words) ? variablesOfEachGit : [:])
   let given = environment.given
   if !isOwn, let why = startRefusal(words, environment: given) { throw Refused(why) }
@@ -115,18 +116,18 @@ private func started(
         variablesOfOneGate.filter { !keepsItsFiles || given[$0] == nil }
           + gitVariablesThatChangeItsAnswers.filter { given[$0] == nil }
           + variablesOfTheRunsFolder(notFor: words, given: given)))
-  } catch let refused as Refused where saysWhatToInstall {
-    throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ") ?? refused
+  } catch let refused as Refused {
+    throw refusedInTheContainer(refused, beginning: "cannot start \(named(words)): ")
   }
 }
 
-/// A refusal of a program no folder of the PATH holds, with what to install where the gate is in its container, else nil.
-/// Its `notOnThePath` is nil, as the library lets no caller give one: whether a program is found is asked by
-/// `attemptWhereItIsFound`, and never of a refusal that comes from here.
-private func refusedInTheContainer(_ refused: Refused, beginning: String = "") -> Refused? {
-  guard isInTheContainer, let missing = refused.notOnThePath else { return nil }
-  return Refused(
-    "\(beginning)no folder of the PATH holds \(missing.program) (\(missing.path)): every step of one-gate test --all runs in "
+/// `refused`, which says what to install where the gate is in its container and no folder of the PATH holds the program. One
+/// that is there and may not be run has no `notOnThePath`, and is told as the library does, with the mend of its rights.
+private func refusedInTheContainer(_ refused: Refused, beginning: String = "") -> Refused {
+  guard isInTheContainer, let missing = refused.notOnThePath else { return refused }
+  return refused.replacingDescription(
+    with:
+      "\(beginning)no folder of the PATH holds \(missing.program) (\(missing.path)): every step of one-gate test --all runs in "
       + "a container, which has what \(containerFile) puts there: \(debianPackageToAdd(for: missing.program))"
   )
 }
@@ -138,45 +139,32 @@ package enum Waited: ~Copyable, Sendable {
 
 /// `ProcessRunner`'s, for a program `started` lets start.
 package struct Running: ~Copyable, Sendable {
-  private let program: ProcessRunner.Running
+  private var program: ProcessRunner.Running
 
-  static var secondsToEnd: Int { ProcessRunner.Running.secondsToEnd }
+  static var timeToEnd: Duration { ProcessRunner.Running.timeToEnd }
 
   private init(_ program: consuming ProcessRunner.Running) { self.program = program }
 
   package init(
     _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
     input: String = "/dev/null", output: OutputDestination, errors: OutputDestination,
-    endingWithin grace: Int = ProcessRunner.Running.secondsToEnd,
+    endingWithin grace: Duration = ProcessRunner.Running.timeToEnd,
     atASignal: AtASignal = .endsAsWork
   ) throws {
-    try self.init(
-      words, in: folder, environment: environment, input: input, output: output, errors: errors,
-      endingWithin: grace, atASignal: atASignal, saysWhatToInstall: true)
-  }
-
-  fileprivate init(
-    _ words: [String], in folder: String?, environment: ProgramEnvironment,
-    input: String = "/dev/null", output: OutputDestination, errors: OutputDestination,
-    endingWithin grace: Int = ProcessRunner.Running.secondsToEnd,
-    atASignal: AtASignal = .endsAsWork, saysWhatToInstall: Bool
-  ) throws {
-    program = try started(
-      words, environment: environment, saysWhatToInstall: saysWhatToInstall
-    ) {
+    program = try ofAGate(words, environment: environment) {
       try ProcessRunner.Running(
         words, in: folder, environment: $0, input: input, output: output, errors: errors,
         endingWithin: grace, atASignal: atASignal)
     }
   }
 
-  /// For a program that is a gate itself, which needs longer than its own programs to end: once asked to end it has `grace`
-  /// seconds. It is given those of `variablesOfOneGate` that `environment` names, which are its own.
+  /// For a program that is a gate itself, which needs longer than its own programs to end: once asked to end it has
+  /// `grace`. It is given those of `variablesOfOneGate` that `environment` names, which are its own.
   package init(
     gate words: [String], in folder: String, environment: ProgramEnvironment,
-    output: OutputDestination, errors: OutputDestination, endingWithin grace: Int
+    output: OutputDestination, errors: OutputDestination, endingWithin grace: Duration
   ) throws {
-    program = try started(words, environment: environment, isOwn: true, keepsItsFiles: true) {
+    program = try ofAGate(words, environment: environment, isOwn: true, keepsItsFiles: true) {
       try ProcessRunner.Running(
         words, in: folder, environment: $0, output: output, errors: errors, endingWithin: grace)
     }
@@ -185,34 +173,22 @@ package struct Running: ~Copyable, Sendable {
   /// Starts what `startRefusal` would refuse of a gate too: OneGate's own simctl, and the gate itself under strace.
   package init(
     starting words: [String], in folder: String? = nil, output: OutputDestination,
-    errors: OutputDestination, endingWithin grace: Int = ProcessRunner.Running.secondsToEnd,
+    errors: OutputDestination, endingWithin grace: Duration = ProcessRunner.Running.timeToEnd,
     atASignal: AtASignal = .endsAsWork
   ) throws {
-    program = try started(words, isOwn: true) {
+    program = try ofAGate(words, isOwn: true) {
       try ProcessRunner.Running(
         words, in: folder, environment: $0, output: output, errors: errors, endingWithin: grace,
         atASignal: atASignal)
     }
   }
 
-  package consuming func wait(stoppingAfter seconds: Int = programBound) throws -> End {
-    try program.wait(stoppingAfter: seconds)
+  package consuming func wait(stoppingAfter bound: Duration = programTimeBound) throws -> End {
+    try program.wait(stoppingAfter: bound)
   }
 
-  /// As `wait(stoppingAfter:)`, for a caller that decides by the end: a program past its bound was ended there also where
-  /// the processes cannot be read, and what the library refuses then, that what the program had started may still run, is
-  /// `mayStillRun`, for the caller to say.
-  package consuming func waitTellingWhatMayStillRun(stoppingAfter seconds: Int) throws -> (
-    end: End, mayStillRun: Refused?
-  ) {
-    do { return (try wait(stoppingAfter: seconds), nil) } catch let refused as Refused {
-      guard let end = refused.end, case .stopped = end else { throw refused }
-      return (end, refused)
-    }
-  }
-
-  package consuming func wait(upTo seconds: Double) throws -> Waited {
-    switch try program.wait(upTo: seconds) {
+  package consuming func wait(upTo time: Duration) throws -> Waited {
+    switch try program.wait(upTo: time) {
     case .ended(let end): .ended(end)
     case .running(let still): .running(Running(still))
     }
@@ -230,19 +206,65 @@ package struct Running: ~Copyable, Sendable {
     return unsafe isAsked ? its.si_signo != 0 : errno == ECHILD
   }
 
-  borrowing func askToEnd() { program.askToEnd() }
+  mutating func askToEnd() { program.askToEnd() }
 
-  consuming func endAfterWhatItStarted(where isEndedFirst: (Int32) -> Bool) throws {
-    try program.endAfterWhatItStarted(where: isEndedFirst)
+  /// Ends it and all it started, for its caller: one that had ended by itself by then is told as stopped too, with what of it
+  /// may still run, for which the library throws in the place of its end.
+  package consuming func stop() throws -> Stop {
+    let ended: Result<End, any Error>
+    do { ended = .success(try program.end()) } catch { ended = .failure(error) }
+    return try Self.stop(ended)
   }
 
-  package consuming func killAlone() throws { try program.killAlone() }
+  /// As `stop()`, what it started first: each process that `isEndedFirst` answers true of, with all that one started.
+  consuming func stopAfterWhatItStarted(where isEndedFirst: (Int32) -> Bool) throws -> Stop {
+    let ended: Result<End, any Error>
+    do {
+      ended = .success(try program.endWhatItStartedThenItself(where: isEndedFirst))
+    } catch { ended = .failure(error) }
+    return try Self.stop(ended)
+  }
+
+  /// As `stop()`, with its own group killed at once and asked nothing.
+  package consuming func stopByAKill() throws -> Stop {
+    let ended: Result<End, any Error>
+    do { ended = .success(try program.killThenEndWhatItStarted()) } catch {
+      ended = .failure(error)
+    }
+    return try Self.stop(ended)
+  }
+
+  private static func stop(_ ended: Result<End, any Error>) throws -> Stop {
+    do {
+      if case .stoppedByThisProcess(let stop) = try ended.get() { return stop }
+      return Stop(after: nil, isKilled: false)
+    } catch let refused as Refused where refused.end != nil && refused.mayStillRun != nil {
+      return Stop(after: nil, isKilled: false, mayStillRun: refused.mayStillRun)
+    }
+  }
+}
+
+extension Stop {
+  /// The end of a program that its caller stopped as it ran past `bound`, by the caller's own count.
+  package func past(_ bound: Duration) -> End {
+    var stop = self
+    stop.after = bound
+    return .stoppedByThisProcess(stop)
+  }
+}
+
+extension Duration {
+  /// "60 s", "0.5 s".
+  package var inSeconds: String {
+    let seconds = self / .seconds(1)
+    return seconds == seconds.rounded() ? "\(Int(seconds)) s" : "\(seconds) s"
+  }
 }
 
 /// What a program that is a gate itself, asked to end, is given before it is killed, its cleanup undone: it ends its own
-/// program, then what that started in groups of its own, each asked and killed after `secondsToEnd` (some four times
-/// those seconds at the most, ProcessRunner's `Running` says), and deletes what it made.
-package let secondsAGateHasToEnd = 5 * ProcessRunner.Running.secondsToEnd
+/// program, then what that started in groups of its own, each asked and killed after `timeToEnd` (`mostTimeToEnd` of
+/// ProcessRunner's `Running` says how long that takes at the most), and deletes what it made.
+package let timeAGateHasToEnd = ProcessRunner.Running.timeToEnd * 5
 
 /// The Debian package that holds a program whose package has another name, as trixie names them: OneGate's own
 /// (node for basedpyright, java for detekt, pgrep for `one-gate running`) (MachineTests'
@@ -261,11 +283,13 @@ func debianPackageToAdd(for program: String) -> String {
 }
 
 /// The file a program of that name is started from. In the full run's container the refusal says what to install there.
-package func programOnPath(_ program: String, path: String? = nil) throws -> String {
+package func programOnPath(
+  _ program: String, environment: ProgramEnvironment = .ofThisProcess()
+) throws -> String {
   do {
-    return try ProcessRunner.programOnPath(program, path: path)
-  } catch let refused as Refused {
-    throw refusedInTheContainer(refused) ?? refused
+    return try ProcessRunner.programOnPath(program, environment: environment)
+  } catch {
+    throw refusedInTheContainer(error)
   }
 }
 
@@ -274,13 +298,13 @@ package func named(_ words: [String]) -> String { ProcessRunner.Running.firstWor
 package func run(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
   output: OutputDestination, errors: OutputDestination,
-  stoppingAfter seconds: Int = programBound
+  stoppingAfter bound: Duration = programTimeBound
 ) throws {
   let end = try Running(
     words, in: folder, environment: environment, output: output, errors: errors
-  ).wait(stoppingAfter: seconds)
+  ).wait(stoppingAfter: bound)
   guard end == .exited(0) else {
-    throw Refused("\(named(words)) ended with \(end)", end: end)
+    throw Refused("\(named(words)) ended with \(end.whatHappened)", end: end)
   }
 }
 
@@ -310,19 +334,19 @@ package func portions(of files: [String], after words: [String]) -> [[String]] {
 /// error); passed, they are dropped.
 package func answer(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int = programBound
+  stoppingAfter bound: Duration = programTimeBound
 ) throws -> String {
   try answer(
-    words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: .endsAsWork)
+    words, in: folder, environment: environment, stoppingAfter: bound, atASignal: .endsAsWork)
 }
 
 /// The same of a program that may be the cleanup's, which no first signal ends: so its bound is given with the mark.
 func answer(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int, atASignal: AtASignal
+  stoppingAfter bound: Duration, atASignal: AtASignal
 ) throws -> String {
-  let (end, output, errors) = try attemptWithErrorsApart(
-    words, in: folder, environment: environment, stoppingAfter: seconds, atASignal: atASignal)
+  let (end, output, errors) = try attempt(
+    words, in: folder, environment: environment, stoppingAfter: bound, atASignal: atASignal)
   guard end == .exited(0) else { throw refusal(of: words, end, saying: errors, output) }
   return output
 }
@@ -332,7 +356,7 @@ func refusal(
   of words: [String], _ end: End, saying errors: String, _ output: @autoclosure () -> String
 ) -> Refused {
   let lines = why(errors.isEmpty ? output() : errors)
-  let said = "\(named(words)) ended with \(end)"
+  let said = "\(named(words)) ended with \(end.whatHappened)"
   return Refused(lines.isEmpty ? said : "\(lines)\n\(said)", end: end)
 }
 
@@ -377,20 +401,63 @@ package func eachLine(
   }
 }
 
-/// As `attempt`, with what the program wrote on standard error apart from its output, each in a file of a folder of this
-/// call's own. Where either is longer than `most` bytes neither is read, and that is thrown (`WroteTooMuch`): for a program
-/// whose length nothing else bounds. `ended` is given its end before anything of the two is read: what fails after that, as a
-/// stream that cannot be read back or the folder that cannot be removed, is thrown with no end, for a caller to which the end
-/// says something all the same. `input` is the file that the program has as its standard input.
-package func attemptWithErrorsApart(
+/// How a program ended, what it wrote on its output, and apart from that what it wrote on its errors, which may be a warning beside
+/// an answer: the library's `attemptInBytes`, of a program that a gate may start. The output is a text all the same, which has
+/// U+FFFD in place of bytes that are no UTF-8, as a path or a message that git lists may hold them. A program that writes
+/// more than the library's `programOutputBound` on either is ended and refused.
+package func attempt(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  reading input: String = "/dev/null", stoppingAfter seconds: Int = programBound,
-  readingAtMost most: Int = .max,
-  ended: (End) -> Void = { _ in }
+  stoppingAfter bound: Duration = programTimeBound
 ) throws -> (end: End, output: String, errors: String) {
-  try attemptWithErrorsApart(
-    words, in: folder, environment: environment, reading: input, stoppingAfter: seconds,
-    atASignal: .endsAsWork, readingAtMost: most, ended: ended)
+  try attempt(
+    words, in: folder, environment: environment, stoppingAfter: bound, atASignal: .endsAsWork)
+}
+
+/// The same of a program that may be the cleanup's, as `answer`'s.
+private func attempt(
+  _ words: [String], in folder: String?, environment: ProgramEnvironment,
+  stoppingAfter bound: Duration, atASignal: AtASignal
+) throws -> (end: End, output: String, errors: String) {
+  let (end, output, errors) = try ofAGate(words, environment: environment) { environment in
+    try keepingWhatIsNotReadBack {
+      try ProcessRunner.attemptInBytes(
+        words, in: folder, environment: environment, stoppingAfter: bound, atASignal: atASignal)
+    }
+  }
+  return (end, trimmedText(of: Data(output)), errors)
+}
+
+/// As `attempt`, for what the library's own call does not do: `input` is the file that the program has as its standard input, and
+/// how the program ended is told whatever it wrote. `attempt` refuses a stream past its bound with no end where the
+/// program had ended by itself, and by no word that a caller could tell that refusal by: here, where either is longer than
+/// `most` bytes, neither is read, and `WroteTooMuch` is thrown with the end, the stream and its length. `ended` is given the end
+/// before anything of the two is read: what fails after that, as a stream that cannot be read back or the folder that cannot
+/// be removed, is thrown with no end, for a caller to which the end says something all the same.
+package func attemptTellingItsEnd(
+  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
+  reading input: String = "/dev/null", stoppingAfter bound: Duration = programTimeBound,
+  readingAtMost most: Int = programOutputBound, ended: (End) -> Void = { _ in }
+) throws -> (end: End, output: String, errors: String) {
+  try inFolder { scratch in
+    let output = "\(scratch)/output"
+    let errors = "\(scratch)/errors"
+    let end = try Running(
+      words, in: folder, environment: environment, input: input, output: .file(output),
+      errors: .file(errors)
+    ).wait(stoppingAfter: bound)
+    ended(end)
+    for (stream, path) in [("output", output), ("error", errors)] {
+      let size = try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber
+      guard let bytes = size?.intValue else {
+        throw Refused("the system gave no size of \(path), which \(named(words)) wrote", end: end)
+      }
+      if bytes > most { throw WroteTooMuch(end: end, stream: stream, bytes: bytes, most: most) }
+    }
+    return (
+      end, try printed(by: words, to: output, whichEndedWith: end),
+      try printed(by: words, to: errors, whichEndedWith: end)
+    )
+  }
 }
 
 /// A program wrote more on one of its two streams than its caller reads of it.
@@ -401,126 +468,68 @@ package struct WroteTooMuch: Error, CustomStringConvertible {
   package let most: Int
 
   package var description: String {
-    "it ended with \(end) and wrote \(bytes) bytes on standard \(stream), past the \(most) that are read"
+    "it ended with \(end.whatHappened) and wrote \(bytes) bytes on standard \(stream), past the \(most) that are read"
   }
 }
 
-/// The same of a program that may be the cleanup's, as `answer`'s.
-func attemptWithErrorsApart(
+/// How a program ended, and all it wrote on its output and its errors as the two came: the library's `attemptInOneLog`, of a program
+/// that a gate may start. It is for a reader, and for a look through a log: what a program answers is `attempt`'s, `answer`'s and
+/// `answerWhereItPasses`'s to give.
+package func attemptInOneLog(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  reading input: String = "/dev/null", stoppingAfter seconds: Int, atASignal: AtASignal,
-  readingAtMost most: Int = .max,
-  ended: (End) -> Void = { _ in }
-) throws -> (end: End, output: String, errors: String) {
-  try inFolder { scratch in
-    let output = "\(scratch)/output"
-    let errors = "\(scratch)/errors"
-    let end = try Running(
-      words, in: folder, environment: environment, input: input, output: .file(output),
-      errors: .file(errors), atASignal: atASignal
-    ).wait(stoppingAfter: seconds)
-    ended(end)
-    if most < .max {
-      for (stream, path) in [("output", output), ("error", errors)] {
-        let size = try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber
-        guard let bytes = size?.intValue else {
-          throw Refused("the system gave no size of \(path), which \(named(words)) wrote", end: end)
-        }
-        if bytes > most { throw WroteTooMuch(end: end, stream: stream, bytes: bytes, most: most) }
-      }
+  outputUpTo bytes: Int = programOutputBound, stoppingAfter bound: Duration = programTimeBound
+) throws -> (end: End, log: String) {
+  let ended = try ofAGate(words, environment: environment) { environment in
+    try keepingWhatIsNotReadBack {
+      try ProcessRunner.attemptInOneLog(
+        words, in: folder, environment: environment, outputUpTo: bytes, stoppingAfter: bound)
     }
-    return (
-      end, try printed(by: words, to: output, whichEndedWith: end),
-      try printed(by: words, to: errors, whichEndedWith: end)
-    )
+  }
+  // an XCTest's alone has no reader of its own, as Swift Testing's counts have
+  RunTimer.current?.tests(in: ended.log)
+  return ended
+}
+
+/// Where the library leaves the folder that a program printed into, as it could not be read or removed, its refusal tells how
+/// the folder is read. The run's own folder, in which it stands, is removed as the run ends: so it is marked as one that stays.
+private func keepingWhatIsNotReadBack<Made>(_ work: () throws -> Made) throws -> Made {
+  do { return try work() } catch let refused as Refused {
+    let said = "\(refused)"
+    let folders = said.matches(of: /\/[^\s']*\/process-runner-[A-Za-z0-9]{6}/).map {
+      String($0.output)
+    }
+    guard let folder = folders.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
+      throw refused
+    }
+    // said here too, as a caller may drop the refusal
+    tellOfWhatIsLeft(
+      "the folder \(folder), which holds what a program printed and could not be read or removed",
+      say: say)
+    throw refused.replacingDescription(with: said + keep(folder))
   }
 }
 
-/// What a program wrote on its output and its errors, as the two came: for a reader, and for a look through a log. It is a
-/// type of its own so that the compiler refuses it where a program's answer is wanted (an id, a path, a list, JSON), as a
-/// program that answers may warn of something beside it, on its errors: that is `answer`'s, `answerWhereItPasses`'s and
-/// `attemptWithErrorsApart`'s to give. It is read by `asOneLog` alone, so that each place that reads it says so.
-package struct OutputAndErrors: Sendable {
-  /// Both, for what reads the two as one log on purpose, or tells them to a reader.
-  package let asOneLog: String
-
-  package init(asOneLog: String) { self.asOneLog = asOneLog }
-}
-
-extension DefaultStringInterpolation {
-  /// Refused by the compiler, as each warning is an error here: "\(text)" would read the two unsaid. It is deprecated and not
-  /// unavailable, as for a name that is unavailable the compiler takes the one of any type, without a word.
-  @available(
-    *, deprecated,
-    message: "write .asOneLog, which says that a program's output and its errors are read as one"
-  )
-  package mutating func appendInterpolation(_ text: OutputAndErrors) {
-    appendInterpolation(text.asOneLog)
-  }
-}
-
-package func attempt(
-  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int = programBound
-) throws -> (end: End, text: OutputAndErrors) {
-  try attempt(
-    words, in: folder, environment: environment, stoppingAfter: seconds, saysWhatToInstall: true)
-}
-
-/// As `attempt`, for a caller to which it is an answer that the program is not found: nil where no folder of the PATH holds
-/// it, in the container as outside.
-package func attemptWhereItIsFound(
-  _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int = programBound
-) throws -> (end: End, text: OutputAndErrors)? {
-  do {
-    return try attempt(
-      words, in: folder, environment: environment, stoppingAfter: seconds, saysWhatToInstall: false)
-  } catch let refused as Refused where refused.notOnThePath?.program == words.first {
-    try refuseIfInterrupted()
-    return nil
-  }
-}
-
-private func attempt(
-  _ words: [String], in folder: String?, environment: ProgramEnvironment,
-  stoppingAfter seconds: Int, saysWhatToInstall: Bool
-) throws -> (end: End, text: OutputAndErrors) {
-  try inFolder { scratch in
-    let output = "\(scratch)/output"
-    let end = try Running(
-      words, in: folder, environment: environment, output: .file(output), errors: .file(output),
-      saysWhatToInstall: saysWhatToInstall
-    ).wait(stoppingAfter: seconds)
-    let text = try printed(by: words, to: output, whichEndedWith: end)
-    // an XCTest's alone has no reader of its own, as Swift Testing's counts have
-    RunTimer.current?.tests(in: text)
-    return (end, OutputAndErrors(asOneLog: text))
-  }
-}
-
-/// A cleanup's program, by `attemptWithErrorsApart`: the first signal neither keeps it from its start nor ends it, so
+/// A cleanup's program, by `attempt`: the first signal neither keeps it from its start nor ends it, so
 /// one that hangs runs until its bound, which each caller gives by what the program does. Nil where it gave no end, as
 /// one that did not start. It throws for no signal: work that goes on after it and starts no program calls
 /// `refuseIfInterrupted()` first.
 package func attemptOfACleanup(
-  _ words: [String], in folder: String? = nil, stoppingAfter seconds: Int
+  _ words: [String], in folder: String? = nil, stoppingAfter bound: Duration
 ) -> (end: End, output: String, errors: String)? {
-  try? attemptWithErrorsApart(
-    words, in: folder, environment: .ofThisProcess(), stoppingAfter: seconds,
+  try? attempt(
+    words, in: folder, environment: .ofThisProcess(), stoppingAfter: bound,
     atASignal: .runsAsCleanup)
 }
 
 package func passing(
   _ words: [String], in folder: String? = nil, environment: ProgramEnvironment = .ofThisProcess(),
-  stoppingAfter seconds: Int = programBound, marks: [String] = failureMarks, fix: String,
+  stoppingAfter bound: Duration = programTimeBound, marks: [String] = failureMarks, fix: String,
   passed: (String) -> Bool = { _ in true }
 ) throws {
-  let (end, log) = try attempt(
-    words, in: folder, environment: environment, stoppingAfter: seconds)
-  let output = log.asOneLog
+  let (end, output) = try attemptInOneLog(
+    words, in: folder, environment: environment, stoppingAfter: bound)
   guard end == .exited(0), passed(output) else {
-    let said = end == .exited(0) ? fix : "\(named(words)) ended with \(end): \(fix)"
+    let said = end == .exited(0) ? fix : "\(named(words)) ended with \(end.whatHappened): \(fix)"
     throw Refused(
       failure(output, why: why(output, marks: marks), said: said),
       end: end == .exited(0) ? nil : end)
@@ -596,7 +605,7 @@ package func printed(by words: [String], to path: String, whichEndedWith end: En
   do { return try trimmedText(ofFile: path) } catch {
     throw NotReadBack(
       description:
-        "\(named(words)) ended with \(end), but what it printed cannot be read from \(path): \(error): where that says that too "
+        "\(named(words)) ended with \(end.whatHappened), but what it printed cannot be read from \(path): \(error): where that says that too "
         + "many files are open, \(howToAllowMoreOpenFiles)")
   }
 }

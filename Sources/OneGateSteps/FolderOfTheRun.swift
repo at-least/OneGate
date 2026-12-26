@@ -415,7 +415,7 @@ struct FilesOfTheRuns {
     var (begun, removed) = (0, 0)
     do {
       try eachName(inFolderOf: descriptor) { bytes in
-        if isInterrupted { return false }
+        if interruptingSignal != nil { return false }
         let name = text(ofName: bytes)
         // another program's file there is no run's
         guard FolderOfTheRun.isAName(name) else { return true }

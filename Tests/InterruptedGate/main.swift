@@ -45,7 +45,7 @@ func simulators(heldIn holds: String) -> SimulatorPlaces {
 
 /// A clock for a step's bounds that stands still until each of `files` is there, however long the machine takes to come
 /// there. From then on it is a minute later, so that a bound of a few seconds that began before runs out at the next look
-/// and one of `programBound` does not, and it goes on as the system's does or, where it `standsStillAgain`, no further.
+/// and one of `programTimeBound` does not, and it goes on as the system's does or, where it `standsStillAgain`, no further.
 func clock(until files: [String], standsStillAgain: Bool = false) -> ClockOfBounds {
   let start = ContinuousClock.now
   return {
@@ -238,7 +238,7 @@ if place == "reads" {
   exitOnError {
     try reading(
       whatIsPrintedBy: [CommandLine.arguments.dropFirst(2).first ?? ""],
-      in: FileManager.default.currentDirectoryPath, endingWithin: 1
+      in: FileManager.default.currentDirectoryPath, endingWithin: .seconds(1)
     ) { bytes in
       while try bytes.part(endedBy: UInt8(ascii: "\n")) != nil { kill(getpid(), SIGTERM) }
     }
@@ -389,8 +389,8 @@ if place == "crashes-in-the-log" {
       _ = unsafe write(none, "1", 1)
     }
     let ran = exitOnError {
-      try attempt(
-        words, in: "/", environment: [:], stoppingAfter: programBound, orSilentFor: 5,
+      try attemptInOneLog(
+        words, in: "/", environment: [:], stoppingAfter: programTimeBound, orSilentFor: 5,
         fix: "mend it",
         asItHangs: { try endOfHungSwiftTests($0, printingTo: $1, root: "/") },
         clock: clock(until: ["\(words[1]).hangs"]))
@@ -403,13 +403,18 @@ if place == "crashes-in-the-log" {
     let folder = CommandLine.arguments[2]
     let ran = exitOnError {
       try runOfAGate(
-        ["sleep", "900"], of: "kite", in: folder, logs: folder, stoppingAfter: 1,
+        ["sleep", "900"], of: "kite", in: folder, logs: folder, stoppingAfter: .seconds(1),
         began: { _ in leaveNoFileToOpen() }, say: say)
     }
-    print("the gate ended with \(ran.end)")
+    print("the gate ended with \(ran.end.whatHappened)")
     exit(0)
   }
 #endif
+if place == "makes-a-folder" {
+  // one of a call, named for the folder this program starts in, and prints it
+  exitOnError { try inFolder { print($0) } }
+  exit(0)
+}
 if place == "deletes-simulator" {
   // deletes the simulator named after the folder, as a gate does, but gives a shutdown or a delete that hangs a second,
   // and begins tries for as long as the test gives this program, which no machine is slow enough to reach. A test of a
@@ -419,7 +424,7 @@ if place == "deletes-simulator" {
   var words = CommandLine.arguments.dropFirst(3)
   let isLeftNoFile = words.last == "no-file-left"
   if isLeftNoFile { words.removeLast() }
-  var bounds = DeletionBounds(act: 1, whole: programBound)
+  var bounds = DeletionBounds(act: 1, whole: Int(programTimeBound / .seconds(1)))
   for word in words.dropFirst() {
     exitOnError {
       let parts = word.split(separator: "=", maxSplits: 1)
@@ -463,7 +468,7 @@ if place == "asks-why-simctl-hangs" {
     }
     exit(
       saidWhenSignalled {
-        let (text, seen) = exitOnError {
+        let (text, seen, stop) = exitOnError {
           let hung = try Running([words[0], output], output: .file(output), errors: .file(output))
           wait(for: "\(output).ready")
           let printed = try FileHandle(forReadingFrom: URL(fileURLWithPath: output))
@@ -477,6 +482,7 @@ if place == "asks-why-simctl-hangs" {
         }
         print("printed: \(text)")
         print("seen: \(seen)")
+        print("stopped: \(stop)")
         return 0
       })
   }
@@ -494,7 +500,7 @@ if place == "asks-docker" {
   print(
     exitOnError {
       guard let seconds = Int(word) else { throw Refused("\(word) is no number of seconds") }
-      return try dockersCgroupDriver(stoppingAfter: seconds)
+      return try dockersCgroupDriver(stoppingAfter: .seconds(seconds))
     })
   exit(0)
 }
@@ -644,8 +650,8 @@ if place == "passed-on" {
           throw Refused("passed-on takes <seconds> <seconds> <program> [<word>]…")
         }
         return try passingOn(
-          whatIsPrintedBy: Array(words.dropFirst(2)), in: "/", stoppingAfter: bound,
-          endingWithin: grace, begun: {},
+          whatIsPrintedBy: Array(words.dropFirst(2)), in: "/", stoppingAfter: .seconds(bound),
+          endingWithin: .seconds(grace), begun: {},
           take: {
             lines += 1
             bytes += $0.utf8.count
@@ -687,7 +693,7 @@ if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-revie
   // under the home, a signal coming as the first is told of, and then goes on with its work, which starts a program after
   // what starts none
   reportSignalsByTheGate()
-  handleSignals()
+  exitOnError { try handleSignals() }
   func sayAndSignal(_ line: Line) {
     say(line)
     kill(getpid(), SIGTERM)
@@ -706,13 +712,13 @@ if place == "deletes-what-ended-runs-left" || place == "deletes-what-ended-revie
 if place == "deletes-folders-of-ended-runs" {
   // a signal comes as the first removal is told of
   reportSignalsByTheGate()
-  handleSignals()
+  exitOnError { try handleSignals() }
   exitOnError {
     let status = try inAFolderOfTheRun(
       say: {
         say(.failed($0))
         // a second would end the process at once
-        if !isInterrupted { kill(getpid(), SIGTERM) }
+        if interruptingSignal == nil { kill(getpid(), SIGTERM) }
       },
       {
         say(.passed("began the work"))
@@ -842,7 +848,7 @@ let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) 
     _ = try? Running(
       ["echo", "cleaned up"], output: .ofThisProcess, errors: .ofThisProcess,
       atASignal: .runsAsCleanup
-    ).wait(stoppingAfter: 600)
+    ).wait(stoppingAfter: .seconds(600))
   }
   if place == "step" {
     try steps.step("waits", of: [.run], with: []) {
@@ -896,7 +902,7 @@ let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) 
       let running = try Running(
         ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess, errors: .ofThisProcess)
       try Data().write(to: URL(fileURLWithPath: forwarded + ".waiting"))
-      _ = try running.wait(upTo: 900)
+      _ = try running.wait(upTo: .seconds(900))
       print("wait returned")
     }
     try steps.step("after", of: [.run], with: []) { print("after ran") }
@@ -917,7 +923,7 @@ let part = Part("held", kinds: [.run], tools: []) { (steps) throws(PartStopped) 
       // its seconds to end by itself are as many, so a gate that waits them out is told from one that ends at once
       _ = try Running(
         starting: ["sh", "-c", script, "sh", forwarded], output: .ofThisProcess,
-        errors: .ofThisProcess, endingWithin: 900
+        errors: .ofThisProcess, endingWithin: .seconds(900)
       ).wait()
     }
   } else if place == "in-process" {

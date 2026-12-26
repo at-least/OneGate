@@ -265,14 +265,14 @@ func programsNotInASandbox(_ programs: [String], shown: [String]) throws -> [Str
         ofTheManager: try variablesOfTheManager(), bound: 60)
       let words = try sandbox.words(
         programs.isEmpty ? ["true"] : ["sh", "-c", look, "sh"] + programs)
-      do { return try attemptWithErrorsApart(words, stoppingAfter: 60) } catch {
+      do { return try attempt(words, stoppingAfter: .seconds(60)) } catch {
         try refuseIfInterrupted()
         throw Refused("\(error): \(wanted)")
       }
     }
     guard end == .exited(0) else {
       throw Refused(
-        "no sandbox starts on this machine, as it ended with \(end): \(missing)\(errors)\n\(wanted)"
+        "no sandbox starts on this machine, as it ended with \(end.whatHappened): \(missing)\(errors)\n\(wanted)"
       )
     }
     return missing.split(separator: "\n").map(String.init)
@@ -328,13 +328,13 @@ private func removeWhatEndedReviewsLeftWithTheLockHeld(home: String, say: (Line)
         "the unit \(unit)", by: unit.dropFirst(unitsOfReviews.count).split(separator: "-").first,
         say: say)
     else { continue }
-    let (end, said) = try attempt(["systemctl", "--user", "stop", String(unit)])
+    let (end, said) = try attemptInOneLog(["systemctl", "--user", "stop", String(unit)])
     let gone = end == .exited(0) ? "stopped \(unit)" : "found \(unit) ended before its stop"
     say(
       endsOfAStopThatLeaveNoUnit.contains(end)
         ? .passed("one-gate review: \(gone), whose program is gone")
         : .failed(
-          "one-gate review: \(unit), whose program is gone, is not stopped: \(said.asOneLog)"))
+          "one-gate review: \(unit), whose program is gone, is not stopped: \(said)"))
   }
   try removeFoldersOfEndedReviews(home: home, say: say)
 }
@@ -343,7 +343,7 @@ func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
   let running = "\(home)/\(reviewsFolderInHome)/\(runningReviews)"
   guard isFolder(running) else { return }
   for name in try names(inFolder: running).sorted()
-  where !isInterrupted
+  where interruptingSignal == nil
     && isLeft("\(running)/\(name)", by: name.split(separator: "-").first, say: say)
   {
     say(.passed("one-gate review: deleting \(running)/\(name), whose program is gone"))
@@ -358,7 +358,7 @@ func removeFoldersOfEndedReviews(home: String, say: (Line) -> Void) throws {
 private let endsOfAStopThatLeaveNoUnit: [End] = [.exited(0), .exited(5)]
 
 /// Seconds that systemctl is given to stop a review's unit, which systemd kills once its `TimeoutStopSec` of 10 s is over.
-private let unitStopsWithin = 60
+private let unitStopsWithin: Duration = .seconds(60)
 
 /// A failure is said and not thrown: the review it was of has ended.
 private func removeReviewsFolder(_ folder: String, saying say: (Line) -> Void) {
@@ -408,7 +408,7 @@ struct ReviewersAnswer {
 }
 
 extension End {
-  fileprivate var isAtABound: Bool { if case .stopped = self { true } else { false } }
+  fileprivate var isAtABound: Bool { if case .stoppedByThisProcess = self { true } else { false } }
 }
 
 /// The reviewer was run, and nothing it wrote is to be read, as it is not known to have ended: its sandbox's unit was not
@@ -493,8 +493,8 @@ func runReviewer(
       }
     }
     ran = Result {
-      try attemptWithErrorsApart(
-        words, environment: .ofThisProcess(adding: values), stoppingAfter: bound,
+      try attemptTellingItsEnd(
+        words, environment: .ofThisProcess(adding: values), stoppingAfter: .seconds(bound),
         readingAtMost: reviewersStreamBound, ended: { endOfItsProgram = $0 })
     }
   }
@@ -506,7 +506,7 @@ func runReviewer(
     throw EndedUnread(
       isAtTheBound: ended.isAtABound,
       description:
-        "the reviewer's program ended with \(ended), and its unit \(unit) is not known to be stopped, as systemctl --user "
+        "the reviewer's program ended with \(ended.whatHappened), and its unit \(unit) is not known to be stopped, as systemctl --user "
         + "stop did not say so: the reviewer may still write, so nothing it wrote is read")
   }
   let (ended, output, errors): (End, String, String)
@@ -515,8 +515,7 @@ func runReviewer(
     return ReviewersAnswer(
       tooMuch.end, keepingNothingAs: "\(tooMuch), so nothing it wrote is kept")
   } catch {
-    // the wait itself tells the end by its refusal, where it could not look for what the program left
-    guard let end = endOfItsProgram ?? (error as? Refused)?.end, end.isAtABound else { throw error }
+    guard let end = endOfItsProgram, end.isAtABound else { throw error }
     try refuseWhereItMayRunOn(end)
     let why = "nothing that it printed is kept, as \(said(of: error, withoutValuesOf: values))"
     say(.failed("one-gate review: \(reviewer) came to the bound of its review, and \(why)"))

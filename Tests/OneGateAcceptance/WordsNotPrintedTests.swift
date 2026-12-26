@@ -5,8 +5,8 @@ import Testing
 
 /// How a run of the one part ended, what it said, and all the program of its step printed, by the file its refusal names.
 private func refusedAndKept(in folder: String) throws -> (end: End, said: String, kept: String) {
-  let ran = try attempt([try besideTheTests("one-gate"), "test", "p"], in: folder)
-  let said = ran.text.asOneLog
+  let ran = try attemptInOneLog([try besideTheTests("one-gate"), "test", "p"], in: folder)
+  let said = ran.log
   let file = try #require(said.firstMatch(of: /all it printed: (\S+)/), "\(said)").output.1
   defer { try? FileManager.default.removeItem(atPath: String(file)) }
   return (ran.end, said, try String(contentsOfFile: String(file), encoding: .utf8))
@@ -220,17 +220,17 @@ private let writesOnBothStreams = """
       "steps": [{"step": "unit", "swift-test": {"package": "."}, "reads": ["Package.swift", "Tests"]}]}]}
     """,
   ]) { folder in
-    let ran = try attempt([try besideTheTests("one-gate"), "test", "p"], in: folder)
-    let said = ran.text.asOneLog
+    let ran = try attemptInOneLog([try besideTheTests("one-gate"), "test", "p"], in: folder)
+    let said = ran.log
     #expect(ran.end == .exited(0), "\(said)")
     #expect(
       said.contains(
         "p: unit: 2 tests ran, as swift test list lists them, 1 of them skipped: "
           + "KiteTests.InTurn/leavesItselfOut() (the reason given: no server)"), "\(said)")
     // the plant holds: where a later Swift prints these, what stands here is to be looked at anew
-    let alone = try attempt(["swift", "test", "--skip-build"], in: folder)
+    let alone = try attemptInOneLog(["swift", "test", "--skip-build"], in: folder)
     #expect(alone.end == .exited(0))
-    #expect(!alone.text.asOneLog.contains("Test run with"), "\(alone.text.asOneLog)")
-    #expect(!alone.text.asOneLog.contains("no server"), "\(alone.text.asOneLog)")
+    #expect(!alone.log.contains("Test run with"), "\(alone.log)")
+    #expect(!alone.log.contains("no server"), "\(alone.log)")
   }
 }

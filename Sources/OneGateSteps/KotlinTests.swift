@@ -23,7 +23,7 @@ package func refuseKotlinTestsOtherThan(
   let said: String
   if reports.isEmpty {
     said =
-      "Gradle ended with \(end) and wrote no JUnit report: the tests did not build or run; mend what the lines above "
+      "Gradle ended with \(end.whatHappened) and wrote no JUnit report: the tests did not build or run; mend what the lines above "
       + "say"
   } else if let ran {
     let counted =
@@ -45,10 +45,10 @@ package func refuseKotlinTestsOtherThan(
           + "line")
     }
     if fixes.isEmpty { fixes.append("mend what the lines above say") }
-    said = "Gradle ended with \(end); \(counted): \(fixes.joined(separator: "; "))"
+    said = "Gradle ended with \(end.whatHappened); \(counted): \(fixes.joined(separator: "; "))"
   } else {
     said =
-      "Gradle ended with \(end), and a report given holds no <testsuite> tag with its tests, failures, errors and "
+      "Gradle ended with \(end.whatHappened), and a report given holds no <testsuite> tag with its tests, failures, errors and "
       + "skipped counts: only Gradle's own XML reports may stand in build/test-results/<task>, so look at what else wrote one "
       + "there"
   }
