@@ -6,7 +6,7 @@ import Testing
 
 private let files = [
   "README.md", "one-gate.json", "scripts/fuzz.sh", "scripts/with-db.sh", "server/Package.swift",
-  "server/Sources/a.swift",
+  "server/Sources/a.swift", "swift/Package.swift",
 ]
 
 private func read(_ text: String) throws(Refused) -> Description {
@@ -486,6 +486,23 @@ func whatALineHandsOnIsStartedInTheFolderThatTheLineWentTo(build: String, isOfSe
   let taken = onABuildOfAnotherPart(
     buildOfServer, step: #""run": ["env", "-C", "server", ".build/release/judge"]"#)
   #expect(taken?.contains("runs on a build that the check a/build makes") == true, "\(taken ?? "")")
+}
+
+/// A folder may have the name of the program.
+@Test(arguments: [
+  #"["sh", "-c", "env -C swift swift build -c release"]"#,
+  #"["sh", "-c", "env --chdir swift swift build -c release"]"#,
+  #"["sh", "-c", "cd swift && swift build -c release"]"#,
+  #"["sh", "-c", "env -C swift $*", "x", "swift", "build", "-c", "release"]"#,
+  #"["sh", "-c", "env -C swift $*", "x", "sh", "-c", "swift build -c release"]"#,
+  #"["env", "-C", "swift", "swift", "build", "-c", "release"]"#,
+])
+func aBuildInAFolderNamedSwiftIsThatFoldersPackages(words: String) {
+  let refused = onABuildOfAnotherPart(
+    "\"run\": \(words), \"fix\": \"b\"",
+    step: #""run": ["scripts/fuzz.sh", "swift/.build/release/judge"]"#)
+  #expect(
+    refused?.contains("runs on a build that the check a/build makes") == true, "\(refused ?? "")")
 }
 
 /// A package that the line does not tell is none that a refusal could name.

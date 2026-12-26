@@ -63,13 +63,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "e2b8d2f0a9a6e93308963de142125896efea383f39e2d9bfba2aac8c20a7290a"
+package let hashOfWhatRunsAStep = "3d4f2b94c66e37ad2a8802e50724e2c49e2847ac973719d798aa03168a15445b"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "e2b8d2f0: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
+  "3d4f2b94: a failure of a step counts whatever system, Swift and tools it came with, so a step runs again "
   + "that a pass of before had skipped, and none is skipped that ran: how one is run and judged is as before; "
   + "the entries that the pass of a list of tests is kept for are those of its package, for which the count "
   + "of \"swift-test\" is raised, and no other kind lists tests; the end of a text that is not read whole has "
@@ -77,4 +77,6 @@ package let whyNoOtherCountIsRaised =
   + "whole run's log calls alone: what a step printed is masked as before; an old report dated anew is "
   + "accounted for by a crash shortly before its date alone, for which the count of \"xcodebuild-test\" is "
   + "raised, and no other kind asks for reports; a folder of the numbers of the tests' processes belongs to "
-  + "one bundle, for which that count is raised once more"
+  + "one bundle, for which that count is raised once more; a build in a folder named swift, to which env -C "
+  + "goes in a shell's line, is seen as one-gate.json is read: a description is refused by it before any step "
+  + "begins, and no step is run or judged otherwise"
