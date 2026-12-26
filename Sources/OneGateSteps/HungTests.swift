@@ -23,7 +23,7 @@ func endOfHungSwiftTests(
   _ program: consuming Running, printingTo output: FileHandle, root: String
 ) throws -> (text: String, seen: String, stop: Stop) {
   var tests: [Int32] = []
-  var notNamed: Refused?
+  var notNamed: ProcessesNotNamed?
   var notTold = ""
   do {
     for process in try program.processes() {
@@ -38,7 +38,7 @@ func endOfHungSwiftTests(
     }
   } catch let refused as Refused {
     try refuseIfInterrupted()
-    notNamed = refused
+    notNamed = ProcessesNotNamed(refused)
   }
   guard !tests.isEmpty || notNamed != nil else {
     let stop = try program.stop()
@@ -62,7 +62,7 @@ func endOfHungSwiftTests(
   if let notNamed {
     return (
       try trimmedText(of: output),
-      "no stack was read \(asItHung), as \(reason(of: "\(notNamed)", beside: stop))" + notTold, stop
+      "no stack was read \(asItHung), as \(notNamed.reason(beside: stop))" + notTold, stop
     )
   }
   #if os(Linux)
@@ -91,12 +91,26 @@ func endOfHungSwiftTests(
   #endif
 }
 
-/// `why`, for which the system's processes could not be looked at as `stop`'s program hung. Where they could not be as it was
-/// ended either, for the same cause, `stop` says that cause and its mend in the same text, and this says that alone.
-func reason(of why: String, beside stop: Stop) -> String {
-  guard let told = stop.mayStillRun?.notKnown, why.contains("(\(told.why))") else { return why }
-  return
-    "the system's processes could not be read, for the cause told below with what may still run"
+/// That the processes of a program that hung could not be named, by what `Running.processes()` threw.
+struct ProcessesNotNamed: Equatable {
+  /// The refusal's own words.
+  let said: String
+  /// Nil where the refusal is for another cause than that the system's processes could not be read.
+  let cause: MayStillRun.NotKnown?
+
+  /// Why that was, beside `stop`, the end of the same program. Where the processes could not be read as it was ended either, for the
+  /// same cause, `stop` says that cause and its mend in the same text, and this says that alone.
+  func reason(beside stop: Stop) -> String {
+    guard let cause, cause == stop.mayStillRun?.notKnown else { return said }
+    return
+      "the system's processes could not be read, for the cause told below with what may still run"
+  }
+}
+
+extension ProcessesNotNamed {
+  init(_ refused: Refused) {
+    self.init(said: "\(refused)", cause: refused.whyItsProcessesCannotBeNamed)
+  }
 }
 
 /// What Swift prints last of a process that was sent SIGQUIT, with the seconds after it.
@@ -191,8 +205,7 @@ struct LookAtStacks {
   enum Printing {
     case goesOn
     case none
-    /// The system's processes cannot be read.
-    case notKnown(why: String)
+    case notKnown(ProcessesNotNamed)
   }
 
   /// How many stacks have their end printed, of all processes asked so far.
@@ -207,11 +220,11 @@ struct TurnsOfStacks: Equatable {
   /// Those that were not, as the time for all was over.
   var notAsked: [Int32] = []
   /// Why the last look at one could not read the processes, so that its stacks may have been cut off; else nil.
-  var notRead: String?
+  var notRead: ProcessesNotNamed?
 
   func saidOfTheLookNotRead(beside stop: Stop) -> String {
     notRead.map {
-      "\nwhether they were still being printed is not known, as \(reason(of: $0, beside: stop))"
+      "\nwhether they were still being printed is not known, as \($0.reason(beside: stop))"
     } ?? ""
   }
 
@@ -244,7 +257,7 @@ func askedInTurn(
     // the program that prints them is started a moment after the signal, and that of a small one may be over between
     // two looks, so what it printed is looked at too
     var lastSeen = ContinuousClock.now
-    var notRead: String?
+    var notRead: ProcessesNotNamed?
     looks: while ContinuousClock.now - began < all, ContinuousClock.now - lastSeen < silent {
       let seen = try look()
       if seen.ends > ends { (ends, lastSeen) = (seen.ends, .now) }
@@ -290,7 +303,7 @@ func askedInTurn(
           return LookAtStacks(ends: ends.count, printing: isPrinting ? .goesOn : .none)
         } catch let refused as Refused {
           try refuseIfInterrupted()
-          return LookAtStacks(ends: ends.count, printing: .notKnown(why: "\(refused)"))
+          return LookAtStacks(ends: ends.count, printing: .notKnown(ProcessesNotNamed(refused)))
         }
       })
   }

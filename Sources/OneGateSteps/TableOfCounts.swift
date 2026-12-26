@@ -70,13 +70,13 @@ package let countsOfSteps = CountsOfSteps(
   })
 
 /// The SHA-256 of what `countsOfSteps` speaks for, as the test that holds it prints it.
-package let hashOfWhatRunsAStep = "0988d1ab740eba89afe88d3b9f59fb6737d11ef57eccfc0c8c05ad4bc8c10f54"
+package let hashOfWhatRunsAStep = "e5cc4aaddcd6592ed4e23095726efdae62ab99ef4a5f3043a184e846eb2344b0"
 
 /// What changed since the hash before this one, and why no step, or none of another count than those raised with it, could
 /// fail by it that passed before, nor runs otherwise; first the first 8 digits of the hash it speaks of, by which a new hash
 /// is refused that nobody wrote a sentence for.
 package let whyNoOtherCountIsRaised =
-  "0988d1ab: "
+  "e5cc4aad: "
   + "a line that waits for room at an output waits by select and not by poll, which on macOS tells nothing of the end of a pipe with a name: a run whose reader was gone waited there without end, and goes on as one with a pipe of no name does, so no step that passed is run or judged otherwise; "
   + "the first line of a file that is there and is not read is an error, which the line on who holds a lock tells with the system's words where it is of a gate inside the holder: no step is judged by one; "
   + "what is said of a holder whose number is not known to be of here says that, where it was said to be of another container or sandbox; a run that cannot tell those that wait what it does now says so, and goes on; a place that is busy and may be a mount is named among the mounts: no step is judged by one; "
@@ -136,4 +136,5 @@ package let whyNoOtherCountIsRaised =
   + "the library that starts programs is of its next version, which gives more of a refusal as values and lets each call name a file that the program reads: no word of a refusal changes by it and no program is run otherwise; "
   + "the folder that is left with what a program printed is taken from a value of the refusal and not looked for in its words: the same folder is kept and told of; "
   + "two calls that start a program take the path of a file that it reads, and no step gives them one: each program of a step reads what it read; "
-  + "how a program ended whose answer is not given is known where that is not why, so a log of macOS that is too long is read once for the simctl that hang in a cleanup; and exit status 0 of a git whose start was refused is no longer taken for its no: no step is judged by the first, and one that met the second is refused where it was judged by an answer that git had not given"
+  + "how a program ended whose answer is not given is known where that is not why, so a log of macOS that is too long is read once for the simctl that hang in a cleanup; and exit status 0 of a git whose start was refused is no longer taken for its no: no step is judged by the first, and one that met the second is refused where it was judged by an answer that git had not given; "
+  + "why the processes of a run that hung could not be named is compared with the cause that its stop gives as a value, and no longer by the words: it is said once for one cause as before"
