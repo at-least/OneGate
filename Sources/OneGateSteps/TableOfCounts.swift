@@ -27,11 +27,11 @@
 
 package let countsOfSteps = CountsOfSteps(
   everyStep: StepCount(
-    4,
-    "its program is not given GIT_NO_LAZY_FETCH either (gitVariablesThatChangeItsAnswers), where whoever starts the run has "
-      + "it, as git --no-lazy-fetch push gives it its hook: a partial clone's git tells of what it lacks as missing by it, and ends "
-      + "with 0",
-    sha256: "d7522a1e"),
+    5,
+    "a package-lock.json that stands above no script and no stylesheet which the standard checks has its "
+      + "packages installed by no run, where one whose tree had met the standard already installed them: a step "
+      + "that needs them may fail now, as it did in a run that looked at the standard",
+    sha256: "7b042ac4"),
   ofItsKind: {
     switch $0 {
     case .run:
